@@ -8,7 +8,8 @@
 //!
 //! Keys pressed meanwhile wait and are handled in order after the decision,
 //! so the layer this key switches on applies to them. A second tap-hold key
-//! among them is judged by when it was pressed.
+//! among them is judged by when it was pressed. Keys of every keyboard wait,
+//! since modifiers and layers are for the whole computer.
 //!
 //! The release of a key that was down before waits as well if it would change
 //! modifiers or layers: they were on when the undecided key was pressed, so
@@ -19,9 +20,9 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use crate::device::{Did, Down, KeyEvent, Latch};
-use crate::step::Step;
-use crate::{Action, Decision, Ended, Key, Micros, Observer, Outcome, RuleId, Why};
+use crate::keys::{Did, Down, KeyEvent, Latch, Switch};
+use crate::step::{device_id, Step};
+use crate::{Action, Decision, Ended, Micros, Observer, Outcome, RuleId, Why};
 
 /// Most events that wait for one decision; then it is a hold.
 const MOST_WAITING: usize = 32;
@@ -42,7 +43,7 @@ impl<O: Observer> Step<'_, O> {
     fn work(&mut self, mut todo: VecDeque<KeyEvent>) {
         loop {
             let until = todo.front().map_or(self.now, |event| event.at);
-            let due = self.dev().next_deadline();
+            let due = self.keys().deadlines().map(|(at, _)| at).min();
             if let Some(due) = due.filter(|&due| due <= until) {
                 self.time_is_up(due, &mut todo);
             } else if let Some(event) = todo.pop_front() {
@@ -54,50 +55,52 @@ impl<O: Observer> Step<'_, O> {
     }
 
     fn take(&mut self, event: KeyEvent, todo: &mut VecDeque<KeyEvent>) {
-        let KeyEvent { at, key, press } = event;
-        let Some(behind) = self.dev().undecided().map(|d| d.key) else {
+        let KeyEvent { at, switch, press } = event;
+        let Some(behind) = self.keys().undecided().map(|d| d.switch) else {
             return self.run(event);
         };
-        let waits = self.dev().waiting.iter().rev().find(|w| w.key == key);
+        let keys = self.keys();
+        let waits = keys.waiting.iter().rev().find(|w| w.switch == switch);
         let waits = waits.map(|w| w.press);
-        let is_down = || self.dev().down.iter().any(|d| d.key == key);
 
-        if press && waits.unwrap_or_else(is_down) {
-            self.note(Decision::Repeat { key });
+        if press && waits.unwrap_or_else(|| keys.place(switch).is_some()) {
+            self.device = switch.device;
+            self.note(Decision::Repeat { key: switch.key });
         } else if press {
             self.wait_or_decide(event, behind, todo);
-        } else if key == behind {
+        } else if switch == behind {
             self.run(event);
             self.resume(todo, None);
-        } else if waits != Some(true) && self.dev().colours_others(key) {
+        } else if waits != Some(true) && keys.colours_others(switch) {
             self.wait_or_decide(event, behind, todo);
         } else if waits != Some(true) {
             self.run(event);
-        } else if self.dev().typing_decides() {
-            self.hold_undecided(Why::OtherKeyTyped(key), at);
+        } else if keys.typing_decides() {
+            self.hold_undecided(Why::OtherKeyTyped(switch.key), at);
             self.resume(todo, Some(event));
         } else {
             self.wait(event, behind);
         }
     }
 
-    fn wait_or_decide(&mut self, event: KeyEvent, behind: Key, todo: &mut VecDeque<KeyEvent>) {
+    fn wait_or_decide(&mut self, event: KeyEvent, behind: Switch, todo: &mut VecDeque<KeyEvent>) {
         self.wait(event, behind);
-        if self.dev().waiting.len() > MOST_WAITING {
+        if self.keys().waiting.len() > MOST_WAITING {
             self.hold_undecided(Why::TooManyWaiting, event.at);
             self.resume(todo, None);
         }
     }
 
-    fn wait(&mut self, event: KeyEvent, behind: Key) {
-        let KeyEvent { key, press, at } = event;
+    fn wait(&mut self, event: KeyEvent, behind: Switch) {
+        self.device = event.switch.device;
         self.note(Decision::Waits {
-            key,
-            press,
-            behind,
-            since: at,
+            key: event.switch.key,
+            press: event.press,
+            behind: behind.key,
+            on: device_id(behind.device),
+            since: event.at,
         });
-        self.dev().waiting.push_back(event);
+        self.keys().waiting.push_back(event);
     }
 
     /// Puts what waited, then `then`, in front of `todo`.
@@ -105,11 +108,22 @@ impl<O: Observer> Step<'_, O> {
         if let Some(event) = then {
             todo.push_front(event);
         }
-        for event in core::mem::take(&mut self.dev().waiting).into_iter().rev() {
-            let KeyEvent { key, press, .. } = event;
-            self.note(Decision::Resumes { key, press });
+        for event in core::mem::take(&mut self.keys().waiting).into_iter().rev() {
+            let KeyEvent { switch, press, .. } = event;
+            self.device = switch.device;
+            self.note(Decision::Resumes {
+                key: switch.key,
+                press,
+            });
             todo.push_front(event);
         }
+    }
+
+    /// The undecided key went away: what waited for it goes on.
+    pub fn nothing_to_wait_for(&mut self) {
+        let mut todo = VecDeque::new();
+        self.resume(&mut todo, None);
+        self.work(todo);
     }
 
     /// An undecided key was released.
@@ -119,7 +133,7 @@ impl<O: Observer> Step<'_, O> {
         };
         let after = event.at.saturating_sub(since);
         let decided = |outcome| Decision::Decided {
-            key: event.key,
+            key: event.switch.key,
             rule: rule.unwrap_or(RuleId(u32::MAX)),
             outcome,
             why: Why::ReleasedEarly,
@@ -137,9 +151,13 @@ impl<O: Observer> Step<'_, O> {
 
     /// The undecided key becomes a hold at `at`.
     fn hold_undecided(&mut self, why: Why, at: Micros) {
-        let Some((place, Down { key, rule, did })) = self.dev().undecided_at() else {
+        let Some(place) = self.keys().undecided_at() else {
             return;
         };
+        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+            return;
+        };
+        self.device = switch.device;
         let (Did::Undecided { since, limit, .. }, Some(rule)) = (did, rule) else {
             return;
         };
@@ -148,7 +166,7 @@ impl<O: Observer> Step<'_, O> {
         };
         let after = at.saturating_sub(since);
         self.note(Decision::Decided {
-            key,
+            key: switch.key,
             rule,
             outcome: Outcome::Hold,
             why,
@@ -156,7 +174,7 @@ impl<O: Observer> Step<'_, O> {
             limit,
         });
         let did = self.start_hold(hold);
-        if let Some(down) = self.dev().down.get_mut(place) {
+        if let Some(down) = self.keys().down.get_mut(place) {
             down.did = did;
         }
     }
@@ -164,8 +182,8 @@ impl<O: Observer> Step<'_, O> {
     /// Decides what runs out at `due`.
     fn time_is_up(&mut self, due: Micros, todo: &mut VecDeque<KeyEvent>) {
         let over = |l: &Latch| l.due().is_some_and(|d| d <= due);
-        if let Some(Down { key, did, .. }) = self.dev().undecided().cloned() {
-            self.outlast(key, over);
+        if let Some(Down { switch, did, .. }) = self.keys().undecided().cloned() {
+            self.outlast(switch, over);
             if did.due().is_some_and(|d| d <= due) {
                 // What waited was typed before anything else that is due.
                 self.hold_undecided(Why::TimeUp, due);
@@ -173,23 +191,28 @@ impl<O: Observer> Step<'_, O> {
             }
             return;
         }
-        while let Some(at) = self.dev().latches.iter().position(over) {
-            let latch = self.dev().latches.remove(at);
+        while let Some(at) = self.keys().latches.iter().position(over) {
+            let latch = self.keys().latches.remove(at);
             self.unlatch(latch, Ended::TimeUp);
         }
     }
 
     /// One-shot modifiers that are `over` stay for `behind`.
-    fn outlast(&mut self, behind: Key, over: impl Fn(&Latch) -> bool) {
+    fn outlast(&mut self, behind: Switch, over: impl Fn(&Latch) -> bool) {
         let mut kept = Vec::new();
-        for latch in &mut self.dev().latches {
+        for latch in &mut self.keys().latches {
             if over(latch) && !latch.outlasts {
                 latch.outlasts = true;
-                kept.push(latch.modifier);
+                kept.push((latch.switch.device, latch.modifier));
             }
         }
-        for modifier in kept {
-            self.note(Decision::Outlasts { modifier, behind });
+        for (device, modifier) in kept {
+            self.device = device;
+            self.note(Decision::Outlasts {
+                modifier,
+                behind: behind.key,
+                on: device_id(behind.device),
+            });
         }
     }
 }

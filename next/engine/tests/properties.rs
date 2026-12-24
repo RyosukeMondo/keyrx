@@ -266,6 +266,29 @@ proptest! {
         prop_assert!(engine.layers_on().count() == 0 || keymap.blocks[0].rules().iter().any(toggles));
     }
 
+    /// Unplugging the keyboard of an undecided key lets the others go on at once.
+    #[test]
+    fn unplugging_leaves_nobody_waiting(keymap in keymap(), typed in typed(), last in 0u64..5) {
+        let (mut engine, keyboards) = engine(&keymap);
+        let mut notes = Notes::default();
+        let (mut out, mut now) = (Vec::new(), 0);
+        for (at, keyboard, key, press) in events(&typed) {
+            engine.key(at, keyboards[keyboard], key, press, &mut out, &mut notes);
+            now = at.max(now);
+        }
+        // Two keys at once: the second may wait for the first.
+        engine.key(now, keyboards[0], Key(0), true, &mut out, &mut notes);
+        engine.key(now + last, keyboards[1], Key(1), true, &mut out, &mut notes);
+        engine.detach(now + last, keyboards[0], &mut out, &mut notes);
+        let pressed = |d: &Decision| matches!(d, Decision::Input { key: Key(1), press: true });
+        let handled = notes.0.iter().rev().find(|(d, n)| *d == keyboards[1] && pressed(n));
+        prop_assert!(handled.is_some());
+        engine.key(now + last, keyboards[1], Key(1), false, &mut out, &mut notes);
+        engine.detach(now + last, keyboards[1], &mut out, &mut notes);
+        prop_assert!(engine.at_rest());
+        prop_assert_eq!(left_down(&out), Ok(Vec::new()));
+    }
+
     /// A release ends what its press began, in reverse, and does nothing else,
     /// whatever the layers are by then.
     #[test]

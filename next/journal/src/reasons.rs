@@ -13,9 +13,10 @@ impl Writer<'_> {
                 key,
                 press,
                 behind,
+                on,
                 since,
             } => {
-                let first = self.latest(device, behind, |o| o.stage == Stage::Handled);
+                let first = self.latest(on, behind, |o| o.stage == Stage::Handled);
                 self.current = if press {
                     let card = self.oldest(device, key, |o| o.stage == Stage::Resumed);
                     card.or_else(|| Some(self.start(at, device, key)))
@@ -39,8 +40,10 @@ impl Writer<'_> {
                         open.still.push(key);
                     }
                     self.step(at, words.still_counts(key));
-                } else {
+                } else if on == device {
                     self.step(at, words.waits(press, behind));
+                } else {
+                    self.step(at, words.waits_for_other(press, behind));
                 }
             }
             Decision::Resumes { key, press: true } => {

@@ -283,11 +283,15 @@ impl<'k> Writer<'k> {
             Decision::NotLatched { modifier, why } => {
                 self.step(at, words.not_latched(modifier, why));
             }
-            Decision::Outlasts { modifier, behind } => {
+            Decision::Outlasts {
+                modifier,
+                behind,
+                on,
+            } => {
                 let made = |o: &Open| o.latched == Some(modifier) && o.card.keyboard == device.0;
                 self.current = self.cards.iter().rposition(made);
                 self.step(at, words.outlasts(modifier, behind));
-                self.current = self.latest(device, behind, |o| o.stage == Stage::Handled);
+                self.current = self.latest(on, behind, |o| o.stage == Stage::Handled);
                 self.step(at, words.in_time_for(modifier));
             }
             Decision::Unlatched { modifier, ended } => {

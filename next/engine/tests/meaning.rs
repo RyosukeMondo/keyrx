@@ -20,7 +20,7 @@ const ON_LAYER: u16 = 0x230;
 /// A one-shot key and its modifier.
 const ONCE: Key = Key(ALL);
 const ALT: Key = Key(0x105);
-const KEYBOARDS: u16 = 1;
+const KEYBOARDS: u16 = 2;
 
 /// What a tap-hold key does, its limit, and whether typing decides.
 type Setting = (Hold, Micros, bool);
@@ -90,6 +90,9 @@ fn typing() -> impl Strategy<Value = Vec<Typed>> {
         let (mut now, mut down, mut all) = (0, Vec::new(), Vec::new());
         for (wait, keyboard, key) in presses {
             now += wait;
+            // One output is not sent twice, so a letter is down only once.
+            let same = |d: &&(u16, Key)| d.1 == key && key.0 < PLAIN;
+            let keyboard = down.iter().find(same).map_or(keyboard, |d| d.0);
             let was = down.iter().position(|d| *d == (keyboard, key));
             match was {
                 Some(at) => drop(down.remove(at)),
@@ -164,7 +167,8 @@ struct Model<'a> {
     settings: &'a [Setting],
     timeout: Micros,
     down: Vec<(Typed, Option<Hold>)>,
-    once: Once,
+    /// The one-shot key of each keyboard.
+    once: Vec<Once>,
     letters: Vec<(Key, Vec<Key>)>,
 }
 
@@ -180,22 +184,29 @@ enum Once {
     Latched(Micros),
 }
 
-impl Model<'_> {
-    fn once_applies(&self, at: Micros) -> bool {
-        match self.once {
-            Once::Off => false,
-            Once::Down { .. } => true,
-            Once::Latched(until) => at < until,
+impl Once {
+    /// Whether a key pressed at `at` gets the modifier.
+    fn applies(self, at: Micros) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Down { .. } => true,
+            Self::Latched(until) => at < until,
         }
     }
+}
 
+impl Model<'_> {
     fn once_key(&mut self, event: &Typed) {
-        let latched = matches!(self.once, Once::Latched(_)) && self.once_applies(event.at);
-        self.once = match (event.press, self.once) {
+        let timeout = self.timeout;
+        let Some(once) = self.once.get_mut(usize::from(event.keyboard)) else {
+            return;
+        };
+        let latched = matches!(once, Once::Latched(_)) && once.applies(event.at);
+        *once = match (event.press, *once) {
             (true, _) if latched => Once::Off,
             (true, _) => Once::Down { used: false },
-            (false, Once::Down { used: false }) if self.timeout == 0 => Once::Latched(Micros::MAX),
-            (false, Once::Down { used: false }) => Once::Latched(event.at + self.timeout),
+            (false, Once::Down { used: false }) if timeout == 0 => Once::Latched(Micros::MAX),
+            (false, Once::Down { used: false }) => Once::Latched(event.at + timeout),
             (false, _) => Once::Off,
         };
     }
@@ -208,7 +219,7 @@ impl Model<'_> {
             Hold::Layer(_) => None,
         };
         let mut modifiers: Vec<Key> = holds.clone().filter_map(modifier).collect();
-        modifiers.extend(self.once_applies(at).then_some(ALT));
+        modifiers.extend(self.once.iter().any(|o| o.applies(at)).then_some(ALT));
         modifiers.sort_unstable();
         modifiers.dedup();
         let layer = holds.into_iter().any(|h| matches!(h, Hold::Layer(_)));
@@ -218,10 +229,12 @@ impl Model<'_> {
             key
         };
         self.letters.push((key, modifiers));
-        self.once = match self.once {
-            Once::Down { .. } => Once::Down { used: true },
-            _ => Once::Off,
-        };
+        for once in &mut self.once {
+            *once = match once {
+                Once::Down { .. } => Once::Down { used: true },
+                _ => Once::Off,
+            };
+        }
     }
 }
 
@@ -237,7 +250,7 @@ fn expected(
         settings,
         timeout,
         down: Vec::new(),
-        once: Once::Off,
+        once: vec![Once::Off; usize::from(KEYBOARDS)],
         letters: Vec::new(),
     };
     for event in typing {
@@ -270,7 +283,8 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(6000))]
 
     /// The modifiers on a typed key, and the layer it is typed on, are those
-    /// that were down when it was pressed; so with a tapped one-shot modifier.
+    /// that were down when it was pressed, on whichever keyboard; so with a
+    /// tapped one-shot modifier.
     #[test]
     fn a_key_means_what_it_meant_when_it_was_pressed(
         settings in prop::collection::vec(setting(), usize::from(ALL - PLAIN)),

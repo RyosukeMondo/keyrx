@@ -107,6 +107,19 @@ impl Words<'_> {
         }
     }
 
+    /// [`Words::waits`] for a key of another keyboard.
+    pub fn waits_for_other(&self, press: bool, behind: Key) -> String {
+        if !press {
+            return self.waits(press, behind);
+        }
+        say!(
+            self,
+            "Pressed, but waited: {} on another keyboard was not yet a tap or a hold, and it could change this key.",
+            "押されたが待った: 別のキーボードの {} がまだどちらか決まっていない。このキーの働きも変わりうる。",
+            key(behind)
+        )
+    }
+
     pub fn release_waits(&self, behind: Key) -> String {
         say!(
             self,

@@ -327,3 +327,21 @@ fn a_one_shot_used_while_down_says_that_nothing_waits() {
     }
     assert!(last(&recording).contains("on another keyboard while it was down"));
 }
+
+#[test]
+fn a_key_that_waited_for_another_keyboard_says_so() {
+    let mut recording = typed(&[(0, "Space", true), (50, "H", true), (90, "H", false)]);
+    recording.keyboards.push(vec!["second".into()]);
+    for event in &mut recording.events[1..] {
+        if let What::Key { keyboard, .. } = &mut event.what {
+            *keyboard = 1;
+        }
+    }
+    let cards = cards(&recording, &layout());
+    let step = &cards[1].steps[0].text;
+    assert!(step.contains("Space on another keyboard"), "{step}");
+    assert_eq!(
+        (cards[1].waited, &*cards[1].sent),
+        (40_000, &["Left".to_owned()][..])
+    );
+}

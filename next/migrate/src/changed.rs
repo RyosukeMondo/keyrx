@@ -19,6 +19,8 @@ pub enum Changed {
     OneShotOutlasts,
     /// A key typed on one keyboard uses up a one-shot modifier of another.
     OneShotOfAllKeyboards,
+    /// A key waits for an undecided key of another keyboard.
+    WaitsForOtherKeyboard,
 }
 
 /// Why the engines may differ from here on.
@@ -72,11 +74,11 @@ impl Watching {
 
     fn changed(&mut self, device: DeviceId, decision: Decision) -> Option<Changed> {
         match decision {
-            Decision::Waits { key, press, .. } => {
+            Decision::Waits { key, press, on, .. } => {
                 let this = (device, key);
                 if press {
                     self.waiting.push(this);
-                    return None;
+                    return (on != device).then_some(Changed::WaitsForOtherKeyboard);
                 }
                 let at = self.waiting.iter().position(|w| *w == this);
                 match at {

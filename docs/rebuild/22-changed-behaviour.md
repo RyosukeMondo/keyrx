@@ -43,3 +43,16 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
   before `XY`, now `Xy`.
 - **Who notices:** people with two keyboards, or a keyboard and a separate number pad.
 - **In the file:** nothing.
+
+## 4. A key waits for an undecided key of any keyboard (`WaitsForOtherKeyboard`)
+
+- **Before:** only keys of the same keyboard waited for an undecided key and could decide it.
+- **Now:** keys of every keyboard wait and decide, since layers and modifiers are for the whole
+  computer. Which rules a key has is still a matter of its own keyboard. Undecided
+  keys of two keyboards are decided in the order they were pressed.
+- **Example:** Space (hold: layer nav) down on one keyboard, H typed on the other within the
+  limit: before `h`, now Left.
+- **Who notices:** people with split or two keyboards, for the better; somebody typing on
+  a second keyboard while a tap-hold key of the first is down sees up to the limit of
+  delay there. Unplugging the keyboard of the undecided key lets the others go on at once.
+- **In the file:** nothing.

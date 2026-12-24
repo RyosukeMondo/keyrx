@@ -178,13 +178,42 @@ fn unplugging_lets_go_of_everything() {
 }
 
 #[test]
-fn keyboards_due_together_go_in_the_order_they_were_attached() {
+fn keyboards_due_together_go_in_the_order_they_were_pressed() {
     let mut k =
         keyboard("F = { tap = \"F\", hold = \"LCtrl\" }\nJ = { tap = \"J\", hold = \"LShift\" }");
     k.on(1, 0, "J", true);
     k.on(0, 0, "F", true);
     k.engine.advance(300_000, &mut k.sent, &mut Silent);
-    assert_eq!(k.sent(), "+LCtrl +LShift");
+    assert_eq!(k.sent(), "+LShift +LCtrl");
+}
+
+#[test]
+fn a_layer_key_on_one_keyboard_is_for_a_key_on_the_other() {
+    let rules = format!("Space = {{ tap = \"Space\", hold_layer = \"nav\" }}\n{NAV}");
+    let mut k = keyboard(&rules);
+    k.on(0, 0, "Space", true);
+    k.on(1, 50_000, "H", true);
+    assert_eq!(k.sent(), "", "H waits");
+    k.on(1, 90_000, "H", false);
+    assert_eq!(k.sent(), "+Left -Left");
+    k.on(0, 300_000, "Space", false);
+    // The one that is waited for is unplugged: H is typed at once.
+    k.on(0, 400_000, "Space", true);
+    k.on(1, 410_000, "H", true);
+    k.engine
+        .detach(420_000, DeviceId(0), &mut k.sent, &mut Silent);
+    assert_eq!(k.sent(), "+H");
+    k.on(1, 430_000, "H", false);
+    assert_eq!(k.sent(), "-H");
+    // The one that waits is unplugged: nothing of it is typed.
+    let mut k = keyboard(&rules);
+    k.on(0, 0, "Space", true);
+    k.on(1, 10_000, "H", true);
+    k.engine
+        .detach(20_000, DeviceId(1), &mut k.sent, &mut Silent);
+    k.on(0, 30_000, "Space", false);
+    assert_eq!(k.sent(), "+Space -Space");
+    assert!(k.engine.at_rest());
 }
 
 #[test]

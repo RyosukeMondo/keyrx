@@ -4,8 +4,9 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::device::{Device, Ime, KeyEvent};
+use crate::device::{Device, Ime};
 use crate::keymap::Keymap;
+use crate::keys::{KeyEvent, Keys, Switch};
 use crate::layers::Layers;
 use crate::output::Held;
 use crate::step::Step;
@@ -27,6 +28,7 @@ pub struct Emit {
 pub struct Engine {
     pub(crate) keymap: Arc<Keymap>,
     pub(crate) devices: Vec<Device>,
+    pub(crate) keys: Keys,
     pub(crate) layers: Layers,
     pub(crate) ime: Ime,
     pub(crate) held: Held,
@@ -40,6 +42,7 @@ impl Engine {
             layers: Layers::new(keymap.layers.len()),
             keymap,
             devices: Vec::new(),
+            keys: Keys::default(),
             ime: Ime::default(),
             held: Held::default(),
             clock: 0,
@@ -113,7 +116,8 @@ impl Engine {
         let at = self.clock;
         let device = usize::from(device.0);
         if device < self.devices.len() {
-            let event = KeyEvent { at, key, press };
+            let switch = Switch { device, key };
+            let event = KeyEvent { at, switch, press };
             self.step(device, out, observer).input(event);
         }
     }
@@ -124,15 +128,13 @@ impl Engine {
     pub fn advance<O: Observer>(&mut self, now: Micros, out: &mut Vec<Emit>, observer: &mut O) {
         while let Some(due) = self.next_deadline().filter(|&due| due <= now) {
             self.clock = self.clock.max(due);
-            for device in 0..self.devices.len() {
-                self.step(device, out, observer).time_passed();
-            }
+            self.step(0, out, observer).time_passed();
         }
         self.clock = self.clock.max(now);
     }
 
-    /// The keyboard was unplugged: lets go of everything it held. Its id is
-    /// not used again.
+    /// The keyboard was unplugged: lets go of everything it held. If other
+    /// keyboards waited for a key of it, they go on. Its id is not used again.
     pub fn detach<O: Observer>(
         &mut self,
         at: Micros,
@@ -143,7 +145,7 @@ impl Engine {
         self.advance(at, out, observer);
         let device = usize::from(device.0);
         if device < self.devices.len() {
-            self.step(device, out, observer).let_go_of_all();
+            self.step(device, out, observer).unplug();
         }
     }
 
@@ -157,20 +159,21 @@ impl Engine {
     /// input method influence what comes next.
     #[must_use]
     pub fn at_rest(&self) -> bool {
-        self.devices.iter().all(Device::at_rest)
+        self.keys.at_rest()
     }
 
     /// When [`Engine::advance`] has something to do next. The host sleeps
     /// until then; there is no need to poll.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Micros> {
-        self.devices.iter().filter_map(Device::next_deadline).min()
+        self.keys.deadlines().map(|(at, _)| at).min()
     }
 
     /// [`Engine::next_deadline`] of one keyboard.
     #[must_use]
     pub fn next_deadline_of(&self, device: DeviceId) -> Option<Micros> {
-        self.devices.get(usize::from(device.0))?.next_deadline()
+        let of = |&(_, of): &(Micros, usize)| of == usize::from(device.0);
+        self.keys.deadlines().filter(of).map(|(at, _)| at).min()
     }
 
     /// Output keys that are down now. A host that stops releases these.

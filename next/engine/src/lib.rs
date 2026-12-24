@@ -18,6 +18,7 @@ mod engine;
 mod glob;
 mod key;
 mod keymap;
+mod keys;
 mod layers;
 mod observe;
 mod output;

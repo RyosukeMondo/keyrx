@@ -105,6 +105,7 @@ fn only_an_earlier_key_is_a_release_that_waits() {
         key: Key(key),
         press,
         behind: Key(9),
+        on: DeviceId(0),
         since: 0,
     };
     let earlier = Some(Cause::OnPurpose(Changed::ReleaseWaits));

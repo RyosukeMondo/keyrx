@@ -62,6 +62,8 @@ pub enum Decision {
         key: Key,
         press: bool,
         behind: Key,
+        /// The keyboard of `behind`.
+        on: DeviceId,
         /// When it happened: it can have to wait again later.
         since: Micros,
     },
@@ -120,6 +122,7 @@ pub enum Decision {
     Outlasts {
         modifier: Key,
         behind: Key,
+        on: DeviceId,
     },
     Unlatched {
         modifier: Key,

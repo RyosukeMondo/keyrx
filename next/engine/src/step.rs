@@ -4,8 +4,8 @@ use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::device::{Device, Did, Down, KeyEvent, Latch};
 use crate::keymap::{Action, Hold, Keymap};
+use crate::keys::{Did, Down, KeyEvent, Keys, Latch, Switch};
 use crate::{
     Decision, DeviceId, Emit, Ended, Engine, Key, LayerId, Micros, Observer, Ordinary, RuleId,
 };
@@ -13,7 +13,8 @@ use crate::{
 /// The state a call changes and where its results go.
 pub struct Step<'e, O> {
     engine: &'e mut Engine,
-    device: usize,
+    /// The keyboard whose key is handled.
+    pub device: usize,
     /// When the call happens. A key that waited was pressed earlier.
     pub now: Micros,
     out: &'e mut Vec<Emit>,
@@ -47,20 +48,20 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     fn id(&self) -> DeviceId {
-        DeviceId(u16::try_from(self.device).unwrap_or(u16::MAX))
+        device_id(self.device)
     }
 
-    pub fn dev(&mut self) -> &mut Device {
-        // `device` is an index checked by `Engine::key` / `Engine::advance`.
-        #[allow(clippy::indexing_slicing)]
-        &mut self.engine.devices[self.device]
+    pub fn keys(&mut self) -> &mut Keys {
+        &mut self.engine.keys
     }
 
     /// Runs one event through the rules now.
     pub fn run(&mut self, event: KeyEvent) {
         self.typed = false;
-        let KeyEvent { key, press, .. } = event;
-        if press && self.dev().down.iter().any(|d| d.key == key) {
+        let KeyEvent { switch, press, .. } = event;
+        let key = switch.key;
+        self.device = switch.device;
+        if press && self.keys().place(switch).is_some() {
             self.note(Decision::Repeat { key });
             return;
         }
@@ -76,8 +77,9 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     fn press(&mut self, event: KeyEvent) {
-        let key = event.key;
-        let latched = self.take_latch(key);
+        let switch = event.switch;
+        let key = switch.key;
+        let latched = self.take_latch(switch);
         let keymap = Arc::clone(&self.engine.keymap);
         let found = self.find_rule(&keymap, key);
         let (rule, did) = match found {
@@ -91,7 +93,7 @@ impl<'e, O: Observer> Step<'e, O> {
                 (Some(rule), self.act(event, action, latched))
             }
         };
-        self.dev().down.push(Down { key, rule, did });
+        self.keys().down.push(Down { switch, rule, did });
     }
 
     fn find_rule<'k>(&mut self, keymap: &'k Keymap, key: Key) -> Option<(RuleId, &'k Action)> {
@@ -147,20 +149,20 @@ impl<'e, O: Observer> Step<'e, O> {
             }
             Action::Once { modifier, .. } => {
                 self.send(*modifier, true);
-                let dev = self.dev();
-                dev.turn = dev.turn.wrapping_add(1);
+                let keys = self.keys();
+                keys.turn = keys.turn.wrapping_add(1);
                 Did::Once {
                     modifier: *modifier,
                     used: None,
-                    turn: dev.turn,
+                    turn: keys.turn,
                 }
             }
         }
     }
 
     fn release(&mut self, event: KeyEvent) {
-        let key = event.key;
-        let Some(at) = self.dev().down.iter().position(|d| d.key == key) else {
+        let key = event.switch.key;
+        let Some(at) = self.keys().place(event.switch) else {
             // It was down before the engine started.
             self.note(Decision::PassedThrough { key });
             if self.engine.held.keys().any(|held| held == key) {
@@ -170,7 +172,7 @@ impl<'e, O: Observer> Step<'e, O> {
             }
             return;
         };
-        let down = self.dev().down.remove(at);
+        let down = self.keys().down.remove(at);
         if !matches!(down.did, Did::Undecided { .. }) {
             self.note(Decision::ReleasedAsPressed {
                 key,
@@ -265,17 +267,31 @@ impl<'e, O: Observer> Step<'e, O> {
         });
     }
 
-    /// Ends everything this keyboard holds, the latest first.
-    pub fn let_go_of_all(&mut self) {
-        self.dev().waiting.clear();
-        for down in core::mem::take(&mut self.dev().down).into_iter().rev() {
-            let Down { key, rule, did } = down;
+    /// Ends everything this keyboard holds, the latest first, and forgets what
+    /// it typed that still waits.
+    pub fn unplug(&mut self) {
+        let device = self.device;
+        let was = self.keys().undecided().map(|d| d.switch.device);
+        self.keys().waiting.retain(|w| w.switch.device != device);
+        let others = |d: &Down| d.switch.device != device;
+        let down = core::mem::take(&mut self.keys().down);
+        let (stay, go): (Vec<_>, Vec<_>) = down.into_iter().partition(others);
+        self.keys().down = stay;
+        for Down { switch, rule, did } in go.into_iter().rev() {
+            let key = switch.key;
             self.note(Decision::Input { key, press: false });
             self.note(Decision::ReleasedAsPressed { key, rule });
             self.undo(did);
         }
-        for latch in core::mem::take(&mut self.dev().latches) {
+        let latches = core::mem::take(&mut self.keys().latches);
+        let others = |l: &Latch| l.switch.device != device;
+        let (stay, go): (Vec<_>, Vec<_>) = latches.into_iter().partition(others);
+        self.keys().latches = stay;
+        for latch in go {
             self.unlatch(latch, Ended::Cancelled);
+        }
+        if was == Some(device) {
+            self.nothing_to_wait_for();
         }
     }
 
@@ -284,12 +300,12 @@ impl<'e, O: Observer> Step<'e, O> {
             Some(Action::Once { timeout, .. }) => timeout,
             _ => 0,
         };
-        let latches = &mut self.dev().latches;
+        let latches = &mut self.keys().latches;
         let at = latches.partition_point(|l| l.turn < turn);
         latches.insert(
             at,
             Latch {
-                key: event.key,
+                switch: event.switch,
                 modifier,
                 since: event.at,
                 timeout,
@@ -300,20 +316,27 @@ impl<'e, O: Observer> Step<'e, O> {
         self.note(Decision::Latched { modifier });
     }
 
-    /// Cancels the latch `key` made, if any, and returns its modifier.
-    fn take_latch(&mut self, key: Key) -> Option<Key> {
-        let at = self.dev().latches.iter().position(|l| l.key == key)?;
-        let latch = self.dev().latches.remove(at);
+    /// Cancels the latch `switch` made, if any, and returns its modifier.
+    fn take_latch(&mut self, switch: Switch) -> Option<Key> {
+        let at = self
+            .keys()
+            .latches
+            .iter()
+            .position(|l| l.switch == switch)?;
+        let latch = self.keys().latches.remove(at);
         self.unlatch(latch, Ended::Cancelled);
         Some(latch.modifier)
     }
 
+    /// Ends `latch`; told for the keyboard that made it.
     pub fn unlatch(&mut self, latch: Latch, ended: Ended) {
+        let device = core::mem::replace(&mut self.device, latch.switch.device);
         self.note(Decision::Unlatched {
             modifier: latch.modifier,
             ended,
         });
         self.send(latch.modifier, false);
+        self.device = device;
     }
 
     /// Something was typed: latched modifiers have done their job, held ones
@@ -321,22 +344,18 @@ impl<'e, O: Observer> Step<'e, O> {
     /// so this is true for those of every keyboard.
     fn use_one_shots(&mut self) {
         let typing = self.device;
-        for device in 0..self.engine.devices.len() {
-            self.device = device;
-            for down in &mut self.dev().down {
-                if let Did::Once { used, .. } = &mut down.did {
-                    if device == typing {
-                        *used = Some(Ordinary::Used);
-                    } else {
-                        used.get_or_insert(Ordinary::UsedElsewhere);
-                    }
+        for down in &mut self.keys().down {
+            if let Did::Once { used, .. } = &mut down.did {
+                if down.switch.device == typing {
+                    *used = Some(Ordinary::Used);
+                } else {
+                    used.get_or_insert(Ordinary::UsedElsewhere);
                 }
             }
-            for latch in core::mem::take(&mut self.dev().latches) {
-                self.unlatch(latch, Ended::Used);
-            }
         }
-        self.device = typing;
+        for latch in core::mem::take(&mut self.keys().latches) {
+            self.unlatch(latch, Ended::Used);
+        }
     }
 
     pub fn action_of(&self, rule: Option<RuleId>) -> Option<Action> {
@@ -344,4 +363,8 @@ impl<'e, O: Observer> Step<'e, O> {
         let block = self.engine.keymap.blocks.get(device.block?)?;
         Some(block.rule(rule?)?.action.clone())
     }
+}
+
+pub fn device_id(index: usize) -> DeviceId {
+    DeviceId(u16::try_from(index).unwrap_or(u16::MAX))
 }
