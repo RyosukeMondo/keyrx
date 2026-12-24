@@ -2,8 +2,10 @@
 
 use std::sync::Arc;
 
-use keyrx_engine::{Decision, DeviceId, Engine, Key, Keymap, Micros, Observer, KEY_NAMES};
-use keyrx_migrate::known::{old_key, Watch, World};
+use keyrx_engine::{DeviceId, Engine, Key, Keymap, Micros, KEY_NAMES};
+use keyrx_migrate::ahead::Log;
+use keyrx_migrate::changed::Watching;
+use keyrx_migrate::known::{old_key, Watch};
 use keyrx_migrate::random::Random;
 
 use super::{key, DANGEROUS};
@@ -28,27 +30,16 @@ pub fn settings(keymap: &Keymap) -> String {
     keyrx_profile::editable_copy(&whole, "for a test").unwrap()
 }
 
-#[derive(Default)]
-struct Log(Vec<Decision>);
-
-impl Observer for Log {
-    const ON: bool = true;
-    fn note(&mut self, _: Micros, _: DeviceId, decision: Decision) {
-        self.0.push(decision);
-    }
-}
-
 /// The new engine and its clock, which run ahead of the real typing.
 #[derive(Clone)]
 struct Sketch {
     engine: Engine,
     keyboard: DeviceId,
-    watch: Watch,
-    world: World,
+    watching: Watching,
     now: Micros,
     down: Vec<Key>,
-    /// The old engine has a known defect that this typing leads into, or a
-    /// limit is too near.
+    /// This typing leads into a known defect of the old engine or a rule that
+    /// changed on purpose, or a limit is too near.
     bad: bool,
 }
 
@@ -57,15 +48,11 @@ impl Sketch {
         let mut engine = Engine::new(Arc::clone(keymap));
         let names = vec![name.to_owned()];
         let keyboard = engine.attach(names.clone());
-        let layers = vec![false; keymap.layers.len()];
+        let watch = Watch::new(names, engine.block_of(keyboard));
         Self {
-            watch: Watch::new(names, engine.block_of(keyboard)),
+            watching: Watching::new(vec![watch], keymap.layers.len()),
             engine,
             keyboard,
-            world: World {
-                layers,
-                ..World::default()
-            },
             now: 1_000_000,
             down: Vec::new(),
             bad: false,
@@ -75,14 +62,10 @@ impl Sketch {
     fn call(&mut self, run: impl FnOnce(&mut Engine, &mut Log)) {
         let mut log = Log::default();
         run(&mut self.engine, &mut log);
-        self.watch.next_call();
-        for decision in log.0 {
-            if let Decision::Layer { layer, on } = decision {
-                self.world.layer(layer, on);
-            }
-            let keymap = self.engine.keymap();
-            let known = self.watch.see(keymap, &self.world, decision);
-            self.bad |= known.is_some();
+        self.watching.next_call();
+        for (_, device, decision) in log.0 {
+            let cause = self.watching.see(self.engine.keymap(), device, decision);
+            self.bad |= cause.is_some();
         }
     }
 
@@ -141,7 +124,7 @@ fn pick(r: &mut Random, sketch: &Sketch, keys: &[Key], most_down: usize) -> Step
 
 /// Typing on the keyboard called `name` that uses the rules of `keymap`. It
 /// ends with all keys up, and does not lead into defects the old engine is
-/// known for.
+/// known for, nor into rules that changed on purpose.
 pub fn plan(keymap: &Arc<Keymap>, name: &str, seed: u64, events: usize) -> Vec<Step> {
     let mut r = Random(seed);
     let mut sketch = Sketch::new(keymap, name);

@@ -4,7 +4,7 @@
 //! side on the same made-up typing and compares every key they send.
 #![forbid(unsafe_code)]
 
-mod ahead;
+pub mod ahead;
 pub mod changed;
 pub mod check;
 mod convert;

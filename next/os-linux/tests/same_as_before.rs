@@ -4,7 +4,8 @@
 //!
 //! The old engine gets the times at which the typing really happened, and a
 //! timer tick every 0.1 ms. The typing is planned with the new engine only to
-//! stay away from defects the old one is known for (`keyrx-migrate`).
+//! stay away from defects the old one is known for and from rules that changed
+//! on purpose (`keyrx-migrate`).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
