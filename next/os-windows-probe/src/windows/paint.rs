@@ -20,6 +20,8 @@ use crate::guide::Screen;
 
 const WIDTH: i32 = 760;
 const HEIGHT: i32 = 580;
+/// Title bar and task bar, with some room.
+const ROUND_IT: i32 = 140;
 const MARGIN: i32 = 28;
 
 const WHITE: COLORREF = rgb(255, 255, 255);
@@ -49,7 +51,9 @@ impl Style {
             let screen = GetDC(null_mut());
             let dpi = GetDeviceCaps(screen, LOGPIXELSY as i32);
             ReleaseDC(null_mut(), screen);
-            dpi.max(96)
+            // The buttons stay above the task bar on a low screen.
+            let fits = GetSystemMetrics(SM_CYSCREEN) * 96 / (HEIGHT + ROUND_IT);
+            dpi.max(96).min(fits.max(72))
         };
         let font = |size: i32, weight: u32| {
             let name = wide("Yu Gothic UI");

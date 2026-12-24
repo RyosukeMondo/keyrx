@@ -118,7 +118,7 @@ fn open() -> Result<HWND, String> {
             let class = wide("BUTTON");
             let look = WS_CHILD | WS_VISIBLE | BS_OWNERDRAW as u32;
             let (id, none) = (id as *mut _, std::ptr::null());
-            CreateWindowExW(
+            let button = CreateWindowExW(
                 0,
                 class.as_ptr(),
                 none,
@@ -131,7 +131,10 @@ fn open() -> Result<HWND, String> {
                 id,
                 module,
                 none.cast(),
-            )
+            );
+            // A pressed button gets the keys, so no input method there either.
+            ImmAssociateContext(button, null_mut());
+            button
         };
         let (next, stop) = (button(NEXT), button(STOP));
         if stop.is_null() {
