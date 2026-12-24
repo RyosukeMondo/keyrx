@@ -21,9 +21,13 @@ export function describe(rule, key, layout) {
 
 /** An engine sentence with layer codes, key codes and line numbers made plain. */
 export function plain(text, layers, layout) {
-  return text
+  const said = text
     .replace(/ \[\d+行目\]/g, '')
-    .replace(/[（(]?レイヤー (nav\d*) が(入|切)[）)]?/g, (_, id, on) => `（「${whileHeld(layers[id], layout)}」${on === '入' ? '' : 'ではない時'}）`)
+    .replace(/[（(]?レイヤー (nav\d*) が(オン|オフ)[）)]?/g, (_, id, on) => `（「${whileHeld(layers[id], layout)}」${on === 'オン' ? '' : 'ではない時'}）`)
     .replace(/レイヤー (nav\d*)/g, (_, id) => `「${whileHeld(layers[id], layout)}」の配列`)
     .replace(/[A-Z][A-Za-z0-9]+|(?<![A-Za-z])[A-Z](?![A-Za-z])/g, (word) => name(word, layout));
+  return said
+    .replace(/そのまま送りました。使わなかった規則: (.+?) （「(.+?)」） — .*?だったため。/, 'そのまま送りました（$1 は「$2」だけの設定）。')
+    .replace(/規則どおり: (.+?) （「(.+?)」）。/, '「$2」の設定どおり: $1。')
+    .replace(/規則/g, '設定');
 }

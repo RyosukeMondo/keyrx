@@ -117,17 +117,20 @@ async function walk(width, height, scheme) {
   assert.equal(await sent(), 'Space', 'the offered limit makes it a tap');
   assert.doesNotMatch(await text('#offer'), /もう一度/);
 
-  // A limit that would flip an earlier press is not offered.
+  // Lowering it again would undo that fix: not offered.
+  await press('Space', 242);
+  assert.match(await text('#offer'), /前に直した 空白 がまた「押し続けた」.*変えないほうがよい/);
+  assert.equal(await page.locator('#accept-offer').count(), 0);
+  await shot('04c-no-pingpong');
+
+  // Two misfires in a row: still offered, saying what else changes.
   await click('#undo');
   await fresh();
   await press('Space', 230);
   await press('Space', 230);
-  assert.match(await text('#offer'), /変えないほうがよい.*早く離してください/);
-  assert.equal(await page.locator('#accept-offer').count(), 0);
-  await shot('04c-no-pingpong');
-  await page.fill('#after', '260');
-  await page.press('#after', 'Tab');
-  await page.waitForSelector('.all >> text=260ミリ秒');
+  assert.match(await text('#offer'), /前に打った 空白 1回も「軽く押した」に変わります/);
+  await shot('04d-twice');
+  await click('#accept-offer');
 
   // 3. Why
   await fresh();

@@ -1,12 +1,13 @@
 // The screen state, who is listening to the real keyboard, and drawing.
 import { startTyping } from '../shared/lab.js';
 import { keyFromCode } from '../shared/keys.js';
-import { createStore, layerKeys, rulesOf } from './store.js';
+import { toToml } from '../shared/model.js';
+import { createStore, layerFor, layerKeys, rulesOf } from './store.js';
 import { drawBoard, drawViews } from './board.js';
-import { drawInspector, layerFor, METER_MS } from './inspector.js';
+import { drawInspector, METER_MS } from './inspector.js';
 import { drawRows, suggestion, tryQuestion } from './tryout.js';
 import { describe, name, whileHeld, plain } from './words.js';
-import { listen } from './listen.js';
+import { listen, listening } from './listen.js';
 import { drawBar } from './bar.js';
 import { h } from './dom.js';
 
@@ -96,15 +97,16 @@ const tapNow = () => (rule() && !rule().keys ? rule().tap : ui.draft.tap ?? ui.s
 const afterNow = () => rule()?.after ?? ui.draft.after;
 
 function drawEar() {
-  const on = document.activeElement === $('ear');
-  const trying = document.activeElement === $('trypad');
+  const on = listening($('ear'));
+  const trying = listening($('trypad'));
+  const off = (id) => (document.activeElement === $(id) ? 'Enter で受付開始（Tab は次へ進みます）' : '休み中');
   const key = ui.selected && name(ui.selected, ui.layout);
   const asks = !ui.selected ? '変えたいキーを押してください' : ui.tab === 'hold' ? `${key} を軽く押した時に出すキーを押してください` : `${key} の代わりに出すキーを押してください`;
-  $('ear-mode').textContent = ui.selected ? 'きめる' : 'えらぶ';
+  $('ear-mode').textContent = ui.selected && (on || !ui.done) ? 'きめる' : 'えらぶ';
   $('ear-ask').textContent = on ? asks : 'ここをクリックすると、実物のキーで選べます';
-  $('ear-hint').textContent = on ? '受付中。やめるには、ほかの場所をクリック' : '休み中';
+  $('ear-hint').textContent = on ? '受付中。やめるには、ほかの場所をクリックか Esc 長押し' : off('ear');
   $('try-ask').textContent = trying ? tryQuestion(ui, layerKeys(store.config)) : 'ここをクリックして打つと、何が届くか分かります';
-  $('try-hint').textContent = trying ? '受付中（Tab も届きます）。やめるには、ほかの場所をクリックか Esc 長押し' : '休み中';
+  $('try-hint').textContent = trying ? '受付中（Tab も届きます）。やめるには、ほかの場所をクリックか Esc 長押し' : off('trypad');
 }
 
 function drawSuggestion() {
@@ -127,7 +129,7 @@ function drawTry() {
       ui.open = ui.open === id ? null : id;
       ui.lit = ui.open === null ? null : card.key;
       // Show the arrangement the rule that was used belongs to.
-      const used = card.steps.map((s) => /使った規則: .*レイヤー (nav\d*) が入/.exec(s.text)).find(Boolean);
+      const used = card.steps.map((s) => /使った規則: .*レイヤー (nav\d*) がオン/.exec(s.text)).find(Boolean);
       if (ui.open !== null) ui.view = used && layerKeys(store.config)[used[1]] ? used[1] : 'base';
       if (ui.open !== null && ui.selected) ui.selected = null;
       draw();
@@ -181,6 +183,11 @@ async function start() {
     draw();
   });
   listen({ ui, typing, chosen, redraw: drawEar });
+  // ../explain/ reads this session from window.opener.
+  window.keyrxSession = () => ({ config: toToml(store.config), recording: typing.recording(false) });
+  window.addEventListener('beforeunload', (event) => {
+    if (store.changes().length) event.preventDefault();
+  });
   for (const b of document.querySelectorAll('[data-layout]')) {
     b.addEventListener('click', () => {
       Object.assign(ui, { layout: b.dataset.layout, selected: null });

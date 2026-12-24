@@ -193,6 +193,7 @@ p.sentence { margin-top: 8px; }
 #log .detail { scroll-margin-bottom: calc(var(--bar) + 8px); }
 .offer { border: 1px solid var(--shu); border-left-width: 5px; padding: 10px 14px; margin-top: 10px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 .offer button { white-space: nowrap; }
+.offer strong { display: block; }
 
 .why { margin-top: 24px; }
 #log > li { scroll-margin-bottom: calc(var(--bar) + 8px); border-top: 1px solid var(--rule); }

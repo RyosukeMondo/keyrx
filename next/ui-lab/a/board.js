@@ -8,8 +8,9 @@ const SHORT = { LCtrl: 'Ctrl', LShift: 'Shift', LAlt: 'Alt', LMeta: 'Win' };
 
 function legends(key, label, rule, layout) {
   if (!rule) return [h('span', { class: 'leg' }, label)];
-  const tap = rule.keys ? combo(rule.keys, layout) : rule.tap ? keyLabel(rule.tap, layout) : '—';
-  const parts = [h('span', { class: 'was' }, label), h('span', { class: `leg new${tap.length > 5 ? ' long' : ''}` }, tap)];
+  const short = (k) => (k === 'Space' ? 'Space' : keyLabel(k, layout));
+  const tap = rule.keys ? (rule.keys.length > 1 ? combo(rule.keys, layout) : short(rule.keys[0])) : rule.tap ? short(rule.tap) : '—';
+  const parts = [tap === label ? null : h('span', { class: 'was' }, `元 ${label}`), h('span', { class: `leg new${tap.length > 5 ? ' long' : ''}` }, tap)];
   if (!rule.keys) parts.push(h('span', { class: 'front' }, rule.holdLayer ? '別配列' : SHORT[rule.hold] ?? name(rule.hold, layout)));
   return parts;
 }
@@ -20,10 +21,12 @@ export function drawBoard(root, state, config, onPick) {
   const rules = rulesOf(config, view);
   const owner = view === 'base' ? null : layerKeys(config)[view];
   const focused = document.activeElement?.dataset?.key;
-  root.replaceChildren(...LAYOUTS[layout].map((row) => h('div', { class: 'row' }, row.map(([key, label, width]) => {
+  root.replaceChildren(...LAYOUTS[layout].map((row) => h('div', { class: 'row' }, row.map(([key, printed, width]) => {
+    // The sentences say Space, so the cap does too.
+    const label = key === 'Space' ? 'Space' : printed;
     if (!key) return h('span', { class: 'gap', style: `--w:${width}` });
     const rule = rules[key];
-    const classes = ['cap', rule && 'changed', key === selected && 'selected', key === lit && 'lit', down.has(key) && 'down', key === owner && 'owner'];
+    const classes = ['cap', rule && 'changed', key === selected && 'selected', key === lit && 'lit', down.has(key) && 'down', key === owner && 'owner', view !== 'base' && !rule && key !== owner && 'same'];
     const says = rule ? `${name(key, layout)}: ${describe(rule, key, layout)}` : name(key, layout);
     return h('button', {
       type: 'button', class: classes.filter(Boolean).join(' '), style: `--w:${width}`, 'data-key': key,

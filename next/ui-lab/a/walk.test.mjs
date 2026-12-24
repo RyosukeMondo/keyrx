@@ -10,40 +10,54 @@ if (shots) mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-async function walk(width, height, scheme) {
+/** A page and the few verbs the jobs below use, counting real actions. */
+async function open(width, height, scheme) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   let actions = 0;
-  const shot = async (step) => shots && page.screenshot({ path: `${shots}/${width}x${height}-${scheme}-${step}.png` });
-  const press = async (code, hold = 40) => { actions += 1; await page.keyboard.down(code); await sleep(hold); await page.keyboard.up(code); await sleep(30); };
-  const click = async (selector) => { actions += 1; await page.click(selector); };
-  const focused = () => page.evaluate(() => document.activeElement.id);
-  /** What the computer got, oldest first: [key, sent]. */
-  const sent = () => page.$$eval('#rows > li[data-key]', (rows) => rows.map((r) => [r.dataset.key, r.dataset.sent]).reverse());
-  const forget = () => page.click('#forget');
-  const typeIn = () => page.click('#trypad');
-  const text = (selector) => page.textContent(selector);
-
+  const t = {
+    page,
+    errors: [],
+    actions: () => actions,
+    restart: () => { actions = 0; },
+    shot: async (step) => shots && page.screenshot({ path: `${shots}/${width}x${height}-${scheme}-${step}.png` }),
+    press: async (code, hold = 40) => { actions += 1; await page.keyboard.down(code); await sleep(hold); await page.keyboard.up(code); await sleep(30); },
+    click: async (selector) => { actions += 1; await page.click(selector); },
+    focused: () => page.evaluate(() => document.activeElement.id),
+    /** What the computer got, oldest first: [key, sent]. */
+    sent: () => page.$$eval('#rows > li[data-key]', (rows) => rows.map((r) => [r.dataset.key, r.dataset.sent]).reverse()),
+    forget: () => page.click('#forget'),
+    typeIn: () => page.click('#trypad'),
+    text: (selector) => page.textContent(selector),
+  };
+  page.on('pageerror', (e) => t.errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && t.errors.push(m.text()));
   await page.goto(url);
   await page.waitForSelector('body[data-ready]');
-  await shot('0-open');
+  return t;
+}
 
+async function oneKeyJob(t) {
+  const { page, shot, press, focused, sent, text } = t;
   // 1: CapsLock -> Esc
   await press('CapsLock');
   await shot('1-selected');
   await press('Escape');
   assert.equal(await focused(), 'trypad', 'after choosing, typing is tried at once');
-  const oneKey = actions;
+  t.oneKey = t.actions();
   await press('CapsLock');
   assert.deepEqual(await sent(), [['CapsLock', 'Escape']]);
   await shot('2-caps-esc');
 
-  // 2: Space tap = space, hold = layer with H = Left
-  await forget();
-  actions = 0;
-  await click('#ear');
+  await page.click('#ear');
+  assert.match(await text('#inspector'), /キーを1つ選ぶ/, 'choosing again starts from no key');
+}
+
+async function tapHoldJob(t) {
+  const { page, shot, press, click, sent, text } = t;
+  // 2: Space tap = space, hold = layer with H = Left (counted from page open)
+  await page.reload();
+  await page.waitForSelector('body[data-ready]');
+  t.restart();
   await press('Space');
   await click('[data-tab="hold"]');
   await shot('3-taphold');
@@ -51,7 +65,7 @@ async function walk(width, height, scheme) {
   await shot('4-layer-empty');
   await press('KeyH');
   await press('ArrowLeft');
-  const tapHold = actions;
+  t.tapHold = t.actions();
   await shot('5-layer-set');
   await press('Space', 60);
   await page.keyboard.down('Space'); await sleep(40);
@@ -62,7 +76,10 @@ async function walk(width, height, scheme) {
   assert.match(await text('#rows'), /押し続けた扱い/);
   assert.doesNotMatch(await text('body'), /MD_|nav|CapsLock がまだ undefined/);
   await shot('6-typed');
+}
 
+async function whyAndTimingJob(t) {
+  const { page, shot, click, sent, forget, typeIn, text } = t;
   // 3: why
   await click('#rows > li[data-key="H"]:nth-child(2) > button');
   assert.ok(await page.$('.trace li'), 'steps are shown');
@@ -78,13 +95,20 @@ async function walk(width, height, scheme) {
   assert.match(await text('#held'), /押しています/);
   await shot('8-pending');
   await page.keyboard.up('Space');
-  await forget(); await typeIn();
-  await page.keyboard.down('Space'); await sleep(235); await page.keyboard.up('Space'); await sleep(60);
-  assert.match(await text('#suggest'), /ミリ秒にする/);
+  // Just over the limit. A loaded machine can stretch the hold past the margin
+  // (80 ms) in which a suggestion is due, so try a few times.
+  for (let i = 0; i < 5 && !(await text('#suggest')).includes('ミリ秒にする'); i += 1) {
+    await forget(); await typeIn();
+    await page.keyboard.down('Space'); await sleep(215); await page.keyboard.up('Space'); await sleep(60);
+  }
+  assert.match(await text('#suggest'), /ミリ秒にする/, `rows: ${await text('#rows')}`);
   await shot('9-suggest');
   await click('#suggest button');
   assert.deepEqual(await sent(), [['Space', 'Space']], 'the same typing is now a tap');
+}
 
+async function shortcutAndApplyJob(t) {
+  const { page, shot, press, click, sent, forget, typeIn, text } = t;
   // shortcut by pressing it, then the list in words
   await click('.cap[data-key="Semicolon"]');
   await click('[data-tab="shortcut"]');
@@ -93,11 +117,14 @@ async function walk(width, height, scheme) {
   await press('Semicolon');
   assert.deepEqual(await sent(), [['Semicolon', 'LCtrl C']]);
   await click('#review');
-  assert.equal(await page.locator('#list li').count(), 4);
+  assert.equal(await page.locator('#list li').count(), 3);
   await shot('10-review');
   await click('#apply');
   assert.match(await text('#bar-note'), /見本/);
+}
 
+async function undoJob(t) {
+  const { page, shot, press, click, sent, forget, typeIn } = t;
   // 4: undo everything, then keys behave as before
   await click('#reset');
   assert.equal(await page.locator('.cap.changed').count(), 0);
@@ -109,11 +136,20 @@ async function walk(width, height, scheme) {
   await press('CapsLock'); await press('Space'); await press('KeyH');
   assert.deepEqual(await sent(), [['CapsLock', 'CapsLock'], ['Space', 'Space'], ['H', 'H']]);
   await shot('11-undone');
+}
 
+async function keyboardOnlyJob(t) {
+  const { page, shot, focused, typeIn } = t;
   // keyboard only: Tab moves on outside the listening boxes; Esc held leaves
-  await page.focus('#review + #undo, #forget');
-  await page.keyboard.press('Shift+Tab');
-  assert.notEqual(await focused(), 'forget');
+  await page.focus('#forget');
+  for (let i = 0; i < 40 && (await focused()) !== 'trypad'; i += 1) await page.keyboard.press('Shift+Tab');
+  assert.equal(await focused(), 'trypad', 'Shift+Tab reaches the try box');
+  await page.keyboard.press('Tab');
+  assert.notEqual(await focused(), 'trypad', 'and walks past it: not armed, no trap');
+  await page.focus('#ear');
+  await page.click('#ear');
+  await page.keyboard.down('Escape'); await sleep(1700); await page.keyboard.up('Escape');
+  assert.notEqual(await focused(), 'ear', 'holding Esc leaves the choose box');
   await typeIn();
   await page.keyboard.down('Escape'); await sleep(1700); await page.keyboard.up('Escape');
   assert.notEqual(await focused(), 'trypad');
@@ -123,14 +159,25 @@ async function walk(width, height, scheme) {
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), 'hold');
 
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('text=くわしい説明の画面')]);
+  await popup.waitForFunction(() => document.getElementById('config')?.value);
+  assert.equal(await popup.inputValue('#config'), (await page.evaluate(() => window.keyrxSession())).config, 'the explanation shows this session');
+  await popup.close();
+
   await page.click('[data-layout="us"]');
   assert.equal(await page.locator('.cap[data-key="Muhenkan"]').count(), 0);
   await shot('12-us');
   const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
   assert.deepEqual(overflow, [0, 0], 'the screen does not scroll');
-  assert.deepEqual(errors, []);
-  await page.close();
-  console.log(`ok ${width}x${height} ${scheme}: one key ${oneKey} actions, tap-hold + layer ${tapHold} actions`);
+}
+
+async function walk(width, height, scheme) {
+  const t = await open(width, height, scheme);
+  await t.shot('0-open');
+  for (const job of [oneKeyJob, tapHoldJob, whyAndTimingJob, shortcutAndApplyJob, undoJob, keyboardOnlyJob]) await job(t);
+  assert.deepEqual(t.errors, []);
+  await t.page.close();
+  console.log(`ok ${width}x${height} ${scheme}: one key ${t.oneKey} actions, tap-hold + layer ${t.tapHold} actions`);
 }
 
 try {

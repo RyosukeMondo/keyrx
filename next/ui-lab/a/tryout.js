@@ -19,7 +19,7 @@ function row(card, id, view) {
   return h('li', { 'data-key': card.key, 'data-sent': card.sent.join(' '), 'data-kind': card.kind },
     h('button', { type: 'button', 'aria-expanded': String(open === id), onclick: () => onToggle(id, card) },
       h('span', {}, h('kbd', {}, name(card.key, layout)), KIND[card.kind] ? h('small', {}, KIND[card.kind]) : null),
-      h('span', { class: 'got' }, arrived(card, config.base[card.key], layout)),
+      h('span', { class: card.sent.length ? 'got' : 'got none' }, arrived(card, config.base[card.key], layout)),
       h('span', { class: 'why' }, plain(card.because, layers, layout), h('u', {}, open === id ? '閉じる' : 'なぜ？')),
       h('span', { class: 'time' }, length === null ? '押下中' : `${length}ミリ秒`)),
     open === id ? h('ol', { class: 'trace', 'aria-label': '判定の順番（ミリ秒）' }, steps) : null);
@@ -34,6 +34,7 @@ export function drawRows(root, cards, view) {
   }).reverse();
   const empty = h('li', { class: 'empty' }, 'まだ何も打っていません。上の「ためす」をクリックして、キーを打ってください。');
   root.replaceChildren(...(rows.length ? rows : [empty]));
+  root.querySelector('.trace')?.parentElement.scrollIntoView({ block: 'nearest' });
   if (focused !== null) root.querySelector(`[data-id="${focused}"] button`)?.focus();
 }
 

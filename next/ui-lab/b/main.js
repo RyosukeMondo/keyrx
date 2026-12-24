@@ -36,7 +36,7 @@ const app = {
   close() {
     Object.assign(ui, { key: null, holdOpen: false, from: null, marked: null });
   },
-  askRetry: (message) => trial.askRetry(message),
+  askRetry: (message, fix) => trial.askRetry(message, fix),
 };
 
 const trial = createTrial(app);

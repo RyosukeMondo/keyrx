@@ -57,9 +57,9 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 364px; min-height: 0
 .ear strong, .pad strong { font-size: 13px; border: 1px solid currentColor; border-radius: 4px; padding: 0 8px; white-space: nowrap; }
 .ear span, .pad span { font-size: 16px; font-weight: 700; }
 .ear small, .pad small { margin-left: auto; color: var(--soft); font-size: 12px; text-align: right; }
-.ear:focus, .pad:focus { border: 2px solid var(--accent); background: var(--wash); outline: none; }
-.ear:focus strong, .pad:focus strong { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.ear:focus small, .pad:focus small { color: var(--ink); }
+.ear[data-armed="yes"], .pad[data-armed="yes"] { border: 2px solid var(--accent); background: var(--wash); outline: none; }
+[data-armed="yes"] > strong { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+[data-armed="yes"] > small { color: var(--ink); }
 
 .views { display: flex; gap: 6px; margin-bottom: -4px; }
 .views button { font-weight: 700; padding: 3px 14px; }
@@ -77,16 +77,18 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 364px; min-height: 0
 }
 .row:first-child .cap { height: calc(var(--u) * .62); }
 .cap .leg { font-weight: 600; white-space: nowrap; }
-.cap .was { position: absolute; top: 0; left: 4px; font-size: 10px; color: var(--soft); text-decoration: line-through; }
+.cap .was { position: absolute; top: 0; left: 3px; font-size: 10px; line-height: 12px; color: var(--soft); white-space: nowrap; }
 .cap .new { font-weight: 800; margin-top: 8px; }
+.cap .front + .leg, .cap:has(.front) .leg { margin-bottom: 10px; }
 .cap .new.long { font-size: 10px; }
 .cap .front {
-  width: 100%; margin-top: auto; background: var(--front); color: var(--on-front);
+  position: absolute; bottom: 0; width: 100%; background: var(--front); color: var(--on-front);
   font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap;
 }
-.cap .new + .front { margin-top: auto; }
 .cap.changed { border-color: var(--accent); border-width: 2px 2px 5px; border-bottom-color: var(--accent); }
 .row:first-child .cap .new { margin-top: 6px; }
+.cap.same { color: var(--soft); background: var(--sheet); font-weight: 400; }
+.cap.same .leg { font-weight: 400; }
 .cap.selected { background: var(--accent); color: var(--on-accent); }
 .cap.selected .was { color: var(--on-accent); }
 .cap.lit { outline: 4px solid var(--accent); outline-offset: 1px; z-index: 1; }

@@ -14,6 +14,7 @@ export function createTrial(app) {
     got: [], // [[names]] the computer received in the latest try
     down: [], // physical keys that are down
     retry: null, // what to say after advice was applied, until the next press
+    fixed: [], // [{ pressed, kind }] presses that accepted advice fixed
     held: new Set(), open: new Set(),
     waiting: null, // press time of the tap-hold key being judged
   };
@@ -24,7 +25,7 @@ export function createTrial(app) {
     use: (next) => use(t, next),
     redraw() { showGot(t); showLog(t); },
     /** Keeps the reason on screen and says to try again. */
-    askRetry(message) { t.retry = message; },
+    askRetry(message, fix) { t.retry = message; t.fixed.push(fix); },
   };
 }
 
@@ -109,13 +110,14 @@ function update(t, state) {
   showReason(t);
   showPending(t, state.pending, state.down);
   showLog(t);
-  showOffer({ app: t.app, typing: t.typing, cards: t.cards, first: t.frozen.length, lines: t.lines, config: t.config, retry: t.retry });
+  showOffer({ app: t.app, typing: t.typing, cards: t.cards, first: t.frozen.length, lines: t.lines, config: t.config, retry: t.retry, fixed: t.fixed });
 }
 
 function forget(t) {
   t.frozen = [];
   t.got = [];
   t.retry = null;
+  t.fixed = [];
   t.held.clear();
   t.open.clear();
   t.app.ui.marked = null;

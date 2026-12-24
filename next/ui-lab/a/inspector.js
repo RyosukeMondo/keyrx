@@ -1,7 +1,7 @@
 // The panel beside the keyboard: what the selected key should become.
 import { OUTPUTS } from '../shared/keys.js';
 import { describe, name, whileHeld, combo } from './words.js';
-import { rulesOf, layerFor } from './store.js';
+import { rulesOf } from './store.js';
 import { h } from './dom.js';
 
 export const MODIFIERS = [['LCtrl', 'Ctrl'], ['LShift', 'Shift'], ['LAlt', 'Alt'], ['LMeta', 'Win']];
@@ -102,5 +102,3 @@ export function drawInspector(root, ui, config, act) {
   );
   if (focus) [...root.querySelectorAll('button, input, summary')].find((n) => n.outerHTML === focus)?.focus();
 }
-
-export { layerFor };
