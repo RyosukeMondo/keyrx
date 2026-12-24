@@ -91,7 +91,8 @@ fn next() -> PathBuf {
 fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
-        if path.is_dir() {
+        let theirs = ["node_modules", "target"].iter().any(|d| path.ends_with(d));
+        if path.is_dir() && !theirs {
             rust_files(&path, found);
         } else if path.extension().is_some_and(|e| e == "rs") {
             found.push(path);
