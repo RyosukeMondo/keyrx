@@ -1,0 +1,63 @@
+# Configuration language
+
+## Today
+
+A Rhai program (`.rhai`) is run by the compiler into a binary (`.krx`), and the
+screen generates Rhai text. There are two parsers with shared builders, and the
+real meaning of a file is only known after running it.
+
+## Options
+
+**A. Keep Rhai and `.krx`.** Nothing to move. Rejected: a program cannot be
+edited by a screen without losing what the author wrote; errors come from the
+language, not from the keyboard; `.krx` needs frozen enum numbers.
+
+**B. Declarative TOML only (recommended).** One file, one parser, read directly
+by the daemon; no build step, no binary format.
+
+**C. TOML plus Rhai that generates it.** For people who want loops. Deferred:
+any language can print TOML, so nothing has to be built in.
+
+```toml
+version = 1
+
+[[keyboard]]
+match = "*"
+
+[keyboard.keys]
+CapsLock = "Escape"
+Space = { tap = "Space", hold_layer = "nav", after = 180 }
+
+[[keyboard.when]]
+layer = "nav"
+[keyboard.when.keys]
+H = "Left"
+```
+
+All problems of a file are reported together, each with its line and a guess at
+what was meant: `line 7: there is no key "Escpae"; did you mean "Escape"?`
+
+## Lost, on purpose
+
+Loops and functions in the configuration; modifier numbers `MD_00` to `MD_FF`
+(they become named layers `md_00`, which can be renamed afterwards).
+
+## Does the owner's configuration behave the same?
+
+`keyrx-migrate convert PROFILE` translates, writes TOML, **reads that TOML
+back**, and types about 1,000,000 made-up key events into the old engine with
+the old profile and the new engine with the new one. It writes a file only if
+every key sent is the same.
+
+| Profile | Result |
+|---|---|
+| owner's `capslock-escape` (`.rhai` and `.krx`) | 0 differences |
+| owner's `hm` (empty) and `config.krx` | 0 differences |
+| 8 shipped examples | 0 differences |
+| `examples/user_layout` | 0 differences; 581 streams stop early at a known defect of the old engine |
+
+Source: a read-only copy of the backup. The running daemon was not touched. The
+owner's `example.rhai` is not a valid profile for the old compiler either.
+
+The old parser reads the name "Katakana" as the combined Katakana/Hiragana key;
+the new one does not know that alias and says so.

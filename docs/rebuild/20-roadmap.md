@@ -1,0 +1,47 @@
+# Steps to completion
+
+```
+0 slice (done) -> 1 Linux host -> 3 app ----> 4 daily use -> 7 remove old, release
+                  2 engine extras ---^          |
+                  5 Windows (from 1's trait) ---+--> 7
+                  6 macOS   (from 1's trait) ---+--> 7
+```
+
+| Stage | Passes when |
+|---|---|
+| **0. Slice** | done: 22+ tests, 48 M events without a difference, three pages on the real engine |
+| **1. Linux host** | on a pretend keyboard: all 6 safety layers of `13-design-os.md` tested one by one, including kill -9 and a frozen process; owner's profile sends the same as the old daemon end to end; added delay p99 under 1 ms; no open network port |
+| **2. Engine extras** | opposite-hand and prior-idle hold, chords, rules per app: each with a property test and an explanation sentence; the comparison with the old engine still shows 0 differences |
+| **3. App** | chosen mockup in Tauri 2; a fresh person or Claude does the five jobs without help and can say *why* for a wrong key; window visible in under 500 ms; keyboard only and a screen reader reach everything |
+| **4. Daily use on linux-5090** | the owner chooses the day; the old daemon stays installed and one command goes back; 14 days without returning to it |
+| **5. Windows** | tested on the Dell with files built elsewhere: hook survives a forced timeout, sleep, UAC and sign-out; JIS keys; list of games and windows that do not work is measured, not guessed |
+| **6. macOS** | the same list on a Mac; whether one is available is unknown (`?`) |
+| **7. Remove and release** | old crates, Rhai, `.krx`, old screens gone; documents checked for dead paths by a test; CI on; release by the owner |
+
+Sizes, to judge effort (new source lines, estimated from the parts that are
+kept or replaced, not measured): host and Linux 6-7,000 of which about 5,600 move
+over; app 5-8,000; Windows 3-4,000 of which most is reviewed old code; macOS
+1,500-2,500 new.
+
+## Can be done at the same time
+
+| Package | Touches only | Needs |
+|---|---|---|
+| A. host + Linux + safety | `next/host`, `next/os-linux` | - |
+| B. engine extras | `next/engine`, `next/config`, `next/journal/src/words.rs` | - |
+| C. app screens | `next/app` | choice of mockup |
+| D. Windows | `next/os-windows` | A's trait (first day of A) |
+| E. macOS | `next/os-macos` | A's trait, a Mac |
+| F. release line: cargo-xwin, installer, licence list, CI file | `.github`, `scripts` | - |
+
+A, B, C and F can start now; they share no folder.
+
+## Decisions for the owner
+
+1. **TOML instead of Rhai and `.krx`.** Reverses the rule "`.krx` is the source of
+   configuration" in `.claude/CLAUDE.md`. Recommended: yes.
+2. **Which mockup, A (keyboard) or B (sentences).** Recommendation in
+   `03-first-time-user.md`.
+3. **What to promise on Windows and macOS.** Recommended: Windows without a
+   driver, so no rules per keyboard and nothing on the lock screen; macOS through
+   Karabiner's driver, after Windows.

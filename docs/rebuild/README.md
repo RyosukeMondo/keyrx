@@ -1,0 +1,43 @@
+# keyrx rebuild, December 2026
+
+First round: diagnosis, design, and one slice that works end to end. Branch
+`rebuild/2026-12`, local commits only.
+
+## まとめ（日本語）
+
+- 判断の中心（engine）は作り直し、外側は順に置き換えるのがお勧めです。新しい engine
+  は、自動で作った 4,800万回あまりのキー操作で、今の物と違いが0件でした。
+- 「なぜこのキーが出たか」は1画面で分かり、設定を書き替えると、同じ入力の結果がどう
+  変わるかもその場で出ます。
+- 画面の見本は2案とも、本物の engine で動きます。
+- 決めてほしい事は3つで、`20-roadmap.md` の最後にあります。
+
+## Try it
+
+```sh
+next/ui-lab/build.sh          # then open http://127.0.0.1:8931/a/ , /b/ , /explain/
+cargo run -p keyrx-migrate -- convert examples/03-vim-navigation.rhai --out new.toml
+cargo run -p keyrx-lab -- check new.toml
+```
+
+Nothing here takes hold of a keyboard: the pages only see keys typed into them.
+
+## Read
+
+| | |
+|---|---|
+| `01-diagnosis.md` | the project in numbers |
+| `02-alternatives.md` | other tools; where to win, what to stop |
+| `03-first-time-user.md` | the same five jobs before and after |
+| `10` core, `11` debugging, `12` analysability, `13` OS, `14` screens, `15` configuration | options, rejected ones and why, recommendation |
+| `16-decision-rewrite.md` | rewrite or keep |
+| `20-roadmap.md` | stages, pass conditions, parallel work, 3 decisions |
+| `research-os-and-shell.md` | sources |
+
+## Checks
+
+```sh
+cargo nextest run -p keyrx-engine -p keyrx-config -p keyrx-journal -p keyrx-lab -p keyrx-web -p keyrx-migrate
+cargo run --release -p keyrx-migrate -- fuzz --configs 10000 --events 4000 --seed 1   # about 1-2 min
+for page in a b explain; do node next/ui-lab/$page/walk.test.mjs; done   # server from build.sh running
+```
