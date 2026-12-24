@@ -210,6 +210,25 @@ impl Words<'_> {
         )
     }
 
+    pub fn outlasts(&self, modifier: Key, behind: Key) -> String {
+        say!(
+            self,
+            "The time of {} is over, but {} was pressed in time and is not decided, so it stays until then.",
+            "{} の時間は過ぎたが、間に合って押された {} がまだ決まっていないので、それまで残す。",
+            key(modifier),
+            key(behind)
+        )
+    }
+
+    pub fn in_time_for(&self, modifier: Key) -> String {
+        say!(
+            self,
+            "{} was waiting for a key, and this one was pressed in time.",
+            "次のキーを待っていた {} に、このキーは間に合った。",
+            key(modifier)
+        )
+    }
+
     pub fn unlatched(&self, modifier: Key, ended: Ended) -> String {
         let modifier = key(modifier);
         match ended {

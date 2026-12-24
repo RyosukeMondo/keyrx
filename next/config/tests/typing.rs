@@ -110,6 +110,27 @@ fn a_one_shot_that_ran_out_while_waiting_shifts_nothing() {
 }
 
 #[test]
+fn a_one_shot_counts_for_a_key_pressed_in_time_however_late_it_is_decided() {
+    let mut k = keyboard(
+        "F = { tap = \"F\", hold = \"LCtrl\" }\nG = { tap = \"G\", hold = \"B\" }\n\
+         RShift = { once = \"RShift\", within = 50 }",
+    );
+    let sent = k.types("0 +RShift, 10 -RShift, 50 +F, 150 -F");
+    assert_eq!(sent, "+RShift +F -F -RShift");
+    // Also if the key becomes a hold, for what was pressed in time behind it.
+    let sent = k.types("1000 +RShift, 1010 -RShift, 1030 +F, 1050 +X, 1070 +Y, 1300 -F");
+    assert_eq!(sent, "+RShift +LCtrl +X -RShift +Y -LCtrl");
+    let sent = k.types("2000 -X, 2000 -Y, 2010 +RShift, 2020 -RShift, 2050 +G, 2300 -G");
+    assert_eq!(sent, "-X -Y +RShift +B -RShift -B");
+    // Pressed too late: nothing.
+    let sent = k.types("3000 +RShift, 3010 -RShift, 3060 +F, 3100 -F");
+    assert_eq!(sent, "+RShift -RShift +F -F");
+    // Nothing was typed in time, so it ends with the wait.
+    let sent = k.types("4000 +RShift, 4010 -RShift, 4030 +F, 4300 -F");
+    assert_eq!(sent, "+RShift +LCtrl -RShift -LCtrl");
+}
+
+#[test]
 fn thirty_two_events_wait_and_one_more_decides() {
     let mut k =
         keyboard("F = { tap = \"F\", hold = \"LCtrl\", after = 9000, typing = \"ignored\" }");

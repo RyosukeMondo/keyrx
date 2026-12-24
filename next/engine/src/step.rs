@@ -284,6 +284,7 @@ impl<'e, O: Observer> Step<'e, O> {
                 since: event.at,
                 timeout,
                 turn,
+                outlasts: false,
             },
         );
         self.note(Decision::Latched { modifier });

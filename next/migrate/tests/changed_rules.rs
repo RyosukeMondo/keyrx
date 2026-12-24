@@ -67,6 +67,29 @@ fn shift_released_first_still_counts() {
     agrees_elsewhere(&config);
 }
 
+#[test]
+fn a_one_shot_counts_for_a_key_pressed_in_time() {
+    let config = config(vec![
+        KeyMapping::tap_hold(Tab, Escape, 1, 200),
+        KeyMapping::Base(Old::OneShot {
+            from: A,
+            modifier: LShift,
+            timeout_ms: 100,
+        }),
+    ]);
+    let keys = [
+        (0, A, true),
+        (10, A, false),
+        (60, Tab, true),
+        (150, Tab, false),
+    ];
+    let (old, new, ..) = both(&config, &keys);
+    let shift = tap(LShift);
+    assert_eq!(old, [shift, tap(Escape)].concat());
+    assert_eq!(new, [&shift[..1], &tap(Escape), &shift[1..]].concat());
+    agrees_elsewhere(&config);
+}
+
 /// What the watcher says to decisions of an engine with two keyboards.
 fn causes(decisions: &[(u16, Decision)]) -> Vec<Option<Cause>> {
     let keymap = convert(&config(vec![KeyMapping::simple(A, B)])).keymap;

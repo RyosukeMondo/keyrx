@@ -20,3 +20,15 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
 - **In the file:** nothing.
 - A combination such as `LCtrl+C` counts as a modifier key, since undoing it changes Ctrl.
   Unplugging the keyboard ends such a release at once.
+
+## 2. A one-shot modifier counts for a key pressed in time (`OneShotOutlasts`)
+
+- **Before:** if the time of a one-shot modifier (`within`) ran out while the next key was undecided,
+  that key came out without it, although it was pressed in time.
+- **Now:** the modifier stays for every key that was pressed before its end, and ends in its
+  turn: before the first key pressed later.
+- **Example:** one-shot Shift with `within = 900`; F is F or Ctrl. Shift tapped, F pressed
+  890 ms later and released after 100 ms: before `f`, now `F`.
+- **Who notices:** users of `once` with `within` and tap-hold keys. The modifier can be
+  down longer than `within`, by at most the limit of the undecided key.
+- **In the file:** nothing.

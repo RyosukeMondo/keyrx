@@ -14,6 +14,9 @@ pub enum Changed {
     /// The release of a modifier or layer key waits for a key that was pressed
     /// before it and is not decided.
     ReleaseWaits,
+    /// A one-shot modifier whose time ran out stays for a key that was pressed
+    /// in time and is not decided.
+    OneShotOutlasts,
 }
 
 /// Why the engines may differ from here on.
@@ -76,6 +79,7 @@ impl Watching {
                     None => return Some(Changed::ReleaseWaits),
                 }
             }
+            Decision::Outlasts { .. } => return Some(Changed::OneShotOutlasts),
             Decision::Resumes { .. } => self.waiting.clear(),
             _ => {}
         }

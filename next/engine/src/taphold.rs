@@ -12,13 +12,12 @@
 //!
 //! The release of a key that was down before waits as well if it would change
 //! modifiers or layers: they were on when the undecided key was pressed, so
-//! they still count for it. Any other key is released at once.
-//!
-//! A one-shot modifier runs out at its time and then no longer applies to a
-//! waiting key even if it did when that was pressed. See "Not solved yet" in
-//! `docs/rebuild/10-design-core.md`.
+//! they still count for it. Any other key is released at once. In the same way
+//! a one-shot modifier that runs out meanwhile stays for the keys that were
+//! pressed in time.
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
 use crate::device::{Did, Down, KeyEvent, Latch};
 use crate::step::Step;
@@ -164,15 +163,33 @@ impl<O: Observer> Step<'_, O> {
 
     /// Decides what runs out at `due`.
     fn time_is_up(&mut self, due: Micros, todo: &mut VecDeque<KeyEvent>) {
-        let holds = |did: &Did| did.due().is_some_and(|d| d <= due);
-        if self.dev().undecided().is_some_and(|d| holds(&d.did)) {
-            self.hold_undecided(Why::TimeUp, due);
-            self.resume(todo, None);
-        }
         let over = |l: &Latch| l.due().is_some_and(|d| d <= due);
+        if let Some(Down { key, did, .. }) = self.dev().undecided().cloned() {
+            self.outlast(key, over);
+            if did.due().is_some_and(|d| d <= due) {
+                // What waited was typed before anything else that is due.
+                self.hold_undecided(Why::TimeUp, due);
+                self.resume(todo, None);
+            }
+            return;
+        }
         while let Some(at) = self.dev().latches.iter().position(over) {
             let latch = self.dev().latches.remove(at);
             self.unlatch(latch, Ended::TimeUp);
+        }
+    }
+
+    /// One-shot modifiers that are `over` stay for `behind`.
+    fn outlast(&mut self, behind: Key, over: impl Fn(&Latch) -> bool) {
+        let mut kept = Vec::new();
+        for latch in &mut self.dev().latches {
+            if over(latch) && !latch.outlasts {
+                latch.outlasts = true;
+                kept.push(latch.modifier);
+            }
+        }
+        for modifier in kept {
+            self.note(Decision::Outlasts { modifier, behind });
         }
     }
 }

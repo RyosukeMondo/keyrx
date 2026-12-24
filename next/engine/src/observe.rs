@@ -100,6 +100,12 @@ pub enum Decision {
     Latched {
         modifier: Key,
     },
+    /// Its time ran out, but it stays until the key `behind`, pressed in time,
+    /// is decided.
+    Outlasts {
+        modifier: Key,
+        behind: Key,
+    },
     Unlatched {
         modifier: Key,
         ended: Ended,

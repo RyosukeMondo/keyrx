@@ -74,6 +74,8 @@ pub struct Latch {
     pub since: Micros,
     pub timeout: Micros,
     pub turn: u32,
+    /// Its time is over, but it waits for a key that was pressed before that.
+    pub outlasts: bool,
 }
 
 impl Latch {
@@ -156,9 +158,10 @@ impl Device {
 
     /// When something happens by itself next.
     pub fn next_deadline(&self) -> Option<Micros> {
-        let holds = self.down.iter().filter_map(|d| d.did.due());
-        let latches = self.latches.iter().filter_map(Latch::due);
-        holds.chain(latches).min()
+        let hold = self.undecided().and_then(|d| d.did.due());
+        let ends = |l: &&Latch| hold.is_none() || !l.outlasts;
+        let latches = self.latches.iter().filter(ends).filter_map(Latch::due);
+        latches.chain(hold).min()
     }
 
     pub fn at_rest(&self) -> bool {

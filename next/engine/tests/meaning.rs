@@ -17,6 +17,9 @@ const PLAIN: u16 = 4;
 const ALL: u16 = 8;
 /// What a letter types on the layer.
 const ON_LAYER: u16 = 0x230;
+/// A one-shot key and its modifier.
+const ONCE: Key = Key(ALL);
+const ALT: Key = Key(0x105);
 const KEYBOARDS: u16 = 1;
 
 /// What a tap-hold key does, its limit, and whether typing decides.
@@ -30,7 +33,7 @@ fn setting() -> impl Strategy<Value = Setting> {
     (hold, 1u64..300, any::<bool>())
 }
 
-fn keymap(settings: &[Setting]) -> Arc<Keymap> {
+fn keymap(settings: &[Setting], timeout: Micros) -> Arc<Keymap> {
     let rule = |key, when, action| Rule {
         key: Key(key),
         when,
@@ -56,8 +59,14 @@ fn keymap(settings: &[Setting]) -> Arc<Keymap> {
             };
             rule(key, Vec::new(), action)
         });
+    let once = Action::Once {
+        modifier: ALT,
+        timeout,
+    };
+    let once = [rule(ONCE.0, Vec::new(), once)];
+    let rules = plain.chain(holds).chain(once).collect();
     Arc::new(Keymap {
-        blocks: vec![Block::new("*".into(), plain.chain(holds).collect())],
+        blocks: vec![Block::new("*".into(), rules)],
         layers: vec!["one".into()],
     })
 }
@@ -75,6 +84,7 @@ fn typing() -> impl Strategy<Value = Vec<Typed>> {
     let key = prop_oneof![
         4 => (0..ALL).prop_map(Key),
         2 => prop::sample::select(SHIFTS.to_vec()),
+        1 => Just(ONCE),
     ];
     prop::collection::vec((0u64..150, 0..KEYBOARDS, key), 0..40).prop_map(|presses| {
         let (mut now, mut down, mut all) = (0, Vec::new(), Vec::new());
@@ -149,62 +159,125 @@ fn letters(sent: &[Emit]) -> Vec<(Key, Vec<Key>)> {
     letters
 }
 
+/// The model: what is down and what is latched, in the order it was typed.
+struct Model<'a> {
+    settings: &'a [Setting],
+    timeout: Micros,
+    down: Vec<(Typed, Option<Hold>)>,
+    once: Once,
+    letters: Vec<(Key, Vec<Key>)>,
+}
+
+/// The one-shot key.
+#[derive(Clone, Copy, PartialEq)]
+enum Once {
+    Off,
+    /// Down, and whether something was typed since.
+    Down {
+        used: bool,
+    },
+    /// Tapped: for a key pressed before this time.
+    Latched(Micros),
+}
+
+impl Model<'_> {
+    fn once_applies(&self, at: Micros) -> bool {
+        match self.once {
+            Once::Off => false,
+            Once::Down { .. } => true,
+            Once::Latched(until) => at < until,
+        }
+    }
+
+    fn once_key(&mut self, event: &Typed) {
+        let latched = matches!(self.once, Once::Latched(_)) && self.once_applies(event.at);
+        self.once = match (event.press, self.once) {
+            (true, _) if latched => Once::Off,
+            (true, _) => Once::Down { used: false },
+            (false, Once::Down { used: false }) if self.timeout == 0 => Once::Latched(Micros::MAX),
+            (false, Once::Down { used: false }) => Once::Latched(event.at + self.timeout),
+            (false, _) => Once::Off,
+        };
+    }
+
+    /// A letter was typed by the key pressed at `at`.
+    fn letter(&mut self, at: Micros, key: Key) {
+        let holds = self.down.iter().filter_map(|(_, hold)| *hold);
+        let modifier = |hold| match hold {
+            Hold::Key(key) => Some(key),
+            Hold::Layer(_) => None,
+        };
+        let mut modifiers: Vec<Key> = holds.clone().filter_map(modifier).collect();
+        modifiers.extend(self.once_applies(at).then_some(ALT));
+        modifiers.sort_unstable();
+        modifiers.dedup();
+        let layer = holds.into_iter().any(|h| matches!(h, Hold::Layer(_)));
+        let key = if layer && key.0 < PLAIN {
+            Key(ON_LAYER + key.0)
+        } else {
+            key
+        };
+        self.letters.push((key, modifiers));
+        self.once = match self.once {
+            Once::Down { .. } => Once::Down { used: true },
+            _ => Once::Off,
+        };
+    }
+}
+
 /// What should be sent, from the order of the events and the outcomes alone.
-fn expected(settings: &[Setting], typing: &[Typed], outcomes: &[Outcome]) -> Vec<(Key, Vec<Key>)> {
+fn expected(
+    settings: &[Setting],
+    timeout: Micros,
+    typing: &[Typed],
+    outcomes: &[Outcome],
+) -> Vec<(Key, Vec<Key>)> {
     let mut outcomes = outcomes.iter();
-    let mut down: Vec<(Typed, Option<Hold>)> = Vec::new();
-    let mut letters = Vec::new();
+    let mut model = Model {
+        settings,
+        timeout,
+        down: Vec::new(),
+        once: Once::Off,
+        letters: Vec::new(),
+    };
     for event in typing {
         let same = |d: &Typed| (d.keyboard, d.key) == (event.keyboard, event.key);
-        if !event.press {
-            down.retain(|(d, _)| !same(d));
-            continue;
-        }
-        let setting = event.key.0.checked_sub(PLAIN).map(usize::from);
-        let setting = setting.and_then(|at| settings.get(at));
-        let hold = match setting {
-            _ if event.key.is_modifier() => Some(Hold::Key(event.key)),
-            Some(&(hold, ..)) => {
-                let outcome = outcomes.next().expect("each tap-hold press is decided");
-                (*outcome == Outcome::Hold).then_some(hold)
-            }
-            None => None,
-        };
-        if hold.is_none() {
-            let holds = down.iter().filter_map(|(_, hold)| *hold);
-            let mut modifiers: Vec<Key> = holds
-                .clone()
-                .filter_map(|hold| match hold {
-                    Hold::Key(key) => Some(key),
-                    Hold::Layer(_) => None,
-                })
-                .collect();
-            modifiers.sort_unstable();
-            modifiers.dedup();
-            let layer = holds.into_iter().any(|h| matches!(h, Hold::Layer(_)));
-            let key = if layer && setting.is_none() {
-                Key(ON_LAYER + event.key.0)
-            } else {
-                event.key
+        if event.key == ONCE {
+            model.once_key(event);
+        } else if event.press {
+            let setting = event.key.0.checked_sub(PLAIN).map(usize::from);
+            let setting = setting.and_then(|at| model.settings.get(at));
+            let hold = match setting {
+                _ if event.key.is_modifier() => Some(Hold::Key(event.key)),
+                Some(&(hold, ..)) => {
+                    let outcome = outcomes.next().expect("each tap-hold press is decided");
+                    (*outcome == Outcome::Hold).then_some(hold)
+                }
+                None => None,
             };
-            letters.push((key, modifiers));
+            if hold.is_none() {
+                model.letter(event.at, event.key);
+            }
+            model.down.push((*event, hold));
+        } else {
+            model.down.retain(|(d, _)| !same(d));
         }
-        down.push((*event, hold));
     }
-    letters
+    model.letters
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(6000))]
 
     /// The modifiers on a typed key, and the layer it is typed on, are those
-    /// that were down when it was pressed.
+    /// that were down when it was pressed; so with a tapped one-shot modifier.
     #[test]
     fn a_key_means_what_it_meant_when_it_was_pressed(
         settings in prop::collection::vec(setting(), usize::from(ALL - PLAIN)),
+        timeout in 0u64..200,
         typing in typing(),
     ) {
-        let (sent, outcomes) = play(&keymap(&settings), &typing);
-        prop_assert_eq!(letters(&sent), expected(&settings, &typing, &outcomes));
+        let (sent, outcomes) = play(&keymap(&settings, timeout), &typing);
+        prop_assert_eq!(letters(&sent), expected(&settings, timeout, &typing, &outcomes));
     }
 }

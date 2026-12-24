@@ -293,3 +293,21 @@ fn a_capital_after_shift_was_released_is_explained() {
     let waited = |s: &keyrx_journal::Step| s.text.contains("F was pressed before that");
     assert!(cards[0].steps.iter().any(waited), "{:?}", cards[0]);
 }
+
+#[test]
+fn a_one_shot_that_outlasts_its_time_says_for_which_key() {
+    let recording = typed(&[
+        (0, "RShift", true),
+        (10, "RShift", false),
+        (900, "CapsLock", true),
+        (1000, "CapsLock", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    let says = |card: usize, text: &str| {
+        let steps = &cards[card].steps;
+        assert!(steps.iter().any(|s| s.text.contains(text)), "{steps:?}");
+    };
+    says(0, "CapsLock was pressed in time");
+    says(0, "was for one key only");
+    says(1, "RShift was waiting for a key");
+}
