@@ -80,7 +80,21 @@ scripts/uinput-tests.sh`. The computer was **not idle**: other builds ran.
 | a loop that hangs | plain keyboard | 0.54 to 0.58 s (limit set to 0.6 s) |
 | the program that tried a profile is killed | old profile | 4 to 5 ms |
 
-Added delay: being measured.
+**Added delay** (`tests/latency.rs`, release build, 10,000 events each, keys that
+send one key at once): from just before the write to the pretend keyboard until
+a program has read the key. In turn, through the service and on a second
+pretend keyboard without it. The computer had a load of 20 to 30 on 16 threads,
+so an idle computer is **not measured**.
+
+| us | p50 | p99 | p99.9 | max |
+|---|---|---|---|---|
+| without keyrx | 27.9 | 686.8 | 2397.6 | 5704.8 |
+| with keyrx | 73.1 | 1180.8 | 3045.1 | 6581.5 |
+| difference | 45.2 | 493.9 | 647.5 | 876.7 |
+| difference, recording | 49.9 | 620.3 | 205.9 | 1653.3 |
+
+An earlier run, just as busy: p50 52.0, p99 978.5; recording 46.5 and 941.5.
+The goal, p99 below 1 ms, was met each time, but only just in that run.
 
 **The same keys as before** (`tests/same_as_before.rs`): 400 key events of
 made-up typing, twice, for each of the nine examples (example 5 on three
