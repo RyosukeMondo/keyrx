@@ -24,7 +24,12 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ),
     (
         "keyrx-web",
-        &["keyrx-engine", "keyrx-config", "keyrx-journal"],
+        &[
+            "keyrx-engine",
+            "keyrx-config",
+            "keyrx-profile",
+            "keyrx-journal",
+        ],
     ),
     (
         "keyrx-migrate",

@@ -11,7 +11,12 @@ repository.workspace = true
 keyrx-engine = { path = "../engine" }
 # Only for its suggestions for misspelt names and what counts as a language.
 keyrx-config = { path = "../config" }
-rhai = { workspace = true }
+# Without the seeds from the system that `default` adds: the same everywhere.
+rhai = { version = "1.15", default-features = false, features = ["std"] }
+
+# A web page would have to provide a clock that no script can use.
+[target.'cfg(target_family = "wasm")'.dependencies]
+rhai = { version = "1.15", default-features = false, features = ["std", "no_time"] }
 
 [lints]
 workspace = true
