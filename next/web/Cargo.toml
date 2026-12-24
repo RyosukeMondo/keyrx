@@ -17,8 +17,13 @@ wasm-opt = false
 keyrx-engine = { path = "../engine" }
 keyrx-config = { path = "../config" }
 keyrx-journal = { path = "../journal" }
+keyrx-profile = { path = "../profile", optional = true }
 serde_json = { workspace = true }
 wasm-bindgen = { workspace = true }
+
+[features]
+# Runs scripts in the page; see docs/rebuild/25-scripts.md for what it weighs.
+scripts = ["dep:keyrx-profile"]
 
 [lints]
 workspace = true

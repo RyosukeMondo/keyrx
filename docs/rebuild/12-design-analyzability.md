@@ -19,9 +19,11 @@ daemon (37,431 lines) is what that becomes.
 ## The allowed arrows
 
 ```
-             +-- config --+-- lab (CLI)
-engine  <----+            +-- web (WASM)
-             +-- journal -+-- host (daemon)                        to build
+             +-- config <-- script
+             |      ^          ^
+engine  <----+      +- profile +  <--+-- lab (CLI)
+             |                       +-- web (WASM, scripts as a feature)
+             +-- journal  <----------+-- host (daemon)             to build
                                  +-- os-linux, os-windows, os-macos
 
 engine, config  <-- migrate --> old keyrx_core, keyrx_compiler     (goes at the end)
@@ -29,7 +31,8 @@ engine, config  <-- migrate --> old keyrx_core, keyrx_compiler     (goes at the 
 
 `next/lab/tests/architecture.rs` holds this table and fails when a crate uses
 another that is not listed, when the engine gets a dependency, a clock or an
-unordered collection, when a file passes 420 lines, or when a crate drops
+unordered collection, when a crate other than `keyrx-script` uses Rhai or another than `keyrx-profile` knows both forms,
+when a file passes 420 lines, or when a crate drops
 `forbid(unsafe_code)`. Only the three `os-*` crates will be allowed `unsafe`
 (today: 63 sites, 38 of them in `platform/windows` and `uinput_device.rs`).
 
@@ -49,5 +52,5 @@ unordered collection, when a file passes 420 lines, or when a crate drops
 | product lines | 12,264 | about 3,900 |
 | direct dependencies of the state machine crate | 10 | 0 |
 
-The new side does less in one place: no scripting language. It does more in
-another: explanations and masked recordings.
+Without scripts, which came later (`25-scripts.md`). It does more in one place:
+explanations and masked recordings.
