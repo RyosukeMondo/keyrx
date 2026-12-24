@@ -332,13 +332,14 @@ mod tests {
     }
 
     /// The window does not wrap or scroll: a longer text would be cut off.
+    /// A line has 704 of its 760 dots, a narrow letter about 9.
     #[test]
     fn every_page_fits_into_the_window() {
         let wide = |c: char| if c.is_ascii() { 1 } else { 2 };
         for body in [START, STOPPED, &task(0), &task(1)] {
             assert!(body.lines().count() <= 12, "{body}");
             for line in body.lines() {
-                assert!(line.chars().map(wide).sum::<usize>() <= 74, "{line}");
+                assert!(line.chars().map(wide).sum::<usize>() <= 704 / 9, "{line}");
             }
         }
     }
