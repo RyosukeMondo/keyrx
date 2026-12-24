@@ -30,6 +30,8 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx_compiler",
         ],
     ),
+    // A measuring tool; nothing of the product may grow in it.
+    ("keyrx-os-windows-probe", &[]),
 ];
 
 /// Words the engine must not contain: they would let the same input give
@@ -166,14 +168,17 @@ fn files_stay_short_enough_to_read_at_once() {
 }
 
 #[test]
-fn unsafe_code_is_forbidden() {
+fn unsafe_code_is_only_where_it_meets_the_system() {
     for (name, _) in MAY_USE {
         let dir = next().join(name.trim_start_matches("keyrx-")).join("src");
         let root = ["lib.rs", "main.rs"].map(|f| dir.join(f));
         let root = root.iter().find(|f| f.exists()).unwrap();
         let text = std::fs::read_to_string(root).unwrap();
-        // wasm-bindgen writes unsafe glue into keyrx-web.
-        let allowed = *name == "keyrx-web" || text.contains("#![forbid(unsafe_code)]");
+        // wasm-bindgen writes unsafe glue into keyrx-web. A crate that calls
+        // an operating system allows it module by module.
+        let allowed = *name == "keyrx-web"
+            || text.contains("#![forbid(unsafe_code)]")
+            || name.starts_with("keyrx-os-") && text.contains("#![deny(unsafe_code)]");
         assert!(allowed, "{name}");
     }
 }
