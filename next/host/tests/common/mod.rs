@@ -7,7 +7,7 @@ use keyrx_engine::{Key, Micros};
 use keyrx_host::beat::Unwatched;
 use keyrx_host::choice::Choice;
 use keyrx_host::fake::Computer;
-use keyrx_host::load::{ConfigFiles, Loader};
+use keyrx_host::load::{Loader, ProfileFiles};
 use keyrx_host::orders::{Desk, Order, Profile, TrialNews};
 use keyrx_host::os::KeyboardId;
 use keyrx_host::protocol::{Device, Status};
@@ -30,7 +30,7 @@ pub fn profile(name: &str, rules: &str) -> Profile {
 pub fn profile_text(name: &str, text: &str) -> Profile {
     Profile {
         name: name.into(),
-        loaded: ConfigFiles.read_plain(text).unwrap(),
+        loaded: ProfileFiles::in_this_process().read_plain(text).unwrap(),
     }
 }
 

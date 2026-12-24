@@ -74,7 +74,12 @@ impl Service {
     }
 
     pub fn profile(&self, name: &str, text: &str) {
-        let file = self.folder.path().join(format!("profiles/{name}.toml"));
+        self.file(&format!("{name}.toml"), text);
+    }
+
+    /// Puts a file into the folder of profiles.
+    pub fn file(&self, name: &str, text: &str) {
+        let file = self.folder.path().join("profiles").join(name);
         std::fs::write(file, text).unwrap();
     }
 

@@ -24,10 +24,11 @@ use std::time::{Duration, Instant};
 
 use evdev::raw_stream::RawDevice;
 use evdev::InputEventKind;
-use keyrx_engine::{Engine, Key, Silent};
+use keyrx_engine::{Engine, Key, Keymap, Silent};
 use keyrx_migrate::random::Random;
 use keyrx_migrate::{convert, load};
 use pretend::service::Service;
+use pretend::typing::settings;
 use pretend::{node, Pretend};
 
 const EVENTS: usize = 10_000;
@@ -49,10 +50,9 @@ fn arrivals(name: &str) -> Receiver<Instant> {
 }
 
 /// Keys that send one key at once, so that no rule makes anybody wait.
-fn quick_keys(text: &str) -> Vec<Key> {
-    let keymap = Arc::new(keyrx_config::parse(text).unwrap());
+fn quick_keys(keymap: &Arc<Keymap>) -> Vec<Key> {
     let is_quick = |&key: &Key| {
-        let mut engine = Engine::new(Arc::clone(&keymap));
+        let mut engine = Engine::new(Arc::clone(keymap));
         let keyboard = engine.attach(vec!["any".into()]);
         [(true, 1_000), (false, 2_000)]
             .into_iter()
@@ -85,8 +85,8 @@ fn summary(what: &str, times: &mut [Duration]) -> [f64; 4] {
 
 fn measure(recording: bool) -> f64 {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/user_layout.rhai");
-    let text = keyrx_config::write(&convert(&load(&example).unwrap()).keymap).unwrap();
-    let keys = quick_keys(&text);
+    let keymap = Arc::new(convert(&load(&example).unwrap()).keymap);
+    let (text, keys) = (settings(&keymap), quick_keys(&keymap));
     assert!(keys.len() > 5);
     let mut other = Pretend::new("other");
     let mut held = Pretend::new("held");

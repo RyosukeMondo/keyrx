@@ -23,8 +23,8 @@ use keyrx_core::runtime::{KeyEvent, Remapper};
 use keyrx_engine::{Key, Keymap};
 use keyrx_migrate::known::old_key;
 use keyrx_migrate::{convert, load};
-use pretend::service::Service;
-use pretend::typing::{plan, Step};
+use pretend::service::{Service, KEYRX};
+use pretend::typing::{plan, settings, Step};
 use pretend::{pause, unique, word, Pretend, Seen};
 
 const EVENTS: usize = 400;
@@ -109,12 +109,18 @@ impl Compared {
     }
 }
 
-fn compare(old: &ConfigRoot, tag: &str, seed: u64) -> Compared {
-    let text = keyrx_config::write(&convert(old).keymap).unwrap();
-    let new: Arc<Keymap> = Arc::new(keyrx_config::parse(&text).unwrap());
+/// `script`: the service gets this file as it is, not the converted rules.
+fn compare(old: &ConfigRoot, script: Option<&Path>, tag: &str, seed: u64) -> Compared {
+    let new: Arc<Keymap> = Arc::new(convert(old).keymap);
     let mut keyboard = Pretend::named(&unique(tag));
     let steps = plan(&new, &keyboard.name, seed, EVENTS);
-    let service = Service::start(&keyboard, &text);
+    let service = Service::new(KEYRX.as_ref(), &keyboard, &[]);
+    match script {
+        Some(file) => service.file("first.rhai", &std::fs::read_to_string(file).unwrap()),
+        None => service.profile("first", &settings(&new)),
+    }
+    service.use_and_keep("first");
+    service.wait_until_held();
     let mut out = service.output();
     let (wall, times) = type_it(&mut keyboard, &steps);
     pause(2_000);
@@ -147,9 +153,10 @@ fn compare(old: &ConfigRoot, tag: &str, seed: u64) -> Compared {
 
 fn example(file: &str, tag: &str) {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    let old = load(&examples.join(file)).unwrap();
+    let script = examples.join(file);
+    let old = load(&script).unwrap();
     for seed in [1, 2] {
-        let done = compare(&old, tag, seed);
+        let done = compare(&old, Some(&script), tag, seed);
         assert_eq!(done.differs, None, "{file} {seed}: {:#?}", done.around);
         assert!(done.sent >= EVENTS / 2, "{file}: only {} keys", done.sent);
         assert!(done.is_in_time(), "{file} {seed}: {:?}", done.late);
@@ -228,7 +235,7 @@ fn profiles_of_the_owner() {
             let mut old = old.clone();
             old.devices = vec![old.devices.swap_remove(block)];
             old.devices[0].identifier.pattern = "*".into();
-            let done = compare(&old, "any", 1);
+            let done = compare(&old, None, "any", 1);
             assert_eq!(done.differs, None, "profile {number} differs at this key");
             assert!(done.is_in_time(), "profile {number} is late");
             done.say(&format!("profile {number}"));

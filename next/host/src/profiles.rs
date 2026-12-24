@@ -112,9 +112,9 @@ impl Profiles {
         }
         let (done, result) = mpsc::channel();
         let (loader, busy) = (Arc::clone(&self.loader), Arc::clone(&self.busy));
-        let path = found.path.clone();
+        let (path, limit) = (found.path.clone(), self.limit);
         std::thread::spawn(move || {
-            let loaded = loader.load(&path);
+            let loaded = loader.load(&path, limit);
             busy.store(false, Ordering::Release);
             // Nobody listens any more if it took too long.
             let _ = done.send(loaded);

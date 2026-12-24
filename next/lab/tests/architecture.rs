@@ -44,7 +44,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ),
     (
         "keyrx-host",
-        &["keyrx-engine", "keyrx-config", "keyrx-journal"],
+        &["keyrx-engine", "keyrx-profile", "keyrx-journal"],
     ),
     // The arrow goes from a system to the host: the host has the trait, the
     // system implements it and builds the program.
@@ -55,7 +55,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-host",
             // Tests only: the service has to send what the old engine sends.
             "keyrx_core",
-            "keyrx-config",
+            "keyrx-profile",
             "keyrx-migrate",
         ],
     ),
@@ -65,7 +65,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
 
 /// Only tests may use these.
 const FOR_TESTS: &[(&str, &str)] = &[
-    ("keyrx-os-linux", "keyrx-config"),
+    ("keyrx-os-linux", "keyrx-profile"),
     ("keyrx-os-linux", "keyrx-migrate"),
     ("keyrx-os-linux", "keyrx_core"),
 ];

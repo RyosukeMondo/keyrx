@@ -8,7 +8,6 @@ use std::process::ExitCode;
 
 use keyrx_engine::{Key, Micros};
 use keyrx_host::cli::{self, System};
-use keyrx_host::load::ConfigFiles;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use keyrx_os_linux::{keyboards, prepare, Linux};
 
@@ -56,6 +55,5 @@ fn main() -> ExitCode {
         open: || Linux::open().map(Faulty),
         list: keyboards,
         prepare,
-        loader: std::sync::Arc::new(ConfigFiles),
     })
 }

@@ -2497,11 +2497,12 @@ name = "keyrx-host"
 version = "1.1.0"
 dependencies = [
  "clap",
- "keyrx-config",
  "keyrx-engine",
  "keyrx-journal",
+ "keyrx-profile",
  "nix 0.29.0",
  "proptest",
+ "rustix",
  "serde",
  "serde_json",
  "signal-hook",
@@ -2551,10 +2552,10 @@ name = "keyrx-os-linux"
 version = "1.1.0"
 dependencies = [
  "evdev",
- "keyrx-config",
  "keyrx-engine",
  "keyrx-host",
  "keyrx-migrate",
+ "keyrx-profile",
  "keyrx_core",
  "nix 0.29.0",
  "serde_json",

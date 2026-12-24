@@ -27,9 +27,11 @@ used: all tests make pretend keyboards.
   `Engine::next_deadline` is due. No polling. Times are those of the kernel
   (`CLOCK_MONOTONIC`), so a late loop still decides by when keys were typed.
 - **A profile is read on another thread**, with a time limit (5 s), behind the
-  trait `Loader`. The host does not know the forms: `ConfigFiles` reads what
-  `keyrx-config` reads; `keyrx-profile` replaces it when both branches meet.
-  A profile file is never written.
+  trait `Loader`. The host does not know the forms: `ProfileFiles` asks
+  `keyrx-profile`. A profile file is never written.
+- **A profile is read in a process of its own** (`keyrx read-profile`, hidden),
+  because a script can take all memory or never end. It has the lowest priority,
+  1 GB of addresses, ends with the service, and ends itself after the limit.
 - **What was kept is a copy** (`state/kept.json`). A start uses the file only if
   it still means the same; else the copy, with a note in `status`.
 - **A keyboard is taken only when no key is down and nothing was typed for
@@ -59,6 +61,8 @@ Also: no check of the user (`another_user_gets_no_answer` fails); time never
 passes for the engine (`same_as_before` fails); no look after the grab
 (`whoever_else_reads_it_...` fails). Without the 2 ms of quiet before the grab
 that last test fails only in 1 of 5 runs: the moment is hard to hit.
+A script read in the service itself, and a reader without an end:
+`a_hostile_script_does_not_disturb_typing` fails.
 
 These changes found two weak tests, which were made stronger, and the stronger
 one found a real mistake: taking a keyboard in the moment a key goes up left
@@ -96,12 +100,19 @@ so an idle computer is **not measured**.
 An earlier run, just as busy: p50 52.0, p99 978.5; recording 46.5 and 941.5.
 The goal, p99 below 1 ms, was met each time, but only just in that run.
 
+**Hostile scripts** (`tests/scripts.rs`): four scripts (an endless loop, endless
+sorting, two that take memory) were tried while somebody typed on another
+profile, with a limit of 1.5 s. Each was refused after 1.0 to 1.5 s; no key was
+lost, half of them came within 0.09 ms and the worst after 5.1 ms; the service
+itself needed 44 kB more.
+
 **The same keys as before** (`tests/same_as_before.rs`): 400 key events of
 made-up typing, twice, for each of the nine examples (example 5 on three
 keyboards) went through a pretend keyboard and the service. The old engine got
 the same events with the times at which they were really written. The keys and
 their order were the same; half of them came less than 0.07 ms after the moment
-the old engine gives, the worst 5.5 ms. The typing keeps 8 ms away from time limits and
+the old engine gives, the worst 5.5 ms. The service read the example scripts as
+they are. The typing keeps 8 ms away from time limits and
 avoids the known defects of the old engine. Six blocks of the owner's profiles:
 the same; one file is not read by the old compiler either.
 
@@ -190,6 +201,6 @@ the watchdog of keyrx freezes.
 
 ## Progress
 
-2026-12-25: stage 1 of the host is complete but for the list above. Next: join
-`keyrx-profile` (one `impl Loader`), news on the socket, logind, and a first try
+2026-12-25: stage 1 of the host is complete but for the list above, with
+`keyrx-profile` for both forms. Next: news on the socket, logind, and a first try
 on a spare keyboard by the owner.

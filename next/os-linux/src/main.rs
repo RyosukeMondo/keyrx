@@ -3,14 +3,13 @@
 
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
-    use keyrx_host::{cli, load::ConfigFiles};
+    use keyrx_host::cli;
     use keyrx_os_linux::{keyboards, prepare, Linux};
 
     cli::main(&cli::System {
         open: Linux::open,
         list: keyboards,
         prepare,
-        loader: std::sync::Arc::new(ConfigFiles),
     })
 }
 

@@ -13,7 +13,7 @@ use keyrx_host::choice::Choice;
 use keyrx_host::client::Client;
 use keyrx_host::control;
 use keyrx_host::fake::Computer;
-use keyrx_host::load::{ConfigFiles, Loaded, Loader, Problem};
+use keyrx_host::load::{Loaded, Loader, Problem, ProfileFiles};
 use keyrx_host::orders::Desk;
 use keyrx_host::os::KeyboardId;
 use keyrx_host::profiles::{Kept, Profiles};
@@ -32,24 +32,24 @@ fn rules(rules: &str) -> String {
     format!("version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n{rules}\n")
 }
 
-/// `ConfigFiles`, and a form that takes for ever.
+/// `ProfileFiles`, and a form that takes for ever.
 struct Slow;
 
 impl Loader for Slow {
     fn endings(&self) -> &[&str] {
         &["toml", "slow"]
     }
-    fn load(&self, file: &Path) -> Result<Loaded, Vec<Problem>> {
+    fn load(&self, file: &Path, limit: Duration) -> Result<Loaded, Vec<Problem>> {
         if file.extension().unwrap() == "slow" {
             std::thread::sleep(Duration::from_millis(600));
         }
-        ConfigFiles.load(file)
+        ProfileFiles::in_this_process().load(file, limit)
     }
     fn plain(&self, keymap: &keyrx_engine::Keymap) -> Result<String, Problem> {
-        ConfigFiles.plain(keymap)
+        ProfileFiles::in_this_process().plain(keymap)
     }
     fn read_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>> {
-        ConfigFiles.read_plain(text)
+        ProfileFiles::in_this_process().read_plain(text)
     }
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::client::Client;
-use crate::load::Loader;
+use crate::load::{read_for_another, Loader, ProfileFiles, READER};
 use crate::options::{Folders, RunOptions};
 use crate::os::{Keyboard, Os, OsError};
 use crate::print;
@@ -29,7 +29,6 @@ pub struct System<O> {
     /// Called first in the process that handles keys: whatever ties it to its
     /// watchdog and keeps its memory private.
     pub prepare: fn(),
-    pub loader: Arc<dyn Loader>,
 }
 
 /// Gives keys new meanings. Nothing is changed until `keyrx run` is told which
@@ -53,6 +52,9 @@ enum Command {
     Run(RunOptions),
     #[command(hide = true)]
     Worker { crashes: u32, settings: String },
+    /// See [`crate::load::READER`].
+    #[command(hide = true, name = READER)]
+    ReadProfile { limit_ms: u64, file: PathBuf },
     /// Say how the service is doing.
     Status,
     /// List the keyboards.
@@ -133,8 +135,18 @@ pub fn main<O: Os>(system: &System<O>) -> ExitCode {
             let Ok((folders, options)) = serde_json::from_str(&settings) else {
                 return ExitCode::from(2);
             };
-            let loader = Arc::clone(&system.loader);
-            worker::work(system.open, loader, &folders, &options, crashes)
+            match loader() {
+                Ok(loader) => worker::work(system.open, loader, &folders, &options, crashes),
+                Err(error) => {
+                    say(&error);
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Command::ReadProfile { limit_ms, file } => {
+            let limit = Duration::from_millis(limit_ms);
+            println!("{}", read_for_another(&file, limit));
+            ExitCode::SUCCESS
         }
         ref command => {
             let done = Asking {
@@ -150,6 +162,13 @@ pub fn main<O: Os>(system: &System<O>) -> ExitCode {
             })
         }
     }
+}
+
+/// Reads profiles with this same program in another process.
+fn loader() -> Result<Arc<dyn Loader>, String> {
+    let program = std::env::current_exe();
+    let program = program.map_err(|e| format!("this program does not find itself: {e}"))?;
+    Ok(Arc::new(ProfileFiles::apart(program)))
 }
 
 fn supervise(folders: &Folders, options: &RunOptions) -> Result<ExitCode, String> {
@@ -228,7 +247,10 @@ impl<O> Asking<'_, O> {
                 yes,
             } => return self.save(file, *all_keys, *yes),
             Command::Lock => Ask::Lock,
-            Command::Stop | Command::Run(_) | Command::Worker { .. } => Ask::Stop,
+            Command::Stop
+            | Command::Run(_)
+            | Command::Worker { .. }
+            | Command::ReadProfile { .. } => Ask::Stop,
         };
         self.ask(ask).map(|answer| self.show(answer))
     }
@@ -254,7 +276,7 @@ impl<O> Asking<'_, O> {
     fn profiles(&self) -> Result<Profiles, Fault> {
         let folder = self.folders.profiles();
         let folder = folder.map_err(|e| Fault::new(FaultKind::Files, e))?;
-        let loader = Arc::clone(&self.system.loader);
+        let loader = loader().map_err(|e| Fault::new(FaultKind::Files, e))?;
         Ok(Profiles::new(folder, loader, Duration::from_secs(5)))
     }
 

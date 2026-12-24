@@ -5,10 +5,13 @@
 //! it may keep for itself.
 
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
+use std::time::Duration;
 
 use keyrx_engine::Keymap;
+use keyrx_profile::{Form, Places};
 use serde::{Deserialize, Serialize};
 
 /// A line of a file. A profile can consist of several files.
@@ -34,9 +37,6 @@ impl fmt::Display for Problem {
     }
 }
 
-/// Finds the place for the `line` of a [`keyrx_engine::Rule`].
-pub type PlaceOf = Arc<dyn Fn(u32) -> Option<Place> + Send + Sync>;
-
 /// A profile that can be used.
 #[derive(Clone)]
 pub struct Loaded {
@@ -45,7 +45,21 @@ pub struct Loaded {
     pub form: String,
     /// Odd but allowed.
     pub notes: Vec<Problem>,
-    pub place_of: PlaceOf,
+    /// File and line of every rule.
+    pub places: Places,
+    /// Files in this folder are named without it.
+    pub folder: PathBuf,
+}
+
+impl Loaded {
+    /// The keymap where the line of each rule is its number, and the place for
+    /// every number, counted from 1. Two files can have the same line.
+    #[must_use]
+    pub fn numbered(&self) -> (Keymap, Vec<Option<Place>>) {
+        let (keymap, places) = keyrx_profile::numbered(&self.keymap, &self.places);
+        let places = places.iter().map(|p| place(p, &self.folder)).collect();
+        (keymap, places)
+    }
 }
 
 /// Reads profiles. It is called away from the key loop, because it may take
@@ -54,12 +68,13 @@ pub trait Loader: Send + Sync {
     /// The file endings it reads, without the dot.
     fn endings(&self) -> &[&str];
 
-    /// Reads the profile in `file` and the files it asks for.
+    /// Reads the profile in `file` and the files it asks for. After `limit`
+    /// nobody wants the result any more.
     ///
     /// # Errors
     ///
     /// Everything that is wrong with it.
-    fn load(&self, file: &Path) -> Result<Loaded, Vec<Problem>>;
+    fn load(&self, file: &Path, limit: Duration) -> Result<Loaded, Vec<Problem>>;
 
     /// A text of one file that means the same as `keymap`.
     ///
@@ -76,70 +91,123 @@ pub trait Loader: Send + Sync {
     fn read_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>>;
 }
 
-/// Profiles read by `keyrx-config`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ConfigFiles;
+/// The first word of the command that reads a profile for another process.
+pub const READER: &str = "read-profile";
 
-impl ConfigFiles {
-    fn read(text: &str, file: &str) -> Result<Loaded, Vec<Problem>> {
-        let file = file.to_owned();
-        let place_of: PlaceOf = Arc::new(move |line| {
-            let file = file.clone();
-            (line > 0).then_some(Place { file, line })
-        });
-        let ours = |p: keyrx_config::Problem| Problem {
-            place: place_of(p.line),
-            message: p.message,
-        };
-        let keymap = keyrx_config::parse(text)
-            .map_err(|problems| problems.into_iter().map(ours).collect::<Vec<_>>())?;
-        Ok(Loaded {
-            notes: keyrx_config::notes(&keymap).into_iter().map(ours).collect(),
-            keymap: Arc::new(keymap),
-            form: keyrx_config::FILE_ENDING.to_owned(),
-            place_of,
-        })
+/// Profiles read by `keyrx-profile`.
+///
+/// A script can take all memory or never end, and nothing in its own process
+/// is sure to stop it. The process that holds the keyboards therefore never
+/// runs one: it starts the program again, as [`READER`].
+#[derive(Clone, Debug)]
+pub struct ProfileFiles {
+    /// `None`: read in this process.
+    program: Option<PathBuf>,
+}
+
+impl ProfileFiles {
+    /// Reads with `program`, which has to understand [`READER`].
+    #[must_use]
+    pub fn apart(program: PathBuf) -> Self {
+        let program = Some(program);
+        Self { program }
+    }
+
+    /// For tests that have no such program.
+    #[must_use]
+    pub fn in_this_process() -> Self {
+        Self { program: None }
     }
 }
 
-/// Without this a profile called `/dev/zero` would fill the memory.
-const LONGEST: u64 = 4 << 20;
-
-fn read_text(file: &Path) -> Result<String, String> {
-    let about = std::fs::metadata(file).map_err(|e| e.to_string())?;
-    if !about.is_file() {
-        return Err("it is not a file".into());
+/// The part of the process apart: never returns to the caller's work, only
+/// gives the text to print.
+#[must_use]
+pub fn read_for_another(file: &Path, limit: Duration) -> String {
+    #[cfg(unix)]
+    {
+        use rustix::process;
+        // The keys of the parent come first. Without it a script is only
+        // more of a burden.
+        let _ = process::nice(19);
+        #[cfg(target_os = "linux")]
+        let _ = process::set_parent_process_death_signal(Some(process::Signal::KILL));
     }
-    if about.len() > LONGEST {
-        return Err("it is larger than 4 MB".into());
-    }
-    std::fs::read_to_string(file).map_err(|e| e.to_string())
+    // The parent says that it took too long, so it goes first.
+    std::thread::spawn(move || {
+        std::thread::sleep(limit + Duration::from_millis(100));
+        std::process::exit(1);
+    });
+    keyrx_profile::apart::answer(file)
 }
 
-impl Loader for ConfigFiles {
+fn place(place: &keyrx_profile::Place, folder: &Path) -> Option<Place> {
+    let file = Path::new(&place.file);
+    let file = file.strip_prefix(folder).unwrap_or(file);
+    let file = file.display().to_string();
+    let line = place.line;
+    (line > 0).then_some(Place { file, line })
+}
+
+fn ours(problems: Vec<keyrx_profile::Problem>, folder: &Path) -> Vec<Problem> {
+    let our = |p: keyrx_profile::Problem| Problem {
+        place: place(&p.place, folder),
+        message: p.message,
+    };
+    problems.into_iter().map(our).collect()
+}
+
+fn loaded(theirs: keyrx_profile::Loaded, folder: &Path) -> Loaded {
+    Loaded {
+        keymap: Arc::new(theirs.keymap),
+        form: theirs.form.ending().to_owned(),
+        notes: ours(theirs.notes, folder),
+        places: theirs.places,
+        folder: folder.to_owned(),
+    }
+}
+
+impl Loader for ProfileFiles {
     fn endings(&self) -> &[&str] {
-        &[keyrx_config::FILE_ENDING]
+        const ENDINGS: [&str; 2] = [Form::ALL[0].ending(), Form::ALL[1].ending()];
+        &ENDINGS
     }
 
-    fn load(&self, file: &Path) -> Result<Loaded, Vec<Problem>> {
-        let text = read_text(file).map_err(|message| {
-            vec![Problem {
-                place: None,
-                message: format!("{} cannot be read: {message}", file.display()),
-            }]
-        })?;
-        let name = file.file_name().unwrap_or(file.as_os_str());
-        Self::read(&text, &name.to_string_lossy())
+    fn load(&self, file: &Path, limit: Duration) -> Result<Loaded, Vec<Problem>> {
+        let result = match &self.program {
+            None => keyrx_profile::load(file),
+            Some(program) => {
+                let mut command = Command::new(program);
+                let limit = limit.as_millis().to_string();
+                command.arg(READER).arg(limit).arg(file);
+                keyrx_profile::apart::load_apart(&mut command, file)
+            }
+        };
+        let folder = file.parent().unwrap_or(Path::new(""));
+        match result {
+            Ok(theirs) => Ok(loaded(theirs, folder)),
+            Err(problems) => Err(ours(problems, folder)),
+        }
     }
 
     fn plain(&self, keymap: &Keymap) -> Result<String, Problem> {
-        keyrx_config::write(keymap).map_err(|e| Problem {
+        let whole = keyrx_profile::Loaded {
+            keymap: keymap.clone(),
+            form: Form::Settings,
+            notes: Vec::new(),
+            places: Places::default(),
+        };
+        keyrx_profile::editable_copy(&whole, "that was kept").map_err(|e| Problem {
             place: None,
             message: e.to_string(),
         })
     }
 
     fn read_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>> {
-        Self::read(text, "the kept copy")
+        let nowhere = Path::new("");
+        let host = keyrx_profile::here(Arc::new(keyrx_profile::NoFiles));
+        keyrx_profile::load_text("the kept copy", text, Form::Settings, &host)
+            .map(|theirs| loaded(theirs, nowhere))
+            .map_err(|problems| ours(problems, nowhere))
     }
 }

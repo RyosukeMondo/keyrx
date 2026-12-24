@@ -17,6 +17,17 @@ const TRIES: usize = 60;
 /// Wait this long, then press or release a key.
 pub type Step = (Micros, Key, bool);
 
+/// The rules as the text of a settings file.
+pub fn settings(keymap: &Keymap) -> String {
+    let whole = keyrx_profile::Loaded {
+        keymap: keymap.clone(),
+        form: keyrx_profile::Form::Settings,
+        notes: Vec::new(),
+        places: keyrx_profile::Places::default(),
+    };
+    keyrx_profile::editable_copy(&whole, "for a test").unwrap()
+}
+
 #[derive(Default)]
 struct Log(Vec<Decision>);
 

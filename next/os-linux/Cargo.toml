@@ -20,7 +20,7 @@ evdev = { workspace = true }
 nix = { version = "0.29", features = ["event", "fs", "inotify", "ioctl", "mman", "poll", "process", "resource", "signal", "time"] }
 
 [dev-dependencies]
-keyrx-config = { path = "../config" }
+keyrx-profile = { path = "../profile" }
 keyrx-migrate = { path = "../migrate" }
 keyrx_core = { path = "../../keyrx_core" }
 serde_json = { workspace = true }

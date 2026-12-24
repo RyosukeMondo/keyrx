@@ -169,10 +169,11 @@ impl Answers {
         };
         let handled = replay(&recording, &loaded.keymap);
         let cards = explain(&recording, &handled, &loaded.keymap, language);
-        let places = cards
-            .iter()
-            .map(|c| c.line.and_then(|l| (loaded.place_of)(l)));
-        let places = places.collect();
+        // The same again with numbers for lines tells which rules they are.
+        let (numbered, places) = loaded.numbered();
+        let numbers = explain(&recording, &handled, &numbered, language);
+        let place = |number: u32| places.get(number.checked_sub(1)? as usize)?.clone();
+        let places = numbers.iter().map(|c| c.line.and_then(place)).collect();
         let cards: Result<_, _> = cards.iter().map(serde_json::to_value).collect();
         let cards = cards.map_err(|e| Fault::new(FaultKind::Files, e.to_string()))?;
         Ok(Answer::Why {
