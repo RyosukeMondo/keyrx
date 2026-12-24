@@ -143,7 +143,6 @@ fn conditional(state: &mut State, block: Conditional, layers: &mut Layers, found
             Term::Language(tag, is) if !is_language(tag) => {
                 never = never.or(is.then_some(tag));
             }
-            _ if when.contains(term) => {}
             _ => when.push(term.clone()),
         }
     }

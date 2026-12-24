@@ -159,3 +159,19 @@ fn time_and_memory_are_asked_for() {
     let problem = run("main.rhai", text, &full, &limits).unwrap_err();
     assert!(problem.message.contains("more than 32 MB"), "{problem}");
 }
+
+#[test]
+fn loaded_files_share_the_depth_of_calls() {
+    let deep = |main: u32| {
+        let text = format!(
+            "fn f(n) {{ if n == 0 {{ load(\"g.rhai\"); }} else {{ f(n - 1); }} }}\nf({main});"
+        );
+        with(
+            &text,
+            &[("g.rhai", "fn g(n) { if n > 0 { g(n - 1); } }\ng(60);")],
+        )
+    };
+    assert!(deep(20).is_ok());
+    let problem = deep(60).unwrap_err();
+    assert!(problem.message.contains("deep"), "{problem}");
+}
