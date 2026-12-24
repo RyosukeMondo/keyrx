@@ -33,6 +33,7 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `03-first-time-user.md` | the same five jobs before and after |
 | `10` core, `11` debugging, `12` analysability, `13` OS, `14` screens, `15` configuration | options, rejected ones and why, recommendation |
 | `16-decision-rewrite.md` | rewrite or keep |
+| `24-windows-keyboards.md` | how Windows can tell keyboards apart; test for the Dell |
 | `20-roadmap.md` | stages, pass conditions, parallel work, 3 decisions |
 | `research-os-and-shell.md` | sources |
 
