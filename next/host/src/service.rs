@@ -45,6 +45,8 @@ pub struct Service<O, B> {
     choice: Choice,
     profile: Option<Profile>,
     block: Option<Block>,
+    /// Connections that asked for plain keys and are still there.
+    plain: Vec<Owner>,
     trial: Option<Trial>,
     trial_time: Micros,
     emergency: Emergency,
@@ -69,6 +71,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             choice: setup.choice,
             profile: setup.profile,
             block: setup.pass_through.then_some(Block::Crashes),
+            plain: Vec::new(),
             trial: None,
             trial_time: setup.trial,
             emergency: Emergency::default(),
@@ -202,6 +205,11 @@ impl<O: Os, B: Beat> Service<O, B> {
 
     fn block(&mut self, why: Block) -> Result<(), OsError> {
         self.block = Some(why);
+        self.let_go()
+    }
+
+    /// Gives all keyboards back; what was recorded is forgotten.
+    fn let_go(&mut self) -> Result<(), OsError> {
         self.emergency = Emergency::default();
         self.remap.record(false);
         self.look_again = true;
@@ -222,7 +230,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             None => (self.profile.take(), self.block),
         };
         self.profile = Some(new);
-        self.block = None;
+        self.resume();
         tell(TrialNews::Began {
             seconds: seconds(self.trial_time),
         });
@@ -260,7 +268,18 @@ impl<O: Os, B: Beat> Service<O, B> {
 
     fn resume(&mut self) {
         self.block = None;
+        self.plain.clear();
         self.look_again = true;
+    }
+
+    fn plain_keys(&mut self, owner: Owner, on: bool) -> Result<(), OsError> {
+        self.plain.retain(|&o| o != owner);
+        if on {
+            self.plain.push(owner);
+            return self.let_go();
+        }
+        self.look_again = true;
+        Ok(())
     }
 
     /// Whoever asked may be gone when the answer comes, so nobody checks
@@ -283,9 +302,11 @@ impl<O: Os, B: Beat> Service<O, B> {
                 if self.trial.as_ref().is_some_and(|t| t.owner == owner) {
                     self.go_back(Ended::ClientGone)?;
                 }
+                self.plain_keys(owner, false)?;
             }
             Order::Pause => self.block(Block::Paused)?,
             Order::Resume => self.resume(),
+            Order::PlainKeys(owner, on) => self.plain_keys(owner, on)?,
             Order::Record(on, reply) => {
                 self.remap.record(on && self.mode() == Mode::Remapping);
                 let _ = reply.send(self.remap.is_recording());
@@ -314,6 +335,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             Some(Block::Emergency) => Mode::Emergency,
             Some(Block::Paused) => Mode::Paused,
             None if self.profile.is_none() => Mode::NoProfile,
+            None if !self.plain.is_empty() => Mode::Paused,
             None => Mode::Remapping,
         }
     }

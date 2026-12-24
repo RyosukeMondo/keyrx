@@ -44,6 +44,8 @@ pub enum Order {
     Gone(Owner),
     Pause,
     Resume,
+    /// Plain keys for this connection, or no longer.
+    PlainKeys(Owner, bool),
     /// Whether it records now.
     Record(bool, Sender<bool>),
     /// The recording and the profile it was made with; `None` if there is none.

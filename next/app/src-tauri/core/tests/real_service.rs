@@ -189,6 +189,34 @@ fn a_listening_field_gets_plain_keys_until_the_window_closes() {
 }
 
 #[test]
+fn a_window_that_dies_or_falls_silent_leaves_no_pause_behind() {
+    let mut s = setting();
+    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.ask(&Ask::Keep);
+    s.holds(true);
+    // The page is stuck, the program is not.
+    s.shell = s.shell.with_patience(Duration::from_millis(300));
+    s.shell.plain_keys(true).unwrap();
+    s.holds(false);
+    for _ in 0..6 {
+        std::thread::sleep(Duration::from_millis(100));
+        s.shell.plain_keys(true).unwrap();
+    }
+    assert!(!s.computer.is_taken(s.keyboard), "renewed all the while");
+    s.holds(true);
+    // The program ends without a word: only its connection closes.
+    s.shell = s.shell.with_patience(Duration::from_secs(600));
+    s.shell.plain_keys(true).unwrap();
+    s.holds(false);
+    drop(s.shell);
+    let start = Instant::now();
+    while !s.computer.is_taken(s.keyboard) {
+        assert!(start.elapsed() < Duration::from_secs(5), "still paused");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn a_recording_explains_and_asks_before_it_is_saved() {
     let s = setting();
     let text = with("F = { tap = \"F\", hold = \"LCtrl\" }");

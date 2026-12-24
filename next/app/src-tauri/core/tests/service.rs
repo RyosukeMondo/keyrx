@@ -142,7 +142,7 @@ fn a_window_that_closes_wakes_the_service_it_put_to_rest() {
     s.shell.leave();
     s.shell.link.ask(&Ask::Status).unwrap();
     let asked: Vec<_> = asked.try_iter().collect();
-    assert_eq!(asked, ["pause", "resume", "status"]);
+    assert_eq!(asked, ["plain_keys", "plain_keys", "status"]);
 }
 
 #[test]
