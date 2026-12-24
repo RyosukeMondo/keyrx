@@ -234,12 +234,24 @@ impl Reader<'_> {
         })
     }
 
+    /// Whether the layer is named where something else is wrong already: then
+    /// that is the mistake to mend, not the layer.
+    fn wrong_line_names(&self, layer: &str) -> bool {
+        let quoted = format!("\"{layer}\"");
+        let line = |p: &Problem| self.source.lines().nth((p.line as usize).checked_sub(1)?);
+        let mut wrong = self.problems.iter().filter_map(line);
+        wrong.any(|text| text.contains(&quoted))
+    }
+
     /// A layer no key switches on is almost always a misspelt name.
     fn check_layers(&mut self) {
         let switched = |l: &&Layer| l.switched;
         let mut problems = Vec::new();
         for layer in self.layers.iter().filter(|l| !l.switched) {
             let Some(line) = layer.wanted else { continue };
+            if self.wrong_line_names(&layer.name) {
+                continue;
+            }
             let others = self.layers.iter().filter(switched);
             let near = closest(&layer.name, others.map(|l| l.name.as_str()));
             let hint = near.map_or_else(String::new, |n| format!("; did you mean \"{n}\"?"));

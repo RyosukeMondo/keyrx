@@ -57,7 +57,7 @@ fn read_table(
         .iter()
         .find(|(k, _)| *k != kind && !allowed.contains(k))
     {
-        return Err(format!("\"{other}\" does not go with \"{kind}\""));
+        return Err(does_not_go(other, kind, allowed));
     }
     Ok(match kind {
         "layer" => Action::Layer(layer(text(table, kind)?)),
@@ -87,6 +87,17 @@ fn read_table(
             },
         },
     })
+}
+
+/// Says what could be written instead, so nobody has to look it up.
+fn does_not_go(other: &str, kind: &str, allowed: &[&str]) -> String {
+    let near = closest(other, allowed.iter().copied());
+    let hint = match (near, allowed) {
+        (Some(near), _) => format!("did you mean \"{near}\"?"),
+        (None, []) => "nothing else goes with it".into(),
+        (None, _) => format!("these do: {}", allowed.join(", ")),
+    };
+    format!("\"{other}\" does not go with \"{kind}\"; {hint}")
 }
 
 fn text<'t>(table: &'t InlineTable, name: &str) -> Result<&'t str, String> {

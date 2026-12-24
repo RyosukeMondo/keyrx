@@ -82,10 +82,31 @@ fn other_mistakes() {
         ),
         (
             "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { once = \"B\", after = 3 }",
-            "line 4: \"after\" does not go with \"once\"",
+            "line 4: \"after\" does not go with \"once\"; these do: within",
         ),
     ] {
         let first = problems(text).remove(0);
         assert!(first.starts_with(says), "{first} / {says}");
     }
+}
+
+#[test]
+fn one_mistake_is_one_problem_and_shows_the_way() {
+    let with = |setting: &str| {
+        let line = format!("hold_layer = \"nav\", {setting} = 90");
+        problems(&GOOD.replace("hold_layer = \"nav\"", &line))
+    };
+    let start = "does not go with \"hold_layer\";";
+    assert_eq!(
+        with("afterr"),
+        [format!(
+            "line 8: \"afterr\" {start} did you mean \"after\"?"
+        )]
+    );
+    assert_eq!(
+        with("timeout"),
+        [format!(
+            "line 8: \"timeout\" {start} these do: tap, after, typing"
+        )]
+    );
 }

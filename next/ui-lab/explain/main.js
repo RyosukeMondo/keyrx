@@ -1,7 +1,7 @@
 // One screen that answers "why did this key come out like that?", and what
 // another configuration would have done with the same typing.
 import init, { Lab, problems } from '../shared/engine/keyrx_web.js';
-import { keyFromCode } from '../shared/keys.js';
+import { keyFromCode, keyLabel } from '../shared/keys.js';
 import { rows } from './rows.js';
 import { SAMPLES } from './samples.js';
 
@@ -45,13 +45,25 @@ function draw(found) {
     state.open = state.open === at ? -1 : at;
     draw(found);
     $('rows').querySelectorAll('button')[at]?.focus();
-  });
+  }, setLimit);
   $('empty').hidden = cards.length > 0;
   const changes = other ? cards.filter((card, i) => differs(card, other[i])).length : 0;
   $('summary').textContent = other
     ? `この書き替えで、${cards.length} 回のうち ${changes} 回の結果が変わります`
     : `${cards.length} 回押されました。行を押すと、理由が開きます`;
   gutter(found);
+}
+
+/** Writes `after` into the rule on `line`, as a person would. */
+function setLimit(line, limit) {
+  if (!(limit >= 1 && limit <= 65535)) return;
+  const lines = $('config').value.split('\n');
+  const rule = lines[line - 1];
+  lines[line - 1] = /after = \d+/.test(rule)
+    ? rule.replace(/after = \d+/, `after = ${limit}`)
+    : rule.replace(/\s*}\s*$/, `, after = ${limit} }`);
+  $('config').value = lines.join('\n');
+  refresh();
 }
 
 /** Line numbers, with the rule of the open key and the wrong lines marked. */
@@ -117,8 +129,22 @@ function stopTyping() {
   refresh();
 }
 
-function save() {
-  const url = URL.createObjectURL(new Blob([state.lab.recording(true)], { type: 'text/plain' }));
+/** Says what the file will and will not show, before it is made. */
+function askToSave() {
+  const text = state.lab.recording(true);
+  const names = new Set([...text.matchAll(/^\[\d+,\d+,"([^"]+)"/gm)].map((found) => found[1]));
+  const readable = [...names].filter((name) => !name.startsWith('#'));
+  const dialog = $('saving');
+  const count = state.cards.filter((card) => !readable.includes(card.key)).length;
+  $('readable').textContent = readable.length ? `${readable.map((n) => keyLabel(n, 'jis')).join('、')}（働きを決めるキーなので）` : 'ありません';
+  $('hidden').textContent = `ほかの全部（${count} 回）。どのキーだったかは残りません。`;
+  dialog.returnValue = '';
+  dialog.onclose = () => dialog.returnValue === 'save' && save(text);
+  dialog.showModal();
+}
+
+function save(text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
   const link = Object.assign(document.createElement('a'), { href: url, download: 'keyrx-recording.jsonl' });
   link.click();
   URL.revokeObjectURL(url);
@@ -141,7 +167,7 @@ function listen() {
   };
   $('open').onclick = () => $('file').click();
   $('file').onchange = () => openFile($('file').files[0]);
-  $('save').onclick = save;
+  $('save').onclick = askToSave;
   $('record').onclick = () => record(true);
   $('pad').onkeydown = (event) => type(event, true);
   $('pad').onkeyup = (event) => type(event, false);
@@ -166,4 +192,5 @@ const from = session();
 $('back').hidden = !from;
 $('back').onclick = () => window.close();
 $('samples').hidden = Boolean(from);
+if (from) $('hint').textContent += 'ここでの書き替えは試すだけで、元の画面の設定は変わりません。';
 load(from?.config ?? SAMPLES[0].config, from?.recording ?? SAMPLES[0].recording);

@@ -18,6 +18,8 @@ pub struct Card {
     /// How long it waited for another key to be decided.
     pub waited: Micros,
     pub kind: Kind,
+    /// The tap-hold limit it was judged by.
+    pub limit: Option<Micros>,
     /// The answer in one sentence.
     pub because: String,
     /// Line of the rule in the configuration file.
@@ -56,6 +58,8 @@ struct Open {
     latched: Option<Key>,
     /// The last rule that was for this key but did not apply.
     skipped: Option<String>,
+    /// The card of the undecided key this one had to wait for.
+    behind: Option<usize>,
 }
 
 struct Writer<'k> {
@@ -123,12 +127,14 @@ impl<'k> Writer<'k> {
             key,
             latched: None,
             skipped: None,
+            behind: None,
             card: Card {
                 key: key_name(key),
                 keyboard: device.0,
                 pressed: at,
                 released: None,
                 waited: 0,
+                limit: None,
                 kind: Kind::Undecided,
                 because: String::new(),
                 line: None,
@@ -177,6 +183,10 @@ impl<'k> Writer<'k> {
                     Some(open) => Some(open),
                     None => Some(self.start(at, device, key)),
                 };
+                let first = self.open(device, behind);
+                if let Some(open) = self.now() {
+                    open.behind = first.or(open.behind);
+                }
                 self.step(at, words.waits(press, behind));
             }
             Decision::Resumes { key, .. } => {
@@ -225,7 +235,11 @@ impl<'k> Writer<'k> {
             }
             Decision::PassedThrough { .. } => {
                 let skipped = self.now().and_then(|open| open.skipped.clone());
-                self.conclude(Kind::Unchanged, words.unchanged(skipped.as_deref()), None);
+                let mut because = words.unchanged(skipped.as_deref());
+                if skipped.is_some() {
+                    because.push_str(&self.too_early());
+                }
+                self.conclude(Kind::Unchanged, because, None);
             }
             Decision::Decided { .. } => self.decided(at, device, decision),
             Decision::ReleasedAsPressed { .. } => {}
@@ -255,6 +269,16 @@ impl<'k> Writer<'k> {
         }
     }
 
+    /// Why a rule did not apply although its layer key was down: that key was
+    /// not decided when this one was pressed, and then became a tap.
+    fn too_early(&mut self) -> String {
+        let behind = self.now().and_then(|open| open.behind);
+        match behind.and_then(|at| self.cards.get(at)) {
+            Some(Open { key, card, .. }) if card.kind == Kind::Tap => self.words.too_early(*key),
+            _ => String::new(),
+        }
+    }
+
     fn decided(&mut self, at: Micros, device: DeviceId, decision: Decision) {
         let Decision::Decided {
             key,
@@ -278,5 +302,8 @@ impl<'k> Writer<'k> {
             keyrx_engine::Outcome::Nothing => Kind::Nothing,
         };
         self.conclude(kind, text, None);
+        if let Some(open) = self.now() {
+            open.card.limit = Some(limit);
+        }
     }
 }

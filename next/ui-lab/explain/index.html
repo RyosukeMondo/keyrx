@@ -16,7 +16,7 @@
     <label id="samples">例 <select id="sample"></select></label>
     <button type="button" id="open">記録を開く</button>
     <input type="file" id="file" hidden accept=".jsonl,.txt,.keyrec">
-    <button type="button" id="save">キーを隠して保存</button>
+    <button type="button" id="save">キーを隠して保存…</button>
   </nav>
 </header>
 <main>
@@ -27,7 +27,7 @@
     <button type="button" id="forget">忘れる</button>
   </section>
   <section id="keys" aria-label="押したキー">
-    <div class="head" aria-hidden="true"><span>時刻</span><span>押したキー → 届いたキー</span><span>押していた長さ</span></div>
+    <div class="head" aria-hidden="true"><span>時刻（秒）</span><span>押したキー → 届いたキー</span><span>押していた長さ（縞: 前のキーが決まるのを待った間）</span></div>
     <ol id="rows"></ol>
     <p id="empty" hidden>まだ何も押されていません。</p>
   </section>
@@ -38,6 +38,15 @@
     <ul id="problems" role="alert"></ul>
   </aside>
 </main>
+<dialog id="saving" aria-labelledby="savinghead">
+  <h2 id="savinghead">キーを隠して保存します</h2>
+  <dl>
+    <dt>読めるまま残るキー</dt><dd id="readable"></dd>
+    <dt>隠すキー</dt><dd id="hidden"></dd>
+    <dt>残る物</dt><dd>押した時刻と長さ。打つ調子は残るので、パスワードを打った記録は人に渡さないでください。</dd>
+  </dl>
+  <form method="dialog"><button value="save">保存する</button><button value="">やめる</button></form>
+</dialog>
 <script type="module" src="main.js"></script>
 </body>
 </html>

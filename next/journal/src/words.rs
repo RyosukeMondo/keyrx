@@ -189,6 +189,16 @@ impl Words<'_> {
         }
     }
 
+    pub fn too_early(&self, first: Key) -> String {
+        let first = key(first);
+        say!(
+            self,
+            " {} was down when this key was pressed, but was released so soon that it became a tap.",
+            "押した時に {} も押されていましたが、早く離されたので「軽く押した」に決まりました。",
+            first
+        )
+    }
+
     pub fn by_rule(&self, rule: &Rule) -> String {
         say!(
             self,

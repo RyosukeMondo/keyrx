@@ -15,6 +15,15 @@ const shot = (name) => shots && page.screenshot({ path: `${shots}/${name}.png` }
 const text = (selector) => page.locator(selector).innerText();
 const row = (n) => page.locator('#rows > li').nth(n);
 
+/** The save button first says what stays readable. */
+async function saveAfterReading() {
+  await page.click('#save');
+  assert.match(await text('#readable'), /^空白（/);
+  assert.match(await text('#hidden'), /1 回/);
+  await shot('6-save');
+  await page.click('text=保存する');
+}
+
 try {
   await page.goto(`${base}/explain/`);
   await row(0).waitFor();
@@ -23,9 +32,12 @@ try {
 
   // Another limit for the same typing: the missed arrow now arrives.
   const config = await page.inputValue('#config');
-  await page.fill('#config', config.replace('hold_layer = "nav"', 'hold_layer = "nav", after = 120'));
+  assert.match(await row(0).innerText(), /境目まで 38 ms/);
+  await page.fill('.limit input', '120');
+  await page.keyboard.press('Tab');
+  assert.match(await page.inputValue('#config'), /hold_layer = "nav", after = 120 }/);
   assert.match(await text('#summary'), /2 回の結果が変わります/);
-  assert.match(await row(1).innerText(), /書き替えると\s*←/);
+  assert.match(await row(1).innerText(), /書き替えると\s*←\s*規則どおり/);
   await shot('2-what-if');
 
   await page.fill('#config', config.replace('"Escape"', '"Escpae"'));
@@ -45,7 +57,7 @@ try {
   await page.mouse.click(700, 890);
   assert.match(await text('#privacy'), /止まっています/);
 
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  const [download] = await Promise.all([page.waitForEvent('download'), saveAfterReading()]);
   const { readFileSync } = await import('node:fs');
   const saved = readFileSync(await download.path(), 'utf8');
   assert.match(saved, /"masked":true/);

@@ -92,6 +92,11 @@ fn it_says_why_space_and_h_were_typed_instead_of_left() {
         "{}",
         cards[1].because
     );
+    assert!(
+        cards[1].because.contains("Space was down when"),
+        "{}",
+        cards[1].because
+    );
     assert_eq!(cards[3].line, Some(13));
     assert_eq!(cards[3].released, Some(1_150_000));
     let japanese = explain(
