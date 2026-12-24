@@ -12,11 +12,23 @@ real meaning of a file is only known after running it.
 edited by a screen without losing what the author wrote; errors come from the
 language, not from the keyboard; `.krx` needs frozen enum numbers.
 
-**B. Declarative TOML only (recommended).** One file, one parser, read directly
-by the daemon; no build step, no binary format.
+**B. Declarative TOML only.** One file, one parser, read directly by the daemon; no
+build step, no binary format. This was recommended first.
 
-**C. TOML plus Rhai that generates it.** For people who want loops. Deferred:
-any language can print TOML, so nothing has to be built in.
+**C. Two forms with one result (decided by the owner, `17-decisions.md`).** A TOML
+settings file for everybody, a Rhai script for experts, for the freedom of loops and
+functions. Both give the same `Keymap` directly; no form is translated into the other
+to be used, and no binary format is in between:
+
+```
+ profile.toml --> keyrx-config --\
+                                  >-- keyrx-profile --> Keymap --> engine
+ profile.rhai --> keyrx-script --/     (by file ending)
+```
+
+What A was rejected for is answered so: a screen never edits a script but can write an
+editable copy; errors and *why* name file and line of the script; `.krx` is gone. The rest of
+this document is about the settings file; scripts are in `25-scripts.md`.
 
 ```toml
 version = 1
@@ -62,12 +74,12 @@ The rules behind them are in `22-changed-behaviour.md`.
 
 ## Lost, on purpose
 
-Loops and functions in the configuration; modifier numbers `MD_00` to `MD_FF`
-(they become named layers `md_00`, which can be renamed afterwards).
+In a settings file: loops and functions (a script has them), and modifier numbers `MD_00` to
+`MD_FE` (they become named layers `md_00`, which can be renamed afterwards).
 
 ## Does the owner's configuration behave the same?
 
-`keyrx-migrate convert PROFILE` translates, writes TOML, **reads that TOML
+Moving is a choice now: a script can stay a script. For who moves, `keyrx-migrate convert PROFILE` translates, writes TOML, **reads that TOML
 back**, and types about 670,000 to 970,000 made-up key events into the old engine with
 the old profile and the new engine with the new one. It writes a file only if
 every key sent is the same, and

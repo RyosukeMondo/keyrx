@@ -75,11 +75,11 @@ fn a_layer_without_rules_is_mentioned() {
     let found = lab(&["check", config.to_str().unwrap()]);
     let text = String::from_utf8(found.stdout).unwrap();
     assert!(
-        text.contains("line 5: no rule is for layer \"nav\""),
+        text.contains("notes.toml:5: no rule is for layer \"nav\""),
         "{text}"
     );
     assert!(
-        text.contains("line 9: no key switches on layer \"game\""),
+        text.contains("notes.toml:9: no key switches on layer \"game\""),
         "{text}"
     );
     assert_eq!(found.status.code(), Some(0));
@@ -108,4 +108,65 @@ fn a_hold_that_starts_later_is_a_difference_and_a_missing_file_an_error() {
     assert_eq!(found.status.code(), Some(1));
     let missing = lab(&["diff", "no-such-file", "--config", one, "--new", other]);
     assert_eq!(missing.status.code(), Some(2));
+}
+
+const SCRIPT: &str = "device_start(\"*\");\ntap_hold(\"Space\", \"VK_Space\", \"MD_00\", 200);\n\
+    when_start(\"MD_00\");\nload(\"moves.rhai\");\nwhen_end();\nmap(\"J\", \"MD_01\");\ndevice_end();\n";
+
+#[test]
+fn a_script_is_explained_with_file_and_line() {
+    file("moves.rhai", "// Left\n\nmap(\"H\", \"VK_Left\");\n");
+    let script = file("script.rhai", SCRIPT);
+    let later = RECORDING
+        .replace("162000", "262000")
+        .replace("200000", "300000");
+    let recording = file("script.jsonl", &later.replace("90000", "250000"));
+    let [script, recording] = [&script, &recording].map(|p| p.to_str().unwrap());
+    let folder = env!("CARGO_TARGET_TMPDIR");
+    for (language, wanted) in [
+        ("--steps", "Did what the rule says"),
+        ("--ja", "規則どおり"),
+    ] {
+        let found = lab(&["explain", recording, "--config", script, language]);
+        let text = String::from_utf8(found.stdout).unwrap();
+        let place = format!("[{folder}/moves.rhai:3]");
+        let line = text.lines().find(|l| l.contains(wanted)).unwrap();
+        assert!(line.contains(&place), "{text}");
+        assert!(!text.contains("[line ") && !text.contains("行目"), "{text}");
+    }
+    let json = lab(&["explain", recording, "--config", script, "--json"]);
+    let cards: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(cards.pointer("/1/line").unwrap(), 3);
+
+    let checked = lab(&["check", script]);
+    let text = String::from_utf8(checked.stdout).unwrap();
+    let note = format!("note: {folder}/script.rhai:6: no rule is for layer \"md_01\"");
+    assert!(
+        text.starts_with("3 rules, 2 layers\n") && text.contains(&note),
+        "{text}"
+    );
+
+    // The same rules as settings: no difference.
+    let settings = CONFIG.replace("\"nav\"", "\"md_00\"").replace(
+        "[[keyboard.when]]",
+        "J = { layer = \"md_01\" }\n[[keyboard.when]]",
+    );
+    let settings = file("script-as.toml", &settings);
+    let same = lab(&[
+        "diff",
+        recording,
+        "--config",
+        script,
+        "--new",
+        settings.to_str().unwrap(),
+    ]);
+    assert_eq!(same.status.code(), Some(0));
+
+    let wrong = file("wrong.rhai", "\nmap(\"H\", \"VK_Left\");\n");
+    let wrong = lab(&["check", wrong.to_str().unwrap()]);
+    let text = String::from_utf8(wrong.stderr).unwrap();
+    assert!(
+        text.contains("wrong.rhai:2: map() must stand between"),
+        "{text}"
+    );
 }

@@ -1,0 +1,41 @@
+# Both sides of the mark must pass every line: the driver (C) and keyrx (Rust).
+#   mark NUMBER MARK        the mark of a number; 0 = there is none
+#   read EXTRA NUMBER       the number in the hook's dwExtraInfo; 0 = not our mark
+#   over PRESENT MARK NEW   what the driver writes over a value it finds
+#   next LAST NEXT          the number after the last one; 0 = none left
+mark 0 0
+mark 1 0x4B580001
+mark 2 0x4B580002
+mark 0x1234 0x4B581234
+mark 0xFFFF 0x4B58FFFF
+mark 0x10000 0
+mark 0xFFFFFFFF 0
+read 0 0
+read 0x4B580001 1
+read 0x4B58FFFF 0xFFFF
+# our tag without a number
+read 0x4B580000 0
+# the neighbours of the tag
+read 0x4B570001 0
+read 0x4B590001 0
+# only 32 bits are ours, also when a sign was widened
+read 0x14B580001 0
+read 0xFFFFFFFF4B580001 0
+read 0xCB580001 0
+read 0xFFFFFFFFCB580001 0
+# pen and touch
+read 0xFF515700 0
+read 0xFF515780 0
+read 0xFFFFFFFFFF515780 0
+# small numbers of other tools
+read 1 0
+read 0xFFFF 0
+over 0 0x4B580001 0x4B580001
+over 0x4B580001 0x4B580001 0x4B580001
+over 7 0x4B580001 7
+over 0xFF515700 0x4B580001 0xFF515700
+next 0 1
+next 1 2
+next 0xFFFE 0xFFFF
+next 0xFFFF 0
+next 0xFFFFFFFF 0

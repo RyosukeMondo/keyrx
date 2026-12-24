@@ -18,5 +18,9 @@ rkyv = { workspace = true }
 clap = { workspace = true }
 anyhow = { workspace = true }
 
+[dev-dependencies]
+keyrx-script = { path = "../script" }
+keyrx-profile = { path = "../profile" }
+
 [lints]
 workspace = true

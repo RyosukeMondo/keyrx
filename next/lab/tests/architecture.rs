@@ -12,14 +12,24 @@ use serde_json::Value;
 const MAY_USE: &[(&str, &[&str])] = &[
     ("keyrx-engine", &[]),
     ("keyrx-config", &["keyrx-engine"]),
+    ("keyrx-script", &["keyrx-engine", "keyrx-config"]),
+    (
+        "keyrx-profile",
+        &["keyrx-engine", "keyrx-config", "keyrx-script"],
+    ),
     ("keyrx-journal", &["keyrx-engine", "keyrx-config"]),
     (
         "keyrx-lab",
-        &["keyrx-engine", "keyrx-config", "keyrx-journal"],
+        &["keyrx-engine", "keyrx-profile", "keyrx-journal"],
     ),
     (
         "keyrx-web",
-        &["keyrx-engine", "keyrx-config", "keyrx-journal"],
+        &[
+            "keyrx-engine",
+            "keyrx-config",
+            "keyrx-profile",
+            "keyrx-journal",
+        ],
     ),
     (
         "keyrx-migrate",
@@ -28,8 +38,12 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-config",
             "keyrx_core",
             "keyrx_compiler",
+            "keyrx-script",
+            "keyrx-profile",
         ],
     ),
+    // A measuring tool; nothing of the product may grow in it.
+    ("keyrx-os-windows-probe", &[]),
 ];
 
 /// Words the engine must not contain: they would let the same input give
@@ -131,6 +145,26 @@ fn the_engine_has_no_clock_and_no_unordered_collection() {
     }
 }
 
+/// Scripts have one crate, too, and both forms meet in one place.
+#[test]
+fn only_one_crate_knows_scripts_and_one_knows_both_forms() {
+    for package in packages() {
+        let manifest = Path::new(package["manifest_path"].as_str().unwrap());
+        let name = package["name"].as_str().unwrap();
+        if !manifest.starts_with(next()) {
+            continue;
+        }
+        let uses = |wanted: &str| {
+            let all = package["dependencies"].as_array().unwrap();
+            all.iter()
+                .any(|d| d["name"] == wanted && d["kind"] != "dev")
+        };
+        assert!(!uses("rhai") || name == "keyrx-script", "{name} uses rhai");
+        let both = uses("keyrx-config") && uses("keyrx-script");
+        assert!(!both || name == "keyrx-profile", "{name} knows both forms");
+    }
+}
+
 /// The form of the configuration is not final, so only one crate knows it.
 #[test]
 fn only_the_config_crate_knows_the_form_of_the_file() {
@@ -166,14 +200,17 @@ fn files_stay_short_enough_to_read_at_once() {
 }
 
 #[test]
-fn unsafe_code_is_forbidden() {
+fn unsafe_code_is_only_where_it_meets_the_system() {
     for (name, _) in MAY_USE {
         let dir = next().join(name.trim_start_matches("keyrx-")).join("src");
         let root = ["lib.rs", "main.rs"].map(|f| dir.join(f));
         let root = root.iter().find(|f| f.exists()).unwrap();
         let text = std::fs::read_to_string(root).unwrap();
-        // wasm-bindgen writes unsafe glue into keyrx-web.
-        let allowed = *name == "keyrx-web" || text.contains("#![forbid(unsafe_code)]");
+        // wasm-bindgen writes unsafe glue into keyrx-web. A crate that calls
+        // an operating system allows it module by module.
+        let allowed = *name == "keyrx-web"
+            || text.contains("#![forbid(unsafe_code)]")
+            || name.starts_with("keyrx-os-") && text.contains("#![deny(unsafe_code)]");
         assert!(allowed, "{name}");
     }
 }

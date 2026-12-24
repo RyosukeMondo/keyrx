@@ -5,10 +5,11 @@ Scope: keyrx rebuild (Rust, AGPL-3.0; Linux, Windows, macOS). Web research only.
 
 ## 0. Design constraints (summary)
 
-1. A Windows kernel driver of our own is effectively out: attestation signing is "for testing
-   purposes only"; retail goes through WHCP/HLK [8]; the programme needs an organisation and an EV cert [10].
+1. A Windows kernel driver of our own is possible but costs: the programme needs an organisation and an EV cert
+   [10]; attestation-signed drivers load today [8], but from H2 2027 production drivers must pass HLK and WHCP [21].
 2. So the Windows default is user mode (LL hook + SendInput), with its limits: UIPI, secure
-   desktop, 1 s hook timeout, no per-device identity [1][2][5][27].
+   desktop, 1 s hook timeout, no per-device identity [1][2][5][27]. A small driver that marks each key can
+   add the identity: `24-windows-keyboards.md`.
 3. Interception is not shippable inside an AGPL project (non-commercial clause) [12].
 4. macOS needs the third-party Karabiner virtual HID (public domain, root daemon) or an
    Apple-granted entitlement [33][35][36].
@@ -22,7 +23,8 @@ Scope: keyrx rebuild (Rust, AGPL-3.0; Linux, Windows, macOS). Web research only.
 | WH_KEYBOARD_LL | yes (return non-zero) [1] | no field [4] | none (user mode) | removable silently on timeout [1] |
 | Raw Input | no suppression API found (NC) | yes [3] | none | NOLEGACY only affects own app [6] |
 | Interception | yes | yes | prebuilt drivers | licence, device cap, anti-cheat [12][13][14] |
-| KMDF filter (kbfiltr) | yes, can delete/transform/insert [15] | yes | EV + Partner Center | retail needs WHCP [8] |
+| KMDF filter (kbfiltr) | yes, can delete/transform/insert [15] | yes | EV + Partner Center | WHCP for production from H2 2027 [21] |
+| Marking filter (kbdaddid) | no, the hook does | yes, number in `dwExtraInfo` [22] | sold signed; source MIT | see `24` |
 | VHF virtual HID | output only [16] | n/a | same | VHF source driver is kernel-mode only [16] |
 
 **LL hook** [1]: on Windows 7+ a timed-out hook is "silently removed" and the app cannot know.
@@ -33,8 +35,8 @@ tagged key, check the hook saw it, reinstall if not).
 
 **Telling devices apart.** Raw Input identifies the source device (`hDevice`) [3].
 `KBDLLHOOKSTRUCT` has no device field [4]. PowerToys says it knows of no API that both sees
-input and says which device it came from [27]. Correlating the two streams by timing is a
-heuristic; reliability NC.
+input and says which device it came from [27]. Reports agree that the hook runs before Raw Input and that a
+stopped key never reaches it, so the two cannot be matched in time; not measured by us yet (`24`, section a).
 
 **Elevation / UIPI.** `SendInput` only reaches equal or lower integrity, and neither the return
 value nor `GetLastError` reports a UIPI block [2]. PowerToys: remaps do not work on an elevated
@@ -62,12 +64,13 @@ not reset already-held keys [2].
 
 **Driver signing and cost.**
 - EV certificate required for the Hardware Dev Center, for attestation and WHCP [8][17].
-- Attestation: testing only, not on retail Windows Update, not for Windows Server [8][18].
-  The same page's table still shows attestation-signed drivers loading on Windows 10 [8].
+- Attestation: meant for testing, not on retail Windows Update, not for Windows Server [8][18]. Such drivers load on
+  retail Windows ("indicates that Windows trusts the driver" [8]). From H2 2027 production drivers need WHCP and
+  new partners get no attestation by default; installed ones keep working [21].
 - Cross-signed drivers lost default trust with the April 2026 update (audit, then enforce);
   the policy page names WHCP and an allow list [19]. Its effect on attestation-signed: NC.
 - EV price: about USD 250-380 per year from vendor/reseller pages [20]; current quotes NC.
-  WHCP/HLK test cost and effort: NC.
+  HLK: a test server and a real test PC; about 20 tests for a keyboard filter are reported (`24`, section c).
 
 **Interception** [12]: LGPL 3.0 "for non-commercial purposes", commercial licences otherwise;
 binary drivers may be redistributed only with use through the library; driver source only under
@@ -206,9 +209,9 @@ Basic includes 5,000 signatures/month [43b].
 
 ## D. Recommendation *(inference)*
 
-1. Windows: LL hook + SendInput (scan codes), Raw Input for device listing only; state that
-   per-device remap, secure desktop and some games are unsupported. Optionally signed + uiAccess
-   install, or an elevated mode. Keep a driver backend behind a trait, not built.
+1. Windows: LL hook + SendInput (scan codes), Raw Input for device listing only; per-device rules through a
+   driver that marks keys (`24-windows-keyboards.md`); state that secure desktop and some games are unsupported. Optionally signed + uiAccess
+   install, or an elevated mode. No driver backend that takes keys.
 2. macOS: seize + Karabiner virtual HID, root daemon, unprivileged UI.
 3. Linux: evdev + uinput system service with watchdog and narrow device access.
 4. UI: Tauri 2 (accessibility/IME, tray, updater) talking to the daemon over local IPC, with the
@@ -243,6 +246,8 @@ anti-cheat reaction to SendInput.
 18 https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-attestation
 19 https://support.microsoft.com/en-US/Windows/Hardware/Drivers/the-windows-driver-policy
 20 https://www.ssl.com/certificates/ev ; https://www.ssldragon.com/ssl-certificates/code-signing/extended-validation/
+21 https://techcommunity.microsoft.com/blog/hardware-dev-center/driver-certification-requirements-are-changing-attestation-signing-for-testing-w/4583417 (2026-12-18)
+22 https://github.com/Applet-LLC/addid
 27 https://learn.microsoft.com/en-us/windows/powertoys/keyboard-manager
 29 https://opensource.apple.com/source/IOKitUser/IOKitUser-1726.41.1/hid.subproj/IOHIDManager.h.auto.html
 30 https://developer.apple.com/forums/thread/828052 ; /thread/844416 ; /thread/857997 ; /thread/809431

@@ -5,7 +5,7 @@ use keyrx_engine::{Block, Key, Keymap, Rule};
 use crate::Problem;
 
 /// More fingers than a chord can have.
-const MOST_KEYS: usize = 10;
+pub const MOST_KEYS: usize = 10;
 
 /// Mistakes in what a configuration says, not in how it is written: rules that
 /// can never apply because an earlier one is for the same case, and chords that

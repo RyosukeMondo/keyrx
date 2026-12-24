@@ -34,9 +34,10 @@ mod parse;
 mod suggest;
 mod write;
 
-pub use check::check;
+pub use check::{check, MOST_KEYS};
 pub use notes::notes;
 pub use parse::{is_language, parse};
+pub use suggest::closest;
 pub use write::{write, WriteError};
 
 /// What the name of a configuration file ends in, without the dot.
