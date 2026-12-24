@@ -50,6 +50,16 @@ fn combination(text: &str) -> Result<Vec<Key>, String> {
     Ok(keys)
 }
 
+/// `!nav` means "layer nav off" in conditions, so it cannot be a name.
+pub fn layer_name(name: &str) -> Result<&str, String> {
+    if name.is_empty() || name.starts_with('!') || name.trim() != name {
+        return Err(format!(
+            "\"{name}\" cannot be the name of a layer: no \"!\" in front and no spaces around it"
+        ));
+    }
+    Ok(name)
+}
+
 fn modifier(name: &str) -> Result<Key, String> {
     let list = "LCtrl, LShift, LAlt, LMeta, RCtrl, RShift, RAlt or RMeta";
     key(name)?
@@ -80,8 +90,8 @@ fn read_table(
         return Err(does_not_go(other, kind, allowed));
     }
     Ok(match kind {
-        "layer" => Action::Layer(layer(text(table, kind)?)),
-        "toggle" => Action::Toggle(layer(text(table, kind)?)),
+        "layer" => Action::Layer(layer(layer_name(text(table, kind)?)?)),
+        "toggle" => Action::Toggle(layer(layer_name(text(table, kind)?)?)),
         "once" => Action::Once {
             modifier: modifier(text(table, kind)?)?,
             timeout: millis(table, "within", 0)?,
@@ -97,7 +107,7 @@ fn read_table(
             hold: if kind == "hold" {
                 Hold::Key(key(text(table, kind)?)?)
             } else {
-                Hold::Layer(layer(text(table, kind)?))
+                Hold::Layer(layer(layer_name(text(table, kind)?)?))
             },
             limit: millis(table, "after", DEFAULT_AFTER_MS)?,
             typing: match table.get("typing").map(Value::as_str) {

@@ -178,7 +178,7 @@ fn it_says_how_a_modifier_for_one_key_ended() {
         let steps: Vec<_> = card.steps.into_iter().map(|s| s.text).collect();
         steps.join(" ")
     };
-    assert!(end(&[]).contains("no key was typed in time"));
+    assert!(end(&[]).contains("its time ran out"));
     let again = end(&[(100, "RShift", true), (110, "RShift", false)]);
     assert!(again.contains("is taken back"), "{again}");
     assert!(end(&[(100, "H", true)]).contains("was for one key only"));
@@ -328,4 +328,56 @@ fn a_key_still_waiting_is_not_explained_as_decided() {
     };
     assert_eq!(kind(199_000), (Kind::Undecided, false));
     assert_eq!(kind(200_000), (Kind::Hold, false));
+}
+
+#[test]
+fn a_key_typed_twice_while_waiting_has_two_cards() {
+    let recording = typed(&[
+        (0, "F", true),
+        (50, "B", true),
+        (100, "B", false),
+        (150, "B", true),
+        (180, "B", false),
+        (500, "F", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    let times: Vec<_> = cards
+        .iter()
+        .map(|c| {
+            (
+                c.pressed / 1000,
+                c.released.map(|at| at / 1000),
+                c.waited / 1000,
+            )
+        })
+        .collect();
+    assert_eq!(
+        times,
+        [
+            (0, Some(500), 0),
+            (50, Some(100), 150),
+            (150, Some(180), 50)
+        ]
+    );
+}
+
+#[test]
+fn a_one_shot_that_is_taken_back_says_so() {
+    let recording = typed(&[
+        (0, "RShift", true),
+        (10, "RShift", false),
+        (100, "RShift", true),
+        (110, "RShift", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    assert!(cards[1].because.contains("Pressed again"), "{cards:?}");
+    assert!(cards[1].sent.is_empty());
+}
+
+#[test]
+fn a_key_whose_hold_types_a_letter_is_a_telling_key() {
+    let text = LAYOUT.replace("hold = \"LShift\"", "hold = \"P\"");
+    let text = text.replace("tap = \"F\", ", "");
+    let keymap = keyrx_config::parse(&text).unwrap();
+    assert!(telling_keys(&keymap).contains(&key("F")));
 }

@@ -90,6 +90,16 @@ Found by comparing with the new engine, each shown on the old engine alone in
 2. A layer stays on when its key means something else at release.
 3. A one-shot modifier is forgotten in some orders.
 4. Two keyboards due at the same moment are handled in random order.
+5. Two keys hold the same layer: the first to let go switches it off for both.
+6. A key that waited for another tap-hold key is judged by when the wait ended:
+   Shift held for 140 ms before X gives a plain X.
+7. A hold that types a letter does not use up a one-shot modifier: the next key
+   gets it as well.
+8. A key that is a one-shot Shift, and a one-shot Ctrl on another layer, only
+   ends the Shift there.
+
+Also, a rule for "neither layer A nor layer B" written after one for "not A" is
+never used, and nothing says so.
 
 ## Documents against reality
 

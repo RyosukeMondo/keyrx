@@ -21,10 +21,28 @@ the main format: larger, and it stores the output text too, which is private.
 - One card per key: what came out, why in one sentence, the margin ("38 ms more
   would have made it a hold"), the line of the rule, and the steps.
 - `keyrx-lab explain REC --config X`, `keyrx-lab diff REC --config A --new B`
-  (exits with 1 if anything changes, so a recording is a regression test). With a
-  masked recording the taps and holds are compared, not the hidden keys.
+  (exits with 1 if any key sent, its order, or a tap or hold changes, so a
+  recording is a regression test). In a masked recording hidden keys count as keys
+  without a rule.
 - The screen does the same: edit the configuration, and the rows whose result
   changes are marked at once.
+
+## What a recording holds
+
+A header, then one line per event: key, input method switched, keyboard unplugged.
+
+```
+{"keyrx_recording":1,"masked":true,"keyboards":[["*"]],"start":{"layers":["nav"],"input_method":{"on":false,"language":"ja"},"in_the_middle":false}}
+[0,0,"Space",1]
+[90000,0,"#0",1]
+```
+
+Old keys are forgotten, but a layer switched on an hour ago is still on. So the
+`Recorder` keeps an engine that has handled everything it forgot, and a recording
+begins at the first moment when no key was down, with the layers and the input
+method of that moment. A property test compares such shortened recordings with the
+live run. If a key is stuck there is no such moment; then the recording says
+`in_the_middle` and the tools warn that the first answers can be wrong.
 
 ## Privacy: a recording is what somebody typed
 
@@ -33,8 +51,8 @@ the main format: larger, and it stores the output text too, which is private.
 | Recording without knowing | off at first; a visible sign while on | built in `Recorder`; the sign is a mockup |
 | It stays around | memory only, newest N events and newest T seconds, gone on stop | built and tested |
 | It leaves the machine | no upload exists; a file is made only by the save button | design rule, to be a test of the daemon |
-| The file shows a password | saving hides every key except those that decide something; all hidden keys look the same | built and tested |
-| Keys that *must* stay readable are letters (home-row tap-hold) | `telling_keys()` names them; the save dialog must show the list and ask | function built, dialog not |
+| The file shows a password | saving hides every key except those that decide something; all hidden keys look the same; names of keyboards (they can hold a serial number) become the patterns they match | built and tested |
+| Keys that *must* stay readable can also type (home-row tap-hold, a letter that is a layer key on one layer) | `telling_keys()` names them; the save dialog must show the list and ask | function built, dialog not |
 | A password typed while recording | stop and forget on lock screen and on the pause key; password fields cannot be seen reliably on any OS, so the screen must **not** claim to detect them | not built |
 | The privacy rules rot | stages 1 and 3 of `20-roadmap.md` have them as pass conditions | planned |
 | Rhythm of typing reveals text | times are kept because they are the reason; offer rounding to 10 ms | not built; residual risk |

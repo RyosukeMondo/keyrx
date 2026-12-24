@@ -15,8 +15,9 @@ pub struct Lab {
     keymap: Arc<Keymap>,
     engine: Engine,
     recording: Recording,
-    /// The page's time at which the recording's time is 0.
-    origin: Option<Micros>,
+    /// The page's time at which the recording's time is 0: before the page was
+    /// opened if a long recording was loaded.
+    origin: Option<i64>,
     /// The recording's time of the last call.
     now: Micros,
     language: Language,
@@ -97,6 +98,7 @@ impl Lab {
         let (event, mut sent) = (Event { at, what }, Vec::new());
         event.apply(&mut self.engine, &mut sent, &mut Silent);
         self.recording.events.push(event);
+        self.recording.masked = false;
         Ok(json(&sent))
     }
 
@@ -112,7 +114,8 @@ impl Lab {
     #[must_use]
     pub fn next_deadline(&self) -> Option<f64> {
         let origin = self.origin?;
-        self.engine.next_deadline().map(|at| (origin + at) as f64)
+        let due = self.engine.next_deadline()?;
+        Some((origin + signed(due)) as f64)
     }
 
     /// The layers that are on, as JSON.
@@ -173,7 +176,7 @@ impl Lab {
             self.engine.advance(due, &mut sent, &mut Silent);
             self.now = due;
         }
-        self.origin = Some(micros(now).saturating_sub(self.now));
+        self.origin = Some(micros(now) - signed(self.now));
         Ok(())
     }
 
@@ -181,6 +184,7 @@ impl Lab {
     pub fn forget(&mut self) {
         self.recording.events.clear();
         self.recording.start = Start::default();
+        self.recording.masked = false;
         self.restart();
     }
 }
@@ -197,7 +201,7 @@ impl Lab {
     fn clock(&mut self, at: f64) -> Micros {
         let at = micros(at);
         let origin = *self.origin.get_or_insert(at);
-        self.now = self.now.max(at.saturating_sub(origin));
+        self.now = self.now.max(u64::try_from(at - origin).unwrap_or(0));
         self.now
     }
 
@@ -209,11 +213,15 @@ impl Lab {
 }
 
 /// A web page counts in fractions and never negative.
-fn micros(at: f64) -> Micros {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn micros(at: f64) -> i64 {
+    #[allow(clippy::cast_possible_truncation)]
     {
-        at.max(0.0) as Micros
+        at.clamp(0.0, 9e15) as i64
     }
+}
+
+fn signed(at: Micros) -> i64 {
+    i64::try_from(at).unwrap_or(i64::MAX)
 }
 
 #[cfg(test)]
@@ -249,5 +257,19 @@ mod tests {
             first.parse::<u64>().unwrap()
         });
         assert!(times.is_sorted(), "{text}");
+    }
+
+    #[test]
+    fn a_recording_can_be_longer_than_the_page_is_open() {
+        let head = r#"{"keyrx_recording":1,"masked":true,"keyboards":[["k"]]}"#;
+        let old = format!("{head}\n[0,0,\"#0\",1]\n[60000000,0,\"#0\",0]\n");
+        let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
+        lab.load(&old, 5_000_000.0).unwrap();
+        lab.key(5_000_000.0, "Space", true).unwrap();
+        assert_eq!(lab.next_deadline(), Some(5_200_000.0));
+        assert_eq!(lab.advance(5_200_000.0), r#"[["LCtrl",true]]"#);
+        // Now it names keys.
+        let text = lab.recording(false).unwrap();
+        assert!(text.contains(r#""masked":false"#), "{text}");
     }
 }

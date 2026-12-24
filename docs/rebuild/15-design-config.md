@@ -37,6 +37,12 @@ H = "Left"
 All problems of a file are reported together, each with its line and a guess at
 what was meant: `line 7: there is no key "Escpae"; did you mean "Escape"?`
 
+A rule that can never apply is a problem, too: a second rule for the same key
+and conditions, a `[[keyboard]]` behind one that takes the same keyboards, a
+condition without keys, a layer no key switches on. What is odd but harmless (a
+layer that no rule is for, "layer off" for a layer that is never on) is a note of
+`keyrx-lab check`.
+
 ## Lost, on purpose
 
 Loops and functions in the configuration; modifier numbers `MD_00` to `MD_FF`
@@ -54,7 +60,7 @@ every key sent is the same.
 | owner's `capslock-escape` (`.rhai` and `.krx`) | 0 differences |
 | owner's `hm` (empty) and `config.krx` | 0 differences |
 | 8 shipped examples | 0 differences |
-| `examples/user_layout` | 0 differences; 581 streams stop early at a known defect of the old engine |
+| `examples/user_layout` | 0 differences; 367 of 2,504 streams stop early at a known defect of the old engine |
 
 Source: a read-only copy of the backup. The running daemon was not touched. The
 owner's `example.rhai` is not a valid profile for the old compiler either.

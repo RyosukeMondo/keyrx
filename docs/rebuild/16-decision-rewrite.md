@@ -2,15 +2,15 @@
 
 | | A. Keep the core, redo the outside | B. New core, old one as judge (recommended) | C. New repository, start over |
 |---|---|---|---|
-| Core source to understand, product lines | 12,264 | about 2,900, exists | about 2,900 |
-| Known core defects | four stay until redesigned | gone; each has a test | gone |
-| Proof of same behaviour | none needed | 48 M events, 0 differences; about half of the made-up streams stop early, where the old engine hits a known defect | the same, if the old code is imported |
+| Core source to understand, product lines | 12,264 | about 3,700, exists | about 3,700 |
+| Known core defects | eight stay until redesigned | gone; each has a test | gone |
+| Proof of same behaviour | none needed | @@FUZZ16@@ | the same, if the old code is imported |
 | Explanations | need a trace through old state | exist | exist |
 | Outside left to build | screens, shell, macOS | screens, shell, macOS, host | all of it, and history is lost |
 | Main risk | the split state blocks debugging again | two engines live side by side until stage 4 | users of the public repository are left behind |
 
 Recommendation **B**: the usual risk of a rewrite, not knowing what the old one
-did, has been measured for the core, up to the first known defect of each stream. It has **not** for the outside: the
+did, has been measured for the core. It has **not** for the outside: the
 OS code holds knowledge that tests do not show (hot-plug, resume, stuck keys, AltGr).
 
 ## Fate of the rest

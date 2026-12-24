@@ -1,6 +1,6 @@
 # Core: one state machine, time as an input
 
-Status: built and running (`next/engine`, 1,325 lines, no dependencies).
+Status: built and running (`next/engine`, about 1,500 lines, no dependencies).
 
 ## The problem today
 
@@ -9,17 +9,17 @@ Status: built and running (`next/engine`, 1,325 lines, no dependencies).
 | State lives in several places (device state, tap-hold processor, event queue, held outputs), 3,932 product lines | `keyrx_core/src/runtime` |
 | The host decides the result: how often it calls `tick` changes when a waiting key is decided | `Remapper::tick` |
 | Keyboards are visited in the order of a hash map, so two keyboards due at once are handled in a random order | `Known::KeyboardsInHashOrder` |
-| Three more defects follow from split state (settings stick to a key; a layer stays on; a latched modifier is forgotten) | `next/migrate/tests/known_defects.rs` shows each on the old engine alone |
+| Seven more defects follow from split state (settings stick to a key; a layer stays on; a latched modifier is forgotten; one of two keys switches off a layer for both; a key that waited is judged by the wrong time; two about one-shot modifiers) | `next/migrate/tests/known_defects.rs` shows each on the old engine alone |
 
 ## Options
 
-**A. Repair the current core.** Keeps every consumer. Rejected: the four
+**A. Repair the current core.** Keeps every consumer. Rejected: the eight
 defects come from where the state is, so each repair is a change of structure
 in 3,932 lines, with the old behaviour as the only specification.
 
 **B. One pure state machine with time as input (recommended).**
-`engine.key(at, device, key, press)` and `engine.advance(now)` are the only two
-ways in; `next_deadline()` tells the host when to wake up. Out come the keys to
+`engine.key(at, device, key, press)` and `engine.advance(now)` are the ways in
+(and `set_ime` and `detach`, which take the time as well); `next_deadline()` tells the host when to wake up. Out come the keys to
 send and, for an observer, every decision with its reason.
 
 **C. Event sourcing with a general rule engine** (every state derived from the
@@ -38,15 +38,24 @@ No code of theirs was read for this design.
 |---|---|
 | Same input, same output | no clock, hash map or `std` in the crate: `next/lab/tests/architecture.rs` |
 | A late timer changes nothing | property test: any extra `advance` calls give the same output |
-| No key stays down after all are released | property test (configurations with an endless one-shot are left out: that one may wait for its key) |
+| Time never goes back, and no time makes it loop | property tests with late and huge times |
+| No key stays down after all are released, or after the keyboard is unplugged | property tests (configurations with an endless one-shot are left out: that one may wait for its key) |
+| A release ends only what its press began | property test with repeats and releases of keys that were never pressed |
 | Same behaviour as today | differential test against the old engine, below |
 | One decision, one reason | both places in `taphold.rs` that settle a tap-hold key report `Decided { outcome, why, after, limit }`; the property test "every key gets a finished explanation" fails if one is missing |
 
-**Differential test.** Two runs with different seeds, 10,000 made-up
-configurations each: 48,177,798 key events, 36,935,744 keys sent, 6,485,960
-tap-or-hold decisions, **0 differences**. 95,638 of 200,000 streams ended before their
-last event because the old engine reached one of its four known defects; from
-there on the two are *meant* to differ, so nothing after that point is compared.
+**Differential test.** @@FUZZ@@ Before each key it runs a copy of the new
+engine ahead and types something else if the old engine would reach one of its
+eight known defects, so that most streams run to their end. Where no way around is found the
+stream stops there and is counted, because from then on the two are *meant* to
+differ. Not compared: auto-repeat (the old Linux daemon drops it before the
+engine) and releases of ruled keys that were never pressed; for these
+`next/config/tests/typing.rs` says what is right.
+
+Does the comparison notice a mistake? 30 mistakes were put into the new code one
+at a time (defects of the old engine put back, a wrong order, a lost key, a
+recording without its start, ...). The tests missed five at first;
+after new tests for those they catch all 30.
 
 **Speed.** One key event, one thread of um690-01 with other work running, the
 owner's profile; reading the clock costs 20 ns of every figure:
@@ -69,13 +78,31 @@ which was not measured (`?`).
 ## Decisions inside the engine
 
 - **Specific before general.** Rules with conditions are tried before rules
-  without; within each, file order. This is what the old one did, now written
-  down in one place (`Block::new`).
+  without, a rule for "nav and game" before one for "nav"; otherwise file order,
+  in one place (`Block::new`). The old engine did the same except for "off"
+  conditions: a rule for "neither A nor B" after one for "not A" was never tried.
+  `convert` leaves such rules out, so nothing changes for the user.
 - **Keys typed during an undecided tap-hold wait** and are handled afterwards
   with the time they were really pressed.
+- **An output that is already down is not sent again.** So a `tap` or `type`
+  action does not type a letter that another key holds at that moment.
 - **A release undoes what its press did**, whatever the layers are by then.
   This is the rule whose absence made layers stay on in the old engine.
 - **`typing = "decides" | "ignored"`** says whether another key makes a hold.
   Not yet built, and expected by users of other tools: "decides on press",
   opposite-hand, prior-idle, chords. Each is one more `Typing` variant or
   `Action`, and one more branch in `taphold.rs`.
+
+## Not solved yet
+
+The new engine behaves like the old one here, and a test in
+`next/config/tests/typing.rs` or the comparison holds it to that. Each is a
+change of behaviour to decide in stage 2 of `20-roadmap.md`, not a slip:
+
+- **Rolling from Shift onto a tap-hold key.** Shift down, F (tap-hold) down, Shift
+  up, F up types a small f: F waits, the release of Shift does not. The same
+  happens with a layer key. Better: such releases wait, too.
+- **A one-shot modifier runs out while the next key waits.** Pressed in time, but
+  decided too late, that key comes out without the modifier.
+- **One-shot modifiers belong to one keyboard.** Shift tapped on one keyboard is
+  held for the computer, so a key typed on another gets it but does not end it.

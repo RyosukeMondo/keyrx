@@ -276,6 +276,15 @@ impl Words<'_> {
         say!(self, "The wait is over.", "待ち終わり。")
     }
 
+    pub fn taken_back(&self, modifier: Key) -> String {
+        say!(
+            self,
+            "Pressed again: {} is no longer waiting for a key, and nothing else is sent.",
+            "もう一度押されたので、待っていた {} を取り消しました。ほかには何も送りません。",
+            key(modifier)
+        )
+    }
+
     pub fn hidden(&self) -> String {
         say!(
             self,
@@ -359,8 +368,8 @@ impl Words<'_> {
             ),
             Ended::TimeUp => say!(
                 self,
-                "{} ends: no key was typed in time.",
-                "次のキーが時間内に来なかったので、{} は終わり。",
+                "{} ends: its time ran out.",
+                "時間が来たので、{} は終わり。",
                 modifier
             ),
             Ended::Cancelled => say!(self, "{} is taken back.", "{} を取り消した。", modifier),
@@ -386,8 +395,8 @@ impl Words<'_> {
         } else {
             say!(
                 self,
-                "{} is still held by another key; nothing sent.",
-                "{} は別のキーが押しているので離さない。",
+                "Something else still holds {}; nothing sent.",
+                "{} はほかの操作でも押されているので離さない。",
                 key(k)
             )
         }

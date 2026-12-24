@@ -1,5 +1,5 @@
 //! Reading files, and what a mistake in one says.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use keyrx_config::{parse, write};
 
@@ -89,6 +89,18 @@ fn other_mistakes() {
             "line 4: \"after\" does not go with \"once\"; these do: within",
         ),
         (
+            "version = 1\n[keyboard]\nmatch = \"*\"",
+            "line 2: write [[keyboard]] with two brackets",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA.tap = \"B\"",
+            "line 4: write it in one line: A = { ... }",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { layer = \"!nav\" }",
+            "line 4: \"!nav\" cannot be the name",
+        ),
+        (
             "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { once = \"B\" }",
             "line 4: \"once\" takes a modifier: LCtrl",
         ),
@@ -145,4 +157,35 @@ fn conditions_that_cannot_be_meant() {
     let language = GOOD.replace("\"ja\"", "\"Japanese\"");
     let says = "line 22: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
     assert_eq!(problems(&language), [says]);
+}
+
+#[test]
+fn conditions_that_exclude_each_other_are_noted() {
+    for condition in [
+        "layer = [\"nav\", \"!nav\"]",
+        "layer = \"nav\"\nlanguage = [\"ja\", \"ko\"]",
+    ] {
+        let keymap = parse(&GOOD.replace("layer = [\"nav\", \"!game\"]", condition)).unwrap();
+        let notes = keyrx_config::notes(&keymap);
+        assert!(
+            notes.iter().any(|n| n.message.contains("never do")),
+            "{notes:?}"
+        );
+    }
+    assert_eq!(keyrx_config::notes(&parse(GOOD).unwrap()), []);
+}
+
+#[test]
+fn part_of_a_millisecond_cannot_be_written() {
+    let mut keymap = parse(GOOD).unwrap();
+    let mut rule = keymap.blocks[0].rules()[0].clone();
+    rule.action = keyrx_engine::Action::Once {
+        modifier: rule.key,
+        timeout: 500,
+    };
+    keymap.blocks = vec![keyrx_engine::Block::new("*".into(), vec![rule])];
+    assert_eq!(
+        write(&keymap),
+        Err(keyrx_config::WriteError::NotMillis(500))
+    );
 }

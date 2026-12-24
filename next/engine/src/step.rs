@@ -107,7 +107,7 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     /// Starts `action`; returns what the release has to undo.
-    fn act(&mut self, event: KeyEvent, action: &Action, latched: bool) -> Did {
+    fn act(&mut self, event: KeyEvent, action: &Action, latched: Option<Key>) -> Did {
         match action {
             Action::Keys(keys) => {
                 for &key in keys {
@@ -137,7 +137,12 @@ impl<'e, O: Observer> Step<'e, O> {
                 typing: *typing,
             },
             // A second tap takes the latch back.
-            Action::Once { .. } if latched => Did::Nothing,
+            Action::Once { modifier, .. } if latched == Some(*modifier) => {
+                self.note(Decision::TakenBack {
+                    modifier: *modifier,
+                });
+                Did::Nothing
+            }
             Action::Once { modifier, .. } => {
                 self.send(*modifier, true);
                 let dev = self.dev();
@@ -198,8 +203,17 @@ impl<'e, O: Observer> Step<'e, O> {
         }
     }
 
-    /// Starts the hold side of a tap-hold key.
+    /// Starts the hold side of a tap-hold key. A hold can type, too.
     pub fn start_hold(&mut self, hold: Hold) -> Did {
+        self.typed = false;
+        let did = self.begin_hold(hold);
+        if self.typed {
+            self.use_one_shots();
+        }
+        did
+    }
+
+    fn begin_hold(&mut self, hold: Hold) -> Did {
         match hold {
             Hold::Layer(layer) => {
                 self.hold_layer(layer);
@@ -275,14 +289,12 @@ impl<'e, O: Observer> Step<'e, O> {
         self.note(Decision::Latched { modifier });
     }
 
-    /// Cancels the latch `key` made, if any.
-    fn take_latch(&mut self, key: Key) -> bool {
-        let Some(at) = self.dev().latches.iter().position(|l| l.key == key) else {
-            return false;
-        };
+    /// Cancels the latch `key` made, if any, and returns its modifier.
+    fn take_latch(&mut self, key: Key) -> Option<Key> {
+        let at = self.dev().latches.iter().position(|l| l.key == key)?;
         let latch = self.dev().latches.remove(at);
         self.unlatch(latch, Ended::Cancelled);
-        true
+        Some(latch.modifier)
     }
 
     pub fn unlatch(&mut self, latch: Latch, ended: Ended) {

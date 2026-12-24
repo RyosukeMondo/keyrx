@@ -66,6 +66,17 @@ struct Open<'k> {
     behind: Option<usize>,
     /// When it was released, if it was still waiting then.
     let_go: Option<Micros>,
+    stage: Stage,
+}
+
+/// How far a key has come. The same key can be pressed again while it waits,
+/// so several cards for it can be open; the oldest is handled first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Waiting,
+    /// It stopped waiting, but may have to wait for another key.
+    Resumed,
+    Handled,
 }
 
 struct Writer<'k> {
@@ -131,11 +142,18 @@ impl<'k> Writer<'k> {
         self.words.keymap.blocks.get(block)?.rule(id)
     }
 
-    /// The latest card of a key that was not released yet.
-    fn open(&self, device: DeviceId, key: Key) -> Option<usize> {
-        let is =
-            |o: &Open| o.key == key && o.card.keyboard == device.0 && o.card.released.is_none();
-        self.cards.iter().rposition(is)
+    /// The latest card of a key that is down or waits, for which `is` holds.
+    fn latest(&self, device: DeviceId, key: Key, is: impl Fn(&Open) -> bool) -> Option<usize> {
+        self.cards.iter().rposition(|o| {
+            o.key == key && o.card.keyboard == device.0 && o.card.released.is_none() && is(o)
+        })
+    }
+
+    /// Like [`Writer::latest`], but the oldest one.
+    fn oldest(&self, device: DeviceId, key: Key, is: impl Fn(&Open) -> bool) -> Option<usize> {
+        self.cards.iter().position(|o| {
+            o.key == key && o.card.keyboard == device.0 && o.card.released.is_none() && is(o)
+        })
     }
 
     fn start(&mut self, at: Micros, device: DeviceId, key: Key) -> usize {
@@ -146,6 +164,7 @@ impl<'k> Writer<'k> {
             skipped: Vec::new(),
             behind: None,
             let_go: None,
+            stage: Stage::Waiting,
             card: Card {
                 key: key_name(key),
                 keyboard: device.0,
@@ -192,46 +211,62 @@ impl<'k> Writer<'k> {
         }
     }
 
-    fn see(&mut self, at: Micros, device: DeviceId, decision: Decision) {
+    fn waiting(&mut self, at: Micros, device: DeviceId, decision: Decision) {
         let words = self.words;
         match decision {
             Decision::Waits { key, press, behind } => {
-                // A resumed key can have to wait again.
-                self.current = match self.open(device, key) {
-                    Some(open) => Some(open),
-                    None => Some(self.start(at, device, key)),
-                };
-                let first = self.open(device, behind);
+                let first = self.latest(device, behind, |o| o.stage == Stage::Handled);
+                let again = |o: &Open| o.stage == Stage::Resumed && (press || o.let_go.is_some());
+                let card = self.oldest(device, key, again);
+                self.current = card.or_else(|| {
+                    if press {
+                        Some(self.start(at, device, key))
+                    } else {
+                        self.latest(device, key, |_| true)
+                    }
+                });
                 if let Some(open) = self.now() {
-                    open.behind = first.or(open.behind);
-                    if !press {
-                        open.let_go = Some(at);
+                    if press {
+                        open.stage = Stage::Waiting;
+                        open.behind = first.or(open.behind);
+                    } else {
+                        open.let_go.get_or_insert(at);
                     }
                 }
                 self.step(at, words.waits(press, behind));
             }
-            Decision::Resumes { key, .. } => {
-                self.current = self.open(device, key);
-                if let Some(Open { card, .. }) = self.now() {
-                    card.waited = at.saturating_sub(card.pressed);
+            Decision::Resumes { key, press: true } => {
+                self.current = self.latest(device, key, |o| o.stage == Stage::Waiting);
+                if let Some(open) = self.now() {
+                    open.stage = Stage::Resumed;
+                    open.card.waited = at.saturating_sub(open.card.pressed);
                 }
                 self.step(at, words.resumes());
             }
+            _ => {}
+        }
+    }
+
+    fn see(&mut self, at: Micros, device: DeviceId, decision: Decision) {
+        let words = self.words;
+        match decision {
+            Decision::Waits { .. } | Decision::Resumes { .. } => self.waiting(at, device, decision),
             Decision::Input { key, press: true } => {
-                self.current = self.open(device, key);
-                if self.current.is_none() {
-                    self.current = Some(self.start(at, device, key));
+                let card = self.oldest(device, key, |o| o.stage != Stage::Handled);
+                self.current = card.or_else(|| Some(self.start(at, device, key)));
+                if let Some(open) = self.now() {
+                    open.stage = Stage::Handled;
                 }
             }
             Decision::Input { key, press: false } => {
-                self.current = self.open(device, key);
+                self.current = self.oldest(device, key, |_| true);
                 self.step(at, words.released());
                 if let Some(open) = self.now() {
                     open.card.released = open.let_go.or(Some(at));
                 }
             }
             Decision::Repeat { key } => {
-                self.current = self.open(device, key);
+                self.current = self.latest(device, key, |_| true);
                 self.step(at, words.repeat());
             }
             Decision::Skipped { rule, term } => {
@@ -267,6 +302,9 @@ impl<'k> Writer<'k> {
             Decision::Decided { .. } => self.decided(at, device, decision),
             Decision::ReleasedAsPressed { .. } => {}
             Decision::Layer { layer, on } => self.step(at, words.switched(layer, on)),
+            Decision::TakenBack { modifier } => {
+                self.conclude(Kind::Rule, words.taken_back(modifier), None);
+            }
             Decision::LayerShared { layer } => self.step(at, words.stays_on(layer)),
             Decision::Latched { modifier } => {
                 self.step(at, words.latched(modifier));

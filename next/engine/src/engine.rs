@@ -147,6 +147,12 @@ impl Engine {
         }
     }
 
+    /// The latest time it was told.
+    #[must_use]
+    pub fn now(&self) -> Micros {
+        self.clock
+    }
+
     /// No key is down and nothing is waiting: only toggled layers and the
     /// input method influence what comes next.
     #[must_use]

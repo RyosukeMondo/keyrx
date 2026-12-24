@@ -1,11 +1,11 @@
 //! What is allowed in a file but probably not meant.
 
-use keyrx_engine::{Action, Hold, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{same_language, Action, Hold, Keymap, LayerId, Rule, Term};
 
 use crate::Problem;
 
-/// Layers that a key switches but no rule asks for, and rules for "layer off"
-/// about a layer that is never on.
+/// Layers that a key switches but no rule asks for, rules for "layer off"
+/// about a layer that is never on, and conditions that exclude each other.
 #[must_use]
 pub fn notes(keymap: &Keymap) -> Vec<Problem> {
     let rules = || keymap.blocks.iter().flat_map(|b| b.rules());
@@ -31,8 +31,29 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
         };
         notes.push(Problem { line, message });
     }
+    // Rules of one block of conditions have the same ones: one note is enough.
+    let mut last: Option<&Rule> = None;
+    for rule in rules() {
+        if last.is_none_or(|l| l.when != rule.when) && contradicts(&rule.when) {
+            let message = "all conditions must hold at once, and these never do".into();
+            let line = rule.line;
+            notes.push(Problem { line, message });
+        }
+        last = Some(rule);
+    }
     notes.sort_by_key(|n| n.line);
     notes
+}
+
+/// A layer both on and off, or two different languages.
+fn contradicts(when: &[Term]) -> bool {
+    when.iter().any(|a| {
+        when.iter().any(|b| match (a, b) {
+            (Term::Layer(a, true), Term::Layer(b, false)) => a == b,
+            (Term::Language(a, true), Term::Language(b, is)) => same_language(a, b) != *is,
+            _ => false,
+        })
+    })
 }
 
 /// The layer a rule can switch on.

@@ -1,7 +1,7 @@
 //! Text to keymap.
 
 use keyrx_engine::{matches_pattern, Block, Keymap, LayerId, Rule, Term};
-use toml_edit::{Document, Item, TableLike, Value};
+use toml_edit::{Document, InlineTable, Item, TableLike, Value};
 
 use crate::suggest::closest;
 use crate::{action, Problem};
@@ -79,12 +79,18 @@ fn same_case(a: &Rule, b: &Rule) -> bool {
 }
 
 /// `ja` or `en-US`: what the operating systems report, not `Japanese`.
-fn is_language(tag: &str) -> bool {
+#[must_use]
+pub fn is_language(tag: &str) -> bool {
     let mut parts = tag.split('-');
     let first = parts.next().unwrap_or_default();
     let letters = first.bytes().all(|b| b.is_ascii_alphabetic());
     let rest = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric());
     letters && (2..=3).contains(&first.len()) && parts.all(rest)
+}
+
+/// `Space.tap = "A"` instead of `Space = { tap = "A" }`.
+fn is_dotted(value: &Value) -> bool {
+    value.as_inline_table().is_some_and(InlineTable::is_dotted)
 }
 
 impl Reader<'_> {
@@ -120,8 +126,14 @@ impl Reader<'_> {
             let line = self.line_of(root, "version").max(1);
             self.problem(line, "the file must say version = 1");
         }
-        let Some(keyboards) = root.get("keyboard").and_then(Item::as_array_of_tables) else {
-            self.problem(0, "there is no [[keyboard]]");
+        let keyboards = root.get("keyboard");
+        let Some(keyboards) = keyboards.and_then(Item::as_array_of_tables) else {
+            if keyboards.is_some() {
+                let line = self.line_of(root, "keyboard");
+                self.problem(line, "write [[keyboard]] with two brackets on each side");
+            } else {
+                self.problem(0, "there is no [[keyboard]]");
+            }
             return Vec::new();
         };
         let mut blocks: Vec<(u32, Block)> = Vec::new();
@@ -194,7 +206,8 @@ impl Reader<'_> {
                 layer_id(at)
             };
             let rule = action::key(name).and_then(|key| {
-                let value = item.as_value().ok_or("expected an action")?;
+                let form = || format!("write it in one line: {name} = {{ ... }}");
+                let value = item.as_value().filter(|v| !is_dotted(v)).ok_or_else(form)?;
                 Ok(Rule {
                     key,
                     when: when.to_vec(),
@@ -224,6 +237,10 @@ impl Reader<'_> {
                 Some(name) => (name, false),
                 None => (name.as_str(), true),
             };
+            if let Err(message) = action::layer_name(name) {
+                self.problem(line, message);
+                continue;
+            }
             let at = intern(&mut self.layers, name);
             if let Some(layer) = self.layers.get_mut(at).filter(|_| on) {
                 layer.wanted.get_or_insert(line);
@@ -251,7 +268,8 @@ impl Reader<'_> {
             });
         }
         terms.extend(self.names(block, "device").into_iter().map(Term::Device));
-        if terms.is_empty() && block.contains_key("keys") {
+        let asks = ["layer", "device", "ime", "language"];
+        if !asks.iter().any(|setting| block.contains_key(setting)) && block.contains_key("keys") {
             let line = self.line_of(block, "keys");
             self.problem(
                 line,

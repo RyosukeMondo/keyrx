@@ -26,7 +26,7 @@ mod suggest;
 mod write;
 
 pub use notes::notes;
-pub use parse::parse;
+pub use parse::{is_language, parse};
 pub use write::{write, WriteError};
 
 /// Something wrong in the file.

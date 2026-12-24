@@ -224,6 +224,58 @@ fn a_key_that_waited_is_judged_by_when_the_wait_ended() {
 }
 
 #[test]
+fn a_one_shot_applies_to_two_keys_if_the_first_is_a_hold() {
+    let one_shot = |modifier| Old::OneShot {
+        from: A,
+        modifier,
+        timeout_ms: 0,
+    };
+    let mut mappings = vec![
+        KeyMapping::Base(one_shot(LShift)),
+        KeyMapping::Base(Old::TapHoldKey {
+            from: Tab,
+            tap: Some(Escape),
+            hold: B,
+            threshold_ms: 200,
+        }),
+    ];
+    let tap = [(0, A, true), (10, A, false)];
+    let then = [(20, Tab, true), (400, Tab, false), (500, X, true)];
+    let (old, new, ..) = both(&config(mappings.clone()), &[&tap[..], &then].concat());
+    let shift_up = |sent: &Sent| sent.iter().position(|k| *k == (LShift, false));
+    let x = |sent: &Sent| sent.iter().position(|k| *k == (X, true));
+    assert!(shift_up(&old) > x(&old), "wrong: X gets Shift too, {old:?}");
+    assert!(shift_up(&new) < x(&new), "{new:?}");
+
+    // On layer 0 the key is a one-shot Ctrl instead.
+    mappings.push(KeyMapping::modifier(CapsLock, 0));
+    mappings.push(on_layer(0, one_shot(LCtrl)));
+    let then = [(20, CapsLock, true), (30, A, true), (40, A, false)];
+    let (old, new, ..) = both(&config(mappings), &[&tap[..], &then].concat());
+    assert!(!old.contains(&(LCtrl, true)), "wrong: no Ctrl, {old:?}");
+    assert!(new.contains(&(LCtrl, true)), "{new:?}");
+}
+
+#[test]
+fn a_language_no_system_reports_is_left_out() {
+    let on = |condition| KeyMapping::Conditional {
+        condition,
+        mappings: vec![Old::Simple { from: A, to: X }],
+    };
+    let tag = || "ja_jp".to_owned();
+    let plain = KeyMapping::simple(A, B);
+    let never = convert(&config(vec![
+        plain.clone(),
+        on(Condition::InputLanguage(tag())),
+    ]));
+    assert_eq!(never.keymap.blocks[0].rules().len(), 1);
+    assert_eq!(never.dead.len(), 1);
+    let not = Condition::NotActive(vec![ConditionItem::InputLanguage(tag())]);
+    let (old, new, ..) = both(&config(vec![plain, on(not)]), &[(0, A, true)]);
+    assert_eq!((old, new), (vec![(X, true)], vec![(X, true)]));
+}
+
+#[test]
 fn a_rule_the_old_engine_never_tried_is_left_out() {
     // "Neither 0 nor 1" is narrower than "not 0", but was tried after it.
     let not = |ids: &[u8], to| KeyMapping::Conditional {

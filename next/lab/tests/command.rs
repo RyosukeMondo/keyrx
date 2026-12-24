@@ -84,3 +84,28 @@ fn a_layer_without_rules_is_mentioned() {
     );
     assert_eq!(found.status.code(), Some(0));
 }
+
+#[test]
+fn a_hold_that_starts_later_is_a_difference_and_a_missing_file_an_error() {
+    let with = |after: &str| {
+        let hold = format!("Space = {{ hold = \"LCtrl\", after = {after} }}");
+        CONFIG.replace(
+            "Space = { tap = \"Space\", hold_layer = \"nav\" }",
+            &format!("Tab = {{ layer = \"nav\" }}\n{hold}"),
+        )
+    };
+    let (one, other) = (
+        file("time-a.toml", &with("100")),
+        file("time-b.toml", &with("550")),
+    );
+    let typed = "{\"keyrx_recording\":1,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
+        [0,0,\"Space\",1]\n[600000,0,\"Space\",0]\n";
+    let typed = file("time.jsonl", typed);
+    let [typed, one, other] = [&typed, &one, &other].map(|p| p.to_str().unwrap());
+    let found = lab(&["diff", typed, "--config", one, "--new", other]);
+    let text = String::from_utf8(found.stdout).unwrap();
+    assert!(text.contains("up to 450 ms"), "{text}");
+    assert_eq!(found.status.code(), Some(1));
+    let missing = lab(&["diff", "no-such-file", "--config", one, "--new", other]);
+    assert_eq!(missing.status.code(), Some(2));
+}

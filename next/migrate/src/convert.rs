@@ -52,15 +52,23 @@ impl Layers {
         }
     }
 
-    /// What `condition` asks for, without repetitions.
-    fn terms(&mut self, condition: &Condition) -> Vec<Term> {
+    /// What `condition` asks for, without repetitions; `None` if it never
+    /// holds. No system reports a language like `ja_jp`: asking for it is never
+    /// true, asking for another one always.
+    fn terms(&mut self, condition: &Condition) -> Option<Vec<Term>> {
         let mut terms: Vec<Term> = Vec::new();
         for term in self.all_terms(condition) {
-            if !terms.contains(&term) {
-                terms.push(term);
+            match &term {
+                Term::Language(tag, is) if !keyrx_config::is_language(tag) => {
+                    if *is {
+                        return None;
+                    }
+                }
+                _ if terms.contains(&term) => {}
+                _ => terms.push(term),
             }
         }
-        terms
+        Some(terms)
     }
 
     fn all_terms(&mut self, condition: &Condition) -> Vec<Term> {
@@ -160,7 +168,7 @@ impl Layers {
 }
 
 /// Translates a configuration. Everything the old format can say has a
-/// counterpart, so this cannot fail.
+/// counterpart, or never did anything.
 #[must_use]
 pub fn convert(old: &ConfigRoot) -> Converted {
     let mut layers = Layers::default();
@@ -195,31 +203,43 @@ pub fn convert(old: &ConfigRoot) -> Converted {
 
 /// The rules for one kind of keyboard, and those that never did anything.
 fn rules(device: &DeviceConfig, layers: &mut Layers) -> (Vec<Rule>, Vec<Rule>) {
-    let mut found: Vec<Rule> = Vec::new();
-    for mapping in &device.mappings {
+    let (mut found, mut never): (Vec<Rule>, Vec<Rule>) = Default::default();
+    // The old engine tries rules with a condition first.
+    let (base, conditional): (Vec<_>, Vec<_>) = device
+        .mappings
+        .iter()
+        .partition(|m| matches!(m, KeyMapping::Base(_)));
+    for mapping in conditional.into_iter().chain(base) {
         let (when, mappings) = match mapping {
-            KeyMapping::Base(base) => (Vec::new(), std::slice::from_ref(base)),
+            KeyMapping::Base(base) => (Some(Vec::new()), std::slice::from_ref(base)),
             KeyMapping::Conditional {
                 condition,
                 mappings,
             } => (layers.terms(condition), mappings.as_slice()),
         };
         for old in mappings {
-            found.push(Rule {
+            let rule = Rule {
                 key: key(old.source_key()),
-                when: when.clone(),
+                when: when.clone().unwrap_or_default(),
                 action: layers.action(old),
                 line: 0,
-            });
+            };
+            if when.is_some() {
+                found.push(rule);
+            } else {
+                never.push(rule);
+            }
         }
     }
     let mut reached = reached(device, layers);
-    found.into_iter().partition(|rule| {
+    let (rules, hidden) = found.into_iter().partition(|rule| {
         let at = reached
             .iter()
             .position(|(key, when)| (*key, when) == (rule.key, &rule.when));
         at.map(|at| reached.swap_remove(at)).is_some()
-    })
+    });
+    never.extend::<Vec<Rule>>(hidden);
+    (rules, never)
 }
 
 /// Key and conditions of every rule the old engine could get to. It tries a
@@ -230,7 +250,9 @@ fn reached(device: &DeviceConfig, layers: &mut Layers) -> Vec<(Key, Vec<Term>)> 
     for (code, conditions) in KeyLookup::from_device_config(device).conditions_in_lookup_order() {
         let mut earlier: Vec<Vec<Term>> = Vec::new();
         for condition in conditions {
-            let when = condition.map_or_else(Vec::new, |c| layers.terms(c));
+            let Some(when) = condition.map_or_else(|| Some(Vec::new()), |c| layers.terms(c)) else {
+                continue;
+            };
             let hidden = |e: &Vec<Term>| e.iter().all(|term| when.contains(term));
             if !earlier.iter().any(hidden) {
                 earlier.push(when);

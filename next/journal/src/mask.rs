@@ -1,6 +1,6 @@
 //! Hides what was typed and keeps how it was decided.
 
-use keyrx_engine::{matches_pattern, Action, Key, Keymap, Rule, Term};
+use keyrx_engine::{matches_pattern, Action, Hold, Key, Keymap, Rule, Term};
 
 use crate::recording::{Event, Recording, What};
 
@@ -39,7 +39,10 @@ pub fn telling_keys(keymap: &Keymap) -> Vec<Key> {
     let rules = || keymap.blocks.iter().flat_map(|b| b.rules());
     let types = |rule: &Rule| match &rule.action {
         Action::Keys(keys) | Action::Type(keys) => keys.iter().any(|k| !k.is_modifier()),
-        Action::TapHold { tap, .. } => tap.is_some_and(|k| !k.is_modifier()),
+        Action::TapHold { tap, hold, .. } => {
+            tap.is_some_and(|k| !k.is_modifier())
+                || matches!(hold, Hold::Key(k) if !k.is_modifier())
+        }
         Action::Layer(_) | Action::Toggle(_) | Action::Once { .. } => false,
     };
     // Without a rule that always applies, a key can type itself.

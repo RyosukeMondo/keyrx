@@ -102,6 +102,10 @@ pub enum Decision {
         modifier: Key,
         ended: Ended,
     },
+    /// A one-shot key pressed again only ended what its first tap began.
+    TakenBack {
+        modifier: Key,
+    },
     /// Sent to the computer.
     Sent {
         key: Key,

@@ -25,6 +25,8 @@ struct Running {
     events: VecDeque<Event>,
     most: usize,
     age: Micros,
+    /// The latest time the engine was told.
+    now: Micros,
 }
 
 impl Recorder {
@@ -42,6 +44,7 @@ impl Recorder {
             events: VecDeque::new(),
             most,
             age,
+            now: engine.now(),
         });
     }
 
@@ -69,17 +72,17 @@ impl Recorder {
     pub fn see(&mut self, mut event: Event) {
         let Some(running) = &mut self.0 else { return };
         // The engine does not let time go back either.
-        let last = running.events.back().map_or(0, |last| last.at);
-        event.at = event.at.max(last);
+        event.at = event.at.max(running.now);
         let now = event.at;
         running.events.push_back(event);
-        running.expire(now);
+        running.passes(now);
     }
 
-    /// Drops what is too old. The host calls this when nothing is typed, too.
+    /// Time passes: drops what is too old. The host calls this whenever it calls
+    /// [`Engine::advance`], and now and then when nothing is typed.
     pub fn passes(&mut self, now: Micros) {
         if let Some(running) = &mut self.0 {
-            running.expire(now);
+            running.passes(now);
         }
     }
 
@@ -110,7 +113,9 @@ impl Running {
         true
     }
 
-    fn expire(&mut self, now: Micros) {
+    fn passes(&mut self, now: Micros) {
+        self.now = self.now.max(now);
+        let now = self.now;
         let (most, age) = (self.most, self.age);
         let old = |e: &Event| e.at.saturating_add(age) < now;
         while self.events.len() > most || self.events.front().is_some_and(old) {
@@ -119,7 +124,8 @@ impl Running {
     }
 
     /// Everything since the first moment without a key down. Without such a
-    /// moment (a key is stuck, say) everything there is.
+    /// moment (a key is stuck, say) everything there is, except releases of
+    /// keys whose press is forgotten.
     fn recording(&self) -> Recording {
         let mut first = Self {
             before: self.before.clone(),
@@ -134,7 +140,21 @@ impl Running {
             }
             first.drop_first();
         }
-        self.starting_here(!self.before.at_rest())
+        let mut all = self.starting_here(!self.before.at_rest());
+        let mut down = Vec::new();
+        all.events.retain(|event| match event.what {
+            What::Key {
+                keyboard,
+                key,
+                press: true,
+            } => {
+                down.push((keyboard, key));
+                true
+            }
+            What::Key { keyboard, key, .. } => down.contains(&(keyboard, key)),
+            _ => true,
+        });
+        all
     }
 
     fn starting_here(&self, in_the_middle: bool) -> Recording {

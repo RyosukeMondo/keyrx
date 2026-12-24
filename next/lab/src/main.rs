@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use keyrx_engine::{Emit, Keymap};
+use keyrx_engine::{Decision, Emit, Keymap, Micros};
 use keyrx_journal::{explain, mask, replay, Card, Language, Recording};
 
 /// Explains recordings and shows what another configuration would do.
@@ -29,7 +29,7 @@ enum Command {
         ja: bool,
     },
     /// Show what changes if `new` is used instead of `config`. Exits with 1 if
-    /// anything does, so a recording can serve as a test.
+    /// anything does, so a recording can serve as a test, and with 2 on errors.
     Diff {
         recording: PathBuf,
         #[arg(long)]
@@ -66,8 +66,10 @@ fn recording(path: &Path) -> Result<Recording> {
     Recording::from_text(&read(path)?).with_context(|| path.display().to_string())
 }
 
-/// The cards, and every key press and release sent to the computer.
-fn cards(recording: &Recording, keymap: &Arc<Keymap>, ja: bool) -> (Vec<Card>, Vec<Emit>) {
+/// Every key press and release sent to the computer, and when.
+type Sent = Vec<(Micros, Emit)>;
+
+fn cards(recording: &Recording, keymap: &Arc<Keymap>, ja: bool) -> (Vec<Card>, Sent) {
     let language = if ja {
         Language::Japanese
     } else {
@@ -75,7 +77,12 @@ fn cards(recording: &Recording, keymap: &Arc<Keymap>, ja: bool) -> (Vec<Card>, V
     };
     let handled = replay(recording, keymap);
     let cards = explain(recording, &handled, keymap, language);
-    (cards, handled.into_iter().flat_map(|h| h.sent).collect())
+    let decisions = handled.into_iter().flat_map(|h| h.decisions);
+    let sent = decisions.filter_map(|(at, _, decision)| match decision {
+        Decision::Sent { key, press } => Some((at, Emit { key, press })),
+        _ => None,
+    });
+    (cards, sent.collect())
 }
 
 fn warn(recording: &Recording) {
@@ -99,14 +106,22 @@ fn diff(recording: &Recording, before: &Arc<Keymap>, new: &Arc<Keymap>, ja: bool
         show(before, false);
         show(after, false);
     }
-    if changed.is_empty() && sent_before != sent_after {
-        let pairs = sent_before.iter().zip(&sent_after);
-        let at = pairs.take_while(|(a, b)| a == b).count();
+    let pairs = || sent_before.iter().zip(&sent_after);
+    let same = pairs().take_while(|((_, a), (_, b))| a == b).count();
+    if same == sent_before.len() && same == sent_after.len() {
+        let moved = pairs().map(|((a, _), (b, _))| a.abs_diff(*b)).max();
+        if let Some(most) = moved.filter(|&most| most > 0) {
+            println!(
+                "The same keys are sent, but up to {} ms earlier or later",
+                most.div_ceil(1000)
+            );
+        }
+    } else if changed.is_empty() {
         println!("But they are pressed and released in another order:");
         for (name, sent) in [("before", &sent_before), ("after", &sent_after)] {
-            let from = sent.iter().skip(at).take(6);
+            let from = sent.iter().skip(same).take(6);
             let from: Vec<String> = from
-                .map(|e| {
+                .map(|(_, e)| {
                     let arrow = if e.press { "down" } else { "up" };
                     format!("{} {arrow}", e.key.name().unwrap_or("•"))
                 })
@@ -131,7 +146,14 @@ fn show(card: &Card, steps: bool) {
     }
 }
 
-fn main() -> Result<ExitCode> {
+fn main() -> ExitCode {
+    run().unwrap_or_else(|error| {
+        eprintln!("Error: {error:?}");
+        ExitCode::from(2)
+    })
+}
+
+fn run() -> Result<ExitCode> {
     match Command::parse() {
         Command::Explain {
             recording: path,

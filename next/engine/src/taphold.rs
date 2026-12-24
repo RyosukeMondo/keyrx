@@ -7,10 +7,13 @@
 //! - its limit passes: a **hold**.
 //!
 //! Keys pressed meanwhile wait and are handled in order after the decision,
-//! so they use the right layer. What would have happened between them had they
-//! not waited (a second tap-hold key reaching its limit, a one-shot modifier
-//! running out) happens between them now, too. A key that was already down
-//! does not wait.
+//! so the layer this key switches on applies to them. A second tap-hold key
+//! among them is judged by when it was pressed.
+//!
+//! Only presses and their releases wait. A key that was down before is released
+//! at once, and a one-shot modifier runs out at its time; both no longer apply
+//! to a waiting key even if they did when it was pressed. The old engine did the
+//! same. See "Not solved yet" in `docs/rebuild/10-design-core.md`.
 
 use alloc::collections::VecDeque;
 

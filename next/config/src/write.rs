@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Write as _};
 
-use keyrx_engine::{Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing};
+use keyrx_engine::{Action, Block, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing};
 use toml_edit::Value;
 
 use crate::action::DEFAULT_AFTER_MS;
@@ -14,6 +14,8 @@ pub enum WriteError {
     Twice(Key),
     /// A masked or unknown key.
     NoName(Key),
+    /// A time that is not a whole number of milliseconds.
+    NotMillis(Micros),
     /// A layer id outside the keymap.
     NoLayer(LayerId),
 }
@@ -23,6 +25,7 @@ impl fmt::Display for WriteError {
         match self {
             Self::Twice(key) => write!(f, "{key:?} has two rules for the same condition"),
             Self::NoName(key) => write!(f, "{key:?} has no name"),
+            Self::NotMillis(time) => write!(f, "{time} µs is not a number of milliseconds"),
             Self::NoLayer(layer) => write!(f, "{layer:?} does not exist"),
         }
     }
@@ -122,6 +125,14 @@ fn name(key: Key) -> Written<&'static str> {
     key.name().ok_or(WriteError::NoName(key))
 }
 
+fn millis(time: Micros) -> Written<u64> {
+    if time.is_multiple_of(1000) {
+        Ok(time / 1000)
+    } else {
+        Err(WriteError::NotMillis(time))
+    }
+}
+
 fn layer(keymap: &Keymap, id: LayerId) -> Written<&str> {
     let name = keymap.layers.get(usize::from(id.0));
     name.map(String::as_str).ok_or(WriteError::NoLayer(id))
@@ -138,7 +149,7 @@ fn action(keymap: &Keymap, action: &Action) -> Written<String> {
         Action::Layer(id) => format!("{{ layer = {} }}", quoted(layer(keymap, *id)?)),
         Action::Toggle(id) => format!("{{ toggle = {} }}", quoted(layer(keymap, *id)?)),
         Action::Once { modifier, timeout } => {
-            let within = match timeout / 1000 {
+            let within = match millis(*timeout)? {
                 0 => String::new(),
                 ms => format!(", within = {ms}"),
             };
@@ -158,8 +169,9 @@ fn action(keymap: &Keymap, action: &Action) -> Written<String> {
                 Hold::Key(key) => format!("hold = {}", quoted(name(*key)?)),
                 Hold::Layer(id) => format!("hold_layer = {}", quoted(layer(keymap, *id)?)),
             });
-            if limit / 1000 != DEFAULT_AFTER_MS {
-                parts.push(format!("after = {}", limit / 1000));
+            let limit = millis(*limit)?;
+            if limit != DEFAULT_AFTER_MS {
+                parts.push(format!("after = {limit}"));
             }
             if *typing == Typing::Ignored {
                 parts.push("typing = \"ignored\"".into());

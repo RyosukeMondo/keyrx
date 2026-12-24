@@ -46,7 +46,7 @@ unordered collection, when a file passes 420 lines, or when a crate drops
 
 | | old core + compiler | new engine + config + journal |
 |---|---:|---:|
-| product lines | 12,264 | about 2,900 |
+| product lines | 12,264 | about 3,700 |
 | direct dependencies of the state machine crate | 10 | 0 |
 
 The new side does less in one place: no scripting language. It does more in

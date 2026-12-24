@@ -199,3 +199,30 @@ fn the_input_method_changes_only_what_comes_after() {
         "+LCtrl +H -H -LCtrl +Left"
     );
 }
+
+#[test]
+fn a_hold_that_types_uses_up_a_one_shot() {
+    let mut k = keyboard("A = { once = \"LShift\" }\nF = { tap = \"F\", hold = \"B\" }");
+    let sent = k.types("0 +A, 10 -A, 20 +F, 400 -F, 500 +X, 510 -X");
+    assert_eq!(sent, "+LShift +B -LShift -B +X -X");
+    // The same while the one-shot key is still down: then it is a plain Shift.
+    let sent = k.types("1000 +A, 1020 +F, 1400 -F, 1500 -A, 1600 +X");
+    assert_eq!(sent, "+LShift +B -B -LShift +X");
+}
+
+#[test]
+fn another_one_shot_on_the_same_key_begins() {
+    let mut k = keyboard(&format!(
+        "A = {{ once = \"LShift\" }}\nTab = {{ toggle = \"nav\" }}\n{NAV}A = {{ once = \"LCtrl\" }}"
+    ));
+    let sent = k.types("0 +A, 10 -A, 20 +Tab, 30 -Tab, 40 +A, 50 -A, 60 +X");
+    assert_eq!(sent, "+LShift -LShift +LCtrl +X -LCtrl");
+}
+
+#[test]
+fn a_key_released_early_no_longer_applies_to_keys_that_wait() {
+    // Like the old engine; "Not solved yet" in docs/rebuild/10-design-core.md.
+    let mut k = keyboard("F = { tap = \"F\", hold = \"LCtrl\" }");
+    let sent = k.types("0 +LShift, 50 +F, 80 -LShift, 100 -F");
+    assert_eq!(sent, "+LShift -LShift +F -F");
+}

@@ -80,8 +80,31 @@ fn a_stuck_key_does_not_make_the_recording_empty() {
         recorder.see(event(ms * 1000, key("A"), ms.is_multiple_of(2)));
     }
     let recording = recorder.take(Reveals::AllKeys);
-    assert_eq!(recording.events.len(), 4);
+    // Without the first of the four, a release whose press is forgotten.
+    assert_eq!(recording.events.len(), 3);
     assert!(recording.start.in_the_middle);
+}
+
+#[test]
+fn the_end_of_a_forgotten_key_is_forgotten_too() {
+    let mut recorder = recorder(9, 1_000_000);
+    recorder.see(event(0, key("Z"), true));
+    recorder.forget();
+    recorder.see(event(10, key("Z"), false));
+    assert_eq!(recorder.take(Reveals::AllKeys).events, []);
+}
+
+#[test]
+fn a_release_stamped_before_the_timer_is_recorded_as_the_engine_saw_it() {
+    let mut recorder = recorder(9, 1_000_000);
+    recorder.see(event(0, key("F"), true));
+    recorder.passes(200_000);
+    recorder.see(event(199_900, key("F"), false));
+    let recording = recorder.take(Reveals::AllKeys);
+    assert_eq!(
+        cards(&recording, &layout())[0].kind,
+        keyrx_journal::Kind::Hold
+    );
 }
 
 #[test]

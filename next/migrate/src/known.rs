@@ -7,7 +7,8 @@
 
 use keyrx_core::config::KeyCode;
 use keyrx_engine::{
-    same_language, Action, Block, Decision, Ended, Key, Keymap, LayerId, RuleId, Term, Why,
+    same_language, Action, Block, Decision, Ended, Hold, Key, Keymap, LayerId, Outcome, RuleId,
+    Term, Why,
 };
 
 /// A known defect of the old engine.
@@ -30,6 +31,12 @@ pub enum Known {
     /// A tap-hold or one-shot key that waited for another decision is judged
     /// by when the wait ended, not by when it was typed.
     WaitedKeyForgetsTime,
+    /// A hold that types a key does not use up a one-shot modifier, so that
+    /// applies to two keys.
+    HoldKeepsOneShot,
+    /// A key that is another one-shot modifier on this layer only ends the
+    /// first one.
+    SecondOneShotIgnored,
 }
 
 /// Follows one keyboard's decisions and spots [`Known`] defects.
@@ -39,8 +46,11 @@ pub struct Watch {
     block: Option<usize>,
     /// The tap-hold action each key used first.
     first: Vec<(Key, Action)>,
-    /// The key being pressed, once its latch was cancelled.
+    /// The modifier of the key being pressed, once its latch was cancelled.
     unlatched: Option<Key>,
+    /// One-shot keys that are down, and modifiers that are latched.
+    once_down: Vec<Key>,
+    latches: Vec<Key>,
     pressing: Option<Key>,
     /// Keys that stopped waiting in this call, and whether a latch began.
     resumed: Vec<Key>,
@@ -71,6 +81,8 @@ impl Watch {
             block,
             first: Vec::new(),
             unlatched: None,
+            once_down: Vec::new(),
+            latches: Vec::new(),
             pressing: None,
             resumed: Vec::new(),
             latched: false,
@@ -86,6 +98,7 @@ impl Watch {
     /// Whether the old engine goes wrong at this decision.
     pub fn see(&mut self, keymap: &Keymap, world: &World, decision: Decision) -> Option<Known> {
         let block = keymap.blocks.get(self.block?)?;
+        self.follow_one_shots(block, decision);
         match decision {
             Decision::Input { key, press } => {
                 self.pressing = press.then_some(key);
@@ -96,8 +109,8 @@ impl Watch {
                 ended: Ended::TimeUp,
                 ..
             } => (self.latched && !self.resumed.is_empty()).then_some(Known::WaitedKeyForgetsTime),
-            Decision::Unlatched { .. } => {
-                self.unlatched = self.pressing;
+            Decision::Unlatched { modifier, .. } => {
+                self.unlatched = self.pressing.and(Some(modifier));
                 None
             }
             Decision::Latched { .. } => {
@@ -108,6 +121,11 @@ impl Watch {
                 self.resumed.push(key);
                 None
             }
+            Decision::Decided {
+                rule,
+                outcome: Outcome::Hold,
+                ..
+            } if self.hold_types(block, rule) => Some(Known::HoldKeepsOneShot),
             Decision::Decided {
                 key,
                 why: Why::TimeUp,
@@ -133,11 +151,41 @@ impl Watch {
         }
     }
 
+    fn follow_one_shots(&mut self, block: &Block, decision: Decision) {
+        match decision {
+            Decision::Matched { rule } => {
+                let rule = block.rule(rule);
+                let once = rule.filter(|r| matches!(r.action, Action::Once { .. }));
+                self.once_down.extend(once.map(|r| r.key));
+            }
+            Decision::ReleasedAsPressed { key, .. } => self.once_down.retain(|k| *k != key),
+            Decision::Latched { modifier } => self.latches.push(modifier),
+            Decision::Unlatched { modifier, .. } => {
+                let at = self.latches.iter().position(|m| *m == modifier);
+                at.map(|at| self.latches.remove(at));
+            }
+            _ => {}
+        }
+    }
+
+    /// The hold side of `rule` types a key while a one-shot modifier is on.
+    fn hold_types(&self, block: &Block, rule: RuleId) -> bool {
+        let hold = match block.rule(rule).map(|r| &r.action) {
+            Some(Action::TapHold { hold, .. }) => *hold,
+            _ => return false,
+        };
+        let types = matches!(hold, Hold::Key(key) if !key.is_modifier());
+        types && !(self.once_down.is_empty() && self.latches.is_empty())
+    }
+
     fn matched(&mut self, block: &Block, rule: RuleId) -> Option<Known> {
         let rule = block.rule(rule)?;
-        let once = matches!(rule.action, Action::Once { .. });
-        if self.unlatched.is_some() && !once {
-            return Some(Known::LatchForgotten);
+        if let Some(before) = self.unlatched {
+            match rule.action {
+                Action::Once { modifier, .. } if modifier == before => {}
+                Action::Once { .. } => return Some(Known::SecondOneShotIgnored),
+                _ => return Some(Known::LatchForgotten),
+            }
         }
         if !matches!(rule.action, Action::TapHold { .. }) {
             return None;

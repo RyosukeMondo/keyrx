@@ -71,7 +71,8 @@ const MODIFIERS: &[KeyCode] = &[KeyCode::LShift, KeyCode::LCtrl, KeyCode::LAlt];
 
 fn mapping(r: &mut Random, from: KeyCode) -> Old {
     let to = r.pick(OUTPUTS).unwrap_or(KeyCode::B);
-    let hold = r.pick(MODIFIERS).unwrap_or(KeyCode::LShift);
+    let modifier = r.pick(MODIFIERS).unwrap_or(KeyCode::LShift);
+    let hold = if r.chance(75) { modifier } else { to };
     let tap = r.chance(80).then_some(to);
     let (layer, threshold_ms) = (r.small(3), r.millis());
     match r.below(12) {
@@ -110,7 +111,7 @@ fn mapping(r: &mut Random, from: KeyCode) -> Old {
             },
             _ => Old::OneShot {
                 from,
-                modifier: hold,
+                modifier,
                 timeout_ms: threshold_ms,
             },
         },
@@ -139,7 +140,7 @@ fn item(r: &mut Random) -> ConditionItem {
 }
 
 fn tag(r: &mut Random) -> String {
-    r.pick(&["ja", "ja", "JA", "ja-JP", "en"])
+    r.pick(&["ja", "ja", "JA", "ja-JP", "en", "ja_jp"])
         .unwrap_or("ja")
         .into()
 }
