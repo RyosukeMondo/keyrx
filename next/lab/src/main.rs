@@ -12,6 +12,7 @@ use keyrx_journal::{explain, mask, replay, telling_keys, Card, Kind, Language, R
 
 /// Explains recordings and shows what another configuration would do.
 #[derive(Parser)]
+#[command(version)]
 enum Command {
     /// Say for every key what it did and why.
     Explain {
