@@ -147,11 +147,11 @@ fn time_and_memory_are_asked_for() {
     let text = "let n = 0;\nloop { n += 1; }";
     let problem = run("main.rhai", text, &slow, &limits).unwrap_err();
     assert!(
-        problem.message.contains("longer than 5 seconds"),
+        problem.message.contains("longer than 10 seconds"),
         "{problem}"
     );
     assert_eq!(problem.place.line, 2);
-    assert!(calls.load(Ordering::Relaxed) < 10);
+    assert!(calls.load(Ordering::Relaxed) < 15);
 
     let mut full = host(&[]);
     let used = AtomicUsize::new(500 << 20);

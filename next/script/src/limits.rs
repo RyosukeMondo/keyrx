@@ -22,10 +22,10 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            steps: 4_000_000,
+            steps: 2_500_000,
             rules: 10_000,
             file_bytes: 256 * 1024,
-            time: Duration::from_secs(5),
+            time: Duration::from_secs(10),
             memory: 32 * 1024 * 1024,
         }
     }

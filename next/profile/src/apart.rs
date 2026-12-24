@@ -29,7 +29,7 @@ use crate::{load, Form, Loaded};
 /// Address space of the child: the stack of a script, and room for the rest.
 const SPACE_BYTES: u64 = 1024 * 1024 * 1024;
 /// How long the parent waits: longer than a script may run.
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(20);
 /// Bytes of an answer, far more than the largest profile needs.
 const MOST_ANSWER: u64 = 16 * 1024 * 1024;
 
