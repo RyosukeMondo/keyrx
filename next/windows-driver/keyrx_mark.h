@@ -20,7 +20,7 @@
 #define KEYRX_MARK_TAG_BITS 0xFFFF0000u
 #define KEYRX_LAST_NUMBER 0xFFFFu
 
-/* The number after `last`, or 0 when all are used. A number is never given twice. */
+/* The number after `last`, or 0 when all are used. */
 static __inline unsigned int KeyrxNextNumber(unsigned int last)
 {
     return last < KEYRX_LAST_NUMBER ? last + 1u : 0u;

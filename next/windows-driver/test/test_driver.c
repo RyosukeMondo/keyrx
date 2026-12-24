@@ -1,14 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Runs driver.c on Linux against a pretend Windows (fake_wdk.h). */
-#include <stdio.h>
-#include <stdlib.h>
-
 #include "../driver.c"
 
 #define CHECK(x) ((x) ? (void)0 : (printf("%s:%d: %s\n", __FILE__, __LINE__, #x), exit(1)))
 
-int FakeStep, FakeFailAt, FakeLocked;
+int FakeStep, FakeFailAt, FakeLocked, FakeIrql, FakeOpenHandles, FakeKeyOptions;
 ULONG FakeLastNumber = ~0u;
+const void *FakeNumberName;
 struct FAKE_DEVICE *FakeNewDevice;
 
 static struct FAKE_DRIVER driver;
@@ -38,7 +36,23 @@ static NTSTATUS Plug(struct FAKE_DEVICE *device)
     status = KeyrxDeviceAdd(&driver, &init);
     CHECK(init.Filter == 1); /* else Windows would not leave us out on an error */
     CHECK(FakeLocked == 0);
+    CHECK(FakeOpenHandles == 0); /* on success and on every error */
     return status;
+}
+
+/* Windows may call both at DISPATCH_LEVEL, so the test always does. */
+static void Ask(struct FAKE_DEVICE *device, struct FAKE_REQUEST *request, ULONG code)
+{
+    FakeIrql = DISPATCH_LEVEL;
+    device->Queue.EvtIoInternalDeviceControl(device, request, 0, 0, code);
+    FakeIrql = PASSIVE_LEVEL;
+}
+
+static void Deliver(CONNECT_DATA to, PKEYBOARD_INPUT_DATA start, PKEYBOARD_INPUT_DATA end, PULONG consumed)
+{
+    FakeIrql = DISPATCH_LEVEL;
+    ((PSERVICE_CALLBACK_ROUTINE)(ULONG_PTR)to.ClassService)(to.ClassDeviceObject, start, end, consumed);
+    FakeIrql = PASSIVE_LEVEL;
 }
 
 static CONNECT_DATA Connect(struct FAKE_DEVICE *device, size_t length, PVOID service)
@@ -48,8 +62,9 @@ static CONNECT_DATA Connect(struct FAKE_DEVICE *device, size_t length, PVOID ser
 
     request.P.Parameters.DeviceIoControl.InputBufferLength = length;
     request.P.Parameters.DeviceIoControl.Type3InputBuffer = &data;
-    device->Queue.EvtIoInternalDeviceControl(device, &request, 0, length, IOCTL_INTERNAL_KEYBOARD_CONNECT);
-    CHECK(request.Sent == 1);
+    Ask(device, &request, IOCTL_INTERNAL_KEYBOARD_CONNECT);
+    CHECK(request.Sent == 1 && request.Completed == 0);
+    CHECK(request.SentHow == WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET); /* else nobody completes it */
     return data;
 }
 
@@ -72,10 +87,22 @@ static void MarksAndChangesNothingElse(void)
 
     /* kbdclass is full after two events; the rest is offered again. */
     classRoom = 2;
-    ((PSERVICE_CALLBACK_ROUTINE)(ULONG_PTR)to.ClassService)(&two, events, events + 3, &consumed);
+    Deliver(to, events, events + 3, &consumed);
     CHECK(consumed == 2 && seenCount == 2 && memcmp(seen, expected, 2 * sizeof(*seen)) == 0);
-    ((PSERVICE_CALLBACK_ROUTINE)(ULONG_PTR)to.ClassService)(&two, events + 2, events + 3, &consumed);
+    Deliver(to, events + 2, events + 3, &consumed);
     CHECK(consumed == 1 && memcmp(seen, expected + 2, sizeof(*seen)) == 0);
+}
+
+/* What no pretend run can show by its result, only by how it was asked for. */
+static void IsSetUpAsDesigned(void)
+{
+    struct FAKE_DEVICE device;
+
+    CHECK(NT_SUCCESS(Plug(&device)));
+    CHECK(device.Queue.Dispatch == WdfIoQueueDispatchParallel); /* one slow request holds up no other */
+    CHECK(device.Queue.PowerManaged == WdfFalse);               /* nor does sleep */
+    CHECK(device.Routed == WdfRequestTypeDeviceControlInternal);
+    CHECK(FakeKeyOptions == REG_OPTION_VOLATILE); /* the numbers end with the boot */
 }
 
 static void AStrangeConnectionGoesOnUnchanged(void)
@@ -87,7 +114,37 @@ static void AStrangeConnectionGoesOnUnchanged(void)
     CHECK(Connect(&device, sizeof(CONNECT_DATA) - 1, service).ClassService == service);
     CHECK(Connect(&device, sizeof(CONNECT_DATA), NULL).ClassDeviceObject == &kbdclass);
     CHECK(Connect(&device, sizeof(CONNECT_DATA), service).ClassService != service);
-    CHECK(Connect(&device, sizeof(CONNECT_DATA), service).ClassService == service); /* the second one */
+}
+
+/* While the interface shows a number, no event may pass without it. */
+static void ASecondConnectionIsRefusedAndTheFirstStays(void)
+{
+    struct FAKE_DEVICE device, stranger;
+    CONNECT_DATA first, second = {&stranger, (PVOID)(ULONG_PTR)ClassCallback};
+    struct FAKE_REQUEST request = {0};
+    KEYBOARD_INPUT_DATA event = {1, 0x1E, 0, 0, 0};
+    ULONG consumed = 0;
+
+    CHECK(NT_SUCCESS(Plug(&device)));
+    first = Connect(&device, sizeof(CONNECT_DATA), (PVOID)(ULONG_PTR)ClassCallback);
+    request.P.Parameters.DeviceIoControl.InputBufferLength = sizeof(second);
+    request.P.Parameters.DeviceIoControl.Type3InputBuffer = &second;
+    Ask(&device, &request, IOCTL_INTERNAL_KEYBOARD_CONNECT);
+    CHECK(request.Sent == 0 && request.Completed == 1 && request.Status == STATUS_SHARING_VIOLATION);
+    CHECK(second.ClassDeviceObject == &stranger);
+    classRoom = 1;
+    Deliver(first, &event, &event + 1, &consumed); /* ClassCallback checks that it is the first */
+    CHECK(consumed == 1 && seen[0].ExtraInformation == KeyrxMarkOf(device.Published));
+}
+
+/* An uninstall deletes the key of the service. keyrx must live with it: mark.rs. */
+static void AfterAnUninstallNumbersStartAgain(void)
+{
+    struct FAKE_DEVICE device;
+
+    CHECK(NT_SUCCESS(Plug(&device)) && device.Published > 1);
+    FakeLastNumber = ~0u, FakeNumberName = NULL;
+    CHECK(NT_SUCCESS(Plug(&device)) && device.Published == 1);
 }
 
 static void ARequestThatCannotBeSentIsCompleted(void)
@@ -97,7 +154,7 @@ static void ARequestThatCannotBeSentIsCompleted(void)
 
     CHECK(NT_SUCCESS(Plug(&device)));
     FakeStep = 0, FakeFailAt = 1;
-    device.Queue.EvtIoInternalDeviceControl(&device, &request, 0, 0, 1);
+    Ask(&device, &request, 1);
     FakeFailAt = 0;
     CHECK(request.Sent == 1 && request.Completed == 1);
 }
@@ -115,7 +172,7 @@ static int EveryFailureLeavesTheKeyboardAlone(void)
         ULONG before = FakeLastNumber;
         FakeStep = 0;
         CHECK(!NT_SUCCESS(Plug(&device)));
-        CHECK(FakeLastNumber >= before); /* a number may be lost, never given twice */
+        CHECK(FakeLastNumber >= before); /* a number may be lost, not given twice */
     }
     FakeFailAt = 0;
     FakeLastNumber = 0xFFFF;
@@ -139,7 +196,10 @@ int main(void)
 
     CHECK(NT_SUCCESS(DriverEntry(&driver, NULL)));
     MarksAndChangesNothingElse();
+    IsSetUpAsDesigned();
     AStrangeConnectionGoesOnUnchanged();
+    ASecondConnectionIsRefusedAndTheFirstStays();
+    AfterAnUninstallNumbersStartAgain();
     ARequestThatCannotBeSentIsCompleted();
     steps = EveryFailureLeavesTheKeyboardAlone();
     WithoutALockTheDriverLoadsButMarksNothing();
