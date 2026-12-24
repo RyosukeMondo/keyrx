@@ -1,0 +1,120 @@
+// Beside the picture: the selected key as a sentence with blanks, or every
+// rule as a sentence that leads to its key.
+import { linesFor, sentence, type Kind, type SlotName, type Value } from '../words/sentence.ts';
+import { blockOf, countRules, DEFAULT_AFTER, viewOf } from '../model/keymap.ts';
+import { actionAt, addressOf, canEdit, docOf, draftOf, orphansOf } from '../store/state.ts';
+import { Chooser } from './Chooser.tsx';
+import { useApp, useStore, useWords } from './context.ts';
+import { byKeyboard, EAR, focusField, focusOn } from './focus.ts';
+import { RuleList } from './RuleList.tsx';
+import { ScriptBand } from './ScriptBand.tsx';
+import { Blanks, Sentence } from './Sentence.tsx';
+import { Timing } from './Timing.tsx';
+
+const MAIN_KINDS: Kind[] = ['swap', 'tap_hold', 'shortcut'];
+const MORE_KINDS: Kind[] = ['once', 'type', 'layer', 'toggle'];
+
+function Kinds({ now }: { now: Kind | null }) {
+  const s = useApp();
+  const store = useStore();
+  const { t } = useWords();
+  const ruled = s.selected !== null && actionAt(s, s.selected) !== null;
+  const button = (kind: Kind) => (
+    <button key={kind} type="button" data-kind={kind} data-first={kind === 'swap' || undefined} aria-pressed={kind === now}
+      onClick={(e) => { store.kind(kind); if (!byKeyboard(e)) focusField(EAR); }}>
+      {t.kinds[kind]}
+    </button>
+  );
+  return (
+    <div className="kinds" role="group" aria-label={t.panel.what}>
+      {MAIN_KINDS.map(button)}
+      <details open={now !== null && MORE_KINDS.includes(now)}>
+        <summary>{t.moreKinds}</summary>
+        {MORE_KINDS.map(button)}
+      </details>
+      <button type="button" data-kind="printed" disabled={!ruled} onClick={(e) => { store.backToPrinted(); if (byKeyboard(e)) focusOn('#panel [data-first]'); }}>
+        {t.backToPrinted}
+      </button>
+    </div>
+  );
+}
+
+/** From "hold it for other keys" to choosing these keys. */
+function ToSet() {
+  const s = useApp();
+  const store = useStore();
+  const words = useWords();
+  const { t } = words;
+  const action = s.selected === null ? null : actionAt(s, s.selected);
+  const layer = action?.do === 'layer' || action?.do === 'toggle' ? action.layer : action?.do === 'tap_hold' && 'layer' in action.hold ? action.hold.layer : null;
+  if (layer === null) return null;
+  const when = [{ is: 'layer' as const, layer, on: true }];
+  const keymap = draftOf(s);
+  const count = blockOf(keymap, s.match)?.rules.filter((r) => viewOf(r.when) === viewOf(when)).length ?? 0;
+  return (
+    <button type="button" className="wide onward" data-onward onClick={(e) => { store.look(when); if (byKeyboard(e)) focusOn('#panel h2'); else focusField(EAR); }}>
+      <b>{t.panel.openSet(words.phrase(keymap, when))}</b>
+      <span>{t.panel.openSetCount(count)}</span>
+    </button>
+  );
+}
+
+function KeyPanel() {
+  const s = useApp();
+  const store = useStore();
+  const words = useWords();
+  const { t } = words;
+  const key = s.selected;
+  if (key === null) return null;
+  const { editing } = s;
+  const action = actionAt(s, key);
+  const usual = s.when.length && !action ? actionAt(s, key, []) : null;
+  const writing = editing !== null && (action !== null || editing.slot !== null);
+  const pick = (slot: SlotName) => {
+    store.slot(slot);
+    if (slot === 'after') focusOn('#after');
+    else focusOn('.chooser button');
+  };
+  const orphans = orphansOf(docOf(s));
+  return (
+    <>
+      <button type="button" className="link back" onClick={() => { store.unselect(); focusOn('#panel h2'); }}>
+        <span aria-hidden="true">‹ </span>{t.panel.all(countRules(draftOf(s)))}
+      </button>
+      {s.when.length > 0 && <p className="where">{words.set(draftOf(s), s.when)}</p>}
+      <h2 tabIndex={-1} className="writing">
+        {writing
+          ? linesFor(t, key, editing.kind, editing.values).map((parts, i) => (
+              <span key={i} className="sentence-line">
+                <Blanks parts={parts} about={key} active={editing.slot} onPick={pick} />
+              </span>
+            ))
+          : <Sentence parts={sentence(t, key, action)} about={key} />}
+      </h2>
+      {usual && <p className="hint">{t.panel.usual} <Sentence parts={sentence(t, key, usual)} about={key} /></p>}
+      {canEdit(s) ? (
+        <>
+          <Kinds now={writing ? editing.kind : null} />
+          {orphans > 0 && <p className="hint">{t.panel.orphans(orphans)}</p>}
+          {editing?.slot && <Chooser key={`${key} ${editing.kind} ${editing.slot}`} slot={editing.slot} />}
+          <ToSet />
+          {editing?.kind === 'tap_hold' && <Timing after={after(editing.values.after)} />}
+        </>
+      ) : (
+        <ScriptBand at={action ? addressOf(s, key) : null} />
+      )}
+    </>
+  );
+}
+
+const after = (value: Value | undefined): number => (value && 'ms' in value ? value.ms : DEFAULT_AFTER);
+
+export function Panel() {
+  const s = useApp();
+  const { t } = useWords();
+  return (
+    <aside id="panel" className="panel" aria-label={t.panel.label}>
+      {s.selected === null ? <RuleList /> : <KeyPanel />}
+    </aside>
+  );
+}

@@ -1,0 +1,95 @@
+/* A keycap set on a workbench. The plate is the screen's one object; a changed
+   cap is reprinted like a custom legend: the new legend on top, what holding it
+   does on its front face. One vermilion accent, as on an accent key. */
+:root {
+  color-scheme: light dark;
+  --desk: light-dark(#eceae5, #131516);
+  --sheet: light-dark(#f8f7f3, #1b1e1f);
+  --ink: light-dark(#1c1f1d, #ecebe5);
+  --soft: light-dark(#51564f, #aaafa7);
+  --line: light-dark(rgb(28 31 29 / .16), rgb(236 235 229 / .15));
+  --edge: light-dark(rgb(28 31 29 / .5), rgb(236 235 229 / .5));
+  --plate: light-dark(#c4c1b8, #0b0c0d);
+  --cap: light-dark(#fbfaf6, #2c3032);
+  --side: light-dark(#a9a69c, #191b1c);
+  --accent: light-dark(#a83a12, #ff8f62);
+  --on-accent: light-dark(#fff, #1a0d07);
+  --wash: light-dark(#f6e3da, #3a231a);
+  --front: light-dark(#262b28, #e4e2da);
+  --on-front: light-dark(#fff, #16181a);
+  --lamp: light-dark(#2c7a3f, #6fce86);
+  --font: system-ui, "Noto Sans JP", "Noto Sans CJK JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  /* 4 px steps; type steps of 1.2 from 14 px. */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--desk); color: var(--ink); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
+#root { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top" "trial" "main" "foot"; }
+.top { grid-area: top; }
+.trial { grid-area: trial; }
+main { grid-area: main; }
+.foot { grid-area: foot; }
+
+h1, h2, h3, h4, p, ul, ol { margin: 0; }
+h1 { font-size: 17px; letter-spacing: -.01em; }
+h2 { font-size: 17px; line-height: 1.6; text-wrap: pretty; }
+h3 { font-size: 13px; }
+h4 { font-size: 12px; font-weight: 500; color: var(--soft); }
+h2:focus { outline: none; }
+h2:focus-visible { outline: 2px solid var(--line); outline-offset: 4px; border-radius: 4px; }
+button, input, select, summary { font: inherit; color: inherit; }
+button { white-space: nowrap; }
+button, select {
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; min-height: 32px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--ink); }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:disabled { cursor: default; color: var(--soft); border-style: dashed; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--desk); border-color: var(--ink); }
+button.main:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+button.main:hover:not(:disabled) { border-color: var(--ink); }
+.link { background: none; border: 0; padding: 0 4px; min-height: 24px; text-decoration: underline; text-underline-offset: 3px; }
+input[type="number"], input[type="search"], input:not([type]) {
+  background: var(--cap); border: 1px solid var(--edge); border-radius: 6px; padding: 3px 8px; min-height: 32px;
+}
+input[type="number"] { width: 84px; font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+input[aria-invalid="true"] { border-color: var(--accent); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; flex: none; }
+summary { cursor: pointer; padding: 5px 0; font-size: 13px; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+kbd {
+  display: inline-block; font: 700 .94em/1.4 var(--font); background: var(--cap); border: 1px solid var(--line); border-bottom: 3px solid var(--side);
+  border-radius: 5px; padding: 0 7px; white-space: nowrap; color: var(--ink);
+}
+.keys { white-space: nowrap; }
+.kept:has(kbd) { white-space: nowrap; }
+.joint { padding: 0 3px; font-weight: 400; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hint { color: var(--soft); font-size: 12.5px; text-wrap: pretty; }
+.line { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+.ways { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.check { display: inline-flex; align-items: center; gap: var(--s2); min-height: 28px; cursor: pointer; }
+.tag { font-size: 11.5px; font-weight: 500; border: 1px solid var(--edge); border-radius: 4px; padding: 0 6px; white-space: nowrap; }
+.tag.mark { border-color: var(--accent); color: var(--accent); }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; }
+.seg button + button { border-left: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 420px); min-height: 0; }
+main:not(:has(.panel)) { grid-template-columns: minmax(0, 1fr); }
+.work {
+  display: flex; flex-direction: column; gap: var(--s2); padding: 10px var(--s4) var(--s2) var(--s5); min-height: 0; overflow-y: auto; width: 100%; max-width: 1360px; justify-self: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cap { transition: transform 60ms, background-color 90ms; }
+  .trial, .changes, dialog[open] { animation: appear 160ms cubic-bezier(.23, 1, .32, 1); }
+  @keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
+}

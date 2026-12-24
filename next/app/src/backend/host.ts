@@ -1,0 +1,204 @@
+// The backend of the program: the service that holds the keyboards.
+import { emptyKeymap, numbered, type Address, type Keymap } from '../model/keymap.ts';
+import { readFile, writeFile } from './engine.ts';
+import {
+  BackendError, goodName, mustBeEditable,
+  type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Problem, type Status, type Trial, type TrialEnd,
+} from './types.ts';
+import type { Answer, Ask, HostProblem, Refusal, Wire } from './wire.ts';
+
+export interface HostOptions {
+  /** Milliseconds between questions about the state. */
+  every?: number;
+}
+
+const OFFLINE: Status = { mode: 'offline', profile: null, trialLeft: null, keyboards: [], recording: null };
+
+const isRefusal = (error: unknown): error is Refusal => typeof error === 'object' && error !== null && 'message' in error && 'kind' in error;
+
+function problem(file: string, from: HostProblem): Problem {
+  const place = from.place ?? (from.line ? { file, line: from.line } : { file, line: 0 });
+  return { place, message: from.message };
+}
+
+const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
+
+export function createHost(wire: Wire, options: HostOptions = {}): Backend {
+  const every = options.every ?? 1000;
+  let last: Status = OFFLINE;
+  /** This window asked for a pause, so this window has to end it. */
+  let pausedForField = false;
+  let ending: ((how: TrialEnd) => void) | null = null;
+  const watchers = new Set<(status: Status) => void>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  async function ask<I extends Answer['is']>(request: Ask, is: I): Promise<Extract<Answer, { is: I }>> {
+    try {
+      const answer = await wire.ask(request);
+      if (answer.is === is) return answer as Extract<Answer, { is: I }>;
+      throw new BackendError(`the service answered "${answer.is}" to "${request.ask}"`);
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+      throw new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
+    }
+  }
+
+  async function shell<T>(work: Promise<T>): Promise<T> {
+    try {
+      return await work;
+    } catch (error) {
+      throw isRefusal(error) ? new BackendError(error.message) : error;
+    }
+  }
+
+  async function look() {
+    try {
+      const [status, { devices }] = await Promise.all([ask({ ask: 'status' }, 'status'), ask({ ask: 'devices' }, 'devices')]);
+      last = {
+        mode: pausedForField && status.mode === 'paused' ? 'remapping' : status.mode,
+        profile: status.profile,
+        trialLeft: status.trial_seconds_left,
+        keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })),
+        recording: status.recording,
+      };
+    } catch {
+      last = OFFLINE;
+    }
+    watchers.forEach((w) => w(last));
+  }
+
+  async function poll() {
+    await look();
+    if (watchers.size) timer = setTimeout(() => void poll(), last.trialLeft === null ? every : Math.min(every, 250));
+  }
+
+  wire.onTrialEnded((end) => {
+    const how: TrialEnd = end.kept ? 'kept' : end.because === 'time' ? 'time' : end.because === 'asked' ? 'asked' : 'other';
+    void wire.settle(end.kept).finally(() => {
+      ending?.(how);
+      ending = null;
+      void look();
+    });
+  });
+
+  async function begin(profile: string): Promise<Trial> {
+    // The answer to `use` and the end of the trial come on the same line, so
+    // whoever waits for the end is there before the question is asked.
+    ending?.('other');
+    const ended = new Promise<TrialEnd>((resolve) => {
+      ending = resolve;
+    });
+    const { seconds } = await ask({ ask: 'use', profile }, 'trial');
+    void look();
+    return { seconds, ended };
+  }
+
+  async function load(name: string): Promise<LoadedProfile> {
+    const { form: written, file, text } = await shell(wire.read(name));
+    const form = formOf(written);
+    if (form === 'script') {
+      // Waits for `keyrx-profile` in the shell; see 26-app.md.
+      return { good: false, name, form, file, problems: [{ place: null, message: 'this version cannot show scripts yet' }] };
+    }
+    const read = readFile(text);
+    if (!read.good) return { good: false, name, form, file, problems: read.problems.map((p) => problem(file, p)) };
+    const places = read.keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
+    return { good: true, name, form, file, keymap: read.keymap, places, notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, prepared: false };
+  }
+
+  async function goodProfile(name: string): Promise<GoodProfile> {
+    const found = await load(name);
+    if (!found.good) throw new BackendError(`"${name}" has mistakes`, found.problems);
+    return found;
+  }
+
+  async function make(name: string, keymap: Keymap): Promise<EditableProfile> {
+    if (!goodName(name)) throw new BackendError(`"${name}" cannot be the name of a profile`);
+    await shell(wire.create(name, writeFile(keymap)));
+    return { name, form: 'toml' };
+  }
+
+  return {
+    kind: 'host',
+    watch: (w) => {
+      watchers.add(w);
+      w(last);
+      if (watchers.size === 1) void poll();
+      return () => {
+        watchers.delete(w);
+        if (!watchers.size && timer) clearTimeout(timer);
+      };
+    },
+    watchFiles: (tell) => wire.onFileChanged(tell),
+    profiles: async () => {
+      const { profiles } = await ask({ ask: 'profiles' }, 'profiles');
+      return profiles.map((p) => ({ name: p.name, form: formOf(p.form), inUse: p.in_use }));
+    },
+    load,
+    apply: async (profile, keymap) => {
+      mustBeEditable(profile);
+      await shell(wire.write(profile.name, writeFile(keymap)));
+      try {
+        return await begin(profile.name);
+      } catch (error) {
+        await wire.settle(false);
+        throw error;
+      }
+    },
+    use: begin,
+    keep: async () => void (await ask({ ask: 'keep' }, 'done')),
+    back: async () => void (await ask({ ask: 'back' }, 'done')),
+    create: (name) => make(name, emptyKeymap()),
+    copyOfScript: async (name, copy) => make(copy, (await goodProfile(name)).keymap),
+    openInEditor: (name, place) => shell(wire.openEditor(name, place?.line ?? 0)),
+    pause: async () => {
+      pausedForField = false;
+      await ask({ ask: 'pause' }, 'done');
+      await look();
+    },
+    resume: async () => {
+      pausedForField = false;
+      await ask({ ask: 'resume' }, 'done');
+      await look();
+    },
+    plainKeys: async (wanted) => {
+      if (!wanted) {
+        if (!pausedForField) return 'plain';
+        pausedForField = false;
+        await ask({ ask: 'resume' }, 'done');
+        return 'plain';
+      }
+      // A pause would make the recorder forget, and hide what is on trial.
+      if (last.recording !== null) return 'recording';
+      if (last.trialLeft !== null) return 'trial';
+      if (last.mode === 'remapping') {
+        pausedForField = true;
+        await ask({ ask: 'pause' }, 'done');
+      }
+      return 'plain';
+    },
+    record: async (on) => {
+      await ask({ ask: 'record', on }, 'done');
+      await look();
+    },
+    recorded: async (language) => {
+      const why = await ask({ ask: 'why', all_keys: true, japanese: language === 'ja' }, 'why');
+      const used = last.profile === null ? null : await load(last.profile);
+      const keymap = used?.good ? used.keymap : emptyKeymap();
+      const rules: Record<number, Address> = {};
+      const lines = keymap.keyboards.flatMap((b) => b.rules.map((r) => r.line));
+      numbered(keymap).forEach((at, i) => {
+        rules[lines[i] ?? 0] ??= at;
+      });
+      return { cards: why.cards, rules, keymap, inTheMiddle: why.in_the_middle };
+    },
+    readable: async () => {
+      const answer = await wire.ask({ ask: 'save', all_keys: false, confirmed: false });
+      return answer.is === 'confirm' || answer.is === 'saved' ? answer.readable : [];
+    },
+    saveRecording: async () => {
+      const { recording } = await ask({ ask: 'save', all_keys: false, confirmed: true }, 'saved');
+      return shell(wire.saveRecording(recording));
+    },
+  };
+}

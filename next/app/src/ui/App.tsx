@@ -1,0 +1,61 @@
+import { useEffect } from 'react';
+import { badOf, docOf, pendingIn } from '../store/state.ts';
+import { Bar } from './Bar.tsx';
+import { Board } from './Board.tsx';
+import { useApp, useWords } from './context.ts';
+import { Dialogs } from './Dialogs.tsx';
+import { Ear } from './Ear.tsx';
+import { EAR, focusField } from './focus.ts';
+import { Foot } from './Foot.tsx';
+import { Panel } from './Panel.tsx';
+import { Problems } from './Problems.tsx';
+import { Top } from './Top.tsx';
+import { Trial } from './Trial.tsx';
+import { TryIt } from './TryIt.tsx';
+import { Views } from './Views.tsx';
+
+export function App() {
+  const s = useApp();
+  const { t } = useWords();
+  const { theme, language } = s.prefs;
+  const unsaved = Object.values(s.docs).some((doc) => pendingIn(doc).count > 0);
+  useEffect(() => {
+    document.documentElement.dataset['theme'] = theme;
+    document.documentElement.lang = language;
+  }, [theme, language]);
+  useEffect(() => {
+    // The field above the picture takes keys at once, and Tab leaves it.
+    if (s.ready) focusField(EAR);
+    document.body.dataset['ready'] = s.ready ? 'yes' : 'no';
+  }, [s.ready]);
+  useEffect(() => {
+    if (!unsaved) return;
+    const stay = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', stay);
+    return () => window.removeEventListener('beforeunload', stay);
+  }, [unsaved]);
+  const bad = badOf(s) !== null;
+  return (
+    <>
+      <Top />
+      <Trial />
+      <main>
+        <div className="work">
+          {bad ? <Problems /> : (
+            <>
+              <Ear />
+              <Views />
+              <Board />
+              <Bar />
+              <TryIt />
+            </>
+          )}
+          {!s.ready && <p className="sr" role="status">{s.note?.text ?? t.loading}</p>}
+        </div>
+        {!bad && docOf(s) && <Panel />}
+      </main>
+      <Foot />
+      <Dialogs />
+    </>
+  );
+}

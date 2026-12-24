@@ -1,0 +1,66 @@
+// What is in use, and whether it works.
+import type { Mode, Status } from '../backend/types.ts';
+import { LAYOUTS, type Layout } from '../model/keys.ts';
+import { EVERY_KEYBOARD } from '../model/keymap.ts';
+import { docOf, pendingIn } from '../store/state.ts';
+import type { Texts } from '../words/ja.ts';
+import { useApp, useStore, useWords } from './context.ts';
+
+const taken = (status: Status) => status.keyboards.filter((k) => k.taken).length;
+
+const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
+  remapping: (t, s) => (taken(s) ? t.top.working : t.top.noKeyboard),
+  paused: (t) => t.top.paused,
+  no_profile: (t) => t.top.unused,
+  emergency: (t) => t.top.emergency,
+  pass_through: (t) => t.top.crashed,
+  offline: (t) => t.top.offline,
+};
+
+function State() {
+  const { status } = useApp();
+  const store = useStore();
+  const { t } = useWords();
+  const works = status.mode === 'remapping' && taken(status) > 0;
+  const canResume = status.mode === 'paused' || status.mode === 'emergency' || status.mode === 'pass_through';
+  return (
+    <div className="state">
+      <p role="status" data-mode={status.mode}><i className={works ? 'lamp on' : 'lamp'} aria-hidden="true" />{MODE[status.mode](t, status)}{works && <span className="more">{t.top.keyboards(taken(status))}</span>}</p>
+      {status.mode === 'remapping' && <button type="button" id="pause" onClick={() => void store.pause()}>{t.top.pause}</button>}
+      {canResume && <button type="button" id="resume" className="main" onClick={() => void store.resume()}>{t.top.resume}</button>}
+    </div>
+  );
+}
+
+export function Top() {
+  const s = useApp();
+  const store = useStore();
+  const { t } = useWords();
+  const changed = pendingIn(docOf(s)).count > 0;
+  const layouts = Object.keys(LAYOUTS) as Layout[];
+  return (
+    <header className="top">
+      <h1>{t.title}</h1>
+      <button type="button" id="profile" className="pick" onClick={() => store.dialog('profiles')}>
+        <small>{t.top.profile}</small>
+        <b>{s.open ?? '—'}</b>
+        {s.open !== null && s.open === s.status.profile && <span className="tag">{t.profiles.inUse}</span>}
+        {changed && <span className="tag mark">{t.top.unapplied}</span>}
+      </button>
+      <button type="button" id="keyboard" className="pick" onClick={() => store.dialog('keyboards')}>
+        <small>{t.top.keyboard}</small>
+        <b>{s.match === EVERY_KEYBOARD ? t.keyboards.every : t.keyboards.only(s.match)}</b>
+      </button>
+      {store.backend.kind === 'lab' && <p className="demo">{t.top.demo}<span className="more">{t.top.demoMore}</span></p>}
+      <span className="space" />
+      {s.status.recording !== null && <p className="recording" role="status"><i aria-hidden="true" />{t.record.on}</p>}
+      <State />
+      <div className="seg layouts" role="group" aria-label={t.top.layout}>
+        {layouts.map((layout) => (
+          <button key={layout} type="button" aria-pressed={s.prefs.layout === layout} data-layout={layout} onClick={() => store.prefs({ layout })}>{layout.toUpperCase()}</button>
+        ))}
+      </div>
+      <button type="button" id="look" onClick={() => store.dialog('look')}>{t.top.look}</button>
+    </header>
+  );
+}
