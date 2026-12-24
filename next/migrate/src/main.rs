@@ -1,0 +1,141 @@
+//! `keyrx-migrate`: moves a profile to the new format, or checks the engines.
+#![forbid(unsafe_code)]
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use anyhow::{bail, Context, Result};
+use clap::Parser;
+use keyrx_core::config::ConfigRoot;
+use keyrx_engine::Keymap;
+use keyrx_migrate::check::{check, Report};
+use keyrx_migrate::random::{config, Random};
+use keyrx_migrate::{convert, load};
+
+/// Moves .rhai and .krx profiles to the new format.
+#[derive(Parser)]
+enum Command {
+    /// Write the profile in the new format, after checking that it behaves the
+    /// same as the old one.
+    Convert {
+        profile: PathBuf,
+        /// Where to write; standard output if absent.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Key events to compare the two engines on.
+        #[arg(long, default_value_t = 1_000_000)]
+        events: u64,
+    },
+    /// Compare the engines on made-up configurations.
+    Fuzz {
+        #[arg(long, default_value_t = 1000)]
+        configs: u64,
+        /// Key events per configuration.
+        #[arg(long, default_value_t = 4000)]
+        events: u64,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+    },
+}
+
+/// Through the file format, as a user's machine would read it.
+fn through_text(old: &ConfigRoot) -> Result<(String, Keymap, usize)> {
+    let converted = convert(old);
+    let text = keyrx_config::write(&converted.keymap)?;
+    match keyrx_config::parse(&text) {
+        Ok(keymap) => Ok((text, keymap, converted.dead.len())),
+        Err(problems) => {
+            let list: Vec<_> = problems.iter().map(ToString::to_string).collect();
+            bail!("{}\n---\n{text}", list.join("\n"))
+        }
+    }
+}
+
+/// Runs `job(worker)` on several threads and adds up the reports.
+fn parallel(job: impl Fn(u64) -> Result<Report> + Sync) -> Result<Report> {
+    std::thread::scope(|scope| {
+        let job = &job;
+        let threads: Vec<_> = (0..workers())
+            .map(|worker| scope.spawn(move || job(worker)))
+            .collect();
+        let mut total = Report::default();
+        for thread in threads {
+            match thread.join() {
+                Ok(report) => total.add(report?),
+                Err(_) => bail!("a worker stopped"),
+            }
+        }
+        Ok(total)
+    })
+}
+
+fn workers() -> u64 {
+    let n = std::thread::available_parallelism().map_or(1, |n| n.get() / 2);
+    n.clamp(1, 8) as u64
+}
+
+fn show(report: &Report) -> ExitCode {
+    eprintln!(
+        "{} key events in {} streams: {} keys sent, {} tap-or-hold decisions",
+        report.events, report.streams, report.sent, report.decided
+    );
+    for (known, streams) in &report.known {
+        eprintln!("  {streams} streams ended early: the old engine has {known:?}");
+    }
+    eprintln!("  {} differences", report.differences.len());
+    for difference in report.differences.iter().take(2) {
+        eprintln!("\nseed {} event {}", difference.seed, difference.event);
+        for line in &difference.before {
+            eprintln!("  {line}");
+        }
+        eprintln!("  old {:?}\n  new {:?}", difference.old, difference.new);
+    }
+    ExitCode::from(u8::from(!report.differences.is_empty()))
+}
+
+fn main() -> Result<ExitCode> {
+    match Command::parse() {
+        Command::Convert {
+            profile,
+            out,
+            events,
+        } => {
+            let old = load(&profile)?;
+            let (text, keymap, dead) = through_text(&old)?;
+            let keymap = Arc::new(keymap);
+            let each = events / workers();
+            let report = parallel(|w| Ok(check(&old, &keymap, (w + 1) << 40, each)))?;
+            if dead > 0 {
+                eprintln!("{dead} rules never did anything and were left out");
+            }
+            let code = show(&report);
+            if report.differences.is_empty() {
+                match out {
+                    Some(path) => std::fs::write(&path, text)
+                        .with_context(|| format!("writing {}", path.display()))?,
+                    None => print!("{text}"),
+                }
+            }
+            Ok(code)
+        }
+        Command::Fuzz {
+            configs,
+            events,
+            seed,
+        } => {
+            let workers = workers();
+            let report = parallel(|worker| {
+                let mut total = Report::default();
+                for at in (worker..configs).step_by(usize::try_from(workers)?) {
+                    let seed = (seed << 32) + at;
+                    let old = config(&mut Random(seed));
+                    let (_, keymap, _) = through_text(&old)?;
+                    total.add(check(&old, &Arc::new(keymap), seed << 8, events));
+                }
+                Ok(total)
+            })?;
+            Ok(show(&report))
+        }
+    }
+}

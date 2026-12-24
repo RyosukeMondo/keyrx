@@ -1,0 +1,45 @@
+//! The configuration file.
+//!
+//! ```toml
+//! version = 1
+//!
+//! [[keyboard]]
+//! match = "*"
+//!
+//! [keyboard.keys]
+//! CapsLock = "Escape"
+//! Space = { tap = "Space", hold_layer = "nav", after = 200 }
+//!
+//! [[keyboard.when]]
+//! layer = "nav"
+//! [keyboard.when.keys]
+//! H = "Left"
+//! ```
+//!
+//! [`parse`] reports every problem with its line; [`write`] is its inverse.
+#![forbid(unsafe_code)]
+
+mod action;
+mod parse;
+mod suggest;
+mod write;
+
+pub use parse::parse;
+pub use write::{write, WriteError};
+
+/// Something wrong in the file.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Problem {
+    /// 1-based line, 0 if the problem has no single place.
+    pub line: u32,
+    pub message: String,
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.line {
+            0 => write!(f, "{}", self.message),
+            line => write!(f, "line {line}: {}", self.message),
+        }
+    }
+}

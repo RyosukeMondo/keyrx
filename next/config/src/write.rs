@@ -1,0 +1,170 @@
+//! Keymap to text.
+
+use std::fmt::{self, Write as _};
+
+use keyrx_engine::{Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing};
+use toml_edit::Value;
+
+use crate::action::DEFAULT_AFTER_MS;
+
+/// A keymap that the file format cannot say.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum WriteError {
+    /// Two rules for one key under the same condition.
+    Twice(Key),
+    /// A masked or unknown key.
+    NoName(Key),
+    /// A layer id outside the keymap.
+    NoLayer(LayerId),
+}
+
+impl fmt::Display for WriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Twice(key) => write!(f, "{key:?} has two rules for the same condition"),
+            Self::NoName(key) => write!(f, "{key:?} has no name"),
+            Self::NoLayer(layer) => write!(f, "{layer:?} does not exist"),
+        }
+    }
+}
+
+impl std::error::Error for WriteError {}
+
+type Written<T> = Result<T, WriteError>;
+
+/// Writes `keymap` as a configuration file.
+///
+/// # Errors
+///
+/// When the format has no way to say it.
+pub fn write(keymap: &Keymap) -> Written<String> {
+    let mut out = String::from("version = 1\n");
+    for block in &keymap.blocks {
+        write_block(&mut out, keymap, block)?;
+    }
+    Ok(out)
+}
+
+fn quoted(text: &str) -> String {
+    Value::from(text).to_string()
+}
+
+fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<()> {
+    let _ = writeln!(out, "\n[[keyboard]]\nmatch = {}", quoted(&block.pattern));
+    // Rules with the same condition form one group, unless a group in between
+    // has the same key: rules for one key keep their order.
+    let mut groups: Vec<(&[Term], Vec<&Rule>)> = vec![(&[], Vec::new())];
+    for rule in block.rules() {
+        let same = |(when, _): &(&[Term], Vec<&Rule>)| *when == rule.when;
+        let has_key = |(_, rules): &(&[Term], Vec<&Rule>)| rules.iter().any(|r| r.key == rule.key);
+        let at = groups.iter().rposition(same);
+        let at = at.filter(|&at| rule.when.is_empty() || !groups.iter().skip(at + 1).any(has_key));
+        match at.and_then(|at| groups.get_mut(at)) {
+            Some((_, rules)) => rules.push(rule),
+            None => groups.push((&rule.when, vec![rule])),
+        }
+    }
+    for (when, rules) in groups {
+        if when.is_empty() {
+            out.push_str("\n[keyboard.keys]\n");
+        } else {
+            out.push_str("\n[[keyboard.when]]\n");
+            write_terms(out, keymap, when)?;
+            out.push_str("[keyboard.when.keys]\n");
+        }
+        let mut seen: Vec<Key> = Vec::new();
+        for rule in rules {
+            if seen.contains(&rule.key) {
+                return Err(WriteError::Twice(rule.key));
+            }
+            seen.push(rule.key);
+            let action = action(keymap, &rule.action)?;
+            let _ = writeln!(out, "{} = {action}", name(rule.key)?);
+        }
+    }
+    Ok(())
+}
+
+fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> {
+    let bang = |is: bool| if is { "" } else { "!" };
+    let (mut layers, mut languages, mut devices) = (Vec::new(), Vec::new(), Vec::new());
+    for term in when {
+        match term {
+            Term::Layer(id, on) => {
+                layers.push(quoted(&format!("{}{}", bang(*on), layer(keymap, *id)?)));
+            }
+            Term::Ime(on) => {
+                let _ = writeln!(out, "ime = {on}");
+            }
+            Term::Language(tag, is) => languages.push(quoted(&format!("{}{tag}", bang(*is)))),
+            Term::Device(pattern) => devices.push(quoted(pattern)),
+        }
+    }
+    for (setting, names) in [
+        ("layer", layers),
+        ("language", languages),
+        ("device", devices),
+    ] {
+        match names.as_slice() {
+            [] => {}
+            [name] => {
+                let _ = writeln!(out, "{setting} = {name}");
+            }
+            names => {
+                let _ = writeln!(out, "{setting} = [{}]", names.join(", "));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn name(key: Key) -> Written<&'static str> {
+    key.name().ok_or(WriteError::NoName(key))
+}
+
+fn layer(keymap: &Keymap, id: LayerId) -> Written<&str> {
+    let name = keymap.layers.get(usize::from(id.0));
+    name.map(String::as_str).ok_or(WriteError::NoLayer(id))
+}
+
+fn action(keymap: &Keymap, action: &Action) -> Written<String> {
+    let names = |keys: &[Key]| keys.iter().map(|&k| name(k)).collect::<Written<Vec<_>>>();
+    Ok(match action {
+        Action::Keys(keys) => quoted(&names(keys)?.join("+")),
+        Action::Type(keys) => {
+            let keys: Vec<_> = names(keys)?.into_iter().map(quoted).collect();
+            format!("{{ type = [{}] }}", keys.join(", "))
+        }
+        Action::Layer(id) => format!("{{ layer = {} }}", quoted(layer(keymap, *id)?)),
+        Action::Toggle(id) => format!("{{ toggle = {} }}", quoted(layer(keymap, *id)?)),
+        Action::Once { modifier, timeout } => {
+            let within = match timeout / 1000 {
+                0 => String::new(),
+                ms => format!(", within = {ms}"),
+            };
+            format!("{{ once = {}{within} }}", quoted(name(*modifier)?))
+        }
+        Action::TapHold {
+            tap,
+            hold,
+            limit,
+            typing,
+        } => {
+            let mut parts = Vec::new();
+            if let Some(tap) = tap {
+                parts.push(format!("tap = {}", quoted(name(*tap)?)));
+            }
+            parts.push(match hold {
+                Hold::Key(key) => format!("hold = {}", quoted(name(*key)?)),
+                Hold::Layer(id) => format!("hold_layer = {}", quoted(layer(keymap, *id)?)),
+            });
+            if limit / 1000 != DEFAULT_AFTER_MS {
+                parts.push(format!("after = {}", limit / 1000));
+            }
+            if *typing == Typing::Ignored {
+                parts.push("typing = \"ignored\"".into());
+            }
+            format!("{{ {} }}", parts.join(", "))
+        }
+    })
+}

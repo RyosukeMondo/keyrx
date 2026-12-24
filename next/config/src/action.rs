@@ -1,0 +1,109 @@
+//! The right-hand side of `Key = ...`.
+
+use keyrx_engine::{Action, Hold, Key, Typing, KEY_NAMES};
+use toml_edit::{InlineTable, Value};
+
+use crate::suggest::closest;
+
+/// Milliseconds a key must be held when the file does not say.
+pub const DEFAULT_AFTER_MS: u64 = 200;
+
+const FORMS: &str = "a key (\"Escape\"), a combination (\"LCtrl+C\"), or one of \
+{ tap, hold | hold_layer }, { layer }, { toggle }, { once }, { type }";
+
+pub fn key(name: &str) -> Result<Key, String> {
+    Key::from_name(name.trim()).ok_or_else(|| {
+        let names = KEY_NAMES.iter().map(|&(_, n)| n);
+        match closest(name, names) {
+            Some(near) => format!("there is no key \"{name}\"; did you mean \"{near}\"?"),
+            None => format!("there is no key \"{name}\""),
+        }
+    })
+}
+
+/// Reads an action; `layer` turns a layer name into its id.
+pub fn read(
+    value: &Value,
+    layer: &mut dyn FnMut(&str) -> keyrx_engine::LayerId,
+) -> Result<Action, String> {
+    match value {
+        Value::String(text) => text
+            .value()
+            .split('+')
+            .map(key)
+            .collect::<Result<_, _>>()
+            .map(Action::Keys),
+        Value::InlineTable(table) => read_table(table, layer),
+        _ => Err(format!("expected {FORMS}")),
+    }
+}
+
+fn read_table(
+    table: &InlineTable,
+    layer: &mut dyn FnMut(&str) -> keyrx_engine::LayerId,
+) -> Result<Action, String> {
+    let has = |name| table.contains_key(name);
+    let kinds = ["layer", "toggle", "once", "type", "hold", "hold_layer"];
+    let mut found = kinds.into_iter().filter(|k| has(k));
+    let (Some(kind), None) = (found.next(), found.next()) else {
+        return Err(format!("expected {FORMS}"));
+    };
+    let allowed: &[&str] = match kind {
+        "hold" | "hold_layer" => &["tap", "after", "typing"],
+        "once" => &["within"],
+        _ => &[],
+    };
+    if let Some((other, _)) = table
+        .iter()
+        .find(|(k, _)| *k != kind && !allowed.contains(k))
+    {
+        return Err(format!("\"{other}\" does not go with \"{kind}\""));
+    }
+    Ok(match kind {
+        "layer" => Action::Layer(layer(text(table, kind)?)),
+        "toggle" => Action::Toggle(layer(text(table, kind)?)),
+        "once" => Action::Once {
+            modifier: key(text(table, kind)?)?,
+            timeout: millis(table, "within", 0)?,
+        },
+        "type" => {
+            let keys = table.get(kind).and_then(Value::as_array);
+            let keys = keys.ok_or("\"type\" takes a list of keys")?;
+            let read = |v: &Value| key(v.as_str().ok_or("\"type\" takes a list of keys")?);
+            Action::Type(keys.iter().map(read).collect::<Result<_, _>>()?)
+        }
+        _ => Action::TapHold {
+            tap: has("tap").then(|| key(text(table, "tap")?)).transpose()?,
+            hold: if kind == "hold" {
+                Hold::Key(key(text(table, kind)?)?)
+            } else {
+                Hold::Layer(layer(text(table, kind)?))
+            },
+            limit: millis(table, "after", DEFAULT_AFTER_MS)?,
+            typing: match table.get("typing").map(Value::as_str) {
+                None | Some(Some("decides")) => Typing::Decides,
+                Some(Some("ignored")) => Typing::Ignored,
+                Some(_) => return Err("\"typing\" is \"decides\" or \"ignored\"".into()),
+            },
+        },
+    })
+}
+
+fn text<'t>(table: &'t InlineTable, name: &str) -> Result<&'t str, String> {
+    table
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("\"{name}\" takes a name in quotes"))
+}
+
+fn millis(table: &InlineTable, name: &str, default: u64) -> Result<u64, String> {
+    let Some(value) = table.get(name) else {
+        return Ok(default * 1000);
+    };
+    value
+        .as_integer()
+        .and_then(|ms| u64::try_from(ms).ok())
+        .filter(|ms| *ms <= 65_535)
+        .map(|ms| ms * 1000)
+        .ok_or_else(|| format!("\"{name}\" takes milliseconds, 0 to 65535"))
+}

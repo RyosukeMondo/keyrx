@@ -1,0 +1,22 @@
+[package]
+name = "keyrx-migrate"
+description = "Moves .rhai/.krx profiles to the new format and proves they behave the same"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The only crate of the rebuild that may depend on the old ones. It goes when
+# they go.
+[dependencies]
+keyrx-engine = { path = "../engine" }
+keyrx-config = { path = "../config" }
+keyrx_core = { path = "../../keyrx_core" }
+keyrx_compiler = { path = "../../keyrx_compiler" }
+rkyv = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
+
+[lints]
+workspace = true

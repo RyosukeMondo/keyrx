@@ -1,0 +1,15 @@
+[package]
+name = "keyrx-config"
+description = "The configuration file: TOML text to a keymap and back"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+toml_edit = "0.23"
+
+[lints]
+workspace = true
