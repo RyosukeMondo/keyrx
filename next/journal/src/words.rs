@@ -137,6 +137,14 @@ impl Words<'_> {
                 say!(self, "language {}", "入力の言語が {}", tag)
             }
             Term::Language(tag, _) => say!(self, "language not {}", "入力の言語が {} 以外", tag),
+            Term::App(names, is) if *is == holds => {
+                let names = self.one_of(names);
+                say!(self, "application {}", "前面のアプリが{}", names)
+            }
+            Term::App(names, _) => {
+                let names = self.one_of(names);
+                say!(self, "application not {}", "前面のアプリが{}以外", names)
+            }
             Term::Device(pattern) if holds => {
                 say!(self, "keyboard \"{}\"", "キーボードが「{}」", pattern)
             }
@@ -149,6 +157,15 @@ impl Words<'_> {
                 )
             }
         }
+    }
+
+    /// `"a" or "b"`
+    fn one_of(&self, names: &[String]) -> String {
+        let (quoted, or): (Vec<_>, _) = match self.language {
+            Language::English => (names.iter().map(|n| format!("\"{n}\"")).collect(), " or "),
+            Language::Japanese => (names.iter().map(|n| format!("「{n}」")).collect(), "か"),
+        };
+        quoted.join(or)
     }
 
     pub fn skipped(&self, rule: &Rule, term: usize) -> String {

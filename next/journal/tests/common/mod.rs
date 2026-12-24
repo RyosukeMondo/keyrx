@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use keyrx_engine::{Key, Keymap, KEY_NAMES};
+use keyrx_engine::{Decision, Key, Keymap, Why, KEY_NAMES};
 use keyrx_journal::{explain, replay, Card, Event, Language, Recording, What};
 use proptest::prelude::*;
 
@@ -85,4 +85,45 @@ pub fn recording(most_down: usize) -> impl Strategy<Value = Recording> {
             ..Recording::default()
         }
     })
+}
+
+/// When which tap-hold key became what: the part a masked recording must keep.
+pub fn decisions(recording: &Recording, keymap: &Arc<Keymap>) -> Vec<(u64, Decision)> {
+    let handled = replay(recording, keymap);
+    let all = handled.into_iter().flat_map(|h| h.decisions);
+    let kept = all.filter_map(|(at, _, decision)| match decision {
+        Decision::Decided {
+            key,
+            rule,
+            outcome,
+            after,
+            limit,
+            ..
+        } => {
+            // The key that was typed meanwhile is masked: compare without it.
+            let why = Why::TimeUp;
+            Some((
+                at,
+                Decision::Decided {
+                    key,
+                    rule,
+                    outcome,
+                    why,
+                    after,
+                    limit,
+                },
+            ))
+        }
+        // A key that only types is masked, so its rule is lost with it.
+        Decision::Matched { rule } => {
+            let rule = keymap.blocks[0].rule(rule)?;
+            (!rule.action.only_types()).then_some((at, decision))
+        }
+        Decision::Layer { .. }
+        | Decision::Latched { .. }
+        | Decision::Unlatched { .. }
+        | Decision::Joins { .. } => Some((at, decision)),
+        _ => None,
+    });
+    kept.collect()
 }

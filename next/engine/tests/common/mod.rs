@@ -55,7 +55,12 @@ pub fn action() -> impl Strategy<Value = Action> {
 }
 
 pub fn keymap() -> impl Strategy<Value = Arc<Keymap>> {
-    let term = (layer(), any::<bool>()).prop_map(|(id, on)| Term::Layer(id, on));
+    let app = prop::sample::subsequence(vec!["mail", "game*"], 1..3);
+    let app = app.prop_map(|names| names.into_iter().map(String::from).collect());
+    let term = prop_oneof![
+        3 => (layer(), any::<bool>()).prop_map(|(id, on)| Term::Layer(id, on)),
+        1 => (app, any::<bool>()).prop_map(|(names, is)| Term::App(names, is)),
+    ];
     // Mostly single keys; the chords can overlap.
     let with = prop_oneof![
         3 => Just(Vec::new()),
@@ -148,7 +153,19 @@ pub fn engine(keymap: &Arc<Keymap>) -> (Engine, [DeviceId; 2]) {
     (engine, [one, two])
 }
 
-/// Types `typed`, calling `advance` at the times in `ticks` too.
+/// The application that comes to the front just before a key event, if any:
+/// chance enough in the time since the last one.
+pub fn app_before(wait: Micros) -> Option<&'static [&'static str]> {
+    match wait % 8 {
+        0 => Some(&[]),
+        1 => Some(&["mail"]),
+        2 => Some(&["Game 2", "window"]),
+        _ => None,
+    }
+}
+
+/// Types `typed`, calling `advance` at the times in `ticks` too, while
+/// applications come to the front.
 pub fn play(
     keymap: &Arc<Keymap>,
     typed: &Typed,
@@ -160,9 +177,14 @@ pub fn play(
     ticks.sort_unstable();
     let mut ticks = ticks.into_iter().peekable();
     let (mut out, mut last) = (Vec::new(), 0);
-    for (now, keyboard, key, press) in events(typed) {
+    let waits = typed.iter().map(|t| t.0).chain(std::iter::repeat(3));
+    for ((now, keyboard, key, press), wait) in events(typed).into_iter().zip(waits) {
         while let Some(tick) = ticks.next_if(|&t| t < now) {
             engine.advance(tick, &mut out, notes);
+        }
+        if let Some(names) = app_before(wait) {
+            let names: Vec<String> = names.iter().map(|&n| n.into()).collect();
+            engine.set_app(now, &names, &mut out, notes);
         }
         engine.key(now, keyboards[keyboard], key, press, &mut out, notes);
         last = now;

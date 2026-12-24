@@ -19,6 +19,8 @@ pub enum WriteError {
     NoName(Key),
     /// A rule that asks for two keyboards at once.
     TwoKeyboards,
+    /// Applications in a way the file has no words for.
+    Apps,
     /// A time that is not a whole number of milliseconds.
     NotMillis(Micros),
     /// A layer id outside the keymap.
@@ -31,6 +33,7 @@ impl fmt::Display for WriteError {
             Self::Twice(key) => write!(f, "{key:?} has two rules for the same condition"),
             Self::NoName(key) => write!(f, "{key:?} has no name"),
             Self::TwoKeyboards => write!(f, "a rule asks for two keyboards at once"),
+            Self::Apps => write!(f, "a rule asks for applications in a way a file cannot"),
             Self::NotMillis(time) => write!(f, "{time} µs is not a number of milliseconds"),
             Self::NoLayer(layer) => write!(f, "{layer:?} does not exist"),
         }
@@ -127,7 +130,9 @@ fn write_hands(out: &mut String, hands: &[(Key, Hand)]) -> Written<()> {
 
 fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> {
     let bang = |is: bool| if is { "" } else { "!" };
-    let (mut layers, mut languages, mut devices) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut layers, mut languages) = (Vec::new(), Vec::new());
+    let (mut devices, mut apps) = (Vec::new(), Vec::new());
+    let mut wanted = 0;
     for term in when {
         match term {
             Term::Layer(id, on) => {
@@ -138,6 +143,15 @@ fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> 
             }
             Term::Language(tag, is) => languages.push(quoted(&format!("{}{tag}", bang(*is)))),
             Term::Device(pattern) => devices.push(quoted(pattern)),
+            Term::App(names, is) => {
+                wanted += usize::from(*is);
+                let wrong = |n: &String| n.is_empty() || (*is && n.starts_with('!'));
+                // One list says "one of these" once; no list says "none".
+                if wanted > 1 || names.is_empty() || names.iter().any(wrong) {
+                    return Err(WriteError::Apps);
+                }
+                apps.extend(names.iter().map(|n| quoted(&format!("{}{n}", bang(*is)))));
+            }
         }
     }
     if devices.len() > 1 {
@@ -147,6 +161,7 @@ fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> 
         ("layer", layers),
         ("language", languages),
         ("device", devices),
+        ("app", apps),
     ] {
         match names.as_slice() {
             [] => {}

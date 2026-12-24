@@ -147,3 +147,27 @@ keys, type, hold a layer or switch one; not tap-or-hold, not one-shot.
   that do not follow each other in words, or a shorter time. Nothing here looks at a pause before a chord (`?`
   whether anybody needs it).
 - The keys of a chord stay readable in a masked recording, and `telling_keys` names them.
+
+## D. Rules for one application: `app = "firefox*"`
+
+```toml
+[[keyboard.when]]
+app = ["code*", "chromium", "!*private*"]   # one of the first two, and not the last
+[keyboard.when.keys]
+H = "Left"
+```
+
+- Patterns like those for keyboards (`*`, case ignored), compared with every name the host gives for the
+  application in front: `Engine::set_app(at, names, ...)`, the name of the program and the title of
+  the window, say. **No host calls it yet**; until one does, and wherever the system does not tell
+  (some Wayland desktops), a rule with `app = "x"` is never used and one with `app = "!x"` always.
+- Changing the application sends nothing by itself. A key that is down keeps doing what its press
+  began, and its release undoes that. Everything due before the change happens before it.
+- A key that still waits (behind an undecided key or for a chord) gets the rules of the application
+  that is in front when it is handled, because that is where its output arrives. The input method
+  works in the same way.
+- Which application is in front is private. A masked recording has the *patterns* that matched
+  instead of the names, and leaves out changes that no rule asks about; so it tells that a rule for
+  `bank*` was in use, and never a name or title the configuration does not contain. A recording that shows all keys shows the names, too.
+- The format of a recording has the number 2 since then. An older file is refused with
+  "made by an older version ... record it again".

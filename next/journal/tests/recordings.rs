@@ -4,7 +4,6 @@
 mod common;
 
 use common::*;
-use keyrx_engine::Decision;
 use keyrx_journal::{explain, mask, replay, telling_keys, Kind, Language, Recording, What};
 use proptest::prelude::*;
 
@@ -108,45 +107,6 @@ fn a_broken_file_says_where() {
     assert_eq!(line(&good.replace("[5000,0,", "[5000,7,")), 3);
     assert_eq!(line(&good.replace("[5000,", &format!("[{},", u64::MAX))), 3);
     assert_eq!(line(&good.replace("[5000,0,", "[5000,\"x\",")), 3);
-}
-
-/// When which tap-hold key became what: the part a masked recording must keep.
-fn decisions(
-    recording: &Recording,
-    keymap: &std::sync::Arc<keyrx_engine::Keymap>,
-) -> Vec<(u64, Decision)> {
-    let handled = replay(recording, keymap);
-    let all = handled.into_iter().flat_map(|h| h.decisions);
-    let kept = all.filter_map(|(at, _, decision)| match decision {
-        Decision::Decided {
-            key,
-            rule,
-            outcome,
-            after,
-            limit,
-            ..
-        } => {
-            // The key that was typed meanwhile is masked: compare without it.
-            let why = keyrx_engine::Why::TimeUp;
-            Some((
-                at,
-                Decision::Decided {
-                    key,
-                    rule,
-                    outcome,
-                    why,
-                    after,
-                    limit,
-                },
-            ))
-        }
-        Decision::Layer { .. }
-        | Decision::Latched { .. }
-        | Decision::Unlatched { .. }
-        | Decision::Joins { .. } => Some((at, decision)),
-        _ => None,
-    });
-    kept.collect()
 }
 
 /// A layout whose decisions need the hand of hidden keys, and with a chord.

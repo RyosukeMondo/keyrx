@@ -37,6 +37,11 @@ language = "ja"
 device = "*numpad*"
 [keyboard.when.keys]
 J = "Down"
+
+[[keyboard.when]]
+app = ["firefox*", "Chromium", "!*private*"]
+[keyboard.when.keys]
+J = "PageDown"
 "#;
 
 #[test]
@@ -117,6 +122,18 @@ fn other_mistakes() {
         (
             "version = 1\n[[keyboard]]\n[[keyboard.when]]\ndevice = [\"a\", \"b\"]\n[keyboard.when.keys]",
             "line 4: \"device\" takes one name; write one",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[[keyboard.when]]\napp = \"!\"\n[keyboard.when.keys]",
+            "line 4: \"!\" needs the name of an application",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[[keyboard.when]]\napp = true\n[keyboard.when.keys]",
+            "line 4: \"app\" takes a name or a list",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[[keyboard.when]]\napps = \"a\"\n[keyboard.when.keys]",
+            "line 4: unknown setting \"apps\"; did you mean \"app\"?",
         ),
         (
             "version = 1\n[keyboard]\nmatch = \"*\"",
@@ -226,7 +243,7 @@ fn conditions_that_cannot_be_meant() {
     let twice = format!("{GOOD}\n[[keyboard.when]]\nlayer = [\"!game\", \"nav\"]\n[keyboard.when.keys]\nH = \"Up\"\n");
     assert_eq!(
         problems(&twice),
-        ["line 39: line 27 already says what H does then"]
+        ["line 44: line 27 already says what H does then"]
     );
     let language = GOOD.replace("\"ja\"", "\"Japanese\"");
     let says = "line 31: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
@@ -236,7 +253,7 @@ fn conditions_that_cannot_be_meant() {
     );
     assert_eq!(
         problems(&same),
-        ["line 41: line 34 already says what J does then"]
+        ["line 46: line 34 already says what J does then"]
     );
 }
 

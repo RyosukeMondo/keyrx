@@ -98,11 +98,16 @@ impl Lab {
             key,
             press,
         };
-        let (event, mut sent) = (Event { at, what }, Vec::new());
-        event.apply(&mut self.engine, &mut sent, &mut Silent);
-        self.recording.events.push(event);
-        self.recording.masked = false;
-        Ok(json(&sent))
+        Ok(self.happens(Event { at, what }))
+    }
+
+    /// Another application is in front, called `name`; returns what was sent,
+    /// like [`Lab::key`]. An empty name: unknown.
+    pub fn app(&mut self, at: f64, name: &str) -> String {
+        let at = self.clock(at);
+        let names = (!name.is_empty()).then(|| name.to_owned());
+        let what = What::App(names.into_iter().collect());
+        self.happens(Event { at, what })
     }
 
     /// Lets time pass; returns what was sent, like [`Lab::key`].
@@ -194,6 +199,15 @@ impl Lab {
 }
 
 impl Lab {
+    /// Gives `event` to the engine and keeps it.
+    fn happens(&mut self, event: Event) -> String {
+        let mut sent = Vec::new();
+        event.apply(&mut self.engine, &mut sent, &mut Silent);
+        self.recording.events.push(event);
+        self.recording.masked = false;
+        json(&sent)
+    }
+
     /// Goes back to where the recording begins.
     fn restart(&mut self) {
         self.engine = self.recording.engine(&self.keymap);
@@ -265,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_recording_can_be_longer_than_the_page_is_open() {
-        let head = r#"{"keyrx_recording":1,"masked":true,"keyboards":[["k"]]}"#;
+        let head = r#"{"keyrx_recording":2,"masked":true,"keyboards":[["k"]]}"#;
         let old = format!("{head}\n[0,0,\"#0\",1]\n[60000000,0,\"#0\",0]\n");
         let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
         lab.load(&old, 5_000_000.0).unwrap();

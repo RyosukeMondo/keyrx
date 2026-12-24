@@ -24,6 +24,9 @@ pub enum Term {
     Language(String, bool),
     /// The keyboard matches this pattern.
     Device(String),
+    /// One of these patterns matches the application in front (`true`), or
+    /// none does (`false`). An unknown application matches none.
+    App(Vec<String>, bool),
 }
 
 /// From when on a key counts as held, unless the user says otherwise.
@@ -111,6 +114,13 @@ impl Term {
         match (self, other) {
             (Self::Language(a, is), Self::Language(b, too)) => is == too && same_language(a, b),
             (Self::Device(a), Self::Device(b)) => a.eq_ignore_ascii_case(b),
+            (Self::App(a, is), Self::App(b, too)) => {
+                let within = |a: &[String], b: &[String]| {
+                    a.iter()
+                        .all(|a| b.iter().any(|b| a.eq_ignore_ascii_case(b)))
+                };
+                is == too && within(a, b) && within(b, a)
+            }
             _ => self == other,
         }
     }

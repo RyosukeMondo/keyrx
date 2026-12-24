@@ -2,7 +2,7 @@
 
 use keyrx_engine::{matches_pattern, Action, Block, Hand, Hold, Key, Keymap, Rule, Term, Typing};
 
-use crate::recording::{Event, Recording, What};
+use crate::recording::{Event, Recording, Start, What};
 
 /// What a recording shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,7 +61,9 @@ pub fn telling_keys(keymap: &Keymap) -> Vec<Key> {
 /// Replaces every key that [`decides`] nothing by a number. A number means
 /// "one key" from its press to its release and is then used again, so it does
 /// not tell whether two presses were the same key. Names of keyboards, which
-/// can contain a serial number, become the patterns they match.
+/// can contain a serial number, become the patterns they match. So do those of
+/// applications: what stays is that a rule was for the one in front, and changes
+/// no rule asks about are left out.
 ///
 /// If a tap-hold key asks for the other hand, a number also tells the hand of
 /// its key: without it the decisions could not be explained.
@@ -86,26 +88,42 @@ pub fn mask(recording: &Recording, keymap: &Keymap) -> Recording {
         Some(Some(block)) => block.hand(key),
         _ => Hand::usual(key),
     };
-    let events = recording.events.iter().map(|event| match event.what {
-        What::Key {
-            keyboard,
-            key,
-            press,
-        } if !decides(keymap, key) => Event {
-            at: event.at,
-            what: What::Key {
+    let asked = apps(keymap);
+    let mut app = matched(&recording.start.app, &asked);
+    let start = Start {
+        app: app.clone(),
+        ..recording.start.clone()
+    };
+    let events = recording
+        .events
+        .iter()
+        .filter_map(|event| match &event.what {
+            What::App(names) => {
+                let now = matched(names, &asked);
+                let changes = now != app;
+                app.clone_from(&now);
+                let what = What::App(now);
+                changes.then_some(Event { at: event.at, what })
+            }
+            &What::Key {
                 keyboard,
-                key: Key::masked(numbers.replace(keyboard, key, press), hand(keyboard, key)),
+                key,
                 press,
-            },
-        },
-        _ => event.clone(),
-    });
+            } if !decides(keymap, key) => Some(Event {
+                at: event.at,
+                what: What::Key {
+                    keyboard,
+                    key: Key::masked(numbers.replace(keyboard, key, press), hand(keyboard, key)),
+                    press,
+                },
+            }),
+            _ => Some(event.clone()),
+        });
     let events = events.collect();
     let keyboards = recording.keyboards.iter();
     Recording {
         keyboards: keyboards.map(|names| patterns(names, keymap)).collect(),
-        start: recording.start.clone(),
+        start,
         events,
         masked: true,
     }
@@ -140,17 +158,35 @@ fn patterns(names: &[String], keymap: &Keymap) -> Vec<String> {
         Term::Device(pattern) => Some(pattern),
         _ => None,
     });
-    let mut all: Vec<&String> = blocks.map(|b| &b.pattern).chain(asked).collect();
-    all.sort_unstable();
-    all.dedup();
-    let matched = |names: &[String]| -> Vec<String> {
-        let hit = |p: &&&String| names.iter().any(|n| matches_pattern(n, p));
-        all.iter().filter(hit).map(|&p| p.clone()).collect()
-    };
-    let masked = matched(names);
-    if matched(&masked) == masked {
+    let all = sorted(blocks.map(|b| &b.pattern).chain(asked).collect());
+    let masked = matched(names, &all);
+    if matched(&masked, &all) == masked {
         masked
     } else {
         names.to_vec()
     }
+}
+
+/// The patterns for applications in the rules of `keymap`.
+fn apps(keymap: &Keymap) -> Vec<&String> {
+    let terms = keymap.blocks.iter().flat_map(|b| b.rules());
+    let terms = terms.flat_map(|r| &r.when);
+    let patterns = terms.filter_map(|term| match term {
+        Term::App(patterns, _) => Some(patterns),
+        _ => None,
+    });
+    sorted(patterns.flatten().collect())
+}
+
+fn sorted(mut patterns: Vec<&String>) -> Vec<&String> {
+    patterns.sort_unstable();
+    patterns.dedup();
+    patterns
+}
+
+/// Those of `patterns` that match one of `names`. A pattern matches itself, so
+/// they can stand in for the names.
+fn matched(names: &[String], patterns: &[&String]) -> Vec<String> {
+    let hit = |p: &&&String| names.iter().any(|n| matches_pattern(n, p));
+    patterns.iter().filter(hit).map(|&p| p.clone()).collect()
 }

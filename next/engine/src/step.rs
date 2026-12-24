@@ -125,9 +125,9 @@ impl<'e, O: Observer> Step<'e, O> {
         let (now, id) = (self.now, self.id());
         let device = self.engine.devices.get(self.device)?;
         let block = keymap.blocks.get(device.block?)?;
-        let (layers, ime) = (&self.engine.layers, &self.engine.ime);
+        let (layers, computer) = (&self.engine.layers, &self.engine.computer);
         let observer = &mut *self.observer;
-        device.rule_for(block, key, layers, ime, |rule, term| {
+        device.rule_for(block, key, layers, computer, |rule, term| {
             if O::ON {
                 let term = u16::try_from(term).unwrap_or(u16::MAX);
                 observer.note(now, id, Decision::Skipped { rule, term });

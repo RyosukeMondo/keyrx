@@ -1,6 +1,8 @@
 //! What is allowed in a file but probably not meant.
 
-use keyrx_engine::{same_language, Action, Hand, Hold, Keymap, LayerId, Rule, Term, Typing};
+use keyrx_engine::{
+    matches_pattern, same_language, Action, Hand, Hold, Keymap, LayerId, Rule, Term, Typing,
+};
 
 use crate::check::names;
 use crate::Problem;
@@ -120,12 +122,17 @@ fn either(keymap: &Keymap, rule: &Rule) -> bool {
     own.is_some_and(|b| b.hand(rule.key) == Hand::Either)
 }
 
-/// A layer both on and off, or two different languages.
+/// A layer both on and off, two different languages, or an application that is
+/// also excluded.
 fn contradicts(when: &[Term]) -> bool {
     when.iter().any(|a| {
         when.iter().any(|b| match (a, b) {
             (Term::Layer(a, true), Term::Layer(b, false)) => a == b,
             (Term::Language(a, true), Term::Language(b, is)) => same_language(a, b) != *is,
+            (Term::App(these, true), Term::App(not, false)) => {
+                let excluded = |app: &String| not.iter().any(|n| matches_pattern(app, n));
+                these.iter().all(excluded)
+            }
             _ => false,
         })
     })

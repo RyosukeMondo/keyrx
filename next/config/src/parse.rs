@@ -80,6 +80,9 @@ pub const HANDS: [(&str, Hand); 3] = [
     ("either", Hand::Either),
 ];
 
+/// The conditions of `[[keyboard.when]]`.
+const ASKS: [&str; 5] = ["layer", "device", "ime", "language", "app"];
+
 /// `ja` or `en-US`: what the operating systems report, not `Japanese`.
 #[must_use]
 pub fn is_language(tag: &str) -> bool {
@@ -171,7 +174,7 @@ impl Reader<'_> {
         if let Some(when) = table.get("when") {
             if let Some(blocks) = when.as_array_of_tables() {
                 for block in blocks {
-                    self.only(block, &["layer", "device", "ime", "language", "keys"]);
+                    self.only(block, &[&ASKS[..], &["keys"]].concat());
                     let terms = self.terms(block);
                     if !block.contains_key("keys") {
                         let line = block.span().map_or(0, |s| line_at(self.source, s.start));
@@ -309,8 +312,8 @@ impl Reader<'_> {
             self.problem(line, text);
         }
         terms.extend(devices.into_iter().map(Term::Device));
-        let asks = ["layer", "device", "ime", "language"];
-        if !asks.iter().any(|setting| block.contains_key(setting)) && block.contains_key("keys") {
+        self.apps(block, &mut terms);
+        if !ASKS.iter().any(|setting| block.contains_key(setting)) && block.contains_key("keys") {
             let line = self.line_of(block, "keys");
             self.problem(
                 line,
@@ -318,6 +321,27 @@ impl Reader<'_> {
             );
         }
         terms
+    }
+
+    /// `["firefox*", "!*private*"]`: one of those without `!`, and none of
+    /// those with it.
+    fn apps(&mut self, block: &dyn TableLike, terms: &mut Vec<Term>) {
+        let (mut wanted, mut others) = (Vec::new(), Vec::new());
+        for name in self.names(block, "app") {
+            match name.strip_prefix('!') {
+                None => wanted.push(name),
+                Some("") => {
+                    let line = self.line_of(block, "app");
+                    self.problem(line, "\"!\" needs the name of an application after it");
+                }
+                Some(name) => others.push(name.to_owned()),
+            }
+        }
+        for (names, is) in [(wanted, true), (others, false)] {
+            if !names.is_empty() {
+                terms.push(Term::App(names, is));
+            }
+        }
     }
 
     /// A name or a list of names.

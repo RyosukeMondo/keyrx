@@ -22,6 +22,19 @@ pub struct Ime {
     pub language: alloc::string::String,
 }
 
+/// What the host told about the computer, used by conditions.
+#[derive(Clone, Debug, Default)]
+pub struct Computer {
+    pub ime: Ime,
+    /// The names of the application in front; empty if unknown.
+    pub app: Vec<alloc::string::String>,
+}
+
+/// Whether one of `names` matches `pattern`.
+fn known_as(names: &[alloc::string::String], pattern: &str) -> bool {
+    names.iter().any(|n| glob::matches(n, pattern))
+}
+
 impl Device {
     pub fn new(keymap: &Keymap, names: Vec<alloc::string::String>) -> Self {
         let block = keymap.blocks.iter().position(|b| b.is_for(&names));
@@ -29,12 +42,18 @@ impl Device {
     }
 
     /// The first term of a rule that does not hold.
-    pub fn failing_term(&self, when: &[Term], layers: &Layers, ime: &Ime) -> Option<usize> {
+    pub fn failing_term(
+        &self,
+        when: &[Term],
+        layers: &Layers,
+        computer: &Computer,
+    ) -> Option<usize> {
         when.iter().position(|term| !match term {
             Term::Layer(id, on) => layers.is_on(*id) == *on,
-            Term::Ime(on) => ime.on == *on,
-            Term::Language(tag, is) => same_language(&ime.language, tag) == *is,
-            Term::Device(pattern) => self.names.iter().any(|n| glob::matches(n, pattern)),
+            Term::Ime(on) => computer.ime.on == *on,
+            Term::Language(tag, is) => same_language(&computer.ime.language, tag) == *is,
+            Term::Device(pattern) => known_as(&self.names, pattern),
+            Term::App(patterns, is) => patterns.iter().any(|p| known_as(&computer.app, p)) == *is,
         })
     }
 
@@ -44,11 +63,11 @@ impl Device {
         block: &'k Block,
         key: Key,
         layers: &Layers,
-        ime: &Ime,
+        computer: &Computer,
         mut skipped: impl FnMut(RuleId, usize),
     ) -> Option<(RuleId, &'k Action)> {
         block.candidates(key).find_map(|(id, rule)| {
-            match self.failing_term(&rule.when, layers, ime) {
+            match self.failing_term(&rule.when, layers, computer) {
                 None => Some((id, &rule.action)),
                 Some(term) => {
                     skipped(id, term);

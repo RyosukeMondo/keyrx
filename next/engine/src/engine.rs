@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::device::{Device, Ime};
+use crate::device::{Computer, Device};
 use crate::keymap::{Block, Keymap, Term};
 use crate::keys::{KeyEvent, Keys, Switch};
 use crate::layers::Layers;
@@ -30,7 +30,7 @@ pub struct Engine {
     pub(crate) devices: Vec<Device>,
     pub(crate) keys: Keys,
     pub(crate) layers: Layers,
-    pub(crate) ime: Ime,
+    pub(crate) computer: Computer,
     pub(crate) held: Held,
     clock: Micros,
     /// The longest pause a rule of the keymap asks for.
@@ -46,7 +46,7 @@ impl Engine {
             keymap,
             devices: Vec::new(),
             keys: Keys::default(),
-            ime: Ime::default(),
+            computer: Computer::default(),
             held: Held::default(),
             clock: 0,
         }
@@ -75,15 +75,39 @@ impl Engine {
         observer: &mut O,
     ) {
         self.advance(at, out, observer);
-        self.ime.on = on;
-        self.ime.language.clear();
-        self.ime.language.push_str(language);
+        let ime = &mut self.computer.ime;
+        ime.on = on;
+        ime.language.clear();
+        ime.language.push_str(language);
     }
 
     /// What [`Engine::set_ime`] said last.
     #[must_use]
     pub fn ime(&self) -> (bool, &str) {
-        (self.ime.on, &self.ime.language)
+        (self.computer.ime.on, &self.computer.ime.language)
+    }
+
+    /// Another application is in front since `at`, known by `names` (the name
+    /// of its program, say, and the title of its window); none if the host
+    /// cannot tell. Everything due before that happens first. A key that is
+    /// down keeps doing what it does; one that still waits gets the rules of
+    /// the application its output will arrive in.
+    pub fn set_app<O: Observer>(
+        &mut self,
+        at: Micros,
+        names: &[String],
+        out: &mut Vec<Emit>,
+        observer: &mut O,
+    ) {
+        self.advance(at, out, observer);
+        self.computer.app.clear();
+        self.computer.app.extend_from_slice(names);
+    }
+
+    /// What [`Engine::set_app`] said last.
+    #[must_use]
+    pub fn app(&self) -> &[String] {
+        &self.computer.app
     }
 
     /// Switches a layer on as if a toggle key had been pressed before: where a
@@ -159,8 +183,8 @@ impl Engine {
     }
 
     /// No key is down, nothing is waiting, and the last key was typed long
-    /// enough ago: only toggled layers and the input method influence what
-    /// comes next.
+    /// enough ago: only toggled layers, the input method and the
+    /// application in front influence what comes next.
     #[must_use]
     pub fn at_rest(&self) -> bool {
         let over = |at: Micros| self.clock.saturating_sub(at) >= self.pause;
@@ -208,7 +232,7 @@ impl Engine {
     /// Whether all of `when` holds for this keyboard now.
     pub(crate) fn holds(&self, device: usize, when: &[Term]) -> bool {
         let device = self.devices.get(device);
-        device.is_some_and(|d| d.failing_term(when, &self.layers, &self.ime).is_none())
+        device.is_some_and(|d| d.failing_term(when, &self.layers, &self.computer).is_none())
     }
 
     /// The block of the keymap that applies to `device`.
@@ -223,7 +247,7 @@ impl Engine {
         let device = self.devices.get(usize::from(device.0))?;
         let block = self.keymap.blocks.get(device.block?)?;
         device
-            .rule_for(block, key, &self.layers, &self.ime, |_, _| {})
+            .rule_for(block, key, &self.layers, &self.computer, |_, _| {})
             .map(|(id, _)| id)
     }
 }
