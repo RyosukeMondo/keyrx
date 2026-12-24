@@ -1,6 +1,6 @@
 #!/bin/sh
-# The real window, driven with keys only: CapsLock becomes Esc, one trial that
-# nobody keeps and one that is kept. walk.sh PROGRAM ; run by look.sh.
+# The real window, driven with keys only: CapsLock becomes Esc, on a trial
+# that nobody keeps. walk.sh PROGRAM SECONDS-TO-WAIT ; run by look.sh.
 set -eu
 shot() { import -window root "$SHOTS/$1.png"; }
 key() { for k in "$@"; do xdotool key "$k"; sleep 0.25; done; }

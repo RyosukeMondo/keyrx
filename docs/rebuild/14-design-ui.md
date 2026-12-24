@@ -1,5 +1,8 @@
 # Screens and their shell
 
+Built since: `26-app.md` has the decisions and our own measurements. This page is the
+reasoning before.
+
 ## Shell: options
 
 | | A. Tauri 2 (recommended) | B. Daemon + browser (today) | C. Rust only (egui, Slint) |
@@ -15,7 +18,8 @@
 | Upkeep | web + small Rust shell | web + server | one language, own widgets |
 
 The size, start and memory figures are of small demo programs on other people's
-machines (`research-os-and-shell.md`), not ours: our own shell must be measured in stage 3.
+machines (`research-os-and-shell.md`), not ours. Ours, in a container on um690-01: program
+6.1 MB, window after 150 ms, keyboard drawn after 525 ms (medians).
 
 **A wins on the open port.** A keyboard tool that listens on HTTP has to defend
 itself against every web page. C starts as fast and needs a quarter of the memory; it is
@@ -24,8 +28,8 @@ web does well, and because of screen readers and Japanese input. The app needs
 to run only while somebody uses it, so its memory does not matter much. The daemon stays usable by CLI alone.
 
 The three pages here need no framework (every file under 250 lines). For the
-product: TypeScript and React 19, for its tested accessible parts (dialogs, menus,
-lists) and because helpers such as `keyCodeMapping.ts` can move over. Start from
+product: TypeScript and React 19. No library of parts was needed: the browser's own
+`<dialog>` does what the dialogs need. Start from
 the new pages, not from the 36,958 old lines. Svelte 5 would work as well.
 
 ## Two working mockups
