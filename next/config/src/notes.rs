@@ -47,16 +47,21 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
             notes.push(Problem { line, message });
         }
         last = Some(rule);
-        if let Action::TapHold {
-            tap: Some(_),
-            limit: 0,
-            ..
-        } = rule.action
-        {
-            let message = "after = 0 is a hold at once, so it can never be tapped".into();
-            let line = rule.line;
-            notes.push(Problem { line, message });
-        }
+        let message = match rule.action {
+            Action::TapHold {
+                tap: Some(_),
+                limit: 0,
+                ..
+            } => "after = 0 is a hold at once, so it can never be tapped",
+            Action::Once { limit: 0, .. } => {
+                "after = 0 is never a tap, so the modifier never waits for the next key"
+            }
+            _ => continue,
+        };
+        notes.push(Problem {
+            line: rule.line,
+            message: message.into(),
+        });
     }
     notes.sort_by_key(|n| n.line);
     notes

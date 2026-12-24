@@ -79,9 +79,10 @@ impl<'e, O: Observer> Step<'e, O> {
     fn press(&mut self, event: KeyEvent) {
         let switch = event.switch;
         let key = switch.key;
-        let latched = self.take_latch(switch);
+        let latch = self.take_latch(switch);
         let keymap = Arc::clone(&self.engine.keymap);
         let found = self.find_rule(&keymap, key);
+        let again = latch.is_some_and(|latch| self.goes_on(latch, found.map(|(_, a)| a)));
         let (rule, did) = match found {
             None => {
                 self.note(Decision::PassedThrough { key });
@@ -90,7 +91,7 @@ impl<'e, O: Observer> Step<'e, O> {
             }
             Some((rule, action)) => {
                 self.note(Decision::Matched { rule });
-                (Some(rule), self.act(event, action, latched))
+                (Some(rule), self.act(event, action, again))
             }
         };
         self.keys().down.push(Down { switch, rule, did });
@@ -111,7 +112,7 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     /// Starts `action`; returns what the release has to undo.
-    fn act(&mut self, event: KeyEvent, action: &Action, latched: Option<Key>) -> Did {
+    fn act(&mut self, event: KeyEvent, action: &Action, again: bool) -> Did {
         match action {
             Action::Keys(keys) => {
                 for &key in keys {
@@ -140,20 +141,16 @@ impl<'e, O: Observer> Step<'e, O> {
                 limit: *limit,
                 typing: *typing,
             },
-            // A second tap takes the latch back.
-            Action::Once { modifier, .. } if latched == Some(*modifier) => {
-                self.note(Decision::TakenBack {
-                    modifier: *modifier,
-                });
-                Did::Nothing
-            }
             Action::Once { modifier, .. } => {
-                self.send(*modifier, true);
+                if !again {
+                    self.send(*modifier, true);
+                }
                 let keys = self.keys();
                 keys.turn = keys.turn.wrapping_add(1);
                 Did::Once {
                     modifier: *modifier,
-                    used: None,
+                    since: event.at,
+                    used: again.then_some(Ordinary::PressedAgain),
                     turn: keys.turn,
                 }
             }
@@ -183,16 +180,20 @@ impl<'e, O: Observer> Step<'e, O> {
             Did::Undecided { since, .. } => self.released_undecided(event, down.rule, since),
             Did::Once {
                 modifier,
-                used: None,
+                since,
+                used,
                 turn,
-            } => self.latch(event, down.rule, modifier, turn),
-            Did::Once {
-                modifier,
-                used: Some(why),
-                ..
             } => {
-                self.note(Decision::NotLatched { modifier, why });
-                self.send(modifier, false);
+                let after = event.at.saturating_sub(since);
+                let (timeout, limit) = self.once_times(down.rule);
+                let held = (after >= limit).then_some(Ordinary::Held { after, limit });
+                match used.or(held) {
+                    None => self.latch(event, timeout, modifier, turn),
+                    Some(why) => {
+                        self.note(Decision::NotLatched { modifier, why });
+                        self.send(modifier, false);
+                    }
+                }
             }
             did => self.undo(did),
         }
@@ -295,11 +296,15 @@ impl<'e, O: Observer> Step<'e, O> {
         }
     }
 
-    fn latch(&mut self, event: KeyEvent, rule: Option<RuleId>, modifier: Key, turn: u32) {
-        let timeout = match self.action_of(rule) {
-            Some(Action::Once { timeout, .. }) => timeout,
-            _ => 0,
-        };
+    /// `timeout` and `limit` of a one-shot rule.
+    fn once_times(&self, rule: Option<RuleId>) -> (Micros, Micros) {
+        match self.action_of(rule) {
+            Some(Action::Once { timeout, limit, .. }) => (timeout, limit),
+            _ => (0, Micros::MAX),
+        }
+    }
+
+    fn latch(&mut self, event: KeyEvent, timeout: Micros, modifier: Key, turn: u32) {
         let latches = &mut self.keys().latches;
         let at = latches.partition_point(|l| l.turn < turn);
         latches.insert(
@@ -316,16 +321,25 @@ impl<'e, O: Observer> Step<'e, O> {
         self.note(Decision::Latched { modifier });
     }
 
-    /// Cancels the latch `switch` made, if any, and returns its modifier.
-    fn take_latch(&mut self, switch: Switch) -> Option<Key> {
-        let at = self
-            .keys()
-            .latches
-            .iter()
-            .position(|l| l.switch == switch)?;
-        let latch = self.keys().latches.remove(at);
-        self.unlatch(latch, Ended::Cancelled);
-        Some(latch.modifier)
+    /// The latch `switch` made, if any, which is nobody's from now on.
+    fn take_latch(&mut self, switch: Switch) -> Option<Latch> {
+        let latches = &mut self.keys().latches;
+        let at = latches.iter().position(|l| l.switch == switch)?;
+        Some(latches.remove(at))
+    }
+
+    /// The key that made `latch` is pressed again and does `action`. If that
+    /// is the same modifier, the key takes it over: `true`.
+    fn goes_on(&mut self, latch: Latch, action: Option<&Action>) -> bool {
+        let modifier = latch.modifier;
+        let same = matches!(action, Some(Action::Once { modifier: m, .. }) if *m == modifier);
+        if same {
+            let ended = Ended::PressedAgain;
+            self.note(Decision::Unlatched { modifier, ended });
+        } else {
+            self.unlatch(latch, Ended::Cancelled);
+        }
+        same
     }
 
     /// Ends `latch`; told for the keyboard that made it.
@@ -348,8 +362,8 @@ impl<'e, O: Observer> Step<'e, O> {
             if let Did::Once { used, .. } = &mut down.did {
                 if down.switch.device == typing {
                     *used = Some(Ordinary::Used);
-                } else {
-                    used.get_or_insert(Ordinary::UsedElsewhere);
+                } else if *used != Some(Ordinary::Used) {
+                    *used = Some(Ordinary::UsedElsewhere);
                 }
             }
         }

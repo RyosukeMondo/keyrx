@@ -33,7 +33,7 @@ fn setting() -> impl Strategy<Value = Setting> {
     (hold, 1u64..300, any::<bool>())
 }
 
-fn keymap(settings: &[Setting], timeout: Micros) -> Arc<Keymap> {
+fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keymap> {
     let rule = |key, when, action| Rule {
         key: Key(key),
         when,
@@ -62,6 +62,7 @@ fn keymap(settings: &[Setting], timeout: Micros) -> Arc<Keymap> {
     let once = Action::Once {
         modifier: ALT,
         timeout,
+        limit,
     };
     let once = [rule(ONCE.0, Vec::new(), once)];
     let rules = plain.chain(holds).chain(once).collect();
@@ -166,6 +167,8 @@ fn letters(sent: &[Emit]) -> Vec<(Key, Vec<Key>)> {
 struct Model<'a> {
     settings: &'a [Setting],
     timeout: Micros,
+    /// From when on a one-shot key counts as held.
+    limit: Micros,
     down: Vec<(Typed, Option<Hold>)>,
     /// The one-shot key of each keyboard.
     once: Vec<Once>,
@@ -176,9 +179,11 @@ struct Model<'a> {
 #[derive(Clone, Copy, PartialEq)]
 enum Once {
     Off,
-    /// Down, and whether something was typed since.
+    /// Down since then. `spent`: it leaves nothing latched, because something
+    /// was typed or it was latched already.
     Down {
-        used: bool,
+        since: Micros,
+        spent: bool,
     },
     /// Tapped: for a key pressed before this time.
     Latched(Micros),
@@ -197,16 +202,24 @@ impl Once {
 
 impl Model<'_> {
     fn once_key(&mut self, event: &Typed) {
-        let timeout = self.timeout;
+        let (timeout, limit) = (self.timeout, self.limit);
         let Some(once) = self.once.get_mut(usize::from(event.keyboard)) else {
             return;
         };
         let latched = matches!(once, Once::Latched(_)) && once.applies(event.at);
         *once = match (event.press, *once) {
-            (true, _) if latched => Once::Off,
-            (true, _) => Once::Down { used: false },
-            (false, Once::Down { used: false }) if timeout == 0 => Once::Latched(Micros::MAX),
-            (false, Once::Down { used: false }) => Once::Latched(event.at + timeout),
+            (true, _) => Once::Down {
+                since: event.at,
+                spent: latched,
+            },
+            (false, Once::Down { since, spent }) if !spent && event.at < since + limit => {
+                let endless = timeout == 0;
+                Once::Latched(if endless {
+                    Micros::MAX
+                } else {
+                    event.at + timeout
+                })
+            }
             (false, _) => Once::Off,
         };
     }
@@ -231,7 +244,10 @@ impl Model<'_> {
         self.letters.push((key, modifiers));
         for once in &mut self.once {
             *once = match once {
-                Once::Down { .. } => Once::Down { used: true },
+                Once::Down { since, .. } => Once::Down {
+                    since: *since,
+                    spent: true,
+                },
                 _ => Once::Off,
             };
         }
@@ -241,7 +257,7 @@ impl Model<'_> {
 /// What should be sent, from the order of the events and the outcomes alone.
 fn expected(
     settings: &[Setting],
-    timeout: Micros,
+    (timeout, limit): (Micros, Micros),
     typing: &[Typed],
     outcomes: &[Outcome],
 ) -> Vec<(Key, Vec<Key>)> {
@@ -249,6 +265,7 @@ fn expected(
     let mut model = Model {
         settings,
         timeout,
+        limit,
         down: Vec::new(),
         once: vec![Once::Off; usize::from(KEYBOARDS)],
         letters: Vec::new(),
@@ -284,14 +301,15 @@ proptest! {
 
     /// The modifiers on a typed key, and the layer it is typed on, are those
     /// that were down when it was pressed, on whichever keyboard; so with a
-    /// tapped one-shot modifier.
+    /// tapped one-shot modifier. Held or tapped twice, a one-shot key is an
+    /// ordinary modifier.
     #[test]
     fn a_key_means_what_it_meant_when_it_was_pressed(
         settings in prop::collection::vec(setting(), usize::from(ALL - PLAIN)),
-        timeout in 0u64..200,
+        once in (0u64..200, 0u64..200),
         typing in typing(),
     ) {
-        let (sent, outcomes) = play(&keymap(&settings, timeout), &typing);
-        prop_assert_eq!(letters(&sent), expected(&settings, timeout, &typing, &outcomes));
+        let (sent, outcomes) = play(&keymap(&settings, once), &typing);
+        prop_assert_eq!(letters(&sent), expected(&settings, once, &typing, &outcomes));
     }
 }

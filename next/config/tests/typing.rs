@@ -275,6 +275,30 @@ fn a_one_shot_is_for_the_next_key_on_any_keyboard() {
 }
 
 #[test]
+fn a_one_shot_key_pressed_again_is_an_ordinary_modifier() {
+    let rule = "A = { once = \"LShift\" }";
+    // Tapped again: taken back. The modifier is down until the finger goes up.
+    let mut k = keyboard(rule);
+    let sent = k.types("0 +A, 10 -A, 50 +A, 60 -A, 100 +X");
+    assert_eq!(sent, "+LShift -LShift +X");
+    // Held the second time: Shift for every key typed meanwhile.
+    let mut k = keyboard(rule);
+    let sent = k.types("0 +A, 10 -A, 50 +A, 300 +X, 310 +Y, 320 -A, 330 +Z");
+    assert_eq!(sent, "+LShift +X +Y -LShift +Z");
+}
+
+#[test]
+fn a_one_shot_key_held_for_long_leaves_nothing_behind() {
+    // Shift and a mouse click, say: nothing is typed.
+    let mut k = keyboard("A = { once = \"LShift\" }");
+    let sent = k.types("0 +A, 199 -A, 250 +X, 1000 +A, 1200 -A, 1250 +Y");
+    assert_eq!(sent, "+LShift +X -LShift +LShift -LShift +Y");
+    let mut k = keyboard("A = { once = \"LShift\", after = 500 }");
+    let sent = k.types("0 +A, 499 -A, 550 +X");
+    assert_eq!(sent, "+LShift +X -LShift");
+}
+
+#[test]
 fn another_one_shot_on_the_same_key_begins() {
     let mut k = keyboard(&format!(
         "A = {{ once = \"LShift\" }}\nTab = {{ toggle = \"nav\" }}\n{NAV}A = {{ once = \"LCtrl\" }}"

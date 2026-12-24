@@ -26,6 +26,9 @@ pub enum Term {
     Device(String),
 }
 
+/// From when on a key counts as held, unless the user says otherwise.
+pub const USUAL_LIMIT: Micros = 200_000;
+
 /// What a held tap-hold key does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hold {
@@ -60,8 +63,14 @@ pub enum Action {
         limit: Micros,
         typing: Typing,
     },
-    /// A tapped modifier applies to the next key only. `timeout` 0 = never.
-    Once { modifier: Key, timeout: Micros },
+    /// A tapped modifier applies to the next key only, if that is pressed
+    /// within `timeout` (0 = whenever). Held for `limit` or longer, used
+    /// meanwhile, or pressed a second time it is an ordinary modifier.
+    Once {
+        modifier: Key,
+        timeout: Micros,
+        limit: Micros,
+    },
 }
 
 impl Term {

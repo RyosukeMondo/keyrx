@@ -15,7 +15,8 @@ A = { tap = "A", hold = "LCtrl", after = 180, typing = "ignored" }
 F1 = "LCtrl+LShift+T"
 F2 = { type = ["H", "I"] }
 F3 = { toggle = "game" }
-RShift = { once = "RShift", within = 900 }
+RShift = { once = "RShift", within = 900, after = 300 }
+RCtrl = { once = "RCtrl" }
 
 [[keyboard.when]]
 layer = ["nav", "!game"]
@@ -53,8 +54,8 @@ fn every_mistake_is_reported_with_its_line_and_a_hint() {
         [
             "line 7: there is no key \"Esacpe\"; did you mean \"Escape\"?",
             "line 9: \"after\" takes milliseconds, 0 to 65535",
-            "line 16: no key switches on layer \"nav\"; did you mean \"nva\"?",
-            "line 21: unknown setting \"imee\"; did you mean \"ime\"?",
+            "line 17: no key switches on layer \"nav\"; did you mean \"nva\"?",
+            "line 22: unknown setting \"imee\"; did you mean \"ime\"?",
         ]
     );
 }
@@ -85,8 +86,8 @@ fn other_mistakes() {
             "line 4: expected a key",
         ),
         (
-            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { once = \"B\", after = 3 }",
-            "line 4: \"after\" does not go with \"once\"; these do: within",
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { once = \"B\", typing = 3 }",
+            "line 4: \"typing\" does not go with \"once\"; these do: within, after",
         ),
         (
             "version = 1\n[[keyboard]]\nmatch = \"\"",
@@ -172,17 +173,17 @@ fn conditions_that_cannot_be_meant() {
     let twice = format!("{GOOD}\n[[keyboard.when]]\nlayer = [\"!game\", \"nav\"]\n[keyboard.when.keys]\nH = \"Up\"\n");
     assert_eq!(
         problems(&twice),
-        ["line 30: line 18 already says what H does then"]
+        ["line 31: line 19 already says what H does then"]
     );
     let language = GOOD.replace("\"ja\"", "\"Japanese\"");
-    let says = "line 22: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
+    let says = "line 23: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
     assert_eq!(problems(&language), [says]);
     let same = format!(
         "{GOOD}\n[[keyboard.when]]\nlanguage = \"ja-JP\"\nime = true\ndevice = \"*NUMpad*\"\n[keyboard.when.keys]\nJ = \"Up\"\n"
     );
     assert_eq!(
         problems(&same),
-        ["line 32: line 25 already says what J does then"]
+        ["line 33: line 26 already says what J does then"]
     );
 }
 
@@ -209,6 +210,7 @@ fn part_of_a_millisecond_cannot_be_written() {
     rule.action = keyrx_engine::Action::Once {
         modifier: rule.key,
         timeout: 500,
+        limit: 0,
     };
     keymap.blocks = vec![keyrx_engine::Block::new("*".into(), vec![rule])];
     assert_eq!(
@@ -226,4 +228,17 @@ fn a_layer_only_its_own_keys_switch_on_is_noted() {
     assert!(notes[0]
         .to_string()
         .starts_with("line 6: layer \"nav\" is only"));
+}
+
+#[test]
+fn times_that_leave_nothing_to_tap_are_noted() {
+    for rule in [
+        "{ tap = \"A\", hold = \"LCtrl\", after = 0 }",
+        "{ once = \"LShift\", after = 0 }",
+    ] {
+        let text = format!("version = 1\n[[keyboard]]\n[keyboard.keys]\nA = {rule}\n");
+        let notes = keyrx_config::notes(&parse(&text).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].to_string().starts_with("line 4: after = 0 is"));
+    }
 }

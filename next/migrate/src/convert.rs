@@ -5,7 +5,7 @@ use keyrx_core::config::{
 };
 use keyrx_core::runtime::KeyLookup;
 use keyrx_engine::{
-    matches_pattern, Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing,
+    matches_pattern, Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing, USUAL_LIMIT,
 };
 
 /// A translated configuration.
@@ -162,6 +162,7 @@ impl Layers {
             } => Action::Once {
                 modifier: key(*modifier),
                 timeout: micros(*timeout_ms),
+                limit: USUAL_LIMIT,
             },
         }
     }

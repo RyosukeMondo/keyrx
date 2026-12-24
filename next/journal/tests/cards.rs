@@ -19,7 +19,7 @@ fn it_says_how_a_modifier_for_one_key_ended() {
     };
     assert!(end(&[]).contains("its time ran out"));
     let again = end(&[(100, "RShift", true), (110, "RShift", false)]);
-    assert!(again.contains("is taken back"), "{again}");
+    assert!(again.contains("its key was pressed again"), "{again}");
     assert!(end(&[(100, "H", true)]).contains("was for one key only"));
 }
 
@@ -118,6 +118,7 @@ fn a_one_shot_that_is_taken_back_says_so() {
         (110, "RShift", false),
     ]);
     let cards = cards(&recording, &layout());
+    assert_eq!(cards[0].sent, ["RShift"]);
     assert!(cards[1].because.contains("Pressed again"), "{cards:?}");
     assert!(cards[1].sent.is_empty());
 }
@@ -344,4 +345,17 @@ fn a_key_that_waited_for_another_keyboard_says_so() {
         (cards[1].waited, &*cards[1].sent),
         (40_000, &["Left".to_owned()][..])
     );
+}
+
+#[test]
+fn a_one_shot_held_for_long_says_why_nothing_waits() {
+    let keys = [
+        (0, "RShift", true),
+        (620, "RShift", false),
+        (700, "H", true),
+    ];
+    let cards = cards(&typed(&keys), &layout());
+    let because = &cards[0].because;
+    assert!(because.starts_with("Held for 620 ms"), "{because}");
+    assert!(because.contains("shorter than 200 ms"), "{because}");
 }

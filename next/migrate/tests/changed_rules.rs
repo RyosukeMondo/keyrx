@@ -90,6 +90,32 @@ fn a_one_shot_counts_for_a_key_pressed_in_time() {
     agrees_elsewhere(&config);
 }
 
+#[test]
+fn a_one_shot_key_held_or_pressed_again_is_an_ordinary_modifier() {
+    let config = config(vec![KeyMapping::Base(Old::OneShot {
+        from: A,
+        modifier: LShift,
+        timeout_ms: 0,
+    })]);
+    let x = (X, true);
+    let shift = tap(LShift);
+    let held = [(0, A, true), (300, A, false), (310, X, true)];
+    let (old, new, ..) = both(&config, &held);
+    assert_eq!(old, [shift[0], x, shift[1]]);
+    assert_eq!(new, [shift[0], shift[1], x]);
+    let twice = [
+        (0, A, true),
+        (10, A, false),
+        (20, A, true),
+        (30, X, true),
+        (40, A, false),
+    ];
+    let (old, new, ..) = both(&config, &twice);
+    assert_eq!(old, [shift[0], shift[1], x]);
+    assert_eq!(new, [shift[0], x, shift[1]]);
+    agrees_elsewhere(&config);
+}
+
 /// What the watcher says to decisions of an engine with two keyboards.
 fn causes(decisions: &[(u16, Decision)]) -> Vec<Option<Cause>> {
     let keymap = convert(&config(vec![KeyMapping::simple(A, B)])).keymap;

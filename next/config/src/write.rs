@@ -154,12 +154,21 @@ fn action(keymap: &Keymap, action: &Action) -> Written<String> {
         }
         Action::Layer(id) => format!("{{ layer = {} }}", quoted(layer(keymap, *id)?)),
         Action::Toggle(id) => format!("{{ toggle = {} }}", quoted(layer(keymap, *id)?)),
-        Action::Once { modifier, timeout } => {
-            let within = match millis(*timeout)? {
-                0 => String::new(),
-                ms => format!(", within = {ms}"),
-            };
-            format!("{{ once = {}{within} }}", quoted(name(*modifier)?))
+        Action::Once {
+            modifier,
+            timeout,
+            limit,
+        } => {
+            let mut parts = vec![format!("once = {}", quoted(name(*modifier)?))];
+            for (setting, time, usual) in
+                [("within", timeout, 0), ("after", limit, DEFAULT_AFTER_MS)]
+            {
+                let ms = millis(*time)?;
+                if ms != usual {
+                    parts.push(format!("{setting} = {ms}"));
+                }
+            }
+            format!("{{ {} }}", parts.join(", "))
         }
         Action::TapHold {
             tap,

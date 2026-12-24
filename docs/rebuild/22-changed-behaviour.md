@@ -56,3 +56,22 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
   a second keyboard while a tap-hold key of the first is down sees up to the limit of
   delay there. Unplugging the keyboard of the undecided key lets the others go on at once.
 - **In the file:** nothing.
+
+## 5. A one-shot key held or pressed again is an ordinary modifier
+
+- **Before:** a one-shot key pressed while its modifier was waiting only cancelled it, even if it
+  was then held; and one held for long without typing (Shift and a mouse click) still
+  applied to the next key.
+- **Now, pressed again (`OneShotPressedAgain`):** the key holds the modifier until it is released,
+  and leaves nothing behind. So a tap cancels, and a hold is an ordinary Shift. The
+  cancelled modifier goes up when the finger does, not when it goes down.
+- **Now, held (`OneShotHeld`):** a one-shot key that is down for `after` milliseconds (200 unless the
+  file says otherwise, the same word and number as for tap-hold keys) leaves nothing behind. `within`
+  could not serve for this: it says how long the modifier waits *after* the key, and 0 means for ever.
+  "Used with another key is an ordinary modifier" was true before and still is.
+- **Example:** one-shot Shift. Tap, then hold it and type AB: before `ab`, now `AB`.
+  Hold Shift for a second, click, release, type A: before `A`, now `a`.
+- **Who notices:** everybody with a one-shot key, mostly as something that no longer goes
+  wrong. **Somebody who taps slowly**, longer than 200 ms, no longer gets the modifier
+  on the next key and has to raise the number.
+- **In the file:** nothing, or `RShift = { once = "RShift", after = 400 }`.

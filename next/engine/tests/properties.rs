@@ -38,8 +38,13 @@ fn action() -> impl Strategy<Value = Action> {
                 }
             }
         ),
-        ((0x100u16..0x103).prop_map(Key), 0u64..300)
-            .prop_map(|(modifier, timeout)| Action::Once { modifier, timeout }),
+        ((0x100u16..0x103).prop_map(Key), 0u64..300, 0u64..300).prop_map(
+            |(modifier, timeout, limit)| Action::Once {
+                modifier,
+                timeout,
+                limit,
+            }
+        ),
     ]
 }
 

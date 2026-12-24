@@ -29,8 +29,10 @@ pub enum Why {
 pub enum Ended {
     /// The next key was typed with it.
     Used,
-    /// Its key was tapped again or the keyboard was unplugged.
+    /// The keyboard was unplugged or the key means something else now.
     Cancelled,
+    /// Its key was pressed again and holds the modifier from now on.
+    PressedAgain,
     /// Its time ran out.
     TimeUp,
 }
@@ -43,6 +45,10 @@ pub enum Ordinary {
     Used,
     /// The same, but only on another keyboard.
     UsedElsewhere,
+    /// It was down for so long, which is not a tap.
+    Held { after: Micros, limit: Micros },
+    /// Its first tap was still waiting for a key, and this one ended that.
+    PressedAgain,
 }
 
 /// One step of reasoning, in the order it happened.
@@ -127,10 +133,6 @@ pub enum Decision {
     Unlatched {
         modifier: Key,
         ended: Ended,
-    },
-    /// A one-shot key pressed again only ended what its first tap began.
-    TakenBack {
-        modifier: Key,
     },
     /// Sent to the computer.
     Sent {

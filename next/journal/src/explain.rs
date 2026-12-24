@@ -1,6 +1,6 @@
 //! "Why did this key come out like that?", key by key.
 
-use keyrx_engine::{Action, Decision, DeviceId, Key, Keymap, Micros, Rule, RuleId};
+use keyrx_engine::{Action, Decision, DeviceId, Ended, Key, Keymap, Micros, Rule, RuleId};
 use serde::Serialize;
 
 use crate::recording::{Recording, What};
@@ -270,9 +270,6 @@ impl<'k> Writer<'k> {
             Decision::Decided { .. } => self.decided(at, device, decision),
             Decision::ReleasedAsPressed { .. } => {}
             Decision::Layer { layer, on } => self.step(at, words.switched(layer, on)),
-            Decision::TakenBack { modifier } => {
-                self.conclude(Kind::Rule, words.taken_back(modifier), None);
-            }
             Decision::LayerShared { layer } => self.step(at, words.stays_on(layer)),
             Decision::Latched { modifier } => {
                 self.step(at, words.latched(modifier));
@@ -281,7 +278,9 @@ impl<'k> Writer<'k> {
                 }
             }
             Decision::NotLatched { modifier, why } => {
-                self.step(at, words.not_latched(modifier, why));
+                let text = words.not_latched(modifier, why);
+                self.step(at, text.clone());
+                self.conclude(Kind::Rule, text, None);
             }
             Decision::Outlasts {
                 modifier,
@@ -298,6 +297,10 @@ impl<'k> Writer<'k> {
                 let made = |o: &Open| o.latched == Some(modifier) && o.card.keyboard == device.0;
                 self.ending = self.cards.iter().rposition(made);
                 self.aside(at, words.unlatched(modifier, ended));
+                if ended == Ended::PressedAgain {
+                    // Nothing is sent: the key holds the modifier now.
+                    self.ending = None;
+                }
             }
             Decision::Sent { key, press } => {
                 self.aside(at, words.sent(key, press));

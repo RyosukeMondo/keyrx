@@ -21,6 +21,10 @@ pub enum Changed {
     OneShotOfAllKeyboards,
     /// A key waits for an undecided key of another keyboard.
     WaitsForOtherKeyboard,
+    /// A one-shot key pressed again holds its modifier until it is released.
+    OneShotPressedAgain,
+    /// A one-shot key that was held for long leaves nothing latched.
+    OneShotHeld,
 }
 
 /// Why the engines may differ from here on.
@@ -94,6 +98,14 @@ impl Watching {
                 why: Ordinary::UsedElsewhere,
                 ..
             } => return Some(Changed::OneShotOfAllKeyboards),
+            Decision::Unlatched {
+                ended: Ended::PressedAgain,
+                ..
+            } => return Some(Changed::OneShotPressedAgain),
+            Decision::NotLatched {
+                why: Ordinary::Held { .. },
+                ..
+            } => return Some(Changed::OneShotHeld),
             Decision::Outlasts { .. } => return Some(Changed::OneShotOutlasts),
             Decision::Resumes { .. } => self.waiting.clear(),
             _ => {}

@@ -142,15 +142,6 @@ impl Words<'_> {
         say!(self, "The wait is over.", "待ち終わり。")
     }
 
-    pub fn taken_back(&self, modifier: Key) -> String {
-        say!(
-            self,
-            "Pressed again: {} is no longer waiting for a key, and nothing else is sent.",
-            "もう一度押されたので、待っていた {} を取り消しました。ほかには何も送りません。",
-            key(modifier)
-        )
-    }
-
     pub fn hidden(&self) -> String {
         say!(
             self,
@@ -238,6 +229,20 @@ impl Words<'_> {
                 "押している間に別のキーボードで打たれたので、{} はここで終わり。次のキーは待たない。",
                 modifier
             ),
+            Ordinary::Held { after, limit } => say!(
+                self,
+                "Held for {} ms, so this was an ordinary {}: it does not wait for the next key (a tap is shorter than {} ms).",
+                "{} ミリ秒押し続けたので、ふつうの {} として働きました。次のキーは待ちません（軽く押した扱いは {} ミリ秒まで）。",
+                ms(after),
+                modifier,
+                ms(limit)
+            ),
+            Ordinary::PressedAgain => say!(
+                self,
+                "Pressed again: {} was waiting for a key and no longer does.",
+                "もう一度押されたので、次のキーを待っていた {} を取り消しました。",
+                modifier
+            ),
         }
     }
 
@@ -273,6 +278,12 @@ impl Words<'_> {
                 self,
                 "{} ends: its time ran out.",
                 "時間が来たので、{} は終わり。",
+                modifier
+            ),
+            Ended::PressedAgain => say!(
+                self,
+                "{} no longer waits for a key: its key was pressed again.",
+                "同じキーがもう一度押されたので、{} は次のキーを待つのをやめた。",
                 modifier
             ),
             Ended::Cancelled => say!(self, "{} is taken back.", "{} を取り消した。", modifier),

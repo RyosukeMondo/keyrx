@@ -1,12 +1,12 @@
 //! The right-hand side of `Key = ...`.
 
-use keyrx_engine::{Action, Hold, Key, Typing, KEY_NAMES};
+use keyrx_engine::{Action, Hold, Key, Typing, KEY_NAMES, USUAL_LIMIT};
 use toml_edit::{InlineTable, Value};
 
 use crate::suggest::closest;
 
 /// Milliseconds a key must be held when the file does not say.
-pub const DEFAULT_AFTER_MS: u64 = 200;
+pub const DEFAULT_AFTER_MS: u64 = USUAL_LIMIT / 1000;
 
 const FORMS: &str = "a key (\"Escape\"), a combination (\"LCtrl+C\"), or one of \
 { tap, hold | hold_layer }, { layer }, { toggle }, { once }, { type }";
@@ -108,7 +108,7 @@ fn read_table(
     };
     let allowed: &[&str] = match kind {
         "hold" | "hold_layer" => &["tap", "after", "typing"],
-        "once" => &["within"],
+        "once" => &["within", "after"],
         _ => &[],
     };
     if let Some((other, _)) = table
@@ -123,6 +123,7 @@ fn read_table(
         "once" => Action::Once {
             modifier: modifier(text(table, kind)?)?,
             timeout: millis(table, "within", 0)?,
+            limit: millis(table, "after", DEFAULT_AFTER_MS)?,
         },
         "type" => {
             let keys = table.get(kind).and_then(Value::as_array);

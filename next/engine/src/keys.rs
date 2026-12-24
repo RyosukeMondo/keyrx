@@ -42,6 +42,7 @@ pub enum Did {
     /// `turn` counts such keys in the order they were pressed.
     Once {
         modifier: Key,
+        since: Micros,
         used: Option<Ordinary>,
         turn: u32,
     },
