@@ -1,6 +1,7 @@
 //! The service and the files together: a text is on trial as long as the
 //! profile is, whatever becomes of the window.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -10,6 +11,8 @@ use crate::{Ask, Files, Folders, Link, Refusal};
 pub struct Shell {
     pub link: Link,
     pub files: Arc<Files>,
+    /// The service rests because a field of the window listens.
+    resting: AtomicBool,
 }
 
 impl Shell {
@@ -22,7 +25,30 @@ impl Shell {
             ended(end);
         };
         let link = Link::new(folders.socket.clone(), Arc::new(ended));
-        Self { link, files }
+        Self {
+            link,
+            files,
+            resting: AtomicBool::new(false),
+        }
+    }
+
+    /// Lets the keys through unchanged while a field of the window listens.
+    ///
+    /// # Errors
+    ///
+    /// When the service refuses.
+    pub fn plain_keys(&self, on: bool) -> Result<Value, Refusal> {
+        self.resting.store(on, Ordering::Release);
+        self.link.ask(if on { &Ask::Pause } else { &Ask::Resume })
+    }
+
+    /// The window closes: nothing of it may stay behind.
+    pub fn leave(&self) {
+        self.files.give_up();
+        if self.resting.swap(false, Ordering::AcqRel) {
+            // Without a service there is nothing to wake.
+            let _ = self.link.ask(&Ask::Resume);
+        }
     }
 
     /// Writes `text` into the file of `profile` and tries it.

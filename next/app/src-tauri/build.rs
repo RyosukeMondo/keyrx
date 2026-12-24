@@ -3,6 +3,7 @@
 fn main() {
     let commands = tauri_build::AppManifest::new().commands(&[
         "ask",
+        "plain_keys",
         "try_text",
         "read_profile",
         "create_profile",

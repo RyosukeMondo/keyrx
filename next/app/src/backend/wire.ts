@@ -61,6 +61,9 @@ export interface Refusal {
  * trial is not kept: also when this window is gone by then. */
 export interface Wire {
   ask: (request: Ask) => Promise<Answer>;
+  /** A pause for a field that listens. The shell ends it when this window
+   * closes meanwhile. */
+  plainKeys: (on: boolean) => Promise<Answer>;
   onTrialEnded: (tell: (end: TrialEnded) => void) => () => void;
   /** The text of a profile and the name of its file. */
   read: (profile: string) => Promise<{ form: string; file: string; text: string }>;
@@ -81,6 +84,7 @@ function events<T>(name: string, tell: (payload: T) => void): () => void {
 
 export const tauriWire: Wire = {
   ask: (request) => invoke('ask', { request }),
+  plainKeys: (on) => invoke('plain_keys', { on }),
   onTrialEnded: (tell) => events('trial-ended', tell),
   read: (profile) => invoke('read_profile', { profile }),
   tryText: (profile, text) => invoke('try_text', { profile, text }),

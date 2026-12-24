@@ -129,6 +129,23 @@ fn a_refused_text_is_taken_back() {
 }
 
 #[test]
+fn a_window_that_closes_wakes_the_service_it_put_to_rest() {
+    let (tell, asked) = channel();
+    let s = setup(move |request, stream| {
+        tell.send(request["ask"].clone()).unwrap();
+        say(stream, &request["id"], json!({"ok": {"is": "done"}}));
+        true
+    });
+    s.shell.leave();
+    s.shell.plain_keys(true).unwrap();
+    s.shell.leave();
+    s.shell.leave();
+    s.shell.link.ask(&Ask::Status).unwrap();
+    let asked: Vec<_> = asked.try_iter().collect();
+    assert_eq!(asked, ["pause", "resume", "status"]);
+}
+
+#[test]
 fn without_a_service_nothing_is_written() {
     let dir = TempDir::new().unwrap();
     let at = |name: &str| dir.path().join(name);

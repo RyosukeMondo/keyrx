@@ -165,7 +165,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       if (!wanted) {
         if (!pausedForField) return 'plain';
         pausedForField = false;
-        await ask({ ask: 'resume' }, 'done');
+        await answered(wire.plainKeys(false), 'done');
         return 'plain';
       }
       // A pause would make the recorder forget, and hide what is on trial.
@@ -173,7 +173,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       if (last.trialLeft !== null) return 'trial';
       if (last.mode === 'remapping') {
         pausedForField = true;
-        await ask({ ask: 'pause' }, 'done');
+        await answered(wire.plainKeys(true), 'done');
       }
       return 'plain';
     },

@@ -21,6 +21,11 @@ fn ask(shell: Kept, request: Ask) -> Result<Value, Refusal> {
 }
 
 #[tauri::command(async)]
+fn plain_keys(shell: Kept, on: bool) -> Result<Value, Refusal> {
+    shell.plain_keys(on)
+}
+
+#[tauri::command(async)]
 fn try_text(shell: Kept, profile: String, text: String) -> Result<Value, Refusal> {
     shell.try_text(profile, &text)
 }
@@ -63,6 +68,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             ask,
+            plain_keys,
             try_text,
             read_profile,
             create_profile,
@@ -84,7 +90,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if let RunEvent::Exit = event {
             // The service goes back by itself when the connection closes.
             if let Some(shell) = app.try_state::<Arc<Shell>>() {
-                shell.files.give_up();
+                shell.leave();
             }
         }
     });

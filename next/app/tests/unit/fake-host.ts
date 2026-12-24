@@ -95,6 +95,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       host.asked.push(request);
       return host.dead ? refuse('offline', 'the service does not answer') : (JSON.parse(JSON.stringify(answer(request))) as Answer);
     }),
+    plainKeys: (on) => host.ask({ ask: on ? 'pause' : 'resume' }),
     onTrialEnded: (tell) => { ends.add(tell); return () => ends.delete(tell); },
     read: (name) => Promise.resolve().then(() => fileOf(name)),
     tryText: (name, text) => Promise.resolve().then(() => {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plain-keys"
+description = "Enables the plain_keys command without any pre-configured scope."
+commands.allow = ["plain_keys"]
+
+[[permission]]
+identifier = "deny-plain-keys"
+description = "Denies the plain_keys command without any pre-configured scope."
+commands.deny = ["plain_keys"]
