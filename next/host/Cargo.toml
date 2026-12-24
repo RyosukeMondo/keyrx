@@ -1,0 +1,27 @@
+[package]
+name = "keyrx-host"
+description = "The service: keyboards in, engine, keys out, and the way back to a normal keyboard"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+keyrx-config = { path = "../config" }
+keyrx-journal = { path = "../journal" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+clap = { workspace = true, features = ["env"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.29", features = ["fs", "poll", "process", "signal", "socket", "user"] }
+signal-hook = "0.3"
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = "3"
+
+[lints]
+workspace = true

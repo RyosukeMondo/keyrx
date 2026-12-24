@@ -30,6 +30,13 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx_compiler",
         ],
     ),
+    (
+        "keyrx-host",
+        &["keyrx-engine", "keyrx-config", "keyrx-journal"],
+    ),
+    // The arrow goes from a system to the host: the host has the trait, the
+    // system implements it and builds the program.
+    ("keyrx-os-linux", &["keyrx-engine", "keyrx-host"]),
 ];
 
 /// Words the engine must not contain: they would let the same input give
@@ -172,8 +179,11 @@ fn unsafe_code_is_forbidden() {
         let root = ["lib.rs", "main.rs"].map(|f| dir.join(f));
         let root = root.iter().find(|f| f.exists()).unwrap();
         let text = std::fs::read_to_string(root).unwrap();
-        // wasm-bindgen writes unsafe glue into keyrx-web.
-        let allowed = *name == "keyrx-web" || text.contains("#![forbid(unsafe_code)]");
+        // wasm-bindgen writes unsafe glue into keyrx-web. An operating system
+        // may need it, but has to say so at each place.
+        let allowed = *name == "keyrx-web"
+            || name.starts_with("keyrx-os-") && text.contains("#![deny(unsafe_code)]")
+            || text.contains("#![forbid(unsafe_code)]");
         assert!(allowed, "{name}");
     }
 }
