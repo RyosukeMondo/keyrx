@@ -12,6 +12,11 @@ use serde_json::Value;
 const MAY_USE: &[(&str, &[&str])] = &[
     ("keyrx-engine", &[]),
     ("keyrx-config", &["keyrx-engine"]),
+    ("keyrx-script", &["keyrx-engine", "keyrx-config"]),
+    (
+        "keyrx-profile",
+        &["keyrx-engine", "keyrx-config", "keyrx-script"],
+    ),
     ("keyrx-journal", &["keyrx-engine", "keyrx-config"]),
     (
         "keyrx-lab",

@@ -1,0 +1,17 @@
+[package]
+name = "keyrx-script"
+description = "Configuration as a Rhai script: runs it and gives a keymap"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+# Only for its suggestions for misspelt names and what counts as a language.
+keyrx-config = { path = "../config" }
+rhai = { workspace = true }
+
+[lints]
+workspace = true

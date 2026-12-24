@@ -1,0 +1,16 @@
+[package]
+name = "keyrx-profile"
+description = "Loads a profile in either form: settings file or script"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+keyrx-config = { path = "../config" }
+keyrx-script = { path = "../script" }
+
+[lints]
+workspace = true

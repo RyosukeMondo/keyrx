@@ -2529,6 +2529,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyrx-profile"
+version = "1.1.0"
+dependencies = [
+ "keyrx-config",
+ "keyrx-engine",
+ "keyrx-script",
+]
+
+[[package]]
+name = "keyrx-script"
+version = "1.1.0"
+dependencies = [
+ "keyrx-config",
+ "keyrx-engine",
+ "rhai",
+]
+
+[[package]]
 name = "keyrx-web"
 version = "1.1.0"
 dependencies = [
