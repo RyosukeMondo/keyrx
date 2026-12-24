@@ -9,7 +9,7 @@ repository.workspace = true
 
 [dependencies]
 keyrx-engine = { path = "../engine" }
-keyrx-config = { path = "../config" }
+keyrx-profile = { path = "../profile" }
 keyrx-journal = { path = "../journal" }
 clap = { workspace = true }
 anyhow = { workspace = true }

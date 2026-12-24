@@ -142,6 +142,23 @@ pub fn load_text(name: &str, text: &str, form: Form, host: &Host) -> Result<Load
 
 /// The notes on `keymap`, which only know lines, with the right files.
 fn notes_on(keymap: &Keymap, places: &Places) -> Vec<Problem> {
+    let (numbered, places) = numbered(keymap, places);
+    let notes = keyrx_config::notes(&numbered).into_iter();
+    let note = |note: keyrx_config::Problem| Problem {
+        place: (note.line as usize)
+            .checked_sub(1)
+            .and_then(|at| places.get(at).cloned())
+            .unwrap_or_default(),
+        message: note.message,
+    };
+    notes.map(note).collect()
+}
+
+/// `keymap` where the line of each rule is its number, counted from 1 over all
+/// blocks, and the place for each number. A [`Rule`](keyrx_engine::Rule) has
+/// room for a line but not for a file; who only sees rules can look it up here.
+#[must_use]
+pub fn numbered(keymap: &Keymap, places: &Places) -> (Keymap, Vec<Place>) {
     let mut all = Vec::new();
     let mut blocks = Vec::new();
     for (at, block) in keymap.blocks.iter().enumerate() {
@@ -149,21 +166,9 @@ fn notes_on(keymap: &Keymap, places: &Places) -> Vec<Problem> {
         blocks.push(copy::with_lines(block, || {
             let place = ids.next().and_then(|id| places.of(at, id));
             all.push(place.unwrap_or_default());
-            // The number of the rule from 1 takes the place of its line.
             u32::try_from(all.len()).unwrap_or(0)
         }));
     }
-    let numbered = Keymap {
-        blocks,
-        layers: keymap.layers.clone(),
-    };
-    let notes = keyrx_config::notes(&numbered).into_iter();
-    let note = |note: keyrx_config::Problem| Problem {
-        place: (note.line as usize)
-            .checked_sub(1)
-            .and_then(|at| all.get(at).cloned())
-            .unwrap_or_default(),
-        message: note.message,
-    };
-    notes.map(note).collect()
+    let layers = keymap.layers.clone();
+    (Keymap { blocks, layers }, all)
 }

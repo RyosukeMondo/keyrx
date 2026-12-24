@@ -2509,9 +2509,9 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "keyrx-config",
  "keyrx-engine",
  "keyrx-journal",
+ "keyrx-profile",
  "serde_json",
 ]
 

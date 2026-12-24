@@ -20,7 +20,7 @@ const MAY_USE: &[(&str, &[&str])] = &[
     ("keyrx-journal", &["keyrx-engine", "keyrx-config"]),
     (
         "keyrx-lab",
-        &["keyrx-engine", "keyrx-config", "keyrx-journal"],
+        &["keyrx-engine", "keyrx-profile", "keyrx-journal"],
     ),
     (
         "keyrx-web",
@@ -135,6 +135,26 @@ fn the_engine_has_no_clock_and_no_unordered_collection() {
                 assert!(!found, "{}:{}: {word}", file.display(), at + 1);
             }
         }
+    }
+}
+
+/// Scripts have one crate, too, and both forms meet in one place.
+#[test]
+fn only_one_crate_knows_scripts_and_one_knows_both_forms() {
+    for package in packages() {
+        let manifest = Path::new(package["manifest_path"].as_str().unwrap());
+        let name = package["name"].as_str().unwrap();
+        if !manifest.starts_with(next()) {
+            continue;
+        }
+        let uses = |wanted: &str| {
+            let all = package["dependencies"].as_array().unwrap();
+            all.iter()
+                .any(|d| d["name"] == wanted && d["kind"] != "dev")
+        };
+        assert!(!uses("rhai") || name == "keyrx-script", "{name} uses rhai");
+        let both = uses("keyrx-config") && uses("keyrx-script");
+        assert!(!both || name == "keyrx-profile", "{name} knows both forms");
     }
 }
 

@@ -1,14 +1,17 @@
 //! `keyrx-lab`: asks questions about a recording.
 #![forbid(unsafe_code)]
 
+mod config;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use keyrx_engine::{Decision, Emit, Keymap, Micros};
 use keyrx_journal::{explain, mask, replay, telling_keys, Card, Kind, Language, Recording};
+
+use config::Config;
 
 /// Explains recordings and shows what another configuration would do.
 #[derive(Parser)]
@@ -45,21 +48,12 @@ enum Command {
         #[arg(long)]
         config: PathBuf,
     },
-    /// Check a configuration file.
+    /// Check a configuration file or script.
     Check { config: PathBuf },
 }
 
 fn read(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
-}
-
-fn config(path: &Path) -> Result<Arc<Keymap>> {
-    keyrx_config::parse(&read(path)?)
-        .map(Arc::new)
-        .map_err(|problems| {
-            let list = problems.iter().map(|p| format!("{}: {p}", path.display()));
-            anyhow::anyhow!(list.collect::<Vec<_>>().join("\n"))
-        })
 }
 
 fn recording(path: &Path) -> Result<Recording> {
@@ -69,14 +63,16 @@ fn recording(path: &Path) -> Result<Recording> {
 /// Every key press and release sent to the computer, and when.
 type Sent = Vec<(Micros, Emit)>;
 
-fn cards(recording: &Recording, keymap: &Arc<Keymap>, ja: bool) -> (Vec<Card>, Sent) {
+fn cards(recording: &Recording, config: &Config, ja: bool) -> (Vec<Card>, Sent) {
     let language = if ja {
         Language::Japanese
     } else {
         Language::English
     };
+    let keymap = &config.keymap;
     let handled = replay(recording, keymap);
-    let cards = explain(recording, &handled, keymap, language);
+    let mut cards = explain(recording, &handled, keymap, language);
+    config.name_places(&mut cards);
     let decisions = handled.into_iter().flat_map(|h| h.decisions);
     let sent = decisions.filter_map(|(at, _, decision)| match decision {
         Decision::Sent { key, press } => Some((at, Emit { key, press })),
@@ -106,7 +102,7 @@ fn judged(kind: Kind) -> Kind {
 }
 
 /// Shows the keys that come out differently; whether anything does.
-fn diff(recording: &Recording, before: &Arc<Keymap>, new: &Arc<Keymap>, ja: bool) -> bool {
+fn diff(recording: &Recording, before: &Config, new: &Config, ja: bool) -> bool {
     let (before, sent_before) = cards(recording, before, ja);
     let (after, sent_after) = cards(recording, new, ja);
     let pairs = before.iter().zip(&after);
@@ -176,9 +172,9 @@ fn run() -> Result<ExitCode> {
             json,
             ja,
         } => {
-            let (recording, keymap, path) = (recording(&path)?, config(&keymap)?, keymap);
-            warn(&recording, &keymap, &path);
-            let (cards, _) = cards(&recording, &keymap, ja);
+            let (recording, config, path) = (recording(&path)?, Config::load(&keymap)?, keymap);
+            warn(&recording, &config.keymap, &path);
+            let (cards, _) = cards(&recording, &config, ja);
             if json {
                 println!("{}", serde_json::to_string_pretty(&cards)?);
             } else {
@@ -197,9 +193,9 @@ fn run() -> Result<ExitCode> {
                     "The recording is masked: hidden keys are compared as if no rule was for them."
                 );
             }
-            let (old, changed) = (config(&before)?, config(&new)?);
-            warn(&recording, &old, &before);
-            warn(&recording, &changed, &new);
+            let (old, changed) = (Config::load(&before)?, Config::load(&new)?);
+            warn(&recording, &old.keymap, &before);
+            warn(&recording, &changed.keymap, &new);
             let differs = diff(&recording, &old, &changed, ja);
             return Ok(ExitCode::from(u8::from(differs)));
         }
@@ -207,7 +203,7 @@ fn run() -> Result<ExitCode> {
             recording: path,
             config: keymap,
         } => {
-            let (recording, keymap) = (recording(&path)?, config(&keymap)?);
+            let (recording, keymap) = (recording(&path)?, Config::load(&keymap)?.keymap);
             let telling = telling_keys(&keymap);
             let telling: Vec<_> = telling.iter().filter_map(|k| k.name()).collect();
             if !telling.is_empty() {
@@ -219,10 +215,10 @@ fn run() -> Result<ExitCode> {
             print!("{}", mask(&recording, &keymap).to_text()?);
         }
         Command::Check { config: path } => {
-            let keymap = config(&path)?;
+            let Config { keymap, notes, .. } = Config::load(&path)?;
             let rules: usize = keymap.blocks.iter().map(|b| b.rules().len()).sum();
             println!("{rules} rules, {} layers", keymap.layers.len());
-            for note in keyrx_config::notes(&keymap) {
+            for note in notes {
                 println!("note: {note}");
             }
         }
