@@ -197,6 +197,10 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
       const next = { ...state.prefs, ...step };
       savePrefs?.(next);
       put({ prefs: next });
+      if (step.language && session && trying) {
+        log.retell(session.compare);
+        heard(session.compare(trying.keymap), state.down);
+      }
       if (step.language && state.status.recording !== null) void doing(lookBack);
     },
 
@@ -226,9 +230,10 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
 
     // Applying
     apply: () => doing(apply),
-    toStart: () => {
+    toStart: async () => {
+      if (!canEdit(state)) return;
       change((s) => ({ ...edit.toStart(s), dialog: null }));
-      return doing(apply);
+      await doing(apply);
     },
     keep: () => doing(() => backend.keep()),
     back: () => doing(() => backend.back()),

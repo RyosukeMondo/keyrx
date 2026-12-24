@@ -22,7 +22,7 @@ function Changes({ close }: { close: () => void }) {
   if (!doc) return null;
   return (
     <section id="changes" className="changes" ref={box} aria-label={t.bar.listTitle}>
-      <h3>{t.bar.listTitle}</h3>
+      <h2>{t.bar.listTitle}</h2>
       <ul>
         {added.map((name) => <li key={`+${name}`}><span>{t.bar.addedBlock(name)}</span><button type="button" className="link" onClick={() => store.dropKeyboard(name)}>{t.undo}</button></li>)}
         {removed.map((name) => <li key={`-${name}`}><span>{t.bar.removedBlock(name)}</span></li>)}
@@ -65,7 +65,7 @@ export function Bar() {
           <button type="button" id="start" disabled={!countRules(draftOf(s)) || onTrial} onClick={() => store.dialog('start')}>{t.bar.toStart}</button>
         </>
       )}
-      <span className={s.note?.bad ? 'note bad' : 'note'} role="status">{s.note?.text ?? (count ? <span className="more">{t.bar.canTry}</span> : '')}</span>
+      <span className={s.note?.bad ? 'note bad' : 'note'} role="status">{s.note?.text ?? (count && !onTrial ? <span className="more">{t.bar.canTry}</span> : '')}</span>
       {listed && <Changes close={() => setOpen(false)} />}
     </div>
   );

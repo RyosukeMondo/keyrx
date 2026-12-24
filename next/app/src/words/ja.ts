@@ -289,6 +289,7 @@ export const ja = {
     title: 'どのキーボードの割り当てか',
     every: 'すべてのキーボード',
     only: (name: string) => `「${name}」だけ`,
+    rules: (n: number) => `ルール ${n}個`,
     connected: 'つながっているキーボード',
     uses: (block: string) => `${block}の割り当てを使います`,
     none: 'つながっているキーボードはありません。',

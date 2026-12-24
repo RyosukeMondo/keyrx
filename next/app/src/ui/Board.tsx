@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { switchers, type Action, type Keymap, type KeyName } from '../model/keymap.ts';
 import { LAYOUTS, neighbour, placeOf, type Cap } from '../model/keys.ts';
 import { actionAt, canEdit, draftOf, type State } from '../store/state.ts';
-import type { Words } from '../words/words.ts';
+import { named, type Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, EAR, focusField, focusOn } from './focus.ts';
 
@@ -57,11 +57,13 @@ function lookOf(cap: Cap & { key: KeyName }, s: State, words: Words): KeyLook {
     'cap', here && 'changed', same && 'same', owner && 'owner', key === s.selected && 'selected', key === s.lit && 'lit', s.down.includes(key) && 'down',
     main.length > 4 * cap.width && 'long', main.length > 8 * cap.width && 'longer',
   ];
+  const was = action && main !== cap.print ? t.board.was(cap.print) : null;
+  const sentence = owner ? `${words.spokenKey(key)}: ${t.board.onlyNow}` : says;
   return {
     className: className.filter(Boolean).join(' '),
-    says: owner ? `${words.spokenKey(key)}: ${t.board.onlyNow}` : says,
+    says: named([was, main, shown.front].filter(Boolean).join(' '), sentence),
     shown: { ...shown, main },
-    was: action && main !== cap.print ? t.board.was(cap.print) : null,
+    was,
   };
 }
 
@@ -104,8 +106,8 @@ export function Board() {
               return (
                 <button key={key} type="button" className={className} style={{ '--w': cap.width }} data-key={key} aria-label={says}
                   aria-pressed={key === s.selected} tabIndex={key === stop ? 0 : -1} onClick={(e) => pick(e, key)} onKeyDown={(e) => move(e, key)}>
-                  {was && <span className="was">{was}</span>}
-                  <span className="legend">{shown.main}</span>
+                  {was && <span className="was">{was}</span>}{' '}
+                  <span className="legend">{shown.main}</span>{' '}
                   {shown.front && <span className="front">{shown.front}</span>}
                 </button>
               );

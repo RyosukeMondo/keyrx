@@ -4,6 +4,7 @@ import { switchers, type KeyName } from '../model/keymap.ts';
 import { COMMON_MODIFIERS, isModifier, MODIFIERS, OUTPUTS, type OutputGroup } from '../model/keys.ts';
 import { draftOf } from '../store/state.ts';
 import type { SlotName, Value } from '../words/sentence.ts';
+import { named } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, EAR, focusField, focusOn, PAD } from './focus.ts';
 
@@ -16,7 +17,7 @@ function Chip({ name, pressed, pick, short = false }: { name: KeyName; pressed: 
   const words = useWords();
   const text = (short && words.t.shortModifier[name]) || words.key(name);
   return (
-    <button type="button" className="chip" data-out={name} aria-pressed={pressed} aria-label={words.spokenKey(name)} onClick={(e) => pick(name, e)}>
+    <button type="button" className="chip" data-out={name} aria-pressed={pressed} aria-label={named(text, words.spokenKey(name))} onClick={(e) => pick(name, e)}>
       {text}
     </button>
   );

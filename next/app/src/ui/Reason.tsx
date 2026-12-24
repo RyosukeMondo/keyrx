@@ -43,7 +43,7 @@ export function Reason({ text, entry }: { text: string; entry: Entry }) {
     const said = ruleText(part.rule, entry, words);
     if (!at || said === null) return null;
     return (
-      <button key={i} type="button" className="link rule" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={() => { store.lookAt(at); focusOn('#panel h2'); }}>{said}</button>
+      <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusOn('#panel h2'); }}>{said}</a>
     );
   });
 }

@@ -65,7 +65,7 @@ function Keyboards() {
         {keymap.keyboards.map((b) => (
           <li key={b.match}>
             <button type="button" data-match={b.match} aria-current={b.match === s.match} onClick={() => store.keyboard(b.match)}>
-              <b>{say(b.match)}</b><span className="tag">{t.panel.all(b.rules.length)}</span>
+              <b>{say(b.match)}</b><span className="tag">{t.keyboards.rules(b.rules.length)}</span>
             </button>
             {b.match !== EVERY_KEYBOARD && canEdit(s) && <button type="button" className="link" onClick={() => store.dropKeyboard(b.match)}>{t.keyboards.dropOwn}</button>}
           </li>

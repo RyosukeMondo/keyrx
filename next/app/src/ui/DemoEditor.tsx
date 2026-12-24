@@ -15,7 +15,10 @@ export function DemoEditor({ watch }: { watch: (show: (shown: Shown) => void) =>
   const { t } = useWords();
   const line = useRef<HTMLLIElement>(null);
   useEffect(() => watch(setShown), [watch]);
-  useEffect(() => line.current?.scrollIntoView({ block: 'center' }), [shown]);
+  useEffect(() => {
+    // Newer browsers return a promise here; an effect may only return its end.
+    void line.current?.scrollIntoView({ block: 'center' });
+  }, [shown]);
   if (!shown) return null;
   return (
     <Dialog title={t.demoEditor(shown.file.file)} onClose={() => setShown(null)}>

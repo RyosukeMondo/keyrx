@@ -183,7 +183,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     },
     recorded: async (language) => {
       const why = await ask({ ask: 'why', all_keys: true, japanese: language === 'ja' }, 'why');
-      const used = last.profile === null ? null : await load(last.profile);
+      const { profile } = await ask({ ask: 'status' }, 'status');
+      const used = profile === null ? null : await load(profile);
       const keymap = used?.good ? used.keymap : emptyKeymap();
       const rules: Record<number, Address> = {};
       const lines = keymap.keyboards.flatMap((b) => b.rules.map((r) => r.line));

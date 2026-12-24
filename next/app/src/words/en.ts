@@ -283,6 +283,7 @@ export const en: Texts = {
     title: 'Whose keys are these',
     every: 'All keyboards',
     only: (name) => `Only “${name}”`,
+    rules: (n) => (n === 1 ? '1 rule' : `${n} rules`),
     connected: 'Connected keyboards',
     uses: (block) => `uses the rules for: ${block}`,
     none: 'No keyboard is connected.',

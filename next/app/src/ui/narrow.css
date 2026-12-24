@@ -4,7 +4,7 @@
   .work { gap: 6px; padding-top: 8px; }
 }
 @media (max-height: 680px) {
-  #board { --tall: .84; --tall-top: .72; }
+  #board { --tall: .84; --tall-top: .8; }
   .plate { padding: 6px 8px; }
   .top, .foot { padding-block: 3px; }
   .field { min-height: 34px; padding-block: 1px; }
@@ -54,6 +54,7 @@
   #board { --u: max(42px, calc((100vw - 48px) / 15)); width: calc(var(--u) * 15); }
   .field { flex-wrap: wrap; gap: 2px var(--s2); }
   .field small { margin-left: 0; text-align: left; flex-basis: 100%; }
+  .pad-line .link { align-self: flex-start; }
   .pad-line { flex-direction: column; align-items: stretch; gap: 4px; }
   #rows { max-height: none; overflow: visible; }
   .head { display: none; }

@@ -35,6 +35,8 @@ export function startsOf(cards: Card[]): number[] {
 
 export interface Log {
   see: (cards: Card[], keymap: Keymap) => Entry[];
+  /** The same verdicts with their reasons in another language. */
+  retell: (judge: (keymap: Keymap) => Card[]) => void;
   clear: () => void;
 }
 
@@ -49,6 +51,17 @@ export function createLog(): Log {
         const entry: Kept = before ?? { card: now, keymap, rules };
         if (!before && now.released !== null && now.kind !== 'undecided') kept.set(id, entry);
         return { id, now, start: starts[id] ?? 0, ...entry };
+      });
+    },
+    retell(judge) {
+      const told = new Map<Keymap, Card[]>();
+      kept.forEach((entry, id) => {
+        const cards = told.get(entry.keymap) ?? judge(entry.keymap);
+        told.set(entry.keymap, cards);
+        const again = cards[id];
+        // Another keyboard may be chosen by now, and judge differently.
+        const same = again?.kind === entry.card.kind && again.sent.join() === entry.card.sent.join();
+        if (same) kept.set(id, { ...entry, card: again });
       });
     },
     clear: () => kept.clear(),

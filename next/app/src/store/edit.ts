@@ -155,6 +155,7 @@ export function dropChanges(s: State): Step {
 export const toStart = (s: State): Step => changed(s, withDraft(s, emptyKeymap()));
 
 export const ownKeyboard = (s: State, name: string): Step => {
+  if (!canEdit(s)) return {};
   const step = withDraft(s, withOwnBlock(draftOf(s), name, s.match));
   return { ...step, match: name, ...look([]) };
 };

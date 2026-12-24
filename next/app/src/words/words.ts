@@ -87,3 +87,8 @@ export function createWords(language: Language, layout: Layout): Words {
     },
   };
 }
+
+/** A name for a screen reader that has in it what the eye reads: who speaks to
+ * the computer says what is printed. */
+export const named = (printed: string, sentence: string): string =>
+  sentence.toLowerCase().includes(printed.toLowerCase()) ? sentence : `${printed} – ${sentence}`;
