@@ -1,13 +1,16 @@
 //! A script means the same as it did: `keyrx-script` gives the keymap that the
 //! old compiler and `convert` give.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::cast_possible_truncation)]
+#![allow(clippy::indexing_slicing)]
 
 mod generator;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use generator::{write, RULE_CALLS};
 use keyrx_engine::{Block, Keymap, Rule, RuleId};
+use keyrx_migrate::check::check;
 use keyrx_migrate::random::Random;
 use keyrx_migrate::{convert, load};
 use keyrx_profile::{same_meaning, Loaded};
@@ -70,6 +73,29 @@ fn every_script_of_the_repository() {
     }
     println!("{accepted} of {} accepted by both", scripts.len());
     assert!(accepted >= 25, "{accepted} of {}", scripts.len());
+}
+
+/// Typing on the old engine with the old compiler, and on the new engine with
+/// the new crate. `KEYRX_EVENTS=1000000` for the long run.
+#[test]
+fn the_examples_type_the_same() {
+    let events = std::env::var("KEYRX_EVENTS").ok();
+    let events: u64 = events.and_then(|n| n.parse().ok()).unwrap_or(20_000);
+    let mut scripts = Vec::new();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    scripts_in(&root.join("examples"), &mut scripts);
+    let mut total = 0;
+    for path in &scripts {
+        let keymap = Arc::new(keyrx_profile::load(path).unwrap().keymap);
+        let report = check(&load(path).unwrap(), &keymap, 11 << 40, events);
+        assert!(report.differences.is_empty(), "{path:?} {report:?}");
+        total += report.events;
+    }
+    println!(
+        "{} examples, {total} key events, 0 differences",
+        scripts.len()
+    );
+    assert!(scripts.len() >= 9 && total > events);
 }
 
 /// The files of a stdlib are for the inside of a block.

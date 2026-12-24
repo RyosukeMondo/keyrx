@@ -368,7 +368,8 @@ an earlier one takes.
 | memory | 32 MB more than before | last resort, this computer |
 | time | 10 s | last resort, this computer |
 
-@@TABLE@@
+A usual script is far from all of them: `examples/user_layout.rhai` (482 lines) loads in 5 to
+8 ms, and the whole process needs 6 MB (release build, um690-01).
 
 What bounds what:
 
@@ -379,7 +380,7 @@ What bounds what:
   built in, a host can give one (`Host::memory`).
 - **Stack**: calls and brackets have fixed limits. Values can still be nested as deep as the
   memory allows (a closure in a closure in ...), and freeing them needs stack: measured up to
-  @@STACK@@ of stack at 32 MB. A script runs in its own thread with 256 MB of stack.
+  55 MB of stack at 32 MB. A script runs in its own thread with 256 MB of stack.
 - **Inside one step** nothing can stop a script from within its own process.
   The limits above are tested against the hostile scripts below, which is evidence and not a
   proof. **The true bound is another process**: a program that must not
@@ -397,14 +398,57 @@ loads. `eval`, `sleep` and `timestamp` give an error. Paths with `..` or from `/
 link may lead out of the folder only to another `.rhai` file, so that people can keep
 their profiles elsewhere. The same script always gives the same keymap.
 
-@@HOSTILE@@
+### Hostile scripts, measured
+
+`cargo test --release -p keyrx-profile --test hostile -- --nocapture`: each in a process of its own
+under `ulimit -v` of 1 GB, on um690-01 with much other work running. Peak MB is `VmHWM`, of which
+the test program itself needs about 5 (release) to 10 (not optimized). Address space was at most 463 MB,
+256 of it for the stack. 56 scripts, no crash.
+
+| Script | ms | Peak MB, release | tests | not optimized | Stopped by |
+|---|---:|---:|---:|---:|---|
+| endless loop | 1,365 | 5 | 6 | 9 | steps |
+| endless loop in try | 1,397 | 5 | 6 | 9 | steps |
+| list in itself | 5,201 | 7 | 7 | 15 | size of a list |
+| map in itself | 1,901 | 10 | 10 | 19 | size of a map |
+| map grows | 3,348 | 19 | 20 | 23 | steps |
+| many full variables | 60 | 35 | 36 | 38 | memory |
+| calls with calls | 10,020 | 34 | 35 | 38 | time |
+| closures keep lists | 115 | 35 | 35 | 38 | memory |
+| curry doubles | 125 | 41 | 42 | 46 | memory |
+| curry of lists doubles | 119 | 37 | 38 | 42 | memory |
+| chain of closures | 1,453 | 65 | 65 | 97 | memory |
+| chain of closures, compared | 222 | 14 | 15 | 24 | an ordinary error |
+| curry shares, printed | 86 | 36 | 37 | 40 | memory |
+| deep chain of lists | 4,229 | 80 | 82 | 95 | steps |
+| deep chain of maps | 749 | 48 | 49 | 87 | memory |
+| closure keeps itself | 2,038 | 5 | 6 | 9 | steps |
+| deep calls in deep brackets | 6 | 8 | 8 | 23 | depth |
+| the same through four imports | 25 | 14 | 14 | 38 | depth |
+| sorts long lists | 10,011 | 5 | 6 | 10 | time |
+| searches long texts | 10,003 | 5 | 6 | 10 | time |
+| splits long texts | 10,004 | 5 | 6 | 10 | time |
+| largest file of names | 313 | 25 | 26 | 29 | nothing: it is allowed |
+| many variables in a file | 73 | 16 | 17 | 20 | an ordinary error |
+| prints without end | 2,640 | 5 | 6 | 10 | steps |
+
+The other 32 ended in under 1 s with at most 16 MB in all three builds: text doubles, list doubles, list in list doubles, list of long texts, closures share closures, printed, deep calls, deep calls by closures, sorts long texts, many rules, many rules for one key, many blocks, many conditions, many functions, deep brackets, deep blocks, large file, throws a chain, loads itself, imports itself, loads in a ring, loads by calls, loads without end, loads a huge file, path out of the folder, absolute path, import out of the folder, link to a secret, a folder, a device, reads the time, sleeps, evaluates.
 
 ## Same as before
 
 `next/migrate/tests/scripts` compares with the old compiler and `convert`: same rules in the
 same order, same layers, and the same scripts accepted.
 
-@@SAME@@
+Measured with `KEYRX_EVENTS=1000000 KEYRX_SCRIPTS=60000 cargo test --release -p keyrx-migrate
+--test scripts -- --nocapture`:
+
+| What | Compared | Differences |
+|---|---|---:|
+| Random scripts with all functions, loops, functions, loaded files | 60,000 (54,988 accepted by both, the rest by neither; 848,709 rules; 111,939 loaded files) | 0 |
+| Scripts of this repository | 29 (26 accepted by both, 3 by neither) | 0 |
+| Typing: old engine and compiler against the new ones, 9 examples | 8,244,300 key events | 0 |
+
+The 3 are two parts of a stdlib that only work inside a block, and `keyrx_compiler/examples/advanced.rhai`.
 
 ### Different from before, on purpose
 
