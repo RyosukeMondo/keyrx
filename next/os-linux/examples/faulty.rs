@@ -1,0 +1,61 @@
+//! The program `keyrx` with a fault built in, for the tests of the watchdog:
+//! the part that handles keys hangs for ever when it should send F24, and ends
+//! at once when it should send F23. All else, such as the control socket,
+//! stays alive.
+#![forbid(unsafe_code)]
+
+use std::process::ExitCode;
+
+use keyrx_engine::{Key, Micros};
+use keyrx_host::cli::{self, System};
+use keyrx_host::load::ConfigFiles;
+use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
+use keyrx_os_linux::{keyboards, prepare, Linux};
+
+struct Faulty(Linux);
+
+impl Os for Faulty {
+    fn now(&self) -> Micros {
+        self.0.now()
+    }
+    fn waker(&self) -> Waker {
+        self.0.waker()
+    }
+    fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError> {
+        self.0.keyboards()
+    }
+    fn take(&mut self, keyboard: KeyboardId) -> Result<Taken, OsError> {
+        self.0.take(keyboard)
+    }
+    fn let_go(&mut self, keyboard: KeyboardId) {
+        self.0.let_go(keyboard);
+    }
+    fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
+        self.0.wait(until, events)
+    }
+    fn send(&mut self, signals: &[Signal]) -> Result<(), OsError> {
+        let sends = |name| {
+            let key = Key::from_name(name);
+            let mut signals = signals.iter();
+            signals.any(|s| matches!(s, Signal::Key { key: k, press: true } if Some(*k) == key))
+        };
+        if sends("F24") {
+            loop {
+                std::hint::spin_loop();
+            }
+        }
+        if sends("F23") {
+            std::process::abort();
+        }
+        self.0.send(signals)
+    }
+}
+
+fn main() -> ExitCode {
+    cli::main(&System {
+        open: || Linux::open().map(Faulty),
+        list: keyboards,
+        prepare,
+        loader: std::sync::Arc::new(ConfigFiles),
+    })
+}

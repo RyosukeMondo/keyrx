@@ -2552,6 +2552,8 @@ dependencies = [
  "keyrx-engine",
  "keyrx-host",
  "nix 0.29.0",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

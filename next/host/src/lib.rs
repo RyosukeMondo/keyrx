@@ -9,6 +9,8 @@
 //! layers that see to it are listed in `docs/rebuild/21-linux-host.md`.
 #![forbid(unsafe_code)]
 
+#[cfg(unix)]
+mod answers;
 pub mod beat;
 pub mod choice;
 #[cfg(unix)]
@@ -25,6 +27,7 @@ mod notify;
 pub mod options;
 pub mod orders;
 pub mod os;
+#[cfg(unix)]
 mod print;
 pub mod profiles;
 pub mod protocol;

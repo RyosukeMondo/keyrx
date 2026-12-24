@@ -273,8 +273,8 @@ impl<O: Os, B: Beat> Service<O, B> {
                 tell,
             } => self.try_out(profile, owner, tell)?,
             Order::Keep(reply) => {
- let _ = reply.send(self.keep());
-}
+                let _ = reply.send(self.keep());
+            }
             Order::Back(reply) => {
                 let _ = reply.send(self.trial.is_some());
                 self.go_back(Ended::Asked)?;
@@ -298,11 +298,11 @@ impl<O: Os, B: Beat> Service<O, B> {
             Order::InputMethod(new) => self.remap.set_input_method(new)?,
             Order::Locked => self.remap.record(false),
             Order::Status(reply) => {
- let _ = reply.send(self.status());
-}
+                let _ = reply.send(self.status());
+            }
             Order::Devices(reply) => {
- let _ = reply.send(self.remap.devices(&self.choice));
-}
+                let _ = reply.send(self.remap.devices(&self.choice));
+            }
             Order::Stop => {}
         }
         Ok(())

@@ -83,7 +83,10 @@ pub enum Ask {
     },
     /// The input method was switched, for profiles that ask for it. keyrx
     /// cannot see that by itself on every system.
-    InputMethod { on: bool, language: String },
+    InputMethod {
+        on: bool,
+        language: String,
+    },
     /// The screen was locked: the recorder stops and forgets.
     Lock,
     /// Ends the service.
@@ -232,6 +235,8 @@ pub enum DeviceState {
     Held,
     /// It could not be taken; the service tries again.
     Failed,
+    /// Only said by the CLI: there is no service, but this keyboard is there.
+    NoService,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -266,6 +271,8 @@ pub enum FaultKind {
     Busy,
     /// Reading or writing a file failed.
     Files,
+    /// Only said by the CLI: no service listens on the socket.
+    NoService,
 }
 
 impl Fault {

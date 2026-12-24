@@ -19,5 +19,9 @@ keyrx-host = { path = "../host" }
 evdev = { workspace = true }
 nix = { version = "0.29", features = ["event", "fs", "inotify", "ioctl", "mman", "poll", "process", "resource", "signal", "time"] }
 
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+
 [lints]
 workspace = true
