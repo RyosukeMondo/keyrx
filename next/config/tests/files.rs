@@ -16,7 +16,7 @@ right = ["B"]
 CapsLock = "Escape"
 Space = { tap = "Space", hold_layer = "nav" }
 A = { tap = "A", hold = "LCtrl", after = 180, typing = "ignored" }
-S = { tap = "S", hold = "LAlt", typing = "other_hand" }
+S = { tap = "S", hold = "LAlt", typing = "other_hand", pause = 150 }
 F1 = "LCtrl+LShift+T"
 F2 = { type = ["H", "I"] }
 F3 = { toggle = "game" }
@@ -184,7 +184,7 @@ fn one_mistake_is_one_problem_and_shows_the_way() {
     assert_eq!(
         with("timeout"),
         [format!(
-            "line 12: \"timeout\" {start} these do: tap, after, typing"
+            "line 12: \"timeout\" {start} these do: tap, after, typing, pause"
         )]
     );
 }

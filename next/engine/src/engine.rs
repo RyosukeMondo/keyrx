@@ -33,6 +33,8 @@ pub struct Engine {
     pub(crate) ime: Ime,
     pub(crate) held: Held,
     clock: Micros,
+    /// The longest pause a rule of the keymap asks for.
+    pause: Micros,
 }
 
 impl Engine {
@@ -40,6 +42,7 @@ impl Engine {
     pub fn new(keymap: Arc<Keymap>) -> Self {
         Self {
             layers: Layers::new(keymap.layers.len()),
+            pause: keymap.longest_pause(),
             keymap,
             devices: Vec::new(),
             keys: Keys::default(),
@@ -155,11 +158,13 @@ impl Engine {
         self.clock
     }
 
-    /// No key is down and nothing is waiting: only toggled layers and the
-    /// input method influence what comes next.
+    /// No key is down, nothing is waiting, and the last key was typed long
+    /// enough ago: only toggled layers and the input method influence what
+    /// comes next.
     #[must_use]
     pub fn at_rest(&self) -> bool {
-        self.keys.at_rest()
+        let over = |at: Micros| self.clock.saturating_sub(at) >= self.pause;
+        self.keys.at_rest() && self.keys.typed_at.is_none_or(over)
     }
 
     /// When [`Engine::advance`] has something to do next. The host sleeps

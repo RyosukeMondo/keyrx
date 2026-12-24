@@ -107,7 +107,7 @@ fn read_table(
         return Err(format!("expected {FORMS}"));
     };
     let allowed: &[&str] = match kind {
-        "hold" | "hold_layer" => &["tap", "after", "typing"],
+        "hold" | "hold_layer" => &["tap", "after", "typing", "pause"],
         "once" => &["within", "after"],
         _ => &[],
     };
@@ -139,6 +139,7 @@ fn read_table(
                 Hold::Layer(layer(layer_name(text(table, kind)?)?))
             },
             limit: millis(table, "after", DEFAULT_AFTER_MS)?,
+            pause: millis(table, "pause", 0)?,
             typing: match table.get("typing").map(Value::as_str) {
                 None | Some(Some("decides")) => Typing::Decides,
                 Some(Some("ignored")) => Typing::Ignored,

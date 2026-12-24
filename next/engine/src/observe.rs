@@ -22,6 +22,8 @@ pub enum Why {
     OtherKeyTyped(Key),
     /// This key of the same hand was typed next.
     SameHand(Key),
+    /// Something was typed so shortly before it, less than `pause`.
+    JustTyped { ago: Micros, pause: Micros },
     /// Too many keys were waiting for the decision.
     TooManyWaiting,
 }

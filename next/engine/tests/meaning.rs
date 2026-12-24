@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use keyrx_engine::{
     Action, Block, Decision, DeviceId, Emit, Engine, Hand, Hold, Key, Keymap, LayerId, Micros,
-    Outcome, Rule, Term, Typing,
+    Outcome, Rule, Term, Typing, Why,
 };
 use proptest::prelude::*;
 
@@ -22,8 +22,9 @@ const ONCE: Key = Key(ALL);
 const ALT: Key = Key(0x105);
 const KEYBOARDS: u16 = 2;
 
-/// What a tap-hold key does, its limit, and how typing decides.
-type Setting = (Hold, Micros, Typing);
+/// What a tap-hold key does, its limit, how typing decides, and the
+/// pause it needs.
+type Setting = (Hold, Micros, Typing, Micros);
 
 fn setting() -> impl Strategy<Value = Setting> {
     let hold = prop_oneof![
@@ -35,7 +36,8 @@ fn setting() -> impl Strategy<Value = Setting> {
         Just(Typing::Ignored),
         Just(Typing::OtherHand),
     ];
-    (hold, 1u64..300, typing)
+    let pause = prop_oneof![Just(0), 0u64..200];
+    (hold, 1u64..300, typing, pause)
 }
 
 fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keymap> {
@@ -49,13 +51,14 @@ fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keyma
     let plain = (0..PLAIN).map(|k| rule(k, on(), Action::Keys(vec![Key(ON_LAYER + k)])));
     let holds = (PLAIN..)
         .zip(settings)
-        .map(|(key, &(hold, limit, typing))| {
+        .map(|(key, &(hold, limit, typing, pause))| {
             let tap = Some(Key(key));
             let action = Action::TapHold {
                 tap,
                 hold,
                 limit,
                 typing,
+                pause,
             };
             rule(key, Vec::new(), action)
         });
@@ -122,16 +125,19 @@ fn typing() -> impl Strategy<Value = Vec<Typed>> {
     })
 }
 
+/// What became of a tap-hold key, and whether because of what was typed before.
+type Decided = (Outcome, bool);
+
 /// What was sent, and the outcome of each tap-hold press in order.
-fn play(keymap: &Arc<Keymap>, typing: &[Typed]) -> (Vec<Emit>, Vec<Outcome>) {
+fn play(keymap: &Arc<Keymap>, typing: &[Typed]) -> (Vec<Emit>, Vec<Decided>) {
     let mut engine = Engine::new(Arc::clone(keymap));
     for _ in 0..KEYBOARDS {
         engine.attach(vec!["k".into()]);
     }
     let (mut out, mut outcomes) = (Vec::new(), Vec::new());
     let mut note = |_: Micros, _: DeviceId, decision: Decision| {
-        if let Decision::Decided { outcome, .. } = decision {
-            outcomes.push(outcome);
+        if let Decision::Decided { outcome, why, .. } = decision {
+            outcomes.push((outcome, matches!(why, Why::JustTyped { .. })));
         }
     };
     for t in typing {
@@ -176,6 +182,8 @@ struct Model<'a> {
     /// The one-shot key of each keyboard.
     once: Vec<Once>,
     letters: Vec<(Key, Vec<Key>)>,
+    /// When the last letter was pressed.
+    typed_at: Option<Micros>,
 }
 
 /// The one-shot key.
@@ -245,6 +253,7 @@ impl Model<'_> {
             key
         };
         self.letters.push((key, modifiers));
+        self.typed_at = Some(at);
         for once in &mut self.once {
             *once = match once {
                 Once::Down { since, .. } => Once::Down {
@@ -262,7 +271,7 @@ fn expected(
     settings: &[Setting],
     (timeout, limit): (Micros, Micros),
     typing: &[Typed],
-    outcomes: &[Outcome],
+    outcomes: &[Decided],
 ) -> Vec<(Key, Vec<Key>)> {
     let mut outcomes = outcomes.iter();
     let mut model = Model {
@@ -272,6 +281,7 @@ fn expected(
         down: Vec::new(),
         once: vec![Once::Off; usize::from(KEYBOARDS)],
         letters: Vec::new(),
+        typed_at: None,
     };
     for event in typing {
         let same = |d: &Typed| (d.keyboard, d.key) == (event.keyboard, event.key);
@@ -282,9 +292,12 @@ fn expected(
             let setting = setting.and_then(|at| model.settings.get(at));
             let hold = match setting {
                 _ if event.key.is_modifier() => Some(Hold::Key(event.key)),
-                Some(&(hold, ..)) => {
-                    let outcome = outcomes.next().expect("each tap-hold press is decided");
-                    (*outcome == Outcome::Hold).then_some(hold)
+                Some(&(hold, .., pause)) => {
+                    let decided = outcomes.next();
+                    let &(outcome, soon) = decided.expect("each tap-hold press is decided");
+                    let ago = model.typed_at.map(|at| event.at - at);
+                    assert_eq!(soon, ago.is_some_and(|ago| ago < pause), "{event:?}");
+                    (outcome == Outcome::Hold).then_some(hold)
                 }
                 None => None,
             };
@@ -305,7 +318,8 @@ proptest! {
     /// The modifiers on a typed key, and the layer it is typed on, are those
     /// that were down when it was pressed, on whichever keyboard; so with a
     /// tapped one-shot modifier. Held or tapped twice, a one-shot key is an
-    /// ordinary modifier.
+    /// ordinary modifier. A tap-hold key that needs a pause is a tap at once
+    /// exactly if it had none.
     #[test]
     fn a_key_means_what_it_meant_when_it_was_pressed(
         settings in prop::collection::vec(setting(), usize::from(ALL - PLAIN)),

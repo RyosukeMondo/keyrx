@@ -67,6 +67,9 @@ pub enum Action {
         hold: Hold,
         limit: Micros,
         typing: Typing,
+        /// Pressed sooner than this after something was typed, it is a tap at
+        /// once: somebody is in the middle of a word. 0 = never.
+        pause: Micros,
     },
     /// A tapped modifier applies to the next key only, if that is pressed
     /// within `timeout` (0 = whenever). Held for `limit` or longer, used
@@ -121,6 +124,19 @@ pub struct Block {
     order: Vec<(Key, Vec<RuleId>)>,
     /// Keys whose hand is not the usual one.
     hands: Vec<(Key, Hand)>,
+}
+
+impl Keymap {
+    /// The longest `pause` of a rule: how long the last key typed matters.
+    #[must_use]
+    pub fn longest_pause(&self) -> Micros {
+        let rules = self.blocks.iter().flat_map(|b| &b.rules);
+        let pauses = rules.map(|r| match r.action {
+            Action::TapHold { pause, .. } => pause,
+            _ => 0,
+        });
+        pauses.max().unwrap_or(0)
+    }
 }
 
 /// A whole configuration.

@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 use crate::keymap::{Action, Hold, Keymap};
 use crate::keys::{Did, Down, KeyEvent, Keys, Latch, Switch};
 use crate::{
-    Decision, DeviceId, Emit, Ended, Engine, Hand, Key, LayerId, Micros, Observer, Ordinary, RuleId,
+    Decision, DeviceId, Emit, Ended, Engine, Hand, Key, LayerId, Micros, Observer, Ordinary,
+    RuleId, Why,
 };
 
 /// The state a call changes and where its results go.
@@ -21,6 +22,8 @@ pub struct Step<'e, O> {
     observer: &'e mut O,
     /// Something other than a modifier was typed by the current event.
     typed: bool,
+    /// When the key that is handled was pressed.
+    pub pressed: Micros,
 }
 
 impl<'e, O: Observer> Step<'e, O> {
@@ -38,6 +41,7 @@ impl<'e, O: Observer> Step<'e, O> {
             out,
             observer,
             typed: false,
+            pressed: now,
         }
     }
 
@@ -58,7 +62,8 @@ impl<'e, O: Observer> Step<'e, O> {
     /// Runs one event through the rules now.
     pub fn run(&mut self, event: KeyEvent) {
         self.typed = false;
-        let KeyEvent { switch, press, .. } = event;
+        let KeyEvent { switch, press, at } = event;
+        self.pressed = at;
         let key = switch.key;
         self.device = switch.device;
         if press && self.keys().place(switch).is_some() {
@@ -71,7 +76,13 @@ impl<'e, O: Observer> Step<'e, O> {
         } else {
             self.release(event);
         }
+        self.after_typing();
+    }
+
+    /// Follows up what was just sent, if that was something typed.
+    fn after_typing(&mut self) {
         if self.typed {
+            self.keys().typed_at = Some(self.pressed);
             self.use_one_shots();
         }
     }
@@ -91,7 +102,7 @@ impl<'e, O: Observer> Step<'e, O> {
             }
             Some((rule, action)) => {
                 self.note(Decision::Matched { rule });
-                (Some(rule), self.act(event, action, again))
+                (Some(rule), self.act(event, rule, action, again))
             }
         };
         self.keys().down.push(Down { switch, rule, did });
@@ -112,7 +123,7 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     /// Starts `action`; returns what the release has to undo.
-    fn act(&mut self, event: KeyEvent, action: &Action, again: bool) -> Did {
+    fn act(&mut self, event: KeyEvent, rule: RuleId, action: &Action, again: bool) -> Did {
         match action {
             Action::Keys(keys) => {
                 for &key in keys {
@@ -135,11 +146,22 @@ impl<'e, O: Observer> Step<'e, O> {
                 self.note_layer(*layer, changed);
                 Did::Nothing
             }
-            Action::TapHold { limit, typing, .. } => Did::Undecided {
-                since: event.at,
-                limit: *limit,
-                typing: *typing,
-            },
+            Action::TapHold {
+                limit,
+                typing,
+                pause,
+                ..
+            } => {
+                if let Some(ago) = self.typed_within(event.at, *pause) {
+                    let why = Why::JustTyped { ago, pause: *pause };
+                    return self.tap_at_once(event.switch.key, rule, why, 0);
+                }
+                Did::Undecided {
+                    since: event.at,
+                    limit: *limit,
+                    typing: *typing,
+                }
+            }
             Action::Once { modifier, .. } => {
                 if !again {
                     self.send(*modifier, true);
@@ -154,6 +176,13 @@ impl<'e, O: Observer> Step<'e, O> {
                 }
             }
         }
+    }
+
+    /// How long before `at` the last key was typed, if that is less than
+    /// `pause`.
+    fn typed_within(&mut self, at: Micros, pause: Micros) -> Option<Micros> {
+        let ago = at.saturating_sub(self.keys().typed_at?);
+        (ago < pause).then_some(ago)
     }
 
     fn release(&mut self, event: KeyEvent) {
@@ -219,9 +248,7 @@ impl<'e, O: Observer> Step<'e, O> {
     pub fn typing_by_itself(&mut self, start: impl FnOnce(&mut Self) -> Did) -> Did {
         self.typed = false;
         let did = start(self);
-        if self.typed {
-            self.use_one_shots();
-        }
+        self.after_typing();
         did
     }
 

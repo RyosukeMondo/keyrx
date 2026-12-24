@@ -7,6 +7,9 @@ use common::*;
 use keyrx_engine::*;
 use proptest::prelude::*;
 
+/// Longer than any pause a made-up rule asks for.
+const PAUSE: Micros = 300;
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(4000))]
 
@@ -59,6 +62,7 @@ proptest! {
         for device in [DeviceId(0), DeviceId(1)] {
             engine.detach(0, device, &mut last, &mut Silent);
         }
+        engine.advance(engine.now() + PAUSE, &mut last, &mut Silent);
         prop_assert_eq!(engine.held().count(), 0);
         prop_assert!(engine.at_rest());
     }
@@ -76,6 +80,7 @@ proptest! {
         for device in keyboards {
             engine.detach(20_000, device, &mut out, &mut Silent);
         }
+        engine.advance(engine.now() + PAUSE, &mut out, &mut Silent);
         prop_assert_eq!(left_down(&out), Ok(Vec::new()));
         prop_assert!(engine.at_rest());
         let toggles = |r: &Rule| matches!(r.action, Action::Toggle(_));
@@ -101,6 +106,7 @@ proptest! {
         prop_assert!(handled.is_some());
         engine.key(now + last, keyboards[1], Key(1), false, &mut out, &mut notes);
         engine.detach(now + last, keyboards[1], &mut out, &mut notes);
+        engine.advance(now + last + PAUSE, &mut out, &mut notes);
         prop_assert!(engine.at_rest());
         prop_assert_eq!(left_down(&out), Ok(Vec::new()));
     }

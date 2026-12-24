@@ -1,4 +1,4 @@
-//! `typing = "other_hand"`: only the other hand makes a hold.
+//! Holds that do not disturb typing: `typing = "other_hand"` and `pause`.
 
 mod common;
 
@@ -85,4 +85,49 @@ fn a_tap_at_once_keeps_its_promises() {
     );
     let mut k = keyboard("A = { hold = \"LCtrl\", typing = \"other_hand\" }");
     assert_eq!(k.types("0 +A, 50 +D, 60 -D, 70 -A"), "+D -D");
+}
+
+const PAUSE: &str = "F = { tap = \"F\", hold = \"LCtrl\", pause = 150 }\n\
+    G = { hold = \"LAlt\", pause = 150 }\n";
+
+#[test]
+fn in_the_middle_of_a_word_it_is_a_tap_at_once() {
+    let mut k = keyboard(PAUSE);
+    assert_eq!(k.types("0 +A, 60 -A, 149 +F"), "+A -A +F", "no delay");
+    // It stays an ordinary key, however long it is held.
+    assert_eq!(k.types("200 +B, 900 -F, 910 -B"), "+B -F -B");
+    // After a pause it can be a hold.
+    assert_eq!(
+        k.types("1060 +F, 1100 +C, 1110 -C, 1120 -F"),
+        "+LCtrl +C -C -LCtrl"
+    );
+    // Typing the same key twice counts, too.
+    assert_eq!(k.types("2000 +F, 2050 -F, 2100 +F, 2500 -F"), "+F -F +F -F");
+}
+
+#[test]
+fn only_what_was_typed_counts_for_the_pause() {
+    let mut k = keyboard(PAUSE);
+    let sent = k.types("0 +LShift, 50 +F, 300 -F, 310 -LShift");
+    assert_eq!(
+        sent, "+LShift +LCtrl -LCtrl -LShift",
+        "a modifier is no typing"
+    );
+    // Without a tap key nothing happens at all.
+    assert_eq!(k.types("1000 +A, 1010 -A, 1050 +G, 1400 -G"), "+A -A");
+    // On another keyboard, too.
+    k.on(1, 2_000_000, "A", true);
+    k.on(0, 2_100_000, "F", true);
+    assert_eq!(k.sent(), "+A +F");
+}
+
+#[test]
+fn a_pause_is_measured_between_presses_even_if_a_key_waited() {
+    let mut k = keyboard(
+        "F = { tap = \"F\", hold = \"LCtrl\", pause = 150 }\n\
+         J = { tap = \"J\", hold = \"LAlt\", after = 1000, typing = \"ignored\" }",
+    );
+    // J is typed at 400 but was pressed at 0; F was pressed 200 ms after that.
+    let sent = k.types("0 +J, 200 +F, 400 -J, 410 -F");
+    assert_eq!(sent, "+J -J +LCtrl -LCtrl");
 }

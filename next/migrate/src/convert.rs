@@ -99,6 +99,7 @@ impl Layers {
                 hold: Hold::Layer(self.modifier(*hold_modifier)),
                 limit: micros(*threshold_ms),
                 typing: Typing::Decides,
+                pause: 0,
             },
             Old::HoldOnly {
                 hold_modifier,
@@ -109,6 +110,7 @@ impl Layers {
                 hold: Hold::Layer(self.modifier(*hold_modifier)),
                 limit: micros(*threshold_ms),
                 typing: Typing::Decides,
+                pause: 0,
             },
             Old::TapHoldKey {
                 tap,
@@ -130,6 +132,7 @@ impl Layers {
                 } else {
                     Typing::Ignored
                 },
+                pause: 0,
             },
             Old::ModifiedOutput {
                 to,

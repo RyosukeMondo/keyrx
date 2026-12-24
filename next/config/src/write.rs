@@ -193,6 +193,7 @@ fn action(keymap: &Keymap, action: &Action) -> Written<String> {
             hold,
             limit,
             typing,
+            pause,
         } => {
             let mut parts = Vec::new();
             if let Some(tap) = tap {
@@ -210,6 +211,9 @@ fn action(keymap: &Keymap, action: &Action) -> Written<String> {
                 Typing::Decides => {}
                 Typing::Ignored => parts.push("typing = \"ignored\"".into()),
                 Typing::OtherHand => parts.push("typing = \"other_hand\"".into()),
+            }
+            if *pause > 0 {
+                parts.push(format!("pause = {}", millis(*pause)?));
             }
             format!("{{ {} }}", parts.join(", "))
         }

@@ -110,3 +110,16 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
 - A masked recording then tells the hand of a hidden key (`#L0`), and only then: without it
   the decision could not be replayed. That is about one bit per key more.
 - The idea is known from QMK ("chordal hold") and ZMK ("positional hold-tap"), from their public documentation.
+
+## B. No hold in the middle of a word: `pause = 150`
+
+`F = { tap = "F", hold = "LCtrl", pause = 150 }`: pressed less than 150 ms after another key
+that typed something was *pressed*, F is a tap at once, without any delay.
+
+- What counts is a key that typed something (not a modifier or layer key), on any keyboard, F itself included.
+  Between presses, not releases, and by when they were pressed, not when a wait ended.
+- As with A, the key is then an ordinary one until its release.
+- Without `tap`, the key does nothing in the middle of typing (`check` notes it).
+- Cost: Ctrl+C right after a word needs the pause.
+- A recording never begins within such a pause, because its first key could not be explained.
+- Known from ZMK's documentation as "require-prior-idle".

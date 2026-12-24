@@ -105,6 +105,8 @@ pub struct Keys {
     pub latches: Vec<Latch>,
     /// The next [`Did::Once`] turn.
     pub turn: u32,
+    /// When the last key that typed something was pressed.
+    pub typed_at: Option<Micros>,
 }
 
 impl Keys {

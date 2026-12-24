@@ -59,6 +59,11 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
                 limit: 0,
                 ..
             } => "after = 0 is a hold at once, so it can never be tapped",
+            Action::TapHold {
+                tap: None,
+                pause: 1..,
+                ..
+            } => "without a tap key, pause means that nothing happens in the middle of typing",
             Action::Once { limit: 0, .. } => {
                 "after = 0 is never a tap, so the modifier never waits for the next key"
             }

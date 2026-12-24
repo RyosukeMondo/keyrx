@@ -7,6 +7,8 @@
 //! - with [`Typing::OtherHand`](crate::Typing), a key of the same hand is typed: a **tap**;
 //! - its limit passes: a **hold**.
 //!
+//! With a `pause` it is a tap from the start if something was typed just before.
+//!
 //! Keys pressed meanwhile wait and are handled in order after the decision,
 //! so the layer this key switches on applies to them. A second tap-hold key
 //! among them is judged by when it was pressed. Keys of every keyboard wait,
@@ -153,6 +155,7 @@ impl<O: Observer> Step<'_, O> {
         let Some(Action::TapHold { tap, limit, .. }) = self.action_of(rule) else {
             return;
         };
+        self.pressed = since;
         let after = event.at.saturating_sub(since);
         let decided = |outcome| Decision::Decided {
             key: event.switch.key,
@@ -183,6 +186,7 @@ impl<O: Observer> Step<'_, O> {
         let (Did::Undecided { since, .. }, Some(rule)) = (did, rule) else {
             return;
         };
+        self.pressed = since;
         let did = self.typing_by_itself(|step| {
             step.tap_at_once(switch.key, rule, why, at.saturating_sub(since))
         });
@@ -227,6 +231,7 @@ impl<O: Observer> Step<'_, O> {
         let Some(Action::TapHold { hold, .. }) = self.action_of(Some(rule)) else {
             return;
         };
+        self.pressed = since;
         let after = at.saturating_sub(since);
         self.note(Decision::Decided {
             key: switch.key,

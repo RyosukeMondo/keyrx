@@ -67,6 +67,18 @@ impl Words<'_> {
                 "何も送らず: 次に同じ手の {} が打たれました（{} ミリ秒後）。軽く押した時のキーは決まっていません。",
                 key(other), after_ms
             ),
+            (Outcome::Tap, Why::JustTyped { ago, pause }) => say!(
+                self,
+                "Tap at once: a key was typed only {} ms before (a hold needs a pause of {} ms).",
+                "すぐに軽く押した扱い: {} ミリ秒前に別のキーを打ったばかりでした（押し続けた扱いには {} ミリ秒の間が必要です）。",
+                ms(ago), ms(pause)
+            ),
+            (Outcome::Nothing, Why::JustTyped { ago, pause }) => say!(
+                self,
+                "Nothing: a key was typed only {} ms before (a hold needs a pause of {} ms), and it has no tap key.",
+                "何も送らず: {} ミリ秒前に別のキーを打ったばかりで（押し続けた扱いには {} ミリ秒の間が必要です）、軽く押した時のキーは決まっていません。",
+                ms(ago), ms(pause)
+            ),
             (Outcome::Tap, _) => say!(
                 self,
                 "Tap: released after {} ms. {} ms more would have made it a hold (limit {} ms).",

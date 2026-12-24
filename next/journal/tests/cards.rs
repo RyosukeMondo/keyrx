@@ -387,3 +387,14 @@ fn a_tap_because_of_the_same_hand_names_the_key() {
     );
     assert_eq!(card.released, Some(260_000));
 }
+
+#[test]
+fn a_tap_in_the_middle_of_a_word_says_so() {
+    let text = LAYOUT.replace("typing = \"ignored\"", "pause = 150");
+    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
+    let recording = typed(&[(0, "D", true), (80, "F", true), (500, "F", false)]);
+    let card = cards(&recording, &keymap).remove(1);
+    assert_eq!(card.kind, Kind::Tap);
+    let says = "Tap at once: a key was typed only 80 ms before (a hold needs a pause of 150 ms).";
+    assert_eq!(card.because, says);
+}

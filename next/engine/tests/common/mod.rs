@@ -27,18 +27,20 @@ pub fn action() -> impl Strategy<Value = Action> {
         Just(Typing::Ignored),
         Just(Typing::OtherHand),
     ];
+    let pause = prop_oneof![2 => Just(0), 1 => 0u64..300];
     prop_oneof![
         prop::collection::vec(key(), 1..3).prop_map(Action::Keys),
         prop::collection::vec(key(), 0..3).prop_map(Action::Type),
         layer().prop_map(Action::Layer),
         layer().prop_map(Action::Toggle),
-        (prop::option::of(key()), hold, 0u64..300, typing).prop_map(
-            |(tap, hold, limit, typing)| {
+        (prop::option::of(key()), hold, 0u64..300, typing, pause).prop_map(
+            |(tap, hold, limit, typing, pause)| {
                 Action::TapHold {
                     tap,
                     hold,
                     limit,
                     typing,
+                    pause,
                 }
             }
         ),
