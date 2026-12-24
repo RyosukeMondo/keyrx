@@ -82,8 +82,13 @@ impl<O: Observer> Step<'_, O> {
     }
 
     fn wait(&mut self, event: KeyEvent, behind: crate::Key) {
-        let KeyEvent { key, press, .. } = event;
-        self.note(Decision::Waits { key, press, behind });
+        let KeyEvent { key, press, at } = event;
+        self.note(Decision::Waits {
+            key,
+            press,
+            behind,
+            since: at,
+        });
         self.dev().waiting.push_back(event);
     }
 

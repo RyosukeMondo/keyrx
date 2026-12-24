@@ -52,6 +52,8 @@ pub enum Decision {
         key: Key,
         press: bool,
         behind: Key,
+        /// When it happened: it can have to wait again later.
+        since: Micros,
     },
     /// It waited and is handled now.
     Resumes {

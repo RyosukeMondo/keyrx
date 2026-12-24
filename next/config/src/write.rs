@@ -14,6 +14,8 @@ pub enum WriteError {
     Twice(Key),
     /// A masked or unknown key.
     NoName(Key),
+    /// A rule that asks for two keyboards at once.
+    TwoKeyboards,
     /// A time that is not a whole number of milliseconds.
     NotMillis(Micros),
     /// A layer id outside the keymap.
@@ -25,6 +27,7 @@ impl fmt::Display for WriteError {
         match self {
             Self::Twice(key) => write!(f, "{key:?} has two rules for the same condition"),
             Self::NoName(key) => write!(f, "{key:?} has no name"),
+            Self::TwoKeyboards => write!(f, "a rule asks for two keyboards at once"),
             Self::NotMillis(time) => write!(f, "{time} µs is not a number of milliseconds"),
             Self::NoLayer(layer) => write!(f, "{layer:?} does not exist"),
         }
@@ -102,6 +105,9 @@ fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> 
             Term::Language(tag, is) => languages.push(quoted(&format!("{}{tag}", bang(*is)))),
             Term::Device(pattern) => devices.push(quoted(pattern)),
         }
+    }
+    if devices.len() > 1 {
+        return Err(WriteError::TwoKeyboards);
     }
     for (setting, names) in [
         ("layer", layers),

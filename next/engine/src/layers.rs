@@ -38,6 +38,12 @@ impl Layers {
             .filter_map(|(id, layer)| layer.is_on().then_some(LayerId(id)))
     }
 
+    pub fn toggled(&self) -> impl Iterator<Item = LayerId> + '_ {
+        (0..)
+            .zip(&self.0)
+            .filter_map(|(id, layer)| layer.toggled.then_some(LayerId(id)))
+    }
+
     /// One more key holds it; `true` if that switches it on.
     pub fn hold(&mut self, id: LayerId) -> bool {
         self.change(id, |l| l.holders = l.holders.saturating_add(1))

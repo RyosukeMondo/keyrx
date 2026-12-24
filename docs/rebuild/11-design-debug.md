@@ -21,8 +21,8 @@ the main format: larger, and it stores the output text too, which is private.
 - One card per key: what came out, why in one sentence, the margin ("38 ms more
   would have made it a hold"), the line of the rule, and the steps.
 - `keyrx-lab explain REC --config X`, `keyrx-lab diff REC --config A --new B`
-  (exits with 1 if any key sent, its order, or a tap or hold changes, so a
-  recording is a regression test). In a masked recording hidden keys count as keys
+  (exits with 1 if any key sent, its order or its time changes, or a tap becomes
+  a hold, so a recording is a regression test). In a masked recording hidden keys count as keys
   without a rule.
 - The screen does the same: edit the configuration, and the rows whose result
   changes are marked at once.
@@ -42,7 +42,8 @@ Old keys are forgotten, but a layer switched on an hour ago is still on. So the
 begins at the first moment when no key was down, with the layers and the input
 method of that moment. A property test compares such shortened recordings with the
 live run. If a key is stuck there is no such moment; then the recording says
-`in_the_middle` and the tools warn that the first answers can be wrong.
+`in_the_middle` and the tools warn that answers can be wrong until that key is
+released.
 
 ## Privacy: a recording is what somebody typed
 

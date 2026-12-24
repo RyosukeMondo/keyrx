@@ -158,3 +158,17 @@ proptest! {
         prop_assert_eq!(again, live);
     }
 }
+
+#[test]
+fn a_layer_held_at_the_start_does_not_stay_on() {
+    let mut recorder = recorder(5, 1_000_000);
+    recorder.see(event(0, key("W"), true));
+    recorder.see(event(1, key("Space"), true));
+    recorder.see(event(300_000, key("Space"), false));
+    for ms in [400, 500, 600, 700] {
+        recorder.see(event(ms * 1000, key("H"), ms % 200 == 0));
+    }
+    let recording = recorder.take(Reveals::AllKeys);
+    assert!(recording.start.in_the_middle);
+    assert!(cards(&recording, &layout()).iter().all(|c| c.sent == ["H"]));
+}

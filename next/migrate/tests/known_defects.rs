@@ -335,3 +335,14 @@ fn the_comparison_avoids_a_known_defect_and_reports_a_new_one() {
     assert!(report.differences.is_empty(), "{report:?}");
     assert!(report.whole * 10 > report.streams * 9, "{report:?}");
 }
+
+#[test]
+fn a_profile_without_rules_can_be_converted() {
+    let mut empty = config(Vec::new());
+    empty.devices[0].identifier.pattern = String::new();
+    for devices in [empty.devices.clone(), Vec::new()] {
+        empty.devices = devices;
+        let text = keyrx_config::write(&convert(&empty).keymap).unwrap();
+        assert_eq!(keyrx_config::parse(&text).unwrap().blocks[0].pattern, "*");
+    }
+}

@@ -54,8 +54,8 @@ pub struct Start {
     /// Layers that were switched on.
     pub layers: Vec<String>,
     pub input_method: InputMethod,
-    /// A key was down or waiting. What it did is unknown, so the first
-    /// explanations can be wrong.
+    /// A key was down or waiting. What it did is unknown, so explanations can
+    /// be wrong until it was released.
     pub in_the_middle: bool,
 }
 

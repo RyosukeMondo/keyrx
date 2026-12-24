@@ -5,7 +5,8 @@ use keyrx_engine::{same_language, Action, Hold, Keymap, LayerId, Rule, Term};
 use crate::Problem;
 
 /// Layers that a key switches but no rule asks for, rules for "layer off"
-/// about a layer that is never on, and conditions that exclude each other.
+/// about a layer that is never on, conditions that exclude each other, and taps
+/// that cannot happen.
 #[must_use]
 pub fn notes(keymap: &Keymap) -> Vec<Problem> {
     let rules = || keymap.blocks.iter().flat_map(|b| b.rules());
@@ -46,6 +47,16 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
             notes.push(Problem { line, message });
         }
         last = Some(rule);
+        if let Action::TapHold {
+            tap: Some(_),
+            limit: 0,
+            ..
+        } = rule.action
+        {
+            let message = "after = 0 is a hold at once, so it can never be tapped".into();
+            let line = rule.line;
+            notes.push(Problem { line, message });
+        }
     }
     notes.sort_by_key(|n| n.line);
     notes

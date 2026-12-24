@@ -214,23 +214,26 @@ impl<'k> Writer<'k> {
     fn waiting(&mut self, at: Micros, device: DeviceId, decision: Decision) {
         let words = self.words;
         match decision {
-            Decision::Waits { key, press, behind } => {
+            Decision::Waits {
+                key,
+                press,
+                behind,
+                since,
+            } => {
                 let first = self.latest(device, behind, |o| o.stage == Stage::Handled);
-                let again = |o: &Open| o.stage == Stage::Resumed && (press || o.let_go.is_some());
-                let card = self.oldest(device, key, again);
-                self.current = card.or_else(|| {
-                    if press {
-                        Some(self.start(at, device, key))
-                    } else {
-                        self.latest(device, key, |_| true)
-                    }
-                });
+                self.current = if press {
+                    let card = self.oldest(device, key, |o| o.stage == Stage::Resumed);
+                    card.or_else(|| Some(self.start(at, device, key)))
+                } else {
+                    let card = self.oldest(device, key, |o| o.let_go == Some(since));
+                    card.or_else(|| self.latest(device, key, |o| o.let_go.is_none()))
+                };
                 if let Some(open) = self.now() {
                     if press {
                         open.stage = Stage::Waiting;
                         open.behind = first.or(open.behind);
                     } else {
-                        open.let_go.get_or_insert(at);
+                        open.let_go = Some(since);
                     }
                 }
                 self.step(at, words.waits(press, behind));

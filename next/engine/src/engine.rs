@@ -183,6 +183,11 @@ impl Engine {
         self.layers.on()
     }
 
+    /// The layers that a key switched on for good, not those a key holds.
+    pub fn layers_toggled(&self) -> impl Iterator<Item = LayerId> + '_ {
+        self.layers.toggled()
+    }
+
     #[must_use]
     pub fn keymap(&self) -> &Keymap {
         &self.keymap

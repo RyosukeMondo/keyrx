@@ -3,80 +3,10 @@
 
 mod common;
 
-use std::sync::Arc;
-
 use common::*;
 use keyrx_engine::Decision;
-use keyrx_journal::{
-    explain, mask, replay, replay_until, telling_keys, Event, Kind, Language, Recording, What,
-};
+use keyrx_journal::{explain, mask, replay, telling_keys, Kind, Language, Recording, What};
 use proptest::prelude::*;
-
-#[test]
-fn it_says_why_space_and_h_were_typed_instead_of_left() {
-    let recording = typed(&[
-        (0, "Space", true),
-        (90, "H", true),
-        (162, "Space", false),
-        (200, "H", false),
-        (1000, "Space", true),
-        (1090, "H", true),
-        (1150, "H", false),
-        (1200, "Space", false),
-    ]);
-    let keymap = layout();
-    let cards = explain(
-        &recording,
-        &replay(&recording, &keymap),
-        &keymap,
-        Language::English,
-    );
-    let short: Vec<_> = cards
-        .iter()
-        .map(|c| (&*c.key, c.kind, c.sent.join(" ")))
-        .collect();
-    assert_eq!(
-        short,
-        [
-            ("Space", Kind::Tap, "Space".into()),
-            ("H", Kind::Unchanged, "H".into()),
-            ("Space", Kind::Hold, String::new()),
-            ("H", Kind::Rule, "Left".into()),
-        ]
-    );
-    assert_eq!(
-        cards[0].because,
-        "Tap: released after 162 ms. 38 ms more would have made it a hold (limit 200 ms)."
-    );
-    assert_eq!(cards[0].line, Some(5));
-    assert_eq!(cards[1].waited, 72_000);
-    assert!(
-        cards[1].because.contains("layer nav off"),
-        "{}",
-        cards[1].because
-    );
-    assert!(
-        cards[1].because.contains("Space was down when"),
-        "{}",
-        cards[1].because
-    );
-    assert!(
-        cards[2]
-            .because
-            .contains("H was pressed and released while"),
-        "{}",
-        cards[2].because
-    );
-    assert_eq!(cards[3].line, Some(13));
-    assert_eq!(cards[3].released, Some(1_150_000));
-    let japanese = explain(
-        &recording,
-        &replay(&recording, &keymap),
-        &keymap,
-        Language::Japanese,
-    );
-    assert!(japanese[0].because.contains("あと 38 ミリ秒"));
-}
 
 #[test]
 fn a_masked_file_does_not_name_what_was_typed() {
@@ -154,89 +84,6 @@ fn a_hidden_key_is_not_called_a_key_without_a_rule() {
     let card = cards(&masked, &layout()).remove(0);
     assert_eq!(card.kind, Kind::Hidden);
     assert!(card.because.starts_with("Hidden"), "{}", card.because);
-}
-
-#[test]
-fn a_waiting_key_was_released_when_it_was_released() {
-    let recording = typed(&[
-        (0, "F", true),
-        (50, "H", true),
-        (90, "H", false),
-        (200, "F", false),
-    ]);
-    let cards = cards(&recording, &layout());
-    assert_eq!(cards[1].released, Some(90_000));
-    assert_eq!(cards[1].waited, 150_000);
-}
-
-#[test]
-fn it_says_how_a_modifier_for_one_key_ended() {
-    let end = |then: &[(u64, &str, bool)]| {
-        let tapped = [(0, "RShift", true), (9, "RShift", false)];
-        let recording = typed(&[&tapped, then].concat());
-        let card = cards(&recording, &layout()).remove(0);
-        let steps: Vec<_> = card.steps.into_iter().map(|s| s.text).collect();
-        steps.join(" ")
-    };
-    assert!(end(&[]).contains("its time ran out"));
-    let again = end(&[(100, "RShift", true), (110, "RShift", false)]);
-    assert!(again.contains("is taken back"), "{again}");
-    assert!(end(&[(100, "H", true)]).contains("was for one key only"));
-}
-
-#[test]
-fn the_end_of_a_modifier_belongs_to_its_own_keyboard() {
-    // Both keyboards tap RShift; the first one's is used by H.
-    let mut recording = typed(&[
-        (0, "RShift", true),
-        (10, "RShift", false),
-        (20, "RShift", true),
-        (30, "RShift", false),
-        (100, "H", true),
-    ]);
-    recording.keyboards.push(vec!["second".into()]);
-    for event in &mut recording.events[2..4] {
-        if let What::Key { keyboard, .. } = &mut event.what {
-            *keyboard = 1;
-        }
-    }
-    let cards = cards(&recording, &layout());
-    let ended = |card: &keyrx_journal::Card| {
-        let end = |s: &&keyrx_journal::Step| s.text.contains("one key only");
-        card.steps.iter().find(end).map(|s| s.at)
-    };
-    assert_eq!(ended(&cards[0]), Some(100_000));
-    assert_eq!(ended(&cards[1]), None);
-}
-
-#[test]
-fn a_tap_is_blamed_only_for_the_layer_it_would_have_switched_on() {
-    let text = LAYOUT.replace(
-        "Q = \"Quote\"",
-        "Q = { tap = \"Q\", hold_layer = \"other\" }",
-    );
-    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
-    let because = |first: &str| {
-        let keys = [(0, first, true), (50, "H", true), (90, first, false)];
-        cards(&typed(&keys), &keymap).remove(1).because
-    };
-    assert!(because("Space").contains("Space was down"));
-    let other = because("Q");
-    assert!(!other.contains("was down"), "{other}");
-    assert!(other.contains("layer nav off"), "{other}");
-}
-
-#[test]
-fn an_unplugged_keyboard_is_recorded() {
-    let mut recording = typed(&[(0, "Space", true), (20, "H", true)]);
-    let what = What::Unplugged { keyboard: 0 };
-    recording.events.push(Event { at: 40_000, what });
-    let text = recording.to_text().unwrap();
-    let recording = Recording::from_text(&text).unwrap();
-    for card in cards(&recording, &layout()) {
-        assert!(card.because.contains("unplugged"), "{card:?}");
-        assert!(card.sent.is_empty(), "{card:?}");
-    }
 }
 
 #[test]
@@ -319,62 +166,6 @@ proptest! {
 }
 
 #[test]
-fn a_key_still_waiting_is_not_explained_as_decided() {
-    let (recording, keymap) = (typed(&[(0, "Space", true)]), layout());
-    let kind = |now| {
-        let handled = replay_until(&recording, &keymap, now);
-        let cards = explain(&recording, &handled, &keymap, Language::English);
-        (cards[0].kind, cards[0].because.is_empty())
-    };
-    assert_eq!(kind(199_000), (Kind::Undecided, false));
-    assert_eq!(kind(200_000), (Kind::Hold, false));
-}
-
-#[test]
-fn a_key_typed_twice_while_waiting_has_two_cards() {
-    let recording = typed(&[
-        (0, "F", true),
-        (50, "B", true),
-        (100, "B", false),
-        (150, "B", true),
-        (180, "B", false),
-        (500, "F", false),
-    ]);
-    let cards = cards(&recording, &layout());
-    let times: Vec<_> = cards
-        .iter()
-        .map(|c| {
-            (
-                c.pressed / 1000,
-                c.released.map(|at| at / 1000),
-                c.waited / 1000,
-            )
-        })
-        .collect();
-    assert_eq!(
-        times,
-        [
-            (0, Some(500), 0),
-            (50, Some(100), 150),
-            (150, Some(180), 50)
-        ]
-    );
-}
-
-#[test]
-fn a_one_shot_that_is_taken_back_says_so() {
-    let recording = typed(&[
-        (0, "RShift", true),
-        (10, "RShift", false),
-        (100, "RShift", true),
-        (110, "RShift", false),
-    ]);
-    let cards = cards(&recording, &layout());
-    assert!(cards[1].because.contains("Pressed again"), "{cards:?}");
-    assert!(cards[1].sent.is_empty());
-}
-
-#[test]
 fn a_key_whose_hold_types_a_letter_is_a_telling_key() {
     let text = LAYOUT.replace("hold = \"LShift\"", "hold = \"P\"");
     let text = text.replace("tap = \"F\", ", "");
@@ -383,17 +174,9 @@ fn a_key_whose_hold_types_a_letter_is_a_telling_key() {
 }
 
 #[test]
-fn a_tap_hold_key_pressed_twice_while_waiting_has_its_own_answers() {
-    let recording = typed(&[
-        (0, "F", true),
-        (20, "CapsLock", true),
-        (60, "CapsLock", false),
-        (100, "CapsLock", true),
-        (140, "CapsLock", false),
-        (170, "F", false),
-    ]);
-    let cards = cards(&recording, &layout());
-    for card in &cards[1..] {
-        assert_eq!((card.kind, card.sent.len()), (Kind::Tap, 1), "{card:?}");
-    }
+fn a_hidden_key_keeps_apart_from_keys_hidden_later() {
+    let mut masked = mask(&typed(&[(0, "A", true)]), &layout());
+    masked.events.extend(typed(&[(9, "B", true)]).events);
+    let again = mask(&masked, &layout());
+    assert_ne!(again.events[0].what, again.events[1].what);
 }

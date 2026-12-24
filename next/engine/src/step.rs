@@ -58,6 +58,10 @@ impl<'e, O: Observer> Step<'e, O> {
     pub fn run(&mut self, event: KeyEvent) {
         self.typed = false;
         let KeyEvent { key, press, .. } = event;
+        if press && self.dev().down.iter().any(|d| d.key == key) {
+            self.note(Decision::Repeat { key });
+            return;
+        }
         self.note(Decision::Input { key, press });
         if press {
             self.press(event);
@@ -71,10 +75,6 @@ impl<'e, O: Observer> Step<'e, O> {
 
     fn press(&mut self, event: KeyEvent) {
         let key = event.key;
-        if self.dev().down.iter().any(|d| d.key == key) {
-            self.note(Decision::Repeat { key });
-            return;
-        }
         let latched = self.take_latch(key);
         let keymap = Arc::clone(&self.engine.keymap);
         let found = self.find_rule(&keymap, key);

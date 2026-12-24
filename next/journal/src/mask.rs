@@ -75,7 +75,7 @@ pub fn mask(recording: &Recording, keymap: &Keymap) -> Recording {
             keyboard,
             key,
             press,
-        } if key.0 < Key::FIRST_MASKED && !decides(keymap, key) => Event {
+        } if !decides(keymap, key) => Event {
             at: event.at,
             what: What::Key {
                 keyboard,

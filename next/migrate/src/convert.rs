@@ -178,12 +178,15 @@ pub fn convert(old: &ConfigRoot) -> Converted {
         let pattern = &device.identifier.pattern;
         let (rules, never) = rules(device, &mut layers);
         dead.extend(never);
-        if devices.iter().any(|(p, _)| matches_pattern(pattern, p)) {
-            // An earlier block takes all these keyboards.
+        if pattern.is_empty() || devices.iter().any(|(p, _)| matches_pattern(pattern, p)) {
+            // No keyboard is left for it.
             dead.extend(rules);
             continue;
         }
         devices.push((device.identifier.pattern.clone(), rules));
+    }
+    if devices.is_empty() {
+        devices.push(("*".into(), Vec::new()));
     }
     while let Some(rule) = take_unreachable(&mut devices) {
         dead.push(rule);
@@ -253,7 +256,7 @@ fn reached(device: &DeviceConfig, layers: &mut Layers) -> Vec<(Key, Vec<Term>)> 
             let Some(when) = condition.map_or_else(|| Some(Vec::new()), |c| layers.terms(c)) else {
                 continue;
             };
-            let hidden = |e: &Vec<Term>| e.iter().all(|term| when.contains(term));
+            let hidden = |e: &Vec<Term>| e.iter().all(|t| when.iter().any(|u| t.same_as(u)));
             if !earlier.iter().any(hidden) {
                 earlier.push(when);
             }

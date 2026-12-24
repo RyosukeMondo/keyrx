@@ -3,7 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::{Key, Micros};
+use crate::{same_language, Key, Micros};
 
 /// Index into [`Keymap::layers`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -62,6 +62,18 @@ pub enum Action {
     },
     /// A tapped modifier applies to the next key only. `timeout` 0 = never.
     Once { modifier: Key, timeout: Micros },
+}
+
+impl Term {
+    /// Whether both always hold together, however they are written.
+    #[must_use]
+    pub fn same_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Language(a, is), Self::Language(b, too)) => is == too && same_language(a, b),
+            (Self::Device(a), Self::Device(b)) => a.eq_ignore_ascii_case(b),
+            _ => self == other,
+        }
+    }
 }
 
 /// One line of the user's configuration.

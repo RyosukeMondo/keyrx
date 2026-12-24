@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use clap::Parser;
 use keyrx_engine::{Decision, Emit, Keymap, Micros};
-use keyrx_journal::{explain, mask, replay, telling_keys, Card, Language, Recording};
+use keyrx_journal::{explain, mask, replay, telling_keys, Card, Kind, Language, Recording};
 
 /// Explains recordings and shows what another configuration would do.
 #[derive(Parser)]
@@ -91,7 +91,17 @@ fn warn(recording: &Recording, keymap: &Keymap, config: &Path) {
         eprintln!("Layer \"{layer}\" was on when the recording began; {config} has no such layer.");
     }
     if recording.start.in_the_middle {
-        eprintln!("The recording begins while a key was down: the first answers can be wrong.");
+        eprintln!(
+            "The recording begins while a key was down: until its release, answers can be wrong."
+        );
+    }
+}
+
+/// Whether a rule says what happens anyway makes no difference.
+fn judged(kind: Kind) -> Kind {
+    match kind {
+        Kind::Unchanged => Kind::Rule,
+        other => other,
     }
 }
 
@@ -101,7 +111,7 @@ fn diff(recording: &Recording, before: &Arc<Keymap>, new: &Arc<Keymap>, ja: bool
     let (after, sent_after) = cards(recording, new, ja);
     let pairs = before.iter().zip(&after);
     let changed: Vec<_> = pairs
-        .filter(|(a, b)| a.sent != b.sent || a.kind != b.kind)
+        .filter(|(a, b)| a.sent != b.sent || judged(a.kind) != judged(b.kind))
         .collect();
     let (some, all) = (changed.len(), before.len());
     println!("{some} of {all} keys come out differently");

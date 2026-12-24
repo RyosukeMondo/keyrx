@@ -160,7 +160,8 @@ impl Running {
     fn starting_here(&self, in_the_middle: bool) -> Recording {
         let start = self.events.front().map_or(0, |e| e.at);
         let names = &self.before.keymap().layers;
-        let on = self.before.layers_on();
+        // A layer held by a key ends with a release nobody would recognize.
+        let on = self.before.layers_toggled();
         let layers = on.filter_map(|id| names.get(usize::from(id.0)).cloned());
         let events = self.events.iter().map(|e| Event {
             at: e.at - start,

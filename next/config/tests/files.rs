@@ -105,6 +105,10 @@ fn other_mistakes() {
             "line 4: there is no key \"esc\"; it is called \"Escape\" here",
         ),
         (
+            "version = 1\n[[keyboard]]\n[[keyboard.when]]\ndevice = [\"a\", \"b\"]\n[keyboard.when.keys]",
+            "line 4: \"device\" takes one name; write one",
+        ),
+        (
             "version = 1\n[keyboard]\nmatch = \"*\"",
             "line 2: write [[keyboard]] with two brackets",
         ),
@@ -173,6 +177,13 @@ fn conditions_that_cannot_be_meant() {
     let language = GOOD.replace("\"ja\"", "\"Japanese\"");
     let says = "line 22: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
     assert_eq!(problems(&language), [says]);
+    let same = format!(
+        "{GOOD}\n[[keyboard.when]]\nlanguage = \"ja-JP\"\nime = true\ndevice = \"*NUMpad*\"\n[keyboard.when.keys]\nJ = \"Up\"\n"
+    );
+    assert_eq!(
+        problems(&same),
+        ["line 32: line 25 already says what J does then"]
+    );
 }
 
 #[test]

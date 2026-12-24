@@ -73,11 +73,7 @@ fn layer_id(index: usize) -> LayerId {
 
 /// Whether both rules are for one key under the same conditions.
 fn same_case(a: &Rule, b: &Rule) -> bool {
-    let same = |a: &Term, b: &Term| match (a, b) {
-        (Term::Language(a, is), Term::Language(b, too)) => a.eq_ignore_ascii_case(b) && is == too,
-        _ => a == b,
-    };
-    let within = |a: &Rule, b: &Rule| a.when.iter().all(|t| b.when.iter().any(|u| same(t, u)));
+    let within = |a: &Rule, b: &Rule| a.when.iter().all(|t| b.when.iter().any(|u| t.same_as(u)));
     a.key == b.key && within(a, b) && within(b, a)
 }
 
@@ -270,7 +266,13 @@ impl Reader<'_> {
                 None => Term::Language(tag, true),
             });
         }
-        terms.extend(self.names(block, "device").into_iter().map(Term::Device));
+        let devices = self.names(block, "device");
+        if devices.len() > 1 {
+            let line = self.line_of(block, "device");
+            let text = "\"device\" takes one name; write one [[keyboard.when]] for each keyboard";
+            self.problem(line, text);
+        }
+        terms.extend(devices.into_iter().map(Term::Device));
         let asks = ["layer", "device", "ime", "language"];
         if !asks.iter().any(|setting| block.contains_key(setting)) && block.contains_key("keys") {
             let line = self.line_of(block, "keys");
