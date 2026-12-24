@@ -17,6 +17,7 @@ wasm-opt = false
 keyrx-engine = { path = "../engine" }
 keyrx-config = { path = "../config" }
 keyrx-journal = { path = "../journal" }
+serde = { workspace = true }
 serde_json = { workspace = true }
 wasm-bindgen = { workspace = true }
 

@@ -10,6 +10,7 @@ exclude = [
     "keyrx_core/fuzz",
     "fuzz",
     "next/ui-lab",
+    "next/app",
 ]
 
 [workspace.package]

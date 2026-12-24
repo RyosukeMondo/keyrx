@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-demo/
+dist-lab/
+src/engine/
+test-results/
+shots/
+src-tauri/gen/

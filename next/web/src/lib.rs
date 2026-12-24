@@ -3,10 +3,12 @@
 //!
 //! Structured results are JSON text. Times are microseconds.
 
+mod shape;
+
 use std::sync::Arc;
 
 use keyrx_engine::{Emit, Engine, Key, Keymap, Micros, Silent, KEY_NAMES};
-use keyrx_journal::{explain, mask, replay_until, Event, Language, Recording, What};
+use keyrx_journal::{explain, mask, replay_until, telling_keys, Event, Language, Recording, What};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// One keyboard with one configuration, and what was typed on it.
@@ -56,8 +58,87 @@ pub fn problems(config: &str) -> String {
     read(config).err().unwrap_or_else(|| "[]".into())
 }
 
+/// A file as a keymap in JSON, see `shape.rs`.
+///
+/// # Errors
+///
+/// The problems in `config`, like [`problems`].
+#[wasm_bindgen]
+pub fn keymap_of(config: &str) -> Result<String, String> {
+    let keymap = read(config)?;
+    serde_json::to_string(&shape::from_keymap(&keymap)).map_err(|e| e.to_string())
+}
+
+fn shaped(keymap: &str) -> Result<Keymap, String> {
+    let shape = serde_json::from_str(keymap).map_err(|e| e.to_string())?;
+    shape::to_keymap(&shape)
+}
+
+/// A keymap in JSON as a file.
+///
+/// # Errors
+///
+/// When a file cannot say it.
+#[wasm_bindgen]
+pub fn text_of(keymap: &str) -> Result<String, String> {
+    keyrx_config::write(&shaped(keymap)?).map_err(|e| e.to_string())
+}
+
+/// `[{ "line", "message" }]`: what is allowed in `config` but odd.
+///
+/// # Errors
+///
+/// The problems in `config`, like [`problems`].
+#[wasm_bindgen]
+pub fn notes(config: &str) -> Result<String, String> {
+    let notes = keyrx_config::notes(&read(config)?);
+    let list = notes
+        .iter()
+        .map(|p| serde_json::json!({ "line": p.line, "message": p.message }));
+    Ok(serde_json::Value::Array(list.collect()).to_string())
+}
+
+/// Every value of `do` in a keymap in JSON, so that a screen can check that it
+/// has words for each.
+#[wasm_bindgen]
+#[must_use]
+pub fn action_kinds() -> String {
+    serde_json::Value::Array(shape::KINDS.iter().map(|&k| k.into()).collect()).to_string()
+}
+
+/// Keys that can type something and stay readable in a masked recording.
+///
+/// # Errors
+///
+/// When `keymap` is not a keymap in JSON.
+#[wasm_bindgen]
+pub fn readable_keys(keymap: &str) -> Result<String, String> {
+    let keys = telling_keys(&shaped(keymap)?);
+    let names = keys.iter().filter_map(|k| k.name()).map(Into::into);
+    Ok(serde_json::Value::Array(names.collect()).to_string())
+}
+
 #[wasm_bindgen]
 impl Lab {
+    /// Like [`Lab::new`], with a keymap in JSON. The lines in the explanations
+    /// are then the numbers of the rules, counted from 1.
+    ///
+    /// # Errors
+    ///
+    /// When `keymap` is not a keymap in JSON.
+    pub fn of(keymap: &str, keyboard: &str, japanese: bool) -> Result<Lab, String> {
+        Ok(Self::start(shaped(keymap)?, keyboard, japanese))
+    }
+
+    /// The same typing with another keymap in JSON.
+    ///
+    /// # Errors
+    ///
+    /// When `keymap` is not a keymap in JSON.
+    pub fn cards_of(&self, keymap: &str) -> Result<String, String> {
+        self.explained(&Arc::new(shaped(keymap)?))
+    }
+
     /// Starts with `config` for a keyboard called `keyboard`.
     ///
     /// # Errors
@@ -65,24 +146,7 @@ impl Lab {
     /// The problems in `config`, like [`problems`].
     #[wasm_bindgen(constructor)]
     pub fn new(config: &str, keyboard: &str, japanese: bool) -> Result<Lab, String> {
-        let keymap = Arc::new(read(config)?);
-        let recording = Recording {
-            keyboards: vec![vec![keyboard.to_owned()]],
-            ..Recording::default()
-        };
-        Ok(Self {
-            engine: recording.engine(&keymap),
-            keymap,
-            names: recording.keyboards.clone(),
-            recording,
-            origin: None,
-            now: 0,
-            language: if japanese {
-                Language::Japanese
-            } else {
-                Language::English
-            },
-        })
+        Ok(Self::start(read(config)?, keyboard, japanese))
     }
 
     /// Presses or releases a key; returns `[["Left", true], ...]`.
@@ -194,6 +258,27 @@ impl Lab {
 }
 
 impl Lab {
+    fn start(keymap: Keymap, keyboard: &str, japanese: bool) -> Self {
+        let keymap = Arc::new(keymap);
+        let recording = Recording {
+            keyboards: vec![vec![keyboard.to_owned()]],
+            ..Recording::default()
+        };
+        Self {
+            engine: recording.engine(&keymap),
+            keymap,
+            names: recording.keyboards.clone(),
+            recording,
+            origin: None,
+            now: 0,
+            language: if japanese {
+                Language::Japanese
+            } else {
+                Language::English
+            },
+        }
+    }
+
     /// Goes back to where the recording begins.
     fn restart(&mut self) {
         self.engine = self.recording.engine(&self.keymap);
@@ -231,7 +316,7 @@ fn signed(at: Micros) -> i64 {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::Lab;
+    use super::{action_kinds, keymap_of, readable_keys, shape, text_of, Lab};
 
     const LAYOUT: &str = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n\
         Space = { tap = \"Space\", hold = \"LCtrl\" }\nCapsLock = { toggle = \"nav\" }\n\
@@ -275,5 +360,42 @@ mod tests {
         // Now it names keys.
         let text = lab.recording(false).unwrap();
         assert!(text.contains(r#""masked":false"#), "{text}");
+    }
+
+    const EVERYTHING: &str = "version = 1\n[[keyboard]]\nmatch = \"HHKB*\"\n[keyboard.keys]\n\
+        A = \"LCtrl+C\"\nB = { type = [\"A\", \"A\"] }\nC = { layer = \"x\" }\n\
+        D = { toggle = \"y\" }\nE = { hold = \"LCtrl\", after = 150, typing = \"ignored\" }\n\
+        F = { tap = \"F\", hold_layer = \"x\" }\nG = { once = \"LShift\", within = 900 }\n\
+        [[keyboard.when]]\nlayer = [\"x\", \"!y\"]\nime = true\nlanguage = [\"ja\", \"!en\"]\n\
+        device = \"*7\"\n[keyboard.when.keys]\nH = \"Left\"\n";
+
+    #[test]
+    fn a_screen_gets_and_gives_back_every_kind_of_rule() {
+        let json = keymap_of(EVERYTHING).unwrap();
+        let text = text_of(&json).unwrap();
+        let again = keymap_of(&text).unwrap();
+        let without_lines = |json: &str| {
+            let mut shape: shape::KeymapShape = serde_json::from_str(json).unwrap();
+            let rules = shape.keyboards.iter_mut().flat_map(|b| &mut b.rules);
+            rules.for_each(|r| r.line = 0);
+            shape
+        };
+        assert_eq!(without_lines(&json), without_lines(&again));
+        assert_eq!(without_lines(&json).keyboards.len(), 1);
+        for kind in serde_json::from_str::<Vec<String>>(&action_kinds()).unwrap() {
+            assert!(json.contains(&format!("\"do\":\"{kind}\"")), "{kind}");
+        }
+    }
+
+    #[test]
+    fn explanations_name_the_number_of_the_rule() {
+        let json = keymap_of(LAYOUT).unwrap();
+        let mut lab = Lab::of(&json, "test", false).unwrap();
+        lab.key(0.0, "CapsLock", true).unwrap();
+        lab.key(50_000.0, "CapsLock", false).unwrap();
+        lab.key(90_000.0, "H", true).unwrap();
+        let cards = lab.cards().unwrap();
+        assert!(cards.contains("[line 3]"), "{cards}");
+        assert_eq!(readable_keys(&json).unwrap(), r#"["Space"]"#);
     }
 }
