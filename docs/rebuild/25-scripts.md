@@ -434,6 +434,13 @@ the test program itself needs about 5 (release) to 10 (not optimized). Address s
 
 The other 32 ended in under 1 s with at most 16 MB in all three builds: text doubles, list doubles, list in list doubles, list of long texts, closures share closures, printed, deep calls, deep calls by closures, sorts long texts, many rules, many rules for one key, many blocks, many conditions, many functions, deep brackets, deep blocks, large file, throws a chain, loads itself, imports itself, loads in a ring, loads by calls, loads without end, loads a huge file, path out of the folder, absolute path, import out of the folder, link to a secret, a folder, a device, reads the time, sleeps, evaluates.
 
+## In a web page
+
+`keyrx-web` runs scripts with the cargo feature `scripts`, which is off by default because of its
+size: `wasm-pack build --release --target nodejs next/web` makes 453,027 bytes without it and
+2,423,386 with it (171,046 and 697,031 with `gzip -9`). A page has no process apart: a script made
+to fill the stack ends the instance of the module, and the page must load it again.
+
 ## Same as before
 
 `next/migrate/tests/scripts` compares with the old compiler and `convert`: same rules in the
@@ -449,6 +456,9 @@ Measured with `KEYRX_EVENTS=1000000 KEYRX_SCRIPTS=60000 cargo test --release -p 
 | Typing: old engine and compiler against the new ones, 9 examples | 8,244,300 key events | 0 |
 
 The 3 are two parts of a stdlib that only work inside a block, and `keyrx_compiler/examples/advanced.rhai`.
+
+24 deliberate mistakes in the new code: the tests caught 22 at first. One of the two others showed
+a missing test (calls over loaded files), the other a check that was there twice. Now 24 of 24.
 
 ### Different from before, on purpose
 
