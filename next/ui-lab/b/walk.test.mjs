@@ -39,7 +39,7 @@ async function walk(width, height, scheme) {
   const oneKey = actions;
   await press('CapsLock');
   assert.equal(await sent(), 'Escape');
-  assert.match(await text('#reason'), /規則どおり: Caps は Esc/);
+  assert.match(await text('#reason'), /Caps ?文のとおり: Caps は Esc/);
   await shot('02-caps-esc');
 
   // 2. Space: tap = space, hold = layer with H = Left
@@ -90,7 +90,7 @@ async function walk(width, height, scheme) {
   await press('KeyH');
   await page.keyboard.up('Space');
   await click('#log .row >> nth=0');
-  assert.match(await text('#log .detail'), /使った規則: H は ←/);
+  assert.match(await text('#log .detail'), /使った文: H は ←/);
   assert.equal(await page.locator('.all li.marked[data-rule="hold_Space:H"]').count(), 1);
   const shown = await page.textContent('body');
   assert.doesNotMatch(shown, /MD_|hold_Space|行目|undefined/);
@@ -133,6 +133,15 @@ async function walk(width, height, scheme) {
   assert.equal(before, 4);
   await click('#undo');
   assert.equal(await count(), before - 1);
+  await click('#changes li >> nth=0 >> text=取り消す');
+  assert.equal(await count(), before - 2);
+  await click('#undo');
+  assert.equal(await count(), before - 1);
+  // Editing the limit and tabbing on must not break the page.
+  await page.click('.all li[data-rule="base:Space"] .line');
+  await page.fill('#after', '300');
+  await page.press('#after', 'Tab');
+  await page.waitForSelector('.all li[data-rule="base:Space"] >> text=300ミリ秒');
   await click('#revert');
   assert.equal(await count(), 0);
   await fresh();

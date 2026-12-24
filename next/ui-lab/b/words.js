@@ -44,7 +44,10 @@ export function humanize(text, layout) {
     .replace(/ \[\d+行目\]/g, '')
     .replace(/レイヤー hold_([A-Za-z0-9]+)/g, (_, key) => `「${label(key, layout)} を押している間」の配置`)
     .replace(/ → /g, ' は ')
-    .replace(/\(([^()]*配置」の配置[^()]*)\)/g, '（$1）')
+    .replace(/の配置 が/g, 'の配置が')
+    .replace(/\((「[^()]*)\)/g, '（$1）')
+    .replace(/規則どおり/g, '文のとおり')
+    .replace(/規則/g, '文')
     .replace(/[A-Za-z][A-Za-z0-9]*/g, (word) => (KNOWN.has(word) ? label(word, layout) : word));
 }
 

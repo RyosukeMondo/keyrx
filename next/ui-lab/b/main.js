@@ -5,8 +5,8 @@ import { el, button } from './dom.js';
 import { listener, listenTo } from './capture.js';
 import { pick, physicalGroups } from './picker.js';
 import { createStore } from './store.js';
-import { createEditor } from './editor.js';
-import { createLists } from './lists.js';
+import { renderEditor } from './editor.js';
+import { renderLists } from './lists.js';
 import { createTrial } from './trial.js';
 import { label } from './words.js';
 
@@ -34,8 +34,6 @@ const app = {
 };
 
 const trial = createTrial(app);
-const renderEditor = createEditor(app);
-const renderLists = createLists(app);
 
 function renderFinder() {
   const found = (names) => app.open(names[names.length - 1]);
@@ -49,11 +47,17 @@ function renderFinder() {
     el('p', { class: 'finder-help' }, fromList, el('span', {}, '受付中の欄から抜ける: ほかの場所をクリック、または Shift+Tab')));
 }
 
+/** Rebuilt controls keep the keyboard's place. */
 function render() {
+  const before = document.activeElement;
+  const name = before?.getAttribute('aria-label');
   renderFinder();
-  renderEditor();
-  renderLists();
+  renderEditor(app);
+  renderLists(app);
   trial.redraw();
+  if (!before || before.isConnected) return;
+  const same = before.id ? document.getElementById(before.id) : name && document.querySelector(`[aria-label="${CSS.escape(name)}"]`);
+  same?.focus({ preventScroll: true });
 }
 
 function setLayout(layout, typing) {

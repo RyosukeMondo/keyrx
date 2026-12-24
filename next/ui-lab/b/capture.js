@@ -18,6 +18,7 @@ export function listener({ id, className = '', content, name, layout, onKey, onC
   function arm(on) {
     node.dataset.armed = String(on);
     badge.textContent = on ? BADGE.on : BADGE.off;
+    node.setAttribute('aria-label', on ? `${name}（受付中。Shift+Tabで抜ける）` : name);
     if (on) return;
     down.clear();
     pressed = [];
