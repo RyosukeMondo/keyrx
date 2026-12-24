@@ -2523,6 +2523,8 @@ dependencies = [
  "clap",
  "keyrx-config",
  "keyrx-engine",
+ "keyrx-profile",
+ "keyrx-script",
  "keyrx_compiler",
  "keyrx_core",
  "rkyv",

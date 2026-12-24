@@ -10,7 +10,7 @@ pub struct Limits {
     /// Steps of the script and all files it loads together. Reading a file
     /// costs one step per byte and [`FILE_STEPS`] more.
     pub steps: u64,
-    /// Rules in all blocks together.
+    /// Rules and blocks of conditions together.
     pub rules: usize,
     /// Bytes of one file.
     pub file_bytes: usize,
@@ -51,6 +51,8 @@ pub const VARIABLES: usize = 1_000;
 pub const FUNCTIONS: usize = 1_000;
 /// Bytes of the name of a keyboard, layer or language.
 pub const NAME_BYTES: usize = 200;
+/// Blocks for keyboards.
+pub const DEVICES: usize = 500;
 /// Conditions of one block, without repetitions.
 pub const CONDITIONS: usize = 16;
 /// Notes kept from `print` and `debug`, and bytes of each.

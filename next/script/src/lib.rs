@@ -12,11 +12,19 @@
 //! [`Importer`]. The functions are described in `docs/rebuild/25-scripts.md`.
 #![forbid(unsafe_code)]
 
+mod api;
+mod errors;
+mod finish;
 pub mod limits;
+mod names;
 mod place;
+mod run;
+mod state;
+mod usage;
 
 pub use limits::{Host, Imported, Importer, Limits, NoFiles};
 pub use place::{Place, Places, Problem};
+pub use usage::functions;
 
 /// What the name of a script ends in, without the dot.
 pub const FILE_ENDING: &str = "rhai";
@@ -30,18 +38,40 @@ pub struct Script {
     pub notes: Vec<Problem>,
 }
 
+/// The stack a script gets. It bounds how deep values can be nested, together
+/// with the limit of memory; see `docs/rebuild/25-scripts.md`.
+pub const STACK_BYTES: usize = 256 * 1024 * 1024;
+
 /// Runs the script `text`, called `name` in messages.
+///
+/// It runs in a thread of its own with a known stack, except in a browser,
+/// which has no threads.
 ///
 /// # Errors
 ///
 /// What is wrong first; a script stops there.
 pub fn run(name: &str, text: &str, host: &Host, limits: &Limits) -> Result<Script, Problem> {
-    let _ = (text, host, limits);
-    Err(Problem {
+    if cfg!(target_family = "wasm") {
+        return run::run_here(name, text, host, limits);
+    }
+    let broken = |message: &str| Problem {
         place: Place {
             file: name.to_owned(),
             line: 0,
         },
-        message: "scripts are not built yet".into(),
+        message: message.to_owned(),
+    };
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("script".into())
+            .stack_size(STACK_BYTES)
+            .spawn_scoped(scope, || run::run_here(name, text, host, limits))
+            .map_err(|e| broken(&format!("the script cannot be started: {e}")))?
+            .join()
+            .unwrap_or_else(|_| {
+                Err(broken(
+                    "the script made the script language itself fail; please report this script",
+                ))
+            })
     })
 }

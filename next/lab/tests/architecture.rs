@@ -33,6 +33,8 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-config",
             "keyrx_core",
             "keyrx_compiler",
+            "keyrx-script",
+            "keyrx-profile",
         ],
     ),
 ];
