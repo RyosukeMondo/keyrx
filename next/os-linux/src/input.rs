@@ -98,10 +98,9 @@ impl Input {
         self.device.grab().map_err(|e| wrong(&e))?;
         let grabbed = clock::now();
         let mut early = Vec::new();
-        match self.device.fetch_events() {
-            Ok(events) => early.extend(events),
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-            Err(e) => {
+        let read = self.device.fetch_events().map(|e| early.extend(e));
+        if let Err(e) = read {
+            if e.kind() != ErrorKind::WouldBlock {
                 let _ = self.device.ungrab();
                 return Err(wrong(&e));
             }
