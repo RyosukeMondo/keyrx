@@ -2,7 +2,7 @@
 // by the commands of `src-tauri`. Only the shapes the app uses are here.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Card, Mode, Place } from './types.ts';
+import type { Card, Mode, Place, ScriptResult } from './types.ts';
 
 export interface HostProblem {
   place?: Place | null;
@@ -67,11 +67,14 @@ export interface Wire {
   onTrialEnded: (tell: (end: TrialEnded) => void) => () => void;
   /** The text of a profile and the name of its file. */
   read: (profile: string) => Promise<{ form: string; file: string; text: string }>;
+  /** Runs a script in a process of its own and says what came out. */
+  readScript: (profile: string) => Promise<ScriptResult>;
   /** Writes a profile that exists and asks the service to try it. If the
    * service refuses, the old text is back before the answer. */
   tryText: (profile: string, text: string) => Promise<Answer>;
   create: (profile: string, text: string) => Promise<void>;
-  openEditor: (profile: string, line: number) => Promise<void>;
+  /** `place` can be in another script that this one loads. */
+  openEditor: (profile: string, place: Place | null) => Promise<void>;
   /** Writes a recording into the folder for downloads; answers where. */
   saveRecording: (text: string) => Promise<string>;
   onFileChanged: (tell: (profile: string) => void) => () => void;
@@ -87,9 +90,10 @@ export const tauriWire: Wire = {
   plainKeys: (on) => invoke('plain_keys', { on }),
   onTrialEnded: (tell) => events('trial-ended', tell),
   read: (profile) => invoke('read_profile', { profile }),
+  readScript: (profile) => invoke('read_script', { profile }),
   tryText: (profile, text) => invoke('try_text', { profile, text }),
   create: (profile, text) => invoke('create_profile', { profile, text }),
-  openEditor: (profile, line) => invoke('open_in_editor', { profile, line }),
+  openEditor: (profile, place) => invoke('open_in_editor', { profile, file: place?.file ?? null, line: place?.line ?? 0 }),
   saveRecording: (text) => invoke('save_recording', { text }),
   onFileChanged: (tell) => events('profile-changed', tell),
 };

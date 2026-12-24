@@ -9,7 +9,7 @@ export function ScriptBand({ at }: { at: Address | null }) {
   const { t } = useWords();
   const doc = docOf(s);
   if (!doc || !isScript(s)) return null;
-  const { name, file, places, keymap, prepared } = doc.loaded;
+  const { name, file, places, keymap } = doc.loaded;
   const index = at ? numbered(keymap).findIndex((a) => addressId(a) === addressId(at)) : -1;
   const place = places[index] ?? null;
   return (
@@ -21,7 +21,6 @@ export function ScriptBand({ at }: { at: Address | null }) {
         </button>
         <button type="button" data-copy-script onClick={() => store.dialog('copy')}>{t.script.copy}</button>
       </p>
-      {prepared && <p className="hint">{t.script.stub}</p>}
     </section>
   );
 }

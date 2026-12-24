@@ -4,6 +4,7 @@ import type { Keymap } from '../model/keymap.ts';
 import { emptyKeymap, numbered } from '../model/keymap.ts';
 import { keyFromCode, type Layout } from '../model/keys.ts';
 import { demoFiles, type DemoFile } from './demo-files.ts';
+import type { RunScript } from './scripts.ts';
 import { readableKeys, readFile, typeWith, writeFile, type Typed } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
@@ -15,6 +16,7 @@ export interface LabOptions {
   active?: string;
   trialSeconds?: number;
   layout?: () => Layout;
+  runScript: RunScript;
   /** Shows a file at a line, as an editor would. */
   show?: (file: DemoFile, line: number) => void;
   /** Hands a file to the user; the demo page downloads it. */
@@ -31,7 +33,7 @@ export interface LabBackend extends Backend {
 }
 
 interface OnTrial {
-  before: { active: string | null; name: string; text: string | undefined };
+  before: { active: string | null; name: string; text: string | undefined; keymap: Keymap };
   until: number;
   timer: ReturnType<typeof setTimeout>;
   ticking: ReturnType<typeof setInterval>;
@@ -40,7 +42,7 @@ interface OnTrial {
 
 const micros = () => Math.round(performance.now() * 1000);
 
-export function createLab(options: LabOptions = {}): LabBackend {
+export function createLab(options: LabOptions): LabBackend {
   const files = options.files ?? demoFiles();
   const seconds = options.trialSeconds ?? 15;
   const watchers = new Set<(status: Status) => void>();
@@ -58,19 +60,24 @@ export function createLab(options: LabOptions = {}): LabBackend {
     return file;
   };
 
-  function load(name: string): LoadedProfile {
-    const { form, file, text, result } = fileOf(name);
+  async function load(name: string): Promise<LoadedProfile> {
+    const { form, file, text } = fileOf(name);
     if (form === 'script') {
-      const keymap = result ?? emptyKeymap();
-      const lines = keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
-      return { good: true, name, form, file, keymap, places: lines, notes: [], handWritten: true, prepared: true };
+      const others = [...files.values()].filter((f) => f.form === 'script').map((f) => [f.file, f.text]);
+      try {
+        const result = await options.runScript(file, text, Object.fromEntries(others) as Record<string, string>);
+        return { good: true, name, form, file, ...result, handWritten: true };
+      } catch (error) {
+        if (!(error instanceof BackendError)) throw error;
+        return { good: false, name, form, file, problems: error.problems };
+      }
     }
     const read = readFile(text);
     const placed = (list: { line: number; message: string }[]) =>
       list.map((p) => ({ place: { file, line: p.line }, message: p.message }));
     if (!read.good) return { good: false, name, form, file, problems: placed(read.problems) };
     const places = read.keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
-    return { good: true, name, form, file, keymap: read.keymap, places, notes: placed(read.notes), handWritten: read.handWritten, prepared: false };
+    return { good: true, name, form, file, keymap: read.keymap, places, notes: placed(read.notes), handWritten: read.handWritten, copy: null };
   }
 
   const status = (): Status => ({
@@ -85,10 +92,14 @@ export function createLab(options: LabOptions = {}): LabBackend {
   });
   const tell = () => watchers.forEach((w) => w(status()));
 
-  function startRecorder() {
+  async function activeKeymap(): Promise<Keymap> {
+    const now = active ? await load(active) : null;
+    return now?.good ? now.keymap : emptyKeymap();
+  }
+
+  function startRecorder(keymap: Keymap) {
     recorder?.free();
-    const now = active ? load(active) : null;
-    recordedWith = now?.good ? now.keymap : emptyKeymap();
+    recordedWith = keymap;
     recorder = typeWith(recordedWith, 'Desk Keyboard', 'ja');
     count = 0;
   }
@@ -103,28 +114,28 @@ export function createLab(options: LabOptions = {}): LabBackend {
       const file = files.get(before.name);
       if (file && before.text !== undefined) files.set(before.name, { ...file, text: before.text });
       active = before.active;
-      if (recorder) startRecorder();
+      if (recorder) startRecorder(before.keymap);
     }
     end(how);
     tell();
   }
 
-  function beginTrial(name: string, text?: string): Trial {
+  async function beginTrial(name: string, text?: string): Promise<Trial> {
     const file = fileOf(name);
     endTrial('other');
-    const before = { active, name, text: text === undefined ? undefined : file.text };
+    const before = { active, name, text: text === undefined ? undefined : file.text, keymap: await activeKeymap() };
     if (text !== undefined) {
       mustBeEditable({ name, form: file.form });
       files.set(name, { ...file, text });
     }
-    const found = load(name);
+    const found = await load(name);
     if (!found.good) {
       files.set(name, file);
       throw new BackendError('the profile has mistakes', found.problems);
     }
     active = name;
     paused = false;
-    if (recorder) startRecorder();
+    if (recorder) startRecorder(found.keymap);
     const ended = new Promise<TrialEnd>((end) => {
       const length = seconds * 1000;
       trial = { before, until: performance.now() + length, timer: setTimeout(() => endTrial('time'), length), ticking: setInterval(tell, 200), end };
@@ -133,14 +144,14 @@ export function createLab(options: LabOptions = {}): LabBackend {
     return { seconds, ended };
   }
 
-  function make(name: string, keymap: Keymap): EditableProfile {
+  function make(name: string, text: string): EditableProfile {
     if (!goodName(name) || files.has(name)) throw new BackendError(`"${name}" cannot be the name of a new profile`);
-    files.set(name, { form: 'toml', file: `${name}.toml`, text: writeFile(keymap) });
+    files.set(name, { form: 'toml', file: `${name}.toml`, text });
     return { name, form: 'toml' };
   }
 
   /** The promise is rejected, never thrown, like the one of a real service. */
-  const later = <T>(work: () => T): Promise<T> => Promise.resolve().then(work);
+  const later = <T>(work: () => T | Promise<T>): Promise<T> => Promise.resolve().then(work);
 
   return {
     kind: 'lab',
@@ -164,20 +175,20 @@ export function createLab(options: LabOptions = {}): LabBackend {
     use: (name) => later(() => beginTrial(name)),
     keep: () => later(() => endTrial('kept')),
     back: () => later(() => endTrial('asked')),
-    create: (name) => later(() => make(name, emptyKeymap())),
+    create: (name) => later(() => make(name, writeFile(emptyKeymap()))),
     copyOfScript: (name, copy) =>
-      later(() => {
-        const found = load(name);
+      later(async () => {
+        const found = await load(name);
         if (!found.good) throw new BackendError('the script has mistakes', found.problems);
-        return make(copy, found.keymap);
+        return make(copy, found.copy ?? writeFile(found.keymap));
       }),
     openInEditor: (name, place) => later(() => options.show?.(fileOf(name), place?.line ?? 0)),
     pause: () => later(() => { paused = true; tell(); }),
     resume: () => later(() => { paused = false; tell(); }),
     plainKeys: () => later(() => 'plain' as const),
     record: (on) =>
-      later(() => {
-        if (on) startRecorder();
+      later(async () => {
+        if (on) startRecorder(await activeKeymap());
         else {
           recorder?.free();
           recorder = null;
@@ -187,14 +198,14 @@ export function createLab(options: LabOptions = {}): LabBackend {
       }),
     recorded: (language) =>
       later(() => {
-        if (!recorder) return { cards: [], rules: {}, keymap: emptyKeymap(), inTheMiddle: false };
+        if (!recorder) return { cards: [], rules: [], keymap: emptyKeymap(), inTheMiddle: false };
         recorder.advance(micros());
         const copy = typeWith(recordedWith, 'Desk Keyboard', language);
         copy.load(recorder.recording(false), micros());
         const cards = copy.cards();
         copy.free();
         const rules = Object.fromEntries(numbered(recordedWith).map((at, i) => [i + 1, at]));
-        return { cards, rules, keymap: recordedWith, inTheMiddle: false };
+        return { cards, rules: cards.map(() => rules), keymap: recordedWith, inTheMiddle: false };
       }),
     readable: () => later(() => readableKeys(recordedWith)),
     saveRecording: () =>

@@ -1,9 +1,9 @@
 // The backend of the program: the service that holds the keyboards.
-import { emptyKeymap, numbered, type Address, type Keymap } from '../model/keymap.ts';
+import { emptyKeymap, numbered, type Address } from '../model/keymap.ts';
 import { readFile, writeFile } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
-  type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Problem, type Status, type Trial, type TrialEnd,
+  type Backend, type Card, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Place, type Problem, type Status, type Trial, type TrialEnd,
 } from './types.ts';
 import type { Language } from '../words/words.ts';
 import type { Answer, Ask, HostProblem, Refusal, Wire } from './wire.ts';
@@ -22,7 +22,23 @@ function problem(file: string, from: HostProblem): Problem {
   return { place, message: from.message };
 }
 
+const refused = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
+
 const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
+
+/**
+ * The service names a rule by its line. A loop in a script makes many rules in
+ * one line, so the key decides, and without a sure answer there is none.
+ */
+function sureRule(card: Card, file: string | null, all: Address[], places: (Place | null)[]): Record<number, Address> {
+  const { line, key } = card;
+  if (line === null) return {};
+  const same = (path: string) => file === null || path === file || file.endsWith(`/${path}`);
+  const here = all.filter((_, i) => places[i]?.line === line && same(places[i]?.file ?? ''));
+  const own = here.filter((at) => at.key === key);
+  const sure = own.length ? own : here;
+  return sure.length === 1 && sure[0] ? { [line]: sure[0] } : {};
+}
 
 export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   const every = options.every ?? 1000;
@@ -40,7 +56,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       throw new BackendError(`the service answered "${answer.is}" instead of "${is}"`);
     } catch (error) {
       if (!isRefusal(error)) throw error;
-      throw new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
+      throw refused(error);
     }
   }
 
@@ -50,7 +66,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     try {
       return await work;
     } catch (error) {
-      throw isRefusal(error) ? new BackendError(error.message) : error;
+      throw isRefusal(error) ? refused(error) : error;
     }
   }
 
@@ -103,13 +119,17 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     const { form: written, file, text } = await shell(wire.read(name));
     const form = formOf(written);
     if (form === 'script') {
-      // Waits for `keyrx-profile` in the shell; see 26-app.md.
-      return { good: false, name, form, file, problems: [{ place: null, message: 'this version cannot show scripts yet' }] };
+      try {
+        return { good: true, name, form, file, ...(await shell(wire.readScript(name))), handWritten: true };
+      } catch (error) {
+        if (!(error instanceof BackendError) || !error.problems.length) throw error;
+        return { good: false, name, form, file, problems: error.problems };
+      }
     }
     const read = readFile(text);
     if (!read.good) return { good: false, name, form, file, problems: read.problems.map((p) => problem(file, p)) };
     const places = read.keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
-    return { good: true, name, form, file, keymap: read.keymap, places, notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, prepared: false };
+    return { good: true, name, form, file, keymap: read.keymap, places, notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
   }
 
   async function goodProfile(name: string): Promise<GoodProfile> {
@@ -118,9 +138,9 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     return found;
   }
 
-  async function make(name: string, keymap: Keymap): Promise<EditableProfile> {
+  async function make(name: string, text: string): Promise<EditableProfile> {
     if (!goodName(name)) throw new BackendError(`"${name}" cannot be the name of a profile`);
-    await shell(wire.create(name, writeFile(keymap)));
+    await shell(wire.create(name, text));
     return { name, form: 'toml' };
   }
 
@@ -148,9 +168,12 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     use: (profile) => begin(() => wire.ask({ ask: 'use', profile })),
     keep: async () => void (await ask({ ask: 'keep' }, 'done')),
     back: async () => void (await ask({ ask: 'back' }, 'done')),
-    create: (name) => make(name, emptyKeymap()),
-    copyOfScript: async (name, copy) => make(copy, (await goodProfile(name)).keymap),
-    openInEditor: (name, place) => shell(wire.openEditor(name, place?.line ?? 0)),
+    create: (name) => make(name, writeFile(emptyKeymap())),
+    copyOfScript: async (name, copy) => {
+      const script = await goodProfile(name);
+      return make(copy, script.copy ?? writeFile(script.keymap));
+    },
+    openInEditor: (name, place) => shell(wire.openEditor(name, place)),
     pause: async () => {
       pausedForField = false;
       await ask({ ask: 'pause' }, 'done');
@@ -186,11 +209,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       const { profile } = await ask({ ask: 'status' }, 'status');
       const used = profile === null ? null : await load(profile);
       const keymap = used?.good ? used.keymap : emptyKeymap();
-      const rules: Record<number, Address> = {};
-      const lines = keymap.keyboards.flatMap((b) => b.rules.map((r) => r.line));
-      numbered(keymap).forEach((at, i) => {
-        rules[lines[i] ?? 0] ??= at;
-      });
+      const places = used?.good ? used.places : [];
+      const rules = told.cards.map((card, i) => sureRule(card, told.places[i]?.file ?? null, numbered(keymap), places));
       return { cards: told.cards, rules, keymap, inTheMiddle: told.in_the_middle };
     },
     readable: async () => {

@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use keyrx_app_core::{editor, Ask, Folders, Refusal, Shell, Text};
+use keyrx_app_core::{editor, script, Ask, Folders, Refusal, Shell, Text};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
@@ -36,13 +36,26 @@ fn read_profile(shell: Kept, profile: String) -> Result<Text, Refusal> {
 }
 
 #[tauri::command(async)]
+fn read_script(shell: Kept, profile: String) -> Result<Value, Refusal> {
+    let program = std::env::current_exe().map_err(|e| Refusal::new("files", e.to_string()))?;
+    script::read(&program, shell.files.folder(), &shell.files.path(&profile)?)
+}
+
+#[tauri::command(async)]
 fn create_profile(shell: Kept, profile: String, text: String) -> Result<(), Refusal> {
     shell.files.create(&profile, &text)
 }
 
 #[tauri::command(async)]
-fn open_in_editor(shell: Kept, profile: String, line: u32) -> Result<(), Refusal> {
-    editor::open(&shell.files.path(&profile)?, line)
+fn open_in_editor(
+    shell: Kept,
+    profile: String,
+    file: Option<String>,
+    line: u32,
+) -> Result<(), Refusal> {
+    let own = shell.files.path(&profile)?;
+    let file = script::file_of(own, shell.files.folder(), file.as_deref());
+    editor::open(&file, line)
 }
 
 #[tauri::command(async)]
@@ -71,6 +84,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             plain_keys,
             try_text,
             read_profile,
+            read_script,
             create_profile,
             open_in_editor,
             save_recording
@@ -98,6 +112,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() -> ExitCode {
+    if script::answer_if_child(std::env::args_os().skip(1)) {
+        return ExitCode::SUCCESS;
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

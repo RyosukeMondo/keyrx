@@ -4,7 +4,7 @@ import hooks from 'eslint-plugin-react-hooks';
 import ts from 'typescript-eslint';
 
 export default ts.config(
-  { ignores: ['node_modules', 'dist*', 'src/engine', 'src-tauri', 'test-results', 'shots'] },
+  { ignores: ['node_modules', 'dist*', 'src/engine', 'src/engine-scripts', 'src-tauri', 'test-results', 'shots'] },
   js.configs.recommended,
   ...ts.configs.recommendedTypeChecked,
   { languageOptions: { parserOptions: { projectService: { allowDefaultProject: ['*.js'] }, tsconfigRootDir: import.meta.dirname } } },

@@ -129,6 +129,7 @@ export const en: Texts = {
     onlyNow: 'held',
     sameAsUsual: 'as usual',
     toggle: 'on/off',
+    type: 'types',
     once: (key) => `next: ${key}`,
   },
 
@@ -238,6 +239,7 @@ export const en: Texts = {
     whyClose: 'Close',
     steps: 'The decisions in order, in ms since the first key of this try',
     toRule: 'Show this rule',
+    ruleInLine: (line) => `the rule in line ${line}`,
     down: 'held',
     ms: (n) => `${n} ms`,
     forget: 'Clear',
@@ -309,7 +311,6 @@ export const en: Texts = {
     ],
     copyMake: 'Make the copy',
     copied: (name) => `Made “${name}”. The profile in use is still the same`,
-    stub: 'Demo: the script is not run; this is a prepared result.',
   },
 
   problems: {

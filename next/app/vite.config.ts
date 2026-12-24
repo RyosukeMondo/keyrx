@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => ({
   base: './',
   define: { __DEMO__: JSON.stringify(mode !== 'production') },
   build: { target: 'es2022', assetsInlineLimit: 0, modulePreload: { polyfill: false } },
+  worker: { format: 'es' },
   server: { port: 8941, strictPort: true },
   test: { include: ['tests/unit/**/*.test.ts'], environment: 'node' },
 }));

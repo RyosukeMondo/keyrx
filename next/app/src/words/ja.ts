@@ -131,6 +131,7 @@ export const ja = {
     onlyNow: '押下中',
     sameAsUsual: 'ふだんと同じ',
     toggle: '切替',
+    type: '順に打つ',
     once: (key: string) => `次${key}`,
   },
 
@@ -244,6 +245,7 @@ export const ja = {
     whyClose: 'とじる',
     steps: 'この組で最初のキーを押してからの、判定の順番（ミリ秒）',
     toRule: 'このルールを見る',
+    ruleInLine: (line: number) => `${line}行目のルール`,
     down: '押下中',
     ms: (n: number) => `${n} ミリ秒`,
     forget: '消す',
@@ -315,7 +317,6 @@ export const ja = {
     ],
     copyMake: '写しを作る',
     copied: (name: string) => `「${name}」を作りました。使う設定はまだ前のままです`,
-    stub: '見本: スクリプトは実行せず、用意した結果を出しています。',
   },
 
   problems: {

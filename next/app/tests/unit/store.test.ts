@@ -4,7 +4,7 @@ import type { Term } from '../../src/model/keymap.ts';
 import { actionAt, docOf, draftOf, inUse, pendingIn } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import type { Clock } from '../../src/typing/session.ts';
-import { engineFromDisk } from './engine.ts';
+import { engineFromDisk, runScript } from './engine.ts';
 
 beforeAll(engineFromDisk);
 
@@ -44,7 +44,7 @@ const hear = (...keys: string[]) => keys.forEach((k) => store.hear(k, []));
 beforeEach(async () => {
   const hand = handClock();
   pass = hand.pass;
-  lab = createLab({ trialSeconds: 0.3 });
+  lab = createLab({ runScript, trialSeconds: 0.3 });
   store = createStore({ backend: lab, prefs: { language: 'ja', theme: 'auto', layout: 'jis' }, clock: hand.clock });
   await store.start();
 });

@@ -149,7 +149,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   async function lookBack() {
     const { cards, rules, keymap, inTheMiddle } = await backend.recorded(state.prefs.language);
     const starts = startsOf(cards);
-    const recorded = cards.map((card, id) => ({ id, card, now: card, keymap, rules, start: starts[id] ?? 0 }));
+    const recorded = cards.map((card, id) => ({ id, card, now: card, keymap, rules: rules[id] ?? {}, start: starts[id] ?? 0 }));
     put({ recorded, inTheMiddle });
   }
 

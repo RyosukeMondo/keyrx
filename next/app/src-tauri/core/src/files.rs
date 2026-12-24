@@ -7,13 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 
-use keyrx_config::FILE_ENDING;
+use keyrx_profile::Form;
 use serde::{Deserialize, Serialize};
 
 use crate::link::lock;
 use crate::Refusal;
 
-const SCRIPT: &str = "rhai";
 const LARGEST: u64 = 1024 * 1024;
 
 /// A profile as it is in its file.
@@ -27,7 +26,7 @@ pub struct Text {
 
 struct Found {
     name: String,
-    form: String,
+    form: Form,
     path: PathBuf,
 }
 
@@ -122,16 +121,15 @@ impl Files {
         let mut found: Vec<_> = entries
             .filter_map(|entry| {
                 let path = entry.ok()?.path();
-                let form = path.extension()?.to_str()?.to_owned();
+                let form = Form::of(&path)?;
                 let name = path.file_stem()?.to_str()?.to_owned();
-                let known = [FILE_ENDING, SCRIPT].contains(&form.as_str());
-                (known && path.is_file()).then_some(Found { name, form, path })
+                path.is_file().then_some(Found { name, form, path })
             })
             .collect();
         let names: Vec<_> = found.iter().map(|f| f.name.clone()).collect();
         for file in &mut found {
             if names.iter().filter(|n| **n == file.name).count() > 1 {
-                file.name = format!("{}.{}", file.name, file.form);
+                file.name = format!("{}.{}", file.name, file.form.ending());
             }
         }
         Ok(found)
@@ -142,6 +140,11 @@ impl Files {
         found.ok_or_else(|| {
             Refusal::new("no_such_profile", format!("there is no profile \"{name}\""))
         })
+    }
+
+    #[must_use]
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// The file of a profile, to open it in an editor.
@@ -167,6 +170,7 @@ impl Files {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
+        let form = form.ending().to_owned();
         Ok(Text { form, file, text })
     }
 
@@ -175,7 +179,7 @@ impl Files {
     fn writable(&self, name: &str) -> Result<PathBuf, Refusal> {
         let found = self.find(name)?;
         let real = std::fs::canonicalize(&found.path).map_err(|e| said(&found.path, e))?;
-        let right = |p: &Path| p.extension().is_some_and(|e| e == FILE_ENDING);
+        let right = |p: &Path| Form::of(p).is_some_and(Form::editable);
         if right(&found.path) && right(&real) {
             Ok(real)
         } else {
@@ -195,8 +199,14 @@ impl Files {
             )));
         }
         std::fs::create_dir_all(&self.folder).map_err(|e| said(&self.folder, e))?;
-        let path = self.folder.join(format!("{name}.{FILE_ENDING}"));
-        if self.folder.join(format!("{name}.{SCRIPT}")).exists() {
+        let path = self
+            .folder
+            .join(format!("{name}.{}", Form::Settings.ending()));
+        if self
+            .folder
+            .join(format!("{name}.{}", Form::Script.ending()))
+            .exists()
+        {
             return Err(said(&path, "there is a script with this name"));
         }
         let mut now = lock(&self.now);

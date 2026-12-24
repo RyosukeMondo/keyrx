@@ -6,6 +6,7 @@ fn main() {
         "plain_keys",
         "try_text",
         "read_profile",
+        "read_script",
         "create_profile",
         "open_in_editor",
         "save_recording",

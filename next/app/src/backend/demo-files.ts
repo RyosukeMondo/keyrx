@@ -1,15 +1,10 @@
-// What the demo page finds "on disk". The script is not run: `keyrx-script`
-// is another package, so its result is prepared here, with the line that made
-// each rule.
-import type { Keymap, Rule } from '../model/keymap.ts';
+// What the demo page finds "on disk".
 import type { Form } from './types.ts';
 
 export interface DemoFile {
   form: Form;
   file: string;
   text: string;
-  /** Only for the script: what it results in. */
-  result?: Keymap;
 }
 
 const SCRIPT = `// Vim-like arrows for everybody who sits at this desk.
@@ -18,39 +13,21 @@ let arrows = [["H", "Left"], ["J", "Down"], ["K", "Up"], ["L", "Right"]];
 
 device_start("*");
 
-map("CapsLock", "Escape");
+map("CapsLock", "VK_Escape");
 
 // Space alone is a space; held it is the arrow layer.
-tap_hold("Space", "Space", "MD_00", limit);
+tap_hold("Space", "VK_Space", "MD_00", limit);
 
 when_start("MD_00");
 for pair in arrows {
-    map(pair[0], pair[1]);
+    map(pair[0], "VK_" + pair[1]);
 }
-map("U", "PageUp");
-map("D", "PageDown");
+map("U", "VK_PageUp");
+map("D", "VK_PageDown");
 when_end();
 
 device_end();
 `;
-
-const nav = (key: string, out: string, line: number): Rule => ({
-  key, when: [{ is: 'layer', layer: 'md_00', on: true }], action: { do: 'keys', keys: [out] }, line,
-});
-
-const SCRIPT_RESULT: Keymap = {
-  keyboards: [
-    {
-      match: '*',
-      rules: [
-        { key: 'CapsLock', when: [], action: { do: 'keys', keys: ['Escape'] }, line: 7 },
-        { key: 'Space', when: [], action: { do: 'tap_hold', tap: 'Space', hold: { layer: 'md_00' }, after: 180, typing: 'decides' }, line: 10 },
-        nav('H', 'Left', 14), nav('J', 'Down', 14), nav('K', 'Up', 14), nav('L', 'Right', 14),
-        nav('U', 'PageUp', 16), nav('D', 'PageDown', 17),
-      ],
-    },
-  ],
-};
 
 const FRESH = 'version = 1\n\n[[keyboard]]\nmatch = "*"\n\n[keyboard.keys]\n';
 
@@ -102,6 +79,6 @@ export const demoFiles = (): Map<string, DemoFile> =>
   new Map([
     ['はじめて', { form: 'toml', file: 'はじめて.toml', text: FRESH }],
     ['仕事', { form: 'toml', file: '仕事.toml', text: WORK }],
-    ['vim', { form: 'script', file: 'vim.rhai', text: SCRIPT, result: SCRIPT_RESULT }],
+    ['vim', { form: 'script', file: 'vim.rhai', text: SCRIPT }],
     ['書きかけ', { form: 'toml', file: '書きかけ.toml', text: BROKEN }],
   ]);

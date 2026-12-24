@@ -2,6 +2,7 @@
 // typed into this page, and a handle for the tests.
 import type { ReactNode } from 'react';
 import { createLab, type LabBackend } from './backend/lab.ts';
+import { runInWorker } from './backend/scripts.ts';
 import type { Prefs } from './store/state.ts';
 import { createStore, type Store } from './store/store.ts';
 import { DemoEditor, type Shown } from './ui/DemoEditor.tsx';
@@ -24,6 +25,7 @@ export function demo(prefs: Prefs, savePrefs: (prefs: Prefs) => void): { store: 
   const query = new URLSearchParams(location.search);
   let showFile: ((shown: Shown) => void) | null = null;
   const lab = createLab({
+    runScript: runInWorker,
     give: download,
     layout: () => store.get().prefs.layout,
     show: (file, line) => showFile?.({ file, line }),

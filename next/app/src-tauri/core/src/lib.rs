@@ -9,6 +9,7 @@ mod files;
 mod folders;
 mod link;
 mod recording;
+pub mod script;
 mod shell;
 
 pub use files::{Files, Text};

@@ -10,6 +10,7 @@
     "allow-plain-keys",
     "allow-try-text",
     "allow-read-profile",
+    "allow-read-script",
     "allow-create-profile",
     "allow-open-in-editor",
     "allow-save-recording"

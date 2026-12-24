@@ -3,7 +3,8 @@
 import { demoFiles } from '../../src/backend/demo-files.ts';
 import { readableKeys, readFile } from '../../src/backend/engine.ts';
 import { Lab } from '../../src/engine/keyrx_web.js';
-import type { Card } from '../../src/backend/types.ts';
+import type { BackendError, Card } from '../../src/backend/types.ts';
+import { runScript } from './engine.ts';
 import type { Answer, Ask, Refusal, TrialEnded, Wire } from '../../src/backend/wire.ts';
 
 export interface FakeHost extends Wire {
@@ -98,6 +99,14 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     plainKeys: (on) => host.ask({ ask: on ? 'pause' : 'resume' }),
     onTrialEnded: (tell) => { ends.add(tell); return () => ends.delete(tell); },
     read: (name) => Promise.resolve().then(() => fileOf(name)),
+    readScript: async (name) => {
+      const { file, text } = fileOf(name);
+      try {
+        return await runScript(file, text, {});
+      } catch (error) {
+        return refuse('bad_profile', 'the script has mistakes', (error as BackendError).problems);
+      }
+    },
     tryText: (name, text) => Promise.resolve().then(() => {
       const file = fileOf(name);
       if (file.form !== 'toml') refuse('files', 'not a file the app may write');

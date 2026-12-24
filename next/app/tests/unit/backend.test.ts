@@ -3,8 +3,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHost } from '../../src/backend/host.ts';
 import { createLab } from '../../src/backend/lab.ts';
 import type { Backend, EditableProfile, GoodProfile, Status } from '../../src/backend/types.ts';
-import { withRule } from '../../src/model/keymap.ts';
-import { engineFromDisk } from './engine.ts';
+import { numbered, withRule } from '../../src/model/keymap.ts';
+import type { Answer } from '../../src/backend/wire.ts';
+import { engineFromDisk, runScript } from './engine.ts';
 import { fakeHost } from './fake-host.ts';
 
 beforeAll(engineFromDisk);
@@ -19,7 +20,7 @@ interface Setup {
 
 const SETUPS: Record<string, () => Setup> = {
   lab: () => {
-    const lab = createLab({ trialSeconds: 0.4 });
+    const lab = createLab({ runScript, trialSeconds: 0.4 });
     return { backend: lab, text: (n) => lab.files.get(n)?.text ?? '', type: (c, p) => lab.typed(c, p), editOutside: (n, t) => lab.editOutside(n, t) };
   },
   host: () => {
@@ -61,6 +62,27 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     const bad = await backend.load('書きかけ');
     expect(bad.good).toBe(false);
     if (!bad.good) expect(bad.problems.map((p) => p.place)).toEqual([{ file: '書きかけ.toml', line: 7 }, { file: '書きかけ.toml', line: 8 }]);
+  });
+
+  it('runs a script, knows the line of each rule and copies it as a settings file', async () => {
+    const { backend, text } = setup();
+    const vim = await good(backend, 'vim');
+    const rules = numbered(vim.keymap);
+    const lineOf = (key: string) => vim.places[rules.findIndex((r) => r.key === key)];
+    expect([lineOf('CapsLock'), lineOf('H'), lineOf('L'), lineOf('D')]).toEqual([7, 14, 14, 17].map((line) => ({ file: 'vim.rhai', line })));
+    const copy = await backend.copyOfScript('vim', 'mine');
+    expect(copy).toEqual({ name: 'mine', form: 'toml' });
+    expect(text('mine')).toMatch(/^# Made from the script/);
+    expect(numbered((await good(backend, 'mine')).keymap)).toHaveLength(rules.length);
+    await expect(backend.copyOfScript('vim', '仕事')).rejects.toThrow();
+  });
+
+  it('says where a script is wrong', async () => {
+    const { backend, editOutside } = setup();
+    editOutside('vim', 'device_start("*");\nmap("CapsLok", "VK_Escape");\ndevice_end();\n');
+    const bad = await backend.load('vim');
+    expect(bad).toMatchObject({ good: false, problems: [{ place: { file: 'vim.rhai', line: 2 }, message: expect.stringContaining('did you mean "CapsLock"') as string }] });
+    await expect(backend.copyOfScript('vim', 'mine')).rejects.toThrow();
   });
 
   it('puts changes on trial and keeps them when told so', async () => {
@@ -138,7 +160,7 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     type('KeyF', false);
     const { cards, rules } = await backend.recorded('ja');
     expect(cards.map((c) => [c.key, c.kind])).toEqual([['F', 'tap']]);
-    expect(rules[cards[0]?.line ?? 0]).toEqual({ match: '*', when: [], key: 'F' });
+    expect(rules[0]?.[cards[0]?.line ?? 0]).toEqual({ match: '*', when: [], key: 'F' });
     expect(await backend.readable()).toEqual(expect.arrayContaining(['F', 'J']));
     expect(await backend.saveRecording()).toContain('keyrx-recording');
     await backend.record(false);
@@ -183,6 +205,27 @@ describe('the way to the service', () => {
     await status.until((s) => s.recording === 0);
     wire.type('A', true);
     await status.until((s) => s.recording === 1);
+  });
+});
+
+describe('a recording of a script by the service', () => {
+  const rulesFor = async (typed: string[]) => {
+    const wire = fakeHost();
+    const cards = typed.map((key) => ({ key, line: 14 }));
+    const ask = wire.ask;
+    wire.ask = (request) => {
+      const own: Record<string, unknown> = {
+        why: { is: 'why', cards, places: cards.map(() => ({ file: '/p/vim.rhai', line: 14 })), in_the_middle: false },
+        status: { is: 'status', mode: 'remapping', profile: 'vim', trial_seconds_left: null, recording: true },
+      };
+      return own[request.ask] ? Promise.resolve(own[request.ask] as Answer) : ask(request);
+    };
+    return (await createHost(wire).recorded('ja')).rules;
+  };
+
+  it('finds the rule of a loop by its key, and says nothing if it is not sure', async () => {
+    const layer = [{ is: 'layer', layer: 'md_00', on: true }];
+    expect(await rulesFor(['K', 'X'])).toEqual([{ 14: { match: '*', when: layer, key: 'K' } }, {}]);
   });
 });
 

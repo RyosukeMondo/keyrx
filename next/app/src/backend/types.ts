@@ -41,8 +41,16 @@ export interface GoodProfile {
   notes: Problem[];
   /** Writing it would lose comments or order written by hand. */
   handWritten: boolean;
-  /** A prepared result stands in for running the script. */
-  prepared: boolean;
+  /** For a script: the text of a settings file that does the same. */
+  copy: string | null;
+}
+
+/** What came out of a script: `shown` in `next/web/src/script.rs`. */
+export interface ScriptResult {
+  keymap: Keymap;
+  places: Place[];
+  notes: Problem[];
+  copy: string;
 }
 
 export interface BadProfile {
@@ -91,8 +99,8 @@ export interface Card {
 
 export interface Recorded {
   cards: Card[];
-  /** Which rule the lines in the cards mean. */
-  rules: Record<number, Address>;
+  /** Which rule the line in each card means; not there if it is not sure. */
+  rules: Record<number, Address>[];
   /** What the keys were judged by. */
   keymap: Keymap;
   /** A key was down when it began, so reasons can be wrong until its release. */

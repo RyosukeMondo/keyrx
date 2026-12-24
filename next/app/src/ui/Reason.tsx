@@ -22,13 +22,18 @@ function ruleText(line: number, entry: Entry, words: Words): string | null {
   return at && rule ? quoted(words.rule(entry.keymap, at, rule.action), words) : null;
 }
 
+/** The rule is not known for sure: its line is all there is to say. */
+function ruleOrLine(line: number, entry: Entry, words: Words): string {
+  return ruleText(line, entry, words) ?? words.t.tryIt.ruleInLine(line);
+}
+
 /** The same in one line of text, for a screen reader. */
 export const reasonText = (text: string, entry: Entry, words: Words): string =>
   reasonParts(text, isKey)
     .map((part) => {
       if ('text' in part) return part.text;
       if ('key' in part) return words.spokenKey(part.key);
-      return 'rule' in part ? ruleText(part.rule, entry, words) ?? '' : layerText(part, entry.keymap, words);
+      return 'rule' in part ? ruleOrLine(part.rule, entry, words) : layerText(part, entry.keymap, words);
     })
     .join('');
 
@@ -41,7 +46,7 @@ export function Reason({ text, entry }: { text: string; entry: Entry }) {
     if ('layer' in part) return <Fragment key={i}>{layerText(part, entry.keymap, words)}</Fragment>;
     const at = entry.rules[part.rule];
     const said = ruleText(part.rule, entry, words);
-    if (!at || said === null) return null;
+    if (!at || said === null) return <Fragment key={i}>{ruleOrLine(part.rule, entry, words)}</Fragment>;
     return (
       <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusOn('#panel h2'); }}>{said}</a>
     );

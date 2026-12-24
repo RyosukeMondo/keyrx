@@ -17,7 +17,7 @@ function legend(action: Action, words: Words): Legend {
   const { t } = words;
   switch (action.do) {
     case 'keys': return { main: words.chord(action.keys) };
-    case 'type': return { main: action.keys.map(words.key).join('') };
+    case 'type': return { main: action.keys.map(words.key).join(' '), front: t.board.type };
     case 'layer': return { main: '', front: t.board.set };
     case 'toggle': return { main: '', front: t.board.toggle };
     case 'once': return { main: '', front: t.board.once(words.chord([action.modifier]).replace(/^[左右]|^(left|right) /, '')) };
