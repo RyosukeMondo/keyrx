@@ -5,7 +5,7 @@
  *   Win32 <- kbdclass <- THIS <- kbdhid or i8042prt <- keyboard
  *
  * It never stops, adds, reorders, stores or sends a key, and it does not look
- * at which key it is. It takes no request of its own and has no control device.
+ * at which key it is. It has no control device and offers nothing to programs.
  *
  * One rule for trouble: a keyboard is marked completely, or this driver is not
  * in its stack at all. When EvtDriverDeviceAdd of a filter returns an error,
@@ -69,10 +69,14 @@ static VOID KeyrxServiceCallback(_In_ PVOID NormalContext, _In_ PVOID SystemArgu
 
 /*
  * kbdclass tells the keyboard's driver where to deliver events. We remember
- * that place and put ourselves there. Whatever looks wrong goes on unchanged:
- * then kbdclass is connected directly and the keyboard works without a mark.
+ * that place and put ourselves there. A request without a place goes on
+ * unchanged; no event can come from it.
+ *
+ * A second connection is refused, as Microsoft describes it for such a filter:
+ * "supports only one connect request". The first one stays. Passed on, it could
+ * bring events without a mark while our interface says "marked".
  */
-static VOID KeyrxTakeConnection(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
+static NTSTATUS KeyrxTakeConnection(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
 {
     KEYRX_KEYBOARD *keyboard = KeyrxKeyboard(Device);
     WDF_REQUEST_PARAMETERS parameters;
@@ -82,26 +86,37 @@ static VOID KeyrxTakeConnection(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
     WdfRequestGetParameters(Request, &parameters);
     connect = (PCONNECT_DATA)parameters.Parameters.DeviceIoControl.Type3InputBuffer;
     if (parameters.Parameters.DeviceIoControl.InputBufferLength < sizeof(*connect) || connect == NULL ||
-        connect->ClassService == NULL || keyboard->Class.ClassService != NULL) {
-        return;
+        connect->ClassService == NULL) {
+        return STATUS_SUCCESS;
+    }
+    if (keyboard->Class.ClassService != NULL) {
+        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "keyrxmark: second connection refused\n");
+        return STATUS_SHARING_VIOLATION;
     }
     keyboard->Class = *connect;
     connect->ClassDeviceObject = WdfDeviceWdmGetDeviceObject(Device);
     connect->ClassService = (PVOID)(ULONG_PTR)KeyrxServiceCallback;
+    return STATUS_SUCCESS;
 }
 
-/* Only kernel code can send these requests. All go on to the driver below. */
+/* Only kernel code can send these requests. All but a second connection go on
+ * to the driver below. */
 VOID KeyrxInternalControl(_In_ WDFQUEUE Queue, _In_ WDFREQUEST Request, _In_ size_t OutputBufferLength,
                           _In_ size_t InputBufferLength, _In_ ULONG IoControlCode)
 {
     WDFDEVICE device = WdfIoQueueGetDevice(Queue);
     WDF_REQUEST_SEND_OPTIONS options;
+    NTSTATUS status = STATUS_SUCCESS;
 
     UNREFERENCED_PARAMETER(OutputBufferLength);
     UNREFERENCED_PARAMETER(InputBufferLength);
 
     if (IoControlCode == IOCTL_INTERNAL_KEYBOARD_CONNECT) {
-        KeyrxTakeConnection(device, Request);
+        status = KeyrxTakeConnection(device, Request);
+    }
+    if (!NT_SUCCESS(status)) {
+        WdfRequestComplete(Request, status);
+        return;
     }
     WDF_REQUEST_SEND_OPTIONS_INIT(&options, WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET);
     if (!WdfRequestSend(Request, WdfDeviceGetIoTarget(device), &options)) {
@@ -110,9 +125,11 @@ VOID KeyrxInternalControl(_In_ WDFQUEUE Queue, _In_ WDFREQUEST Request, _In_ siz
 }
 
 /*
- * A number that no keyboard had since Windows started. The last one is kept in
- * a volatile registry key: it outlives an unload of this driver and ends with
- * the boot, exactly as long as a program may remember a number.
+ * The number after the last one given. It is kept in a volatile registry key
+ * below the key of this service: it outlives an unload of the driver and ends
+ * with the boot. It also ends when the driver is uninstalled, because the key of
+ * the service goes. So a number can return within one boot, and a program must
+ * forget it when the interface that carried it goes (keyrx: test/mark.rs).
  */
 _IRQL_requires_(PASSIVE_LEVEL)
 static NTSTATUS KeyrxTakeNumber(_In_ WDFDRIVER Driver, _Out_ PULONG Number)

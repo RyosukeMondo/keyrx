@@ -6,6 +6,9 @@
  * A keyboard is marked exactly while its interface of this class is enabled.
  * The property on the interface holds the number (DEVPROP_TYPE_UINT32); the
  * instance path of the keyboard is in DEVPKEY_Device_InstanceId.
+ *
+ * A number means nothing without its interface: forget it when the interface
+ * goes, read it again when one comes. After an uninstall numbers start again.
  */
 #ifndef KEYRX_PUBLIC_H
 #define KEYRX_PUBLIC_H

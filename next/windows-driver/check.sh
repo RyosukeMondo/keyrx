@@ -21,6 +21,7 @@ done
 # shellcheck disable=SC2086
 ${CC:-cc} $warn -I "$work" -I "$here/test" -o "$work/driver" "$here/test/test_driver.c"
 "$work/driver"
+"$here/test/mistakes.sh" "$work"
 
 # One version in two files.
 version=$(sed -n 's/.*VERSION_TEXT "\(.*\)".*/\1/p' "$here/version.h")
