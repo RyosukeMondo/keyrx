@@ -23,8 +23,9 @@ if [ "$os" = windows ]; then
     need cargo-xwin "cargo install --locked cargo-xwin --version $CARGO_XWIN_VERSION"
     cargo=(cargo xwin build)
     # crt-static: no vcruntime140.dll needed on the user's machine.
-    # /Brepro: no link time in the file.
-    flags+=("-Ctarget-feature=+crt-static" "-Clink-arg=/Brepro")
+    # /Brepro: no link time in the file. /DEBUG:NONE: no PDB, whose identity
+    # differs with the folder it was built in and would end up in the program.
+    flags+=("-Ctarget-feature=+crt-static" "-Clink-arg=/Brepro" "-Clink-arg=/DEBUG:NONE")
 fi
 
 selection=()
