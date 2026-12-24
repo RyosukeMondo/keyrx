@@ -48,3 +48,18 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
   name the keyboard and offer the repair. Never a guess which keyboard it was. (Where documents 13 and 24 say that the
   whole profile is refused, this is right.)
 - The process that holds the hook and Raw Input never owns a visible window (finding of the first measurement, document 24).
+
+
+## Proposed, not decided by the owner: yamy (2026-12-25)
+
+Reasons and numbers: `28-yamy.md`. Nothing here is built, and nothing was tried on Windows.
+
+- **One remapper at a time.** While yamy (or another known remapper) runs, keyrx has no hook, stands by and says so by name in status,
+  CLI and app. Both together only by a clear word of the user. keyrx never ends, pauses or changes the other program.
+- **Injected keys** of other programs pass untouched.
+- **`keyrx-migrate yamy FILE`** writes TOML, with a report entry for every statement: taken over, taken over differently, not
+  possible, switched off. The original is only read.
+- **Order in the engine:** rules for held modifiers, combinations in a sequence, prefix layers; then window actions and mouse.
+- **Starting programs:** a profile holds only a name; what it starts stands in a file of the computer and is confirmed there.
+
+Three questions for the owner are at the end of `28-yamy.md`.
