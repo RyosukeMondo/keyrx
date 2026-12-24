@@ -2,8 +2,8 @@
 //! far. This is the logic a remapper without a driver would need; the
 //! simulation asks how often it is wrong, the probe runs it on a real PC.
 
-use crate::stroke::{Device, Stroke};
 use crate::Micros;
+use crate::{Device, Stroke};
 
 /// A key held on a keyboard repeats every 33 ms at the fastest, so an older
 /// message belongs to another stroke.

@@ -11,18 +11,26 @@ repository.workspace = true
 name = "keyrx-os-windows-probe"
 path = "src/main.rs"
 
-[dependencies]
-clap = { workspace = true }
+[[example]]
+name = "simulate"
+test = true
+
+[features]
+# Lets a test make a thread hang or fail. Never in the program for the PC;
+# tools/check_exe.py looks for it.
+faults = []
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
-    "Win32_System_Console",
+    "Win32_Security",
     "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Controls",
     "Win32_UI_Input",
-    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Ime",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

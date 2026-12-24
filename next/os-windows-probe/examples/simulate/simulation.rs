@@ -118,7 +118,7 @@ pub fn simulate(world: World, keys: usize, seed: u64) -> Rates {
     rates
 }
 
-type Message = (Micros, crate::stroke::Stroke, crate::stroke::Device);
+type Message = (Micros, crate::Stroke, crate::Device);
 
 /// `coming` has the next message at its end.
 fn deliver(coming: &mut Vec<Message>, now: Micros, correlator: &mut Correlator) {
