@@ -3,7 +3,9 @@
 //!
 //! Structured results are JSON text. Times are microseconds.
 
-mod shape;
+#[cfg(feature = "scripts")]
+pub mod script;
+pub mod shape;
 
 use std::sync::Arc;
 
@@ -127,7 +129,7 @@ impl Lab {
     ///
     /// When `keymap` is not a keymap in JSON.
     pub fn of(keymap: &str, keyboard: &str, japanese: bool) -> Result<Lab, String> {
-        Ok(Self::start(shaped(keymap)?, keyboard, japanese))
+        Ok(Self::with(shaped(keymap)?, keyboard, japanese))
     }
 
     /// The same typing with another keymap in JSON.
@@ -146,7 +148,7 @@ impl Lab {
     /// The problems in `config`, like [`problems`].
     #[wasm_bindgen(constructor)]
     pub fn new(config: &str, keyboard: &str, japanese: bool) -> Result<Lab, String> {
-        Ok(Self::start(read(config)?, keyboard, japanese))
+        Ok(Self::with(read(config)?, keyboard, japanese))
     }
 
     /// Presses or releases a key; returns `[["Left", true], ...]`.
@@ -258,7 +260,7 @@ impl Lab {
 }
 
 impl Lab {
-    fn start(keymap: Keymap, keyboard: &str, japanese: bool) -> Self {
+    fn with(keymap: Keymap, keyboard: &str, japanese: bool) -> Self {
         let keymap = Arc::new(keymap);
         let recording = Recording {
             keyboards: vec![vec![keyboard.to_owned()]],

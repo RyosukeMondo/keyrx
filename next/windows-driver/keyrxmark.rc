@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+#include <verrsrc.h>
+#include "version.h"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION KEYRX_VERSION_NUMBERS
+PRODUCTVERSION KEYRX_VERSION_NUMBERS
+FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DRV
+FILESUBTYPE VFT2_DRV_KEYBOARD
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "keyrx contributors"
+            VALUE "FileDescription", "keyrx keyboard marker"
+            VALUE "FileVersion", KEYRX_VERSION_TEXT
+            VALUE "InternalName", "keyrxmark"
+            VALUE "LegalCopyright", "keyrx contributors, AGPL-3.0-or-later"
+            VALUE "OriginalFilename", "keyrxmark.sys"
+            VALUE "ProductName", "keyrx"
+            VALUE "ProductVersion", KEYRX_VERSION_TEXT
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 0x04B0
+    END
+END

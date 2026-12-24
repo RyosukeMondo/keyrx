@@ -8,7 +8,7 @@ unconfirmed here. Nothing below was tried on real Windows or macOS yet.
 | | Take keys | Send keys | Rights | Cannot do (must be said in the app) |
 |---|---|---|---|---|
 | Linux | evdev + `EVIOCGRAB` | uinput | system service | nothing while the service hangs, hence the watchdog |
-| Windows | low-level hook | `SendInput` with scan codes | normal user; elevated or signed `uiAccess` for administrator windows | rules per keyboard; lock screen and UAC; Win+L, Ctrl+Alt+Del; some games |
+| Windows | low-level hook, plus a small driver that marks each key with its keyboard | `SendInput` with scan codes | normal user; administrator once for the driver; elevated or signed `uiAccess` for administrator windows | rules per keyboard without that driver; lock screen and UAC; Win+L, Ctrl+Alt+Del; some games |
 | macOS | IOHID seize | Karabiner virtual keyboard (public domain) | root helper, Input Monitoring, driver approval | password fields unless seized: test on hardware |
 
 ### Linux: options
@@ -22,18 +22,21 @@ unconfirmed here. Nothing below was tried on real Windows or macOS yet.
 
 ### Windows: options
 
-- **A. Hook (recommended).** No driver, no signing needed to try it. Windows
+- **A. Hook, and a driver that only marks keys (recommended).** Sources and reasons:
+  `24-windows-keyboards.md`. The hook alone needs no driver but cannot know the keyboard. The driver writes a number for
+  the keyboard on each key and changes nothing; first an existing one (`kbdaddid`), later our own. Windows
   removes a hook that answers later than at most 1,000 ms and does not say so,
   so the hook thread does nothing but hand over, and a tagged probe key checks
   that it is alive.
-- **B. Own driver.** Would give rules per keyboard and work earlier at sign-in.
-  Rejected: needs an organisation, an EV certificate and WHCP.
+- **B. Own driver with all the rules.** Would also work at sign-in. Rejected: a mistake in it takes away every
+  keyboard, and signing costs the same as for the small one: an organisation, an EV certificate and, from the second half
+  of 2027, WHCP tests.
 - **C. Interception driver.** Rejected: its licence forbids commercial use, which in our
-  reading AGPL cannot carry (no legal advice taken), and an anti-cheat vendor lists it as forbidden.
+  reading AGPL cannot carry (no legal advice taken), an anti-cheat vendor lists it as forbidden, and after ten
+  reconnects the keyboard is dead until a restart.
 
-The current Windows code (2,548 product lines) already combines a hook with Raw Input
-to guess the keyboard. The guess is a heuristic; keep it out of the new promise
-until it is measured on the Dell.
+The current Windows code does not tell keyboards apart: Raw Input names them, but the keys come from the hook, which
+does not. A rule for one keyboard never applies there and makes its key dead (from reading, `24` section d).
 
 ### macOS: options
 
@@ -49,7 +52,7 @@ There is **no** macOS backend in the repository today; "three systems" is new wo
 
 Keys are named by position (`Ro`, `Henkan`), never by OS code; each `os-*`
 crate has the one table for its system. `keyboard.match` takes the same glob
-everywhere. A rule a system cannot follow (per keyboard on Windows) is a message
+everywhere. A rule a system cannot follow (per keyboard on Windows without the marking driver) is a message
 with a line number at load, never silently ignored.
 
 ## Always back to the normal keyboard

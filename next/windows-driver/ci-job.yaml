@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# A job for later. NOT enabled and never tried: no workflow reads this file.
+driver:
+  runs-on: windows-2025
+  steps:
+    - uses: actions/checkout@v4
+    - run: nuget install Microsoft.Windows.WDK.x64 -Version 10.0.28000.3231 -OutputDirectory pkg -ExcludeVersion
+    - shell: cmd
+      run: |
+        for /f "delims=" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath') do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
+        set W=%CD%\pkg\Microsoft.Windows.WDK.x64\c
+        set S=%CD%\pkg\Microsoft.Windows.SDK.CPP\c
+        set K=10.0.28000.0
+        cd next\windows-driver
+        cl /nologo /c /W4 /WX /O2 /GS /guard:cf /kernel /Zl /analyze /analyze:plugin EspXEngine.dll /D_AMD64_ /D_WIN64 /DAMD64 /D_WIN32_WINNT=0x0A00 /DNTDDI_VERSION=0x0A000005 /DKMDF_VERSION_MAJOR=1 /DKMDF_VERSION_MINOR=25 /I"%W%\Include\%K%\km" /I"%W%\Include\wdf\kmdf\1.25" /I"%S%\Include\%K%\shared" /I"%W%\Include\%K%\km\crt" driver.c
+        "%W%\tools\%K%\x64\infverif.exe" /v /w keyrxmark.inf

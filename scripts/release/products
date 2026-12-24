@@ -1,0 +1,4 @@
+# What a release contains. The only list: build, packages, licence list, SBOM and
+# checks all read it. One line per program:  cargo-package  program-name
+# Later, e.g.:  keyrx-host  keyrx
+keyrx-lab keyrx-lab
