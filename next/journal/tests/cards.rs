@@ -24,8 +24,8 @@ fn it_says_how_a_modifier_for_one_key_ended() {
 }
 
 #[test]
-fn the_end_of_a_modifier_belongs_to_its_own_keyboard() {
-    // Both keyboards tap RShift; the first one's is used by H.
+fn the_end_of_a_modifier_is_told_on_each_keyboard() {
+    // Both keyboards tap RShift; the first one types H, which uses up both.
     let mut recording = typed(&[
         (0, "RShift", true),
         (10, "RShift", false),
@@ -45,7 +45,7 @@ fn the_end_of_a_modifier_belongs_to_its_own_keyboard() {
         card.steps.iter().find(end).map(|s| s.at)
     };
     assert_eq!(ended(&cards[0]), Some(100_000));
-    assert_eq!(ended(&cards[1]), None);
+    assert_eq!(ended(&cards[1]), Some(100_000));
 }
 
 #[test]
@@ -310,4 +310,20 @@ fn a_one_shot_that_outlasts_its_time_says_for_which_key() {
     says(0, "CapsLock was pressed in time");
     says(0, "was for one key only");
     says(1, "RShift was waiting for a key");
+}
+
+#[test]
+fn a_one_shot_used_while_down_says_that_nothing_waits() {
+    let mut recording = typed(&[(0, "RShift", true), (50, "H", true), (100, "RShift", false)]);
+    let last = |recording: &Recording| {
+        let card = cards(recording, &layout()).remove(0);
+        let steps = card.steps.into_iter().map(|s| s.text);
+        steps.collect::<Vec<_>>().join(" ")
+    };
+    assert!(last(&recording).contains("Another key was typed while it was down"));
+    recording.keyboards.push(vec!["second".into()]);
+    if let What::Key { keyboard, .. } = &mut recording.events[1].what {
+        *keyboard = 1;
+    }
+    assert!(last(&recording).contains("on another keyboard while it was down"));
 }

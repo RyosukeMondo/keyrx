@@ -4,7 +4,7 @@
 //! the rule changed. `docs/rebuild/22-changed-behaviour.md` says what and why.
 //! A stream may differ only from the decision at which a changed rule acts.
 
-use keyrx_engine::{Decision, DeviceId, Key, Keymap};
+use keyrx_engine::{Decision, DeviceId, Ended, Key, Keymap, Ordinary};
 
 use crate::known::{Known, Watch, World};
 
@@ -17,6 +17,8 @@ pub enum Changed {
     /// A one-shot modifier whose time ran out stays for a key that was pressed
     /// in time and is not decided.
     OneShotOutlasts,
+    /// A key typed on one keyboard uses up a one-shot modifier of another.
+    OneShotOfAllKeyboards,
 }
 
 /// Why the engines may differ from here on.
@@ -35,6 +37,8 @@ pub struct Watching {
     watches: Vec<Watch>,
     /// Presses that wait for a decision.
     waiting: Vec<(DeviceId, Key)>,
+    /// The keyboard whose key is being handled.
+    typing: Option<DeviceId>,
 }
 
 impl Watching {
@@ -46,6 +50,7 @@ impl Watching {
             },
             watches,
             waiting: Vec::new(),
+            typing: None,
         }
     }
 
@@ -79,6 +84,14 @@ impl Watching {
                     None => return Some(Changed::ReleaseWaits),
                 }
             }
+            Decision::Input { .. } | Decision::Decided { .. } => self.typing = Some(device),
+            Decision::Unlatched {
+                ended: Ended::Used, ..
+            } if self.typing != Some(device) => return Some(Changed::OneShotOfAllKeyboards),
+            Decision::NotLatched {
+                why: Ordinary::UsedElsewhere,
+                ..
+            } => return Some(Changed::OneShotOfAllKeyboards),
             Decision::Outlasts { .. } => return Some(Changed::OneShotOutlasts),
             Decision::Resumes { .. } => self.waiting.clear(),
             _ => {}

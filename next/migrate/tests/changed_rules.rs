@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use common::{both, config, on_layer};
 use keyrx_core::config::{BaseKeyMapping as Old, ConfigRoot, KeyCode, KeyMapping};
-use keyrx_engine::{Decision, DeviceId, Key};
+use keyrx_engine::{Decision, DeviceId, Ended, Key, Ordinary};
 use keyrx_migrate::changed::{Cause, Changed, Watching};
 use keyrx_migrate::known::Watch;
 use keyrx_migrate::{check::check, convert};
@@ -115,5 +115,28 @@ fn only_an_earlier_key_is_a_release_that_waits() {
             (0, waits(2, false))
         ]),
         [None, None, earlier]
+    );
+}
+
+#[test]
+fn only_another_keyboard_makes_a_one_shot_end_differently() {
+    let press = |device, key| {
+        let key = Key(key);
+        (device, Decision::Input { key, press: true })
+    };
+    let modifier = Key(0x100);
+    let used = |device| {
+        let ended = Ended::Used;
+        (device, Decision::Unlatched { modifier, ended })
+    };
+    let elsewhere = Some(Cause::OnPurpose(Changed::OneShotOfAllKeyboards));
+    assert_eq!(
+        causes(&[press(0, 1), used(0), press(1, 1), used(0), used(1)]),
+        [None, None, None, elsewhere, None]
+    );
+    let released = |why| (0, Decision::NotLatched { modifier, why });
+    assert_eq!(
+        causes(&[released(Ordinary::Used), released(Ordinary::UsedElsewhere)]),
+        [None, elsewhere]
     );
 }

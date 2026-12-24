@@ -32,3 +32,14 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
 - **Who notices:** users of `once` with `within` and tap-hold keys. The modifier can be
   down longer than `within`, by at most the limit of the undecided key.
 - **In the file:** nothing.
+
+## 3. A one-shot modifier is for the next key on any keyboard (`OneShotOfAllKeyboards`)
+
+- **Before:** Shift tapped on one keyboard was held for the computer, so a key typed on
+  another keyboard got it, but only a key of the first keyboard ended it.
+- **Now:** the next key typed on any keyboard gets it and ends it. A one-shot key that is held
+  while another keyboard types is an ordinary modifier, too.
+- **Example:** one-shot Shift on the left keyboard, then X on the right one, then Y:
+  before `XY`, now `Xy`.
+- **Who notices:** people with two keyboards, or a keyboard and a separate number pad.
+- **In the file:** nothing.

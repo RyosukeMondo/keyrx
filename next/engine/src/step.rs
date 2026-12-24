@@ -6,7 +6,9 @@ use alloc::vec::Vec;
 
 use crate::device::{Device, Did, Down, KeyEvent, Latch};
 use crate::keymap::{Action, Hold, Keymap};
-use crate::{Decision, DeviceId, Emit, Ended, Engine, Key, LayerId, Micros, Observer, RuleId};
+use crate::{
+    Decision, DeviceId, Emit, Ended, Engine, Key, LayerId, Micros, Observer, Ordinary, RuleId,
+};
 
 /// The state a call changes and where its results go.
 pub struct Step<'e, O> {
@@ -149,7 +151,7 @@ impl<'e, O: Observer> Step<'e, O> {
                 dev.turn = dev.turn.wrapping_add(1);
                 Did::Once {
                     modifier: *modifier,
-                    used: false,
+                    used: None,
                     turn: dev.turn,
                 }
             }
@@ -179,9 +181,17 @@ impl<'e, O: Observer> Step<'e, O> {
             Did::Undecided { since, .. } => self.released_undecided(event, down.rule, since),
             Did::Once {
                 modifier,
-                used: false,
+                used: None,
                 turn,
             } => self.latch(event, down.rule, modifier, turn),
+            Did::Once {
+                modifier,
+                used: Some(why),
+                ..
+            } => {
+                self.note(Decision::NotLatched { modifier, why });
+                self.send(modifier, false);
+            }
             did => self.undo(did),
         }
     }
@@ -307,16 +317,26 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     /// Something was typed: latched modifiers have done their job, held ones
-    /// are ordinary modifiers from now on.
+    /// are ordinary modifiers from now on. Modifiers are held for the computer,
+    /// so this is true for those of every keyboard.
     fn use_one_shots(&mut self) {
-        for down in &mut self.dev().down {
-            if let Did::Once { used, .. } = &mut down.did {
-                *used = true;
+        let typing = self.device;
+        for device in 0..self.engine.devices.len() {
+            self.device = device;
+            for down in &mut self.dev().down {
+                if let Did::Once { used, .. } = &mut down.did {
+                    if device == typing {
+                        *used = Some(Ordinary::Used);
+                    } else {
+                        used.get_or_insert(Ordinary::UsedElsewhere);
+                    }
+                }
+            }
+            for latch in core::mem::take(&mut self.dev().latches) {
+                self.unlatch(latch, Ended::Used);
             }
         }
-        for latch in core::mem::take(&mut self.dev().latches) {
-            self.unlatch(latch, Ended::Used);
-        }
+        self.device = typing;
     }
 
     pub fn action_of(&self, rule: Option<RuleId>) -> Option<Action> {

@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use crate::keymap::{Action, Block, Keymap, Term, Typing};
 use crate::layers::Layers;
-use crate::{glob, Key, LayerId, Micros, RuleId};
+use crate::{glob, Key, LayerId, Micros, Ordinary, RuleId};
 
 /// A key event of this keyboard.
 #[derive(Clone, Copy, Debug)]
@@ -30,11 +30,11 @@ pub enum Did {
         limit: Micros,
         typing: Typing,
     },
-    /// A one-shot modifier; `used` once something was typed with it.
+    /// A one-shot modifier; `used` says what was typed while it was down.
     /// `turn` counts such keys in the order they were pressed.
     Once {
         modifier: Key,
-        used: bool,
+        used: Option<Ordinary>,
         turn: u32,
     },
 }

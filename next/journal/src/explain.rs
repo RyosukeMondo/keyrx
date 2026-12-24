@@ -280,6 +280,9 @@ impl<'k> Writer<'k> {
                     open.latched = Some(modifier);
                 }
             }
+            Decision::NotLatched { modifier, why } => {
+                self.step(at, words.not_latched(modifier, why));
+            }
             Decision::Outlasts { modifier, behind } => {
                 let made = |o: &Open| o.latched == Some(modifier) && o.card.keyboard == device.0;
                 self.current = self.cards.iter().rposition(made);

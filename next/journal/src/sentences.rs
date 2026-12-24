@@ -1,6 +1,6 @@
 //! The sentences of an explanation, in each language.
 
-use keyrx_engine::{Ended, Key, LayerId, Micros, Outcome, Rule, Why};
+use keyrx_engine::{Ended, Key, LayerId, Micros, Ordinary, Outcome, Rule, Why};
 
 use crate::words::{key, say, Language, Words};
 
@@ -208,6 +208,24 @@ impl Words<'_> {
             "{} を次のキーまで押したままにする。",
             key(modifier)
         )
+    }
+
+    pub fn not_latched(&self, modifier: Key, why: Ordinary) -> String {
+        let modifier = key(modifier);
+        match why {
+            Ordinary::Used => say!(
+                self,
+                "Another key was typed while it was down, so {} ends here and does not wait for the next key.",
+                "押している間に別のキーが打たれたので、{} はここで終わり。次のキーは待たない。",
+                modifier
+            ),
+            Ordinary::UsedElsewhere => say!(
+                self,
+                "A key was typed on another keyboard while it was down, so {} ends here and does not wait for the next key.",
+                "押している間に別のキーボードで打たれたので、{} はここで終わり。次のキーは待たない。",
+                modifier
+            ),
+        }
     }
 
     pub fn outlasts(&self, modifier: Key, behind: Key) -> String {

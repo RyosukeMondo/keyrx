@@ -35,6 +35,16 @@ pub enum Ended {
     TimeUp,
 }
 
+/// Why a one-shot key was an ordinary modifier, so that nothing waits for the
+/// next key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ordinary {
+    /// Another key was typed while it was down.
+    Used,
+    /// The same, but only on another keyboard.
+    UsedElsewhere,
+}
+
 /// One step of reasoning, in the order it happened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Decision {
@@ -99,6 +109,11 @@ pub enum Decision {
     /// The modifier stays down for the next key.
     Latched {
         modifier: Key,
+    },
+    /// A one-shot key was released and leaves nothing behind.
+    NotLatched {
+        modifier: Key,
+        why: Ordinary,
     },
     /// Its time ran out, but it stays until the key `behind`, pressed in time,
     /// is decided.

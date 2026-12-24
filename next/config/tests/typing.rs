@@ -232,6 +232,20 @@ fn a_hold_that_types_uses_up_a_one_shot() {
 }
 
 #[test]
+fn a_one_shot_is_for_the_next_key_on_any_keyboard() {
+    let mut k = keyboard("A = { once = \"LShift\" }");
+    assert_eq!(k.types("0 +A, 10 -A"), "+LShift");
+    k.on(1, 20_000, "X", true);
+    assert_eq!(k.sent(), "+X -LShift");
+    // The next key of the first keyboard gets nothing.
+    assert_eq!(k.types("30 +Y"), "+Y");
+    // Held while the other keyboard types, it is an ordinary Shift.
+    assert_eq!(k.types("40 +A"), "+LShift");
+    k.on(1, 50_000, "Z", true);
+    assert_eq!(k.types("60 -A, 70 +W"), "+Z -LShift +W");
+}
+
+#[test]
 fn another_one_shot_on_the_same_key_begins() {
     let mut k = keyboard(&format!(
         "A = {{ once = \"LShift\" }}\nTab = {{ toggle = \"nav\" }}\n{NAV}A = {{ once = \"LCtrl\" }}"
