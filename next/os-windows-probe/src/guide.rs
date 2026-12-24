@@ -237,8 +237,7 @@ const START: &str = "\
 
 ・打つのは A から Z の文字キーだけ。Windows、Ctrl、Alt、Enter、Delete は
   押さないでください。押すと、ほかの窓が動くことがあります。
-・この窓に打ちます。文字は出ません。回数だけが増えます。
-・ほかの窓が前に出たら、手を止めてください。
+・この窓に打ちます。回数だけが増えます。ほかの窓が出たら手を止めます。
 ・測る間は、止める合図(Ctrl+Esc)のため、ほかの窓のキーも見ます。残しません。
 ・キーボードを2台つないでから「はじめる」を押してください。";
 
@@ -265,7 +264,8 @@ fn task(step: usize) -> String {
         Who::Second => "キーボード2(もう1台)だけで",
     };
     format!(
-        "{which}、{seconds}秒間、AからZの文字キーだけをでたらめに打ってください。\n\
+        "{which}、{seconds}秒間打ってください。\n\
+         打つのは A から Z の文字キーだけです。でたらめでかまいません。\n\
          Windows、Ctrl、Alt、Enter、Delete は押さないでください。文字は出ません。\n\n\
          この間だけ、キーを1つずつ約0.01秒まで待たせて調べます。少し重くても正常です。\n\n\
          ほかの窓が前に出たら手を止めて、この窓を1回クリックしてください。\n\
@@ -328,6 +328,18 @@ mod tests {
             guide.tick(HARD_LIMIT, 9);
             assert_eq!(guide.page(), Page::Stopped);
             assert!(!guide.measures());
+        }
+    }
+
+    /// The window does not wrap or scroll: a longer text would be cut off.
+    #[test]
+    fn every_page_fits_into_the_window() {
+        let wide = |c: char| if c.is_ascii() { 1 } else { 2 };
+        for body in [START, STOPPED, &task(0), &task(1)] {
+            assert!(body.lines().count() <= 12, "{body}");
+            for line in body.lines() {
+                assert!(line.chars().map(wide).sum::<usize>() <= 74, "{line}");
+            }
         }
     }
 
