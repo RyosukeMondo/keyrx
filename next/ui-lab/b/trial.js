@@ -24,7 +24,6 @@ export function createTrial(app) {
     attach(engine) { t.typing = engine; },
     use: (next) => use(t, next),
     redraw() { showGot(t); showLog(t); },
-    forget: () => forget(t),
     /** Keeps the reason on screen and says to try again. */
     askRetry(message, fix) { t.retry = message; t.fixed.push(fix); },
   };

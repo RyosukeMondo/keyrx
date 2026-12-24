@@ -69,6 +69,13 @@ function refusal(offer, layout) {
     otherRemedy(offer, layout)));
 }
 
+/** What the new limit costs. */
+function price({ key, after, action }, layout) {
+  if (after > action.after) return `押し続けた扱いになるまで、${after}ミリ秒待つようになります。`;
+  const lost = action.tap ? `${label(action.tap, layout)}は出なくなります` : '軽く押した扱いではなくなります';
+  return `${label(key, layout)} を${after}ミリ秒より長く押すと、${lost}。`;
+}
+
 function advice(app, offer) {
   const meant = KINDS[offer.want];
   const also = offer.also.map(({ key, kind, times }) => `前に打った ${label(key, app.ui.layout)} ${times}回も「${KINDS[kind]}」に変わります。`).join('');
@@ -80,7 +87,8 @@ function advice(app, offer) {
     listenTo('try');
   };
   return el('div', { class: 'offer' },
-    el('p', {}, `${meant}つもりでしたか？（押していた時間 ${Math.floor(offer.took)}ミリ秒）境目を ${offer.action.after} → ${offer.after} ミリ秒にすると、今の入力は「${meant}」になります。`, also && el('strong', {}, also)),
+    el('p', {}, `${meant}つもりでしたか？（押していた時間 ${Math.floor(offer.took)}ミリ秒）境目を ${offer.action.after} → ${offer.after} ミリ秒にすると、今の入力は「${meant}」になります。`,
+      el('span', { class: 'price' }, price(offer, app.ui.layout)), also && el('strong', {}, also)),
     button(`境目を ${offer.after} ミリ秒にする`, accept, { id: 'accept-offer' }));
 }
 

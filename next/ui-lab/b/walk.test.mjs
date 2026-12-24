@@ -38,6 +38,7 @@ async function walk(width, height, scheme) {
   assert.equal(await armed(), 'slot-out');
   await press('Escape');
   assert.equal(await armed(), 'try');
+  assert.match(await text('#try-title'), /まだ反映していない変更も使います/);
   const oneKey = actions;
   await press('CapsLock');
   assert.equal(await sent(), 'Escape');
@@ -108,6 +109,7 @@ async function walk(width, height, scheme) {
   await click('#log .row >> nth=0');
   assert.match(await text('#log .detail'), new RegExp(`${took}ms離された`), 'same press, same ms');
   await click('#log .row >> nth=0');
+  assert.match(await text('#offer'), /押し続けた扱いになるまで、\d+ミリ秒待つようになります/);
   await click('#accept-offer');
   assert.equal(await armed(), 'try');
   assert.match(await text('#reason'), /押し続けた扱い/);
@@ -159,6 +161,7 @@ async function walk(width, height, scheme) {
   await chord(90, 160, 200);
   assert.match(await text('#reason'), /押した時に 空白 も押されていましたが/);
   assert.match(await text('#offer'), /200 → 1[345]0 ミリ秒/);
+  assert.match(await text('#offer'), /空白 を1[345]0ミリ秒より長く押すと、空白は出なくなります/);
   await click('#accept-offer');
   await press('Space', 230);
   assert.match(await text('#offer'), /前に直した 空白（1\d\dミリ秒）がまた「軽く押した」.*両立できない/);
@@ -225,17 +228,66 @@ async function walk(width, height, scheme) {
   await page.fill('#after', '300');
   await page.press('#after', 'Tab');
   await page.waitForSelector('.all li[data-rule="base:Space"] >> text=300ミリ秒');
+  // Back to the beginning; the tried keys stay, marked as old results.
+  const rows = () => page.locator('#log .row').count();
+  const tried = await rows();
+  assert.ok(tried > 0);
   await click('#revert');
-  assert.equal(await text('#apply'), '変更はありません');
+  assert.equal(await text('#apply'), 'まだ何も変えていません');
   assert.equal(await page.isDisabled('#apply'), true);
   assert.equal(await armed(), 'find', 'the half-made sentence is closed');
   assert.equal(await warns(), false);
-  assert.match(await text('#log'), /試すと、ここに/, 'the tried keys are gone too');
+  assert.equal(await rows(), tried, 'the log is kept');
+  assert.match(await text('#log .row >> nth=0'), /前の設定での結果/);
+  await page.locator('.why').scrollIntoViewIfNeeded();
+  await shot('07b-old-rows');
+  await page.evaluate(() => scrollTo(0, 0));
   await fresh();
   await press('CapsLock');
   await press('KeyH');
   assert.equal(await sent(), 'H');
+  assert.doesNotMatch(await text('#log'), /前の設定/);
   await shot('08-reverted');
+
+  // The same key into the blank changes nothing and says so.
+  await click('#find');
+  await press('KeyQ');
+  await press('KeyQ');
+  assert.equal(await armed(), 'slot-out');
+  assert.match(await text('#sentence'), /同じキーなので、何も変わりません/);
+  await shot('09-same-key');
+  await press('KeyW');
+  assert.doesNotMatch(await text('#sentence'), /同じキー/);
+
+  // Applied, the bar stays; "all back" also takes back what was applied.
+  await click('#apply');
+  assert.equal(await page.isVisible('#changes'), true);
+  assert.equal(await text('#apply'), '変更はありません');
+  assert.equal(await page.isDisabled('#undo'), false);
+  assert.equal(await page.isDisabled('#revert'), false);
+  await shot('10-applied');
+  await click('#revert');
+  assert.match(await text('#apply'), /変更 1件（全部元に戻す）/);
+  assert.equal(await page.locator('.all li[data-rule]').count(), 0);
+  await shot('11-all-back');
+  await click('#apply');
+  assert.equal(await text('#apply'), 'まだ何も変えていません');
+  // Undo still works after applying: the sentence comes back as a change.
+  await click('#undo');
+  assert.equal(await count(), 1);
+
+  // Taking back one removed layer sentence brings its holding key with it.
+  await click('#find');
+  await press('Space');
+  await click('#add-hold');
+  await click('#choose-layer');
+  await press('KeyH');
+  await press('ArrowLeft');
+  await click('#apply');
+  await click('#revert');
+  await click('#changes li >> text=/空白 を押している間.*/ >> .. >> text=取り消す');
+  assert.equal(await page.locator('.all li[data-rule="hold_Space:H"]').count(), 1);
+  assert.equal(await page.locator('.all li[data-rule="base:Space"]').count(), 1);
 
   await page.click('[data-layout="us"]');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);

@@ -28,6 +28,7 @@ function tapOf(app, key) {
 
 /* Writing a rule. Each ends by moving the keyboard to the try area. */
 function finish(app, at, action, next = 'try') {
+  app.ui.same = false;
   app.store.set(at, action);
   app.render();
   listenTo(next);
@@ -35,6 +36,11 @@ function finish(app, at, action, next = 'try') {
 
 function setOutput(app, key, names) {
   const action = names.length === 1 && names[0] === key ? null : { keys: names };
+  if (!action && !app.store.config.base[key]) {
+    app.ui.same = true;
+    app.render();
+    return listenTo('slot-out');
+  }
   finish(app, { layer: null, key }, action);
 }
 
@@ -70,6 +76,7 @@ function simple(app, key, action) {
     el('kbd', {}, label(key, app.ui.layout)), ' を押すと、',
     slot(app, { id: 'slot-out', value, name: `押した時に出すキー ${value ?? '未定'}`, onKeys: done }),
     ' になる'),
+  app.ui.same && el('p', { class: 'same', role: 'status' }, '同じキーなので、何も変わりません。別のキーを押すか、押し続けた時の働きを足してください'),
   lists(fromList(app, { title: '出すキーを選ぶ', text: '出すキー', combos: true, done }))];
 }
 

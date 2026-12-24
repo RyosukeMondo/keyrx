@@ -53,21 +53,27 @@ function changeRow(app, at) {
   return el('li', {}, el('span', {}, text), button('取り消す', () => { store.revert(at); app.render(); }, { class: 'quiet', 'aria-label': `取り消す: ${text}` }));
 }
 
+function applyText(count, sentences) {
+  if (!count) return sentences ? '変更はありません' : 'まだ何も変えていません';
+  return sentences ? `変更 ${count}件 — キーボードに反映する（見本）` : `変更 ${count}件（全部元に戻す）— 反映する（見本）`;
+}
+
 function changeActions(app, count) {
   const { store } = app;
   const act = (fn) => () => { fn(); app.render(); };
-  const revertAll = () => { app.close(); store.revertAll(); app.forgetTrials(); listenTo('find'); };
+  const revertAll = () => { app.close(); store.revertAll(); app.render(); listenTo('find'); };
+  const sentences = rulesOf(store.config).length;
   const apply = () => { store.apply(); app.render(); app.notice('反映したことにしました（見本なので、キーボードは変わっていません）'); };
   return el('div', { class: 'actions' },
     button('ひとつ戻す', act(store.undo), { id: 'undo', disabled: !store.canUndo }),
-    button('全部元に戻す', revertAll, { id: 'revert', disabled: !count }),
-    button(count ? `変更 ${count}件 — キーボードに反映する（見本）` : '変更はありません', apply, { id: 'apply', disabled: !count }));
+    button('全部元に戻す', revertAll, { id: 'revert', disabled: !sentences }),
+    button(applyText(count, sentences), apply, { id: 'apply', disabled: !count }));
 }
 
 function changes(app) {
   const box = document.getElementById('changes');
   const all = app.store.changes();
-  box.hidden = !all.length && !app.store.canUndo;
+  box.hidden = !all.length && !app.store.canUndo && !rulesOf(app.store.config).length;
   box.replaceChildren(el('ul', { 'aria-label': '変更の一覧' }, all.map((at) => changeRow(app, at))), changeActions(app, all.length));
   document.body.style.setProperty('--bar', box.hidden ? '0px' : `${box.offsetHeight}px`);
 }

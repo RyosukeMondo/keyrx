@@ -12,7 +12,7 @@ import { createTrial } from './trial.js';
 import { label } from './words.js';
 
 // What the screen shows besides the configuration.
-const ui = { layout: 'jis', key: null, holdOpen: false, from: null, after: 200, search: null, marked: null };
+const ui = { layout: 'jis', key: null, holdOpen: false, from: null, after: 200, search: null, marked: null, same: false };
 let noticeTimer = null;
 
 const app = {
@@ -25,7 +25,7 @@ const app = {
     noticeTimer = setTimeout(() => { box.textContent = ''; }, 4000);
   },
   open(key) {
-    Object.assign(ui, { key, holdOpen: false, from: null, after: 200 });
+    Object.assign(ui, { key, holdOpen: false, from: null, after: 200, same: false });
     render();
     // A new sentence waits for its blank; an existing one must not be
     // overwritten by the next press, so that press is a trial.
@@ -37,7 +37,6 @@ const app = {
     Object.assign(ui, { key: null, holdOpen: false, from: null, marked: null });
   },
   askRetry: (message, fix) => trial.askRetry(message, fix),
-  forgetTrials: () => trial.forget(),
 };
 
 const trial = createTrial(app);

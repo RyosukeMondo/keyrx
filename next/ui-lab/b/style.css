@@ -149,6 +149,7 @@ p.sentence { margin-top: 8px; }
 .lists .from-list { min-height: 28px; }
 .sentence .lists { margin-top: -6px; }
 .retry { margin-top: 10px; font-weight: 700; }
+.same { font-weight: 700; margin-bottom: 8px; }
 .listener.slot {
   position: relative;
   min-width: 96px;
@@ -194,7 +195,7 @@ p.sentence { margin-top: 8px; }
 .offer { border: 1px solid var(--shu); border-left-width: 5px; padding: 10px 14px; margin-top: 10px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 #offer { scroll-margin-bottom: calc(var(--bar) + 8px); }
 .offer button { white-space: nowrap; }
-.offer strong { display: block; }
+.offer strong, .offer .price { display: block; }
 
 .why { margin-top: 24px; }
 #log > li { scroll-margin-bottom: calc(var(--bar) + 8px); border-top: 1px solid var(--rule); }
@@ -202,6 +203,7 @@ p.sentence { margin-top: 8px; }
 .row { display: grid; grid-template-columns: 5.5em 1.5em 1fr auto; gap: 8px; width: 100%; text-align: left; background: none; border: 0; border-radius: 0; align-items: center; }
 .row kbd { justify-self: start; }
 .row .kind { font-size: 12px; color: var(--pencil); }
+.row .old { border: 1px dashed var(--keyedge); padding: 0 6px; margin-right: 8px; }
 .row[aria-expanded="true"] { font-weight: 700; }
 .detail { padding: 4px 0 12px 16px; font-size: 14px; }
 .detail ol { margin: 6px 0; }
@@ -232,7 +234,7 @@ p.sentence { margin-top: 8px; }
 .changes li button { min-height: 24px; padding-block: 0; }
 .actions { display: flex; gap: 8px; }
 
-.notice { position: fixed; top: 60px; left: 50%; translate: -50%; background: var(--sumi); color: var(--paper); padding: 6px 16px; border-radius: 6px; z-index: 2; }
+.notice { position: fixed; bottom: calc(var(--bar) + 12px); left: 50%; translate: -50%; background: var(--sumi); color: var(--paper); padding: 6px 16px; border-radius: 6px; z-index: 2; }
 .notice:empty { display: none; }
 
 dialog { background: var(--paper); color: var(--sumi); border: 1px solid var(--keyedge); border-radius: 10px; width: min(760px, 92vw); max-height: 84vh; padding: 20px 24px; }

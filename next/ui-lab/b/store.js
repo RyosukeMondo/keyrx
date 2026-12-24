@@ -59,6 +59,9 @@ export function createStore(onChange) {
     revert(at) {
       const next = clone(config);
       write(next, at, clone(ruleAt(applied, at)));
+      const owner = at.layer && ownerOf(at.layer);
+      // A sentence of a layer comes back with the key that holds the layer.
+      if (owner && next.base[owner]?.holdLayer !== at.layer) write(next, { layer: null, key: owner }, clone(applied.base[owner]));
       const name = layerOf(at.key);
       if (!at.layer && applied.layers[name]) next.layers[name] = clone(applied.layers[name]);
       commit(next);
@@ -73,10 +76,10 @@ export function createStore(onChange) {
       config = history.pop();
       onChange();
     },
-    revertAll() { commit(clone(applied)); },
+    /** Back to the very beginning: no sentences at all. */
+    revertAll() { commit(emptyConfig()); },
     apply() {
       applied = clone(config);
-      history = [];
       onChange();
     },
   };

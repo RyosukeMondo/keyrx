@@ -19,8 +19,9 @@ export function logRow({ app, open, redraw }, entry, number) {
   };
   const out = card.sent.length ? card.sent.map((n) => label(n, ui.layout)).join(' + ') : silent(card, entry.config, ui.layout);
   const kind = { tap: '軽く押した', hold: '押し続けた', rule: '文のとおり', unchanged: '刻印どおり', nothing: '何もなし', undecided: '判定中' }[card.kind];
+  const old = JSON.stringify(entry.config) !== JSON.stringify(app.store.config);
   return el('li', { value: number },
-    button([el('kbd', {}, label(card.key, ui.layout)), el('span', { class: 'arrow' }, '→'), el('span', { class: 'out' }, out), el('span', { class: 'kind' }, kind)], toggle, { class: 'row', 'aria-expanded': String(open.has(id)), 'data-card': id }),
+    button([el('kbd', {}, label(card.key, ui.layout)), el('span', { class: 'arrow' }, '→'), el('span', { class: 'out' }, out), el('span', { class: 'kind' }, old && el('span', { class: 'old' }, '前の設定での結果'), kind)], toggle, { class: 'row', 'aria-expanded': String(open.has(id)), 'data-card': id }),
     open.has(id) && detail(app, card, at, entry.config));
 }
 

@@ -27,3 +27,55 @@ Where it got lost, worst first:
 5. **Three saves for one key**; history restores only one version back.
 
 Best part, kept in the new design: the "Review changes" dialog in plain words.
+
+## After: the two mockups, walked by Claudes that had not seen them
+
+Same jobs, same counting. Two differences to keep in mind: the mockups do not
+drive a real keyboard, so there is no saving to a daemon; and job 4 asked for
+*two* wrong keys to be explained, with exact timings, which is harder than before.
+
+```
+actions, first time      before   A    B
+2 one key                  10     3    4   ███ -> █
+3 tap, hold, layer         20     8   10   ██████ -> ██
+4 why                      16     4    2   █████ -> █
+5 back to the start        12     3    7   ████ -> █ / ██
+                          ----  ---  ---
+jobs 2 to 5                58    18   23
+```
+
+| | before | A, keyboard | B, sentences |
+|---|---|---|---|
+| Could say why a key came out | partly | yes | yes |
+| Walks | 1 | 2 | 3 |
+| Blocking findings: first walk, last walk | - | 1 bug, 2 false statements | 1 loss of data, 2 |
+| Blocking findings left | - | 0 known: each has a test | 0 known: each has a test |
+
+The last fixes were checked by tests and by looking at the screens, not by one
+more fresh walk. Notes and screenshots: `ux/after-a`, `after-a2`, `after-b`,
+`after-b2`, `after-b3` beside the "before" folder.
+
+What the walks changed: the explanation page now shows the session it was opened
+from; the reason names the key that was let go too early; the limit can be
+changed where the reason is read; saving first says what stays readable; an offer
+names its price.
+
+## A or B?
+
+**Recommendation: A as the main screen, with B's sentences in it.** Both are
+equally fast for one key. A also shows what is still free and which key a layer
+gives, which a list cannot. B is better to *read*: "tap Space for space, hold it
+longer than 200 ms for ..." belongs in A's side panel and in the list of
+changes, and pressing a key to find its rule works in both.
+
+Not tested with people, with a real JIS keyboard, with an input method on, or
+with a screen reader. A person is likely to need more time than these counts
+suggest, before and after alike.
+
+## Known weak points
+
+- The explanation page says "layer nav" and "Left" where the mockups say "while
+  Space is held" and an arrow. Explanations must leave the engine as parts, not as
+  text (stage 3).
+- Mistakes in a configuration file are reported in English only.
+- A limit found on the explanation page has to be set again on the main page.
