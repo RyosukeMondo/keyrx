@@ -1,6 +1,6 @@
 // The panel beside the keyboard: what the selected key should become.
 import { OUTPUTS } from '../shared/keys.js';
-import { describe, name, whileHeld, combo } from './words.js';
+import { describe, name, whileHeld, heldSet, combo } from './words.js';
 import { rulesOf } from './store.js';
 import { h } from './dom.js';
 
@@ -36,7 +36,7 @@ function shortcutBody(ui, rule, act) {
 function holdChoices(ui, rule, act) {
   const layer = h('button', {
     type: 'button', class: 'wide', 'data-hold': 'layer', 'aria-pressed': String(Boolean(rule?.holdLayer)), onclick: (e) => act.holdLayer(e.detail === 0),
-  }, h('b', {}, `${whileHeld(ui.selected, ui.layout)}だけ、別の配列`), h('span', {}, '例: 押しながら H で ←'));
+  }, h('b', {}, `${heldSet(ui.selected, ui.layout)}に切り替える`), h('span', {}, '例: 押しながら H で ←'));
   const mods = MODIFIERS.map(([key, label]) => h('button', {
     type: 'button', class: 'chip', 'data-hold': key, 'aria-pressed': String(rule?.hold === key), onclick: (e) => act.hold(key, e.detail === 0),
   }, label));
@@ -45,14 +45,15 @@ function holdChoices(ui, rule, act) {
 
 function timing(ui, rule, act) {
   const after = rule?.after ?? ui.draft.after;
-  const slider = h('input', {
-    type: 'range', min: 80, max: METER_MS, step: 10, value: after, id: 'after',
-    oninput: (e) => { act.preview(Number(e.target.value)); },
-    onchange: (e) => act.after(Number(e.target.value)),
-  });
+  const range = { min: 80, max: METER_MS, step: 10, value: after };
+  const commit = (e) => act.after(Math.min(METER_MS, Math.max(80, Number(e.target.value) || after)));
+  const slider = h('input', { ...range, type: 'range', id: 'after', oninput: (e) => act.preview(Number(e.target.value)), onchange: commit });
+  const number = h('input', { ...range, type: 'number', id: 'after-num', onchange: commit });
   return [
-    h('label', { for: 'after', class: 'h3' }, '軽く／押し続け の境目 ', h('output', { id: 'after-out' }, `${after}ミリ秒`)),
+    h('label', { for: 'after', class: 'h3' }, '軽く／押し続け の境目'),
+    h('p', { class: 'line' }, number, 'ミリ秒'),
     slider,
+    h('p', { class: 'ends' }, h('span', {}, '80（すぐ押し続け）'), h('span', {}, `${METER_MS}（ゆっくり）`)),
     h('div', { class: 'meter', style: `--limit:${after / METER_MS}` }, h('i', { id: 'fill' }), h('em', {})),
     h('p', { class: 'how', id: 'held' }, '「ためす」で押すと、ここに押している時間が伸びます。'),
     h('div', { id: 'suggest' }),
@@ -77,7 +78,7 @@ const TABS = [['swap', '別のキーにする'], ['hold', '軽く押すと・押
 function intro(ui) {
   const step = (text) => h('li', {}, text);
   return [
-    h('h2', {}, ui.view === 'base' ? 'キーを1つ選ぶ' : `${whileHeld(ui.owner, ui.layout)}の配列`),
+    h('h2', {}, ui.view === 'base' ? 'キーを1つ選ぶ' : heldSet(ui.owner, ui.layout)),
     h('p', {}, ui.view === 'base' ? '実物のキーを押すか、左の絵をクリックします。' : `${name(ui.owner, ui.layout)} を押している間だけ変わるキーを決めます。変えたいキーを押すか、クリックします。決めていないキーは、ふだんと同じです。`),
     h('ol', { class: 'steps' }, step('変えたいキーを選ぶ'), step('何にするかを決める'), step('下の「ためす」で打ってみる')),
   ];
@@ -91,7 +92,7 @@ export function drawInspector(root, ui, config, act) {
     type: 'button', 'data-tab': id, 'aria-pressed': String(ui.tab === id), onclick: (e) => act.tab(id, e.detail === 0),
   }, text));
   const revert = h('button', { type: 'button', 'data-tab': 'revert', disabled: !rule, onclick: (e) => act.revert(e.detail === 0) }, '元に戻す');
-  const where = ui.view === 'base' ? null : h('p', { class: 'now' }, `${whileHeld(ui.owner, ui.layout)}の配列`);
+  const where = ui.view === 'base' ? null : h('p', { class: 'now' }, heldSet(ui.owner, ui.layout));
   root.replaceChildren(
     where ?? '',
     h('h2', {}, h('kbd', {}, name(ui.selected, ui.layout)), ' を'),

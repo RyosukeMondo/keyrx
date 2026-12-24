@@ -30,7 +30,6 @@ button:hover:not(:disabled) { border-color: var(--ink); }
 button:disabled { cursor: default; color: var(--soft); border-style: dashed; }
 button[aria-pressed="true"] { background: var(--ink); color: var(--desk); border-color: var(--ink); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.primary:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 .link { background: none; border: 0; padding: 2px 4px; text-decoration: underline; }
 a { color: inherit; }
 kbd {
@@ -78,7 +77,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 364px; min-height: 0
 .row:first-child .cap { height: calc(var(--u) * .62); }
 .cap .leg { font-weight: 600; white-space: nowrap; }
 .cap .was { position: absolute; top: 0; left: 3px; font-size: 10px; line-height: 12px; color: var(--soft); white-space: nowrap; }
-.cap .new { font-weight: 800; margin-top: 8px; }
+.cap .new { font-weight: 800; }
+.cap .was ~ .new { margin-top: 8px; }
 .cap .front + .leg, .cap:has(.front) .leg { margin-bottom: 10px; }
 .cap .new.long { font-size: 10px; }
 .cap .front {
@@ -93,7 +93,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) 364px; min-height: 0
 .cap.selected .was { color: var(--on-accent); }
 .cap.lit { outline: 4px solid var(--accent); outline-offset: 1px; z-index: 1; }
 .cap.down { transform: translateY(3px); border-bottom-width: 2px; background: var(--wash); color: var(--ink); }
-.cap.owner { border-style: dashed; border-color: var(--ink); border-width: 2px; }
+.cap.owner { border: 2px solid var(--ink); border-bottom-width: 5px; }
 
 @media (max-height: 850px) {
   .cap { height: calc(var(--u) * .8); }

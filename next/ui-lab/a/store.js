@@ -11,8 +11,7 @@ export function layerKeys(config) {
 }
 
 /** The layer of `key`; a layer keeps its name while its key is changed away. */
-export function layerFor(config, key) {
-  const owners = config.owners ?? {};
+export function layerFor(owners, key) {
   const known = Object.keys(owners).find((id) => owners[id] === key);
   if (known) return known;
   const count = Object.keys(owners).length;
@@ -20,7 +19,10 @@ export function layerFor(config, key) {
 }
 
 export function createStore(onChange) {
-  let config = { ...emptyConfig(), owners: {} };
+  let config = emptyConfig();
+  // Which key each layer name was made for. Names are not settings: they only
+  // accumulate, so a layer can be named after it was removed or reset.
+  const owners = {};
   let applied = copy(config);
   const history = [];
   const commit = (next) => {
@@ -35,7 +37,7 @@ export function createStore(onChange) {
     if (rule) rules[key] = rule;
     else delete rules[key];
     if (rule?.holdLayer) {
-      next.owners[rule.holdLayer] = key;
+      owners[rule.holdLayer] = key;
       next.layers[rule.holdLayer] ??= {};
     }
     return next;
@@ -48,16 +50,17 @@ export function createStore(onChange) {
       const was = view === 'base' || reachable(applied).has(view) ? rulesOf(applied, view) : {};
       return Object.keys({ ...was, ...now })
         .filter((key) => !same(now[key], was[key]))
-        .map((key) => ({ view, key, rule: now[key], was: was[key] }));
+        .map((key) => ({ view, key, holder: owners[view], rule: now[key], was: was[key] }));
     });
   }
   return {
     get config() { return config; },
     get canUndo() { return history.length > 0; },
     changes,
+    owners,
     set: (view, key, rule) => commit(edit(view, key, rule)),
     revert: ({ view, key, was }) => commit(edit(view, key, was)),
-    reset: () => commit({ ...emptyConfig(), owners: {} }),
+    reset: () => commit(emptyConfig()),
     apply() { applied = copy(config); onChange(config); },
     undo() {
       if (!history.length) return;

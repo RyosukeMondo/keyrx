@@ -5,8 +5,10 @@ import { toToml } from '../shared/model.js';
 import { createStore, layerFor, layerKeys, rulesOf } from './store.js';
 import { drawBoard, drawViews } from './board.js';
 import { drawInspector, METER_MS } from './inspector.js';
-import { drawRows, suggestion, tryQuestion } from './tryout.js';
-import { describe, name, whileHeld, plain } from './words.js';
+import { drawRows, tryQuestion } from './tryout.js';
+import { createLog } from './log.js';
+import { createAdvisor } from './advice.js';
+import { describe, name, heldSet, plain } from './words.js';
 import { listen, listening } from './listen.js';
 import { drawBar } from './bar.js';
 import { h } from './dom.js';
@@ -15,10 +17,21 @@ const $ = (id) => document.getElementById(id);
 const ui = { layout: 'jis', view: 'base', selected: null, tab: 'swap', lit: null, open: null, more: false, tapOpen: false, listOpen: false, note: '', down: new Set(), mods: new Set(), draft: { after: 200 } };
 let cards = [];
 let typing = null;
+const log = createLog();
+// The configuration the engine is running: it lags `store.config` while keys
+// still held are released under the old one.
+let running = null;
 const store = createStore((config) => {
   if (ui.view !== 'base' && !layerKeys(config)[ui.view]) Object.assign(ui, { view: 'base', selected: null });
+  typing.releaseAll();
+  running = config;
   typing.use(config);
   draw();
+});
+const advisor = createAdvisor((key, after) => {
+  const next = structuredClone(store.config);
+  next.base[key].after = after;
+  return typing.compare(next);
 });
 
 const listenHere = (byKeyboard, id = 'ear') => { if (!byKeyboard) $(id).focus(); };
@@ -67,15 +80,15 @@ const act = {
   openTap() { ui.tapOpen = !ui.tapOpen; draw(); },
   hold(key, byKeyboard) { assign({ tap: tapNow(), hold: key, after: afterNow() }, byKeyboard); },
   holdLayer(byKeyboard) {
-    const layer = layerFor(store.config, ui.selected);
+    const layer = layerFor(store.owners, ui.selected);
     const held = ui.selected;
     store.set('base', held, { tap: tapNow(), holdLayer: layer, after: afterNow() });
-    Object.assign(ui, { view: layer, selected: null, note: `${whileHeld(held, ui.layout)}の配列を作りました。変えるキーを選んでください` });
+    Object.assign(ui, { view: layer, selected: null, note: `${heldSet(held, ui.layout)}を作りました。変えるキーを選んでください` });
     draw();
     listenHere(byKeyboard);
   },
   preview(after) {
-    $('after-out').textContent = `${after}ミリ秒`;
+    $('after-num').value = after;
     document.querySelector('.meter').style.setProperty('--limit', after / METER_MS);
   },
   after(after) {
@@ -103,40 +116,42 @@ function drawEar() {
   const key = ui.selected && name(ui.selected, ui.layout);
   const asks = !ui.selected ? '変えたいキーを押してください' : ui.tab === 'hold' ? `${key} を軽く押した時に出すキーを押してください` : `${key} の代わりに出すキーを押してください`;
   $('ear-mode').textContent = ui.selected && (on || !ui.done) ? 'きめる' : 'えらぶ';
-  $('ear-ask').textContent = on ? asks : 'ここをクリックすると、実物のキーで選べます';
-  $('ear-hint').textContent = on ? '受付中。やめるには、ほかの場所をクリックか Esc 長押し' : off('ear');
-  $('try-ask').textContent = trying ? tryQuestion(ui, layerKeys(store.config)) : 'ここをクリックして打つと、何が届くか分かります';
-  $('try-hint').textContent = trying ? '受付中（Tab も届きます）。やめるには、ほかの場所をクリックか Esc 長押し' : off('trypad');
+  const idle = $('ear-mode').textContent === 'きめる' ? 'ここをクリックすると、実物のキーで決められます' : 'ここをクリックすると、実物のキーで選べます';
+  $('ear-ask').textContent = on ? asks : idle;
+  $('ear-hint').textContent = on ? 'この欄で受付中。やめる: ほかをクリックか Esc 長押し' : off('ear');
+  $('try-ask').textContent = trying ? tryQuestion(ui, store.owners) : 'ここをクリックして打つと、何が届くか分かります';
+  $('try-hint').textContent = trying ? 'この欄で受付中（Tab も）。やめる: ほかをクリックか Esc 長押し' : off('trypad');
 }
 
 function drawSuggestion() {
   const slot = $('suggest');
   const current = rule();
   if (!slot || !current || current.keys) return;
-  const after = current.after ?? 200;
-  const found = suggestion(cards, ui.selected, after);
-  slot.replaceChildren(...(found ? [
-    h('p', {}, `さっき ${found.held}ミリ秒で離した入力は、境目を少し超えて「押し続け」になりました。軽く押したつもりなら:`),
-    h('button', { type: 'button', class: 'wide', onclick: () => act.after(found.to) }, h('b', {}, `境目を ${found.to}ミリ秒にする`)),
-  ] : []));
+  const offer = advisor.offer(cards, ui.selected, current.after ?? 200, ui.layout);
+  if (!offer) return slot.replaceChildren();
+  const accept = () => { advisor.accept(offer); act.after(offer.to); };
+  slot.replaceChildren(h('p', {}, offer.text),
+    offer.blocked ? '' : h('button', { type: 'button', class: 'wide', onclick: accept }, h('b', {}, `境目を ${offer.to}ミリ秒にする`)));
+  slot.scrollIntoView({ block: 'nearest' });
+}
+
+function toggleRow(id, entry) {
+  ui.open = ui.open === id ? null : id;
+  ui.lit = ui.open === null ? null : entry.card.key;
+  if (ui.open !== null) {
+    // Show the arrangement the rule that was used belongs to.
+    const used = entry.card.steps.map((s) => /使った規則: .*レイヤー (nav\d*) がオン/.exec(s.text)).find(Boolean);
+    ui.view = used && layerKeys(store.config)[used[1]] ? used[1] : 'base';
+    ui.selected = null;
+  }
+  draw();
 }
 
 function drawTry() {
-  const layers = store.config.owners;
-  drawRows($('rows'), cards, {
-    layout: ui.layout, config: store.config, layers, open: ui.open,
-    onToggle(id, card) {
-      ui.open = ui.open === id ? null : id;
-      ui.lit = ui.open === null ? null : card.key;
-      // Show the arrangement the rule that was used belongs to.
-      const used = card.steps.map((s) => /使った規則: .*レイヤー (nav\d*) がオン/.exec(s.text)).find(Boolean);
-      if (ui.open !== null) ui.view = used && layerKeys(store.config)[used[1]] ? used[1] : 'base';
-      if (ui.open !== null && ui.selected) ui.selected = null;
-      draw();
-    },
-  });
-  const last = cards.at(-1);
-  const said = last && last.kind !== 'undecided' ? plain(last.because, layers, ui.layout) : '';
+  const entries = log.entries(cards);
+  drawRows($('rows'), entries, { layout: ui.layout, config: store.config, open: ui.open, onToggle: toggleRow });
+  const last = entries.at(-1);
+  const said = last && last.card.kind !== 'undecided' ? plain(last.card.because, last.owners, ui.layout) : '';
   if ($('say').textContent !== said) $('say').textContent = said;
 }
 
@@ -166,11 +181,13 @@ function chosen(code, held) {
 }
 
 async function start() {
+  running = store.config;
   typing = await startTyping({
-    config: store.config,
+    config: running,
     layout: ui.layout,
     onChange(next) {
       cards = next.cards;
+      log.see(cards, running, store.owners);
       ui.down = new Set(next.down);
       drawBoard($('board'), ui, store.config, select);
       drawTry();
@@ -197,6 +214,8 @@ async function start() {
   }
   $('forget').addEventListener('click', () => {
     Object.assign(ui, { open: null, lit: null, note: '入力の記録を消しました' });
+    log.clear();
+    advisor.clear();
     typing.forget();
     draw();
   });

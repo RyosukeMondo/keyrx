@@ -23,10 +23,10 @@
     <div id="ear" class="ear" tabindex="0" role="application" aria-describedby="ear-hint">
       <strong id="ear-mode"></strong><span id="ear-ask"></span><small id="ear-hint"></small>
     </div>
-    <div class="views" id="views" role="group" aria-label="見ている配列"></div>
+    <div class="views" id="views" role="group" aria-label="見ている割り当て"></div>
     <div class="plate"><div id="board"></div></div>
     <div class="bar">
-      <button type="button" id="review" class="primary" aria-expanded="false" aria-controls="list"></button>
+      <button type="button" id="review" aria-expanded="false" aria-controls="list"></button>
       <button type="button" id="undo">ひとつ戻す</button>
       <button type="button" id="reset">全部元に戻す</button>
       <span id="bar-note" role="status"></span>
@@ -36,7 +36,7 @@
       <div id="trypad" class="pad" tabindex="0" role="application" aria-describedby="try-hint">
         <strong>ためす</strong><span id="try-ask"></span><small id="try-hint"></small>
       </div>
-      <div class="head" aria-hidden="true"><span>押したキー</span><span>パソコンに届いたキー</span><span>理由（いまの設定で判定）</span><span>時間</span></div>
+      <div class="head" aria-hidden="true"><span>押したキー</span><span>パソコンに届いたキー</span><span>理由（打った時の設定）</span><span>時間</span></div>
       <ol id="rows"></ol>
       <p id="say" class="sr" aria-live="polite"></p>
     </div>
