@@ -1,5 +1,22 @@
 # Steps to completion
 
+## State, 25 December 2026
+
+| Part | State |
+|---|---|
+| Engine, TOML, recordings | features done and merged; fresh adversarial review running |
+| Scripts (Rhai) | merged; fresh adversarial review still to do |
+| Linux service | merged, tested on pretend keyboards only; adversarial review running |
+| App | merged; being repaired after a fresh first-time walk, and taught the new engine features |
+| Release line | builds deb, tar, exe installer and zip; service and app not yet in the list of products; CI file never run on GitHub |
+| Windows, telling keyboards apart | first measurement gave 0 strokes, second program is with the owner; its numbers decide whether a driver is needed |
+| Windows driver | written and checked by its tests, never signed, loaded or run |
+| Windows host | not begun: it depends on that measurement |
+| macOS | not begun |
+
+Before a release: the old workflows `release.yml` and `build-installer.yml`
+publish on tags `v*.*.*` and must be switched off.
+
 ```
 0 slice (done) -> 1 Linux host -> 3 app ----> 4 daily use -> 7 remove old, release
                   2 engine extras ---^          |
@@ -46,4 +63,5 @@ Added after the decisions in `17-decisions.md`:
 
 ## Decisions of the owner
 
-See `17-decisions.md`. Open: how Windows tells keyboards apart.
+See `17-decisions.md`. Open: whether Windows needs the driver (waits for the
+measurement), and the three questions at the end of `28-yamy.md`.

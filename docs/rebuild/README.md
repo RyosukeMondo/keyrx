@@ -1,7 +1,7 @@
 # keyrx rebuild, December 2026
 
-First round: diagnosis, design, and one slice that works end to end. Branch
-`rebuild/2026-12`, local commits only.
+Branch `rebuild/2026-12`, local commits only. Where the work stands and what is
+next: "State" in `20-roadmap.md`.
 
 ## まとめ（日本語）
 
@@ -12,7 +12,8 @@ First round: diagnosis, design, and one slice that works end to end. Branch
 - 「なぜこのキーが出たか」は1画面で分かり、設定を書き替えると、同じ入力の結果がどう
   変わるかもその場で出ます。
 - 画面の見本は2案とも、本物の engine で動きます。
-- 決めてほしい事は3つで、`20-roadmap.md` の最後にあります。
+- オーナーの3つの決定（TOML と Rhai の両方、A案に B案の文、Windows もキーボードごと）は
+  `17-decisions.md` にあります。
 
 ## Try it
 
@@ -35,10 +36,14 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `25-scripts.md` | scripts for experts: every function with an example, limits, what is different from before |
 | `26-app.md` | the app: how to build and look at it, decisions, numbers, what it needs from others |
 | `16-decision-rewrite.md` | rewrite or keep |
+| `17-decisions.md` | decisions of the owner, and what follows from them |
 | `24-windows-keyboards.md` | how Windows can tell keyboards apart; test for the Dell |
-| `20-roadmap.md` | stages, pass conditions, parallel work, 3 decisions |
+| `27-windows-driver.md` | our own marking driver: design, signing, cost; only built if the measurement asks for it |
+| `28-yamy.md` | living beside yamy and moving from it: proposal, not decided |
+| `20-roadmap.md` | state, stages, pass conditions, parallel work |
 | `21-linux-host.md` | the Linux service: design, safety tests, numbers, socket for the app |
 | `22-changed-behaviour.md` | what the new engine does differently on purpose, its new features, how it was checked |
+| `23-release.md` | building the packages for Linux and Windows, checks, what is not verified |
 | `research-os-and-shell.md` | sources |
 
 ## Checks

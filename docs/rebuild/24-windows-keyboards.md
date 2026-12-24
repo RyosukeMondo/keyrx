@@ -19,7 +19,7 @@ The owner requires them. State of the facts: 2026-12-25.
 | 1 | the hook, plus reading the mark. The user who wants it installs an existing signed driver, `kbdaddid` | yes, for 3 USD a quarter or 30 USD once per PC, paid to its maker |
 | 2 | our own marking driver, free for everybody | yes, free; we carry the signing |
 
-- Without a mark, a profile with rules for one keyboard is refused with the line number. It never guesses.
+- Without a mark, only the rules for that one keyboard are off, and their line numbers are told; all others work. It never guesses.
 - The mark is an interface, not a product: stage 2 replaces the driver and nothing in keyrx.
 - **Gives up:** sign-in and UAC screens; administrator windows unless keyrx runs elevated; games keep the limits of
   every hook. A kernel driver, a restart to install it, and in stage 1 a payment to a small maker.
