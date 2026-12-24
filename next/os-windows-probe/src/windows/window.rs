@@ -1,11 +1,11 @@
-//! The window: shows the page of the guide, starts and ends the measurement.
+//! The window: shows the page of the guide, starts and ends the measuring
+//! process. This process has neither hook nor Raw Input.
 //! It works with the mouse alone and lets no key message through, so typing
 //! can neither press a button nor leave a letter anywhere.
 
 use std::cell::RefCell;
 use std::ptr::null_mut;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -19,25 +19,39 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU, WS_VISIBLE,
 };
 
-use super::paint::{self, Style};
-use super::thread::Looping;
-use super::{fault, guard, hook, raw, wide, SHARED};
-use crate::guide::{Guide, Page, Screen};
-use crate::{file, result};
+use super::child::Child;
+use super::paint::{self, Button, Style};
+use super::{fault, front, guard, now, processes, wide};
+use crate::board::{Board, State};
+use crate::file;
+use crate::guide::{Guide, Page, View, SECOND};
+use crate::result::Outcome;
+use crate::text::{failed, screen, Screen};
+use crate::Micros;
 
-const NEXT: usize = 1;
-const STOP: usize = 2;
 const TICK_MS: u32 = 100;
 
+/// The measuring process shows that it lives ten times a second.
+const NO_SIGN: Micros = 3 * SECOND;
+
 struct Ui {
-    guide: Guide,
-    screen: Rc<Screen>,
+    window: HWND,
+    buttons: [HWND; 3],
     style: Rc<Style>,
-    threads: Vec<Looping>,
-    /// What to say at the end.
-    result: String,
-    next: HWND,
-    stop: HWND,
+    guide: Guide,
+    view: View,
+    screen: Rc<Screen>,
+    child: Option<Child>,
+    /// The try of the check `child` was started for.
+    child_of: u32,
+    /// The counts of the last measuring process; they stay when it ends.
+    board: Option<&'static Board>,
+    /// Its last sign of life, and when it came.
+    sign: (u32, Micros),
+    looked: Option<Micros>,
+    /// The result, or why it failed.
+    said: String,
+    saved: String,
 }
 
 thread_local! {
@@ -55,7 +69,6 @@ fn with<T>(f: impl FnOnce(&mut Ui) -> T) -> Option<T> {
 /// If Windows gives no window.
 pub fn show() -> Result<(), String> {
     let window = open()?;
-    SHARED.window.store(window as isize, Ordering::Release);
     guard::WINDOW.alive();
     // SAFETY: calls about the window of this thread, then its message loop.
     unsafe {
@@ -113,11 +126,11 @@ fn open() -> Result<HWND, String> {
         }
         // No input method: it could show or remember what is typed.
         ImmAssociateContext(window, null_mut());
-        let button = |id: usize| {
-            let [x, y, w, h] = style.button(id == STOP);
+        let button = |button: Button| {
+            let [x, y, w, h] = style.button(button);
             let class = wide("BUTTON");
             let look = WS_CHILD | WS_VISIBLE | BS_OWNERDRAW as u32;
-            let (id, none) = (id as *mut _, std::ptr::null());
+            let (id, none) = (button as usize as *mut _, std::ptr::null());
             let button = CreateWindowExW(
                 0,
                 class.as_ptr(),
@@ -136,22 +149,29 @@ fn open() -> Result<HWND, String> {
             ImmAssociateContext(button, null_mut());
             button
         };
-        let (next, stop) = (button(NEXT), button(STOP));
-        if stop.is_null() {
-            return Err("「止める」ボタンを作れないので、測定しません。".to_owned());
+        let buttons = [Button::Next, Button::Save, Button::Stop].map(button);
+        if buttons.iter().any(|b| b.is_null()) {
+            return Err("ボタンを作れないので、測定しません。".to_owned());
         }
-        let guide = Guide::default();
-        let screen = Rc::new(guide.screen(0, 0, ""));
-        let ui = Ui {
-            guide,
-            screen,
+        let mut ui = Ui {
+            window,
+            buttons,
             style: Rc::new(style),
-            threads: Vec::new(),
-            result: String::new(),
-            next,
-            stop,
+            guide: Guide::default(),
+            view: View::default(),
+            screen: Rc::default(),
+            child: None,
+            child_of: 0,
+            board: None,
+            sign: (0, 0),
+            looked: None,
+            said: String::new(),
+            saved: String::new(),
         };
+        ui.go_on();
+        let screen = ui.screen.clone();
         UI.with(|place| *place.borrow_mut() = Some(ui));
+        show_buttons(&buttons, &screen);
         Ok(window)
     }
 }
@@ -159,80 +179,146 @@ fn open() -> Result<HWND, String> {
 impl Ui {
     /// Brings everything in line with the time and the page of the guide.
     fn go_on(&mut self) {
-        if SHARED.way_out.load(Ordering::Acquire) {
-            self.guide.stop();
+        let now = now();
+        self.look(now);
+        self.follow_child(now);
+        self.guide.tick(now, &self.view);
+        if self.guide.measures() && (self.child.is_none() || self.child_of != self.guide.tries()) {
+            self.start(now);
         }
-        let now = SHARED.now();
-        let strokes = self.strokes();
-        self.guide.tick(now, strokes);
-        if self.guide.measures() && self.threads.is_empty() {
-            self.start();
+        if let Some(child) = &self.child {
+            child.board.set_phase(self.guide.phase());
+            child.board.window_lives();
         }
-        let step = self.guide.step();
-        SHARED
-            .step
-            .store(step.map_or(0, |s| s + 1), Ordering::Release);
-        if step.is_some() {
+        if self.guide.phase().is_some() {
             fault::at("window");
         }
-        if !self.guide.measures() && !self.threads.is_empty() {
+        if !self.guide.measures() && self.child.is_some() {
             self.end();
             if self.guide.page() == Page::Done {
-                self.result = finish();
+                self.finish();
             }
         }
-        self.screen = Rc::new(self.guide.screen(now, self.strokes(), &self.result));
+        self.screen = Rc::new(screen(
+            &self.guide,
+            &self.view,
+            now,
+            &self.said,
+            &self.saved,
+        ));
     }
 
-    fn strokes(&self) -> u32 {
-        let mut record = SHARED.record();
-        record.forget(SHARED.now());
-        let step = self.guide.step();
-        step.and_then(|s| record.tallies.get(s))
-            .map_or(0, |t| t.strokes + t.not_held)
+    fn look(&mut self, now: Micros) {
+        if self.looked.is_none_or(|at| now - at >= SECOND) {
+            self.looked = Some(now);
+            self.view.remappers = processes::remappers();
+        }
+        self.view.front = front() == self.window as u64;
+        self.view.counts = self.board.map(Board::counts).unwrap_or_default();
     }
 
-    fn start(&mut self) {
-        for start in [raw::start, hook::start] {
-            match start() {
-                Ok(thread) => self.threads.push(thread),
-                Err(why) => {
-                    self.end();
-                    self.result = why;
-                    self.guide.fail();
-                    return;
-                }
+    /// Notices the way out, and a measuring process that is gone or silent.
+    fn follow_child(&mut self, now: Micros) {
+        let Some(child) = &self.child else {
+            return;
+        };
+        if child.board.way_out() {
+            return self.guide.stop();
+        }
+        let beat = child.board.beat();
+        if beat != self.sign.0 {
+            self.sign = (beat, now);
+        }
+        let silent = now - self.sign.1 > NO_SIGN && !fault::asked("one-process");
+        let refused = |what, why| format!("Windowsが{what}を許しませんでした(番号 {why})。");
+        let why = match (child.ended(), child.board.state()) {
+            (_, State::NoHook(why)) => refused("キーを見ること(hook)", why),
+            (_, State::NoRaw(why)) => refused("Raw Input", why),
+            (Some(code), _) => format!("測る側のプログラムが、途中で終わりました(番号 {code})。"),
+            (None, _) if silent => "測る側のプログラムが、返事をしなくなりました。".to_owned(),
+            _ => return,
+        };
+        self.fail(&why);
+    }
+
+    fn fail(&mut self, why: &str) {
+        self.said = failed(why);
+        self.guide.fail();
+    }
+
+    fn start(&mut self, now: Micros) {
+        self.end();
+        self.child_of = self.guide.tries();
+        self.saved.clear();
+        self.view.counts = Default::default();
+        self.sign = (0, now);
+        match Child::start() {
+            Ok(child) => {
+                child.board.show_window(self.window as u64);
+                self.board = Some(child.board);
+                self.child = Some(child);
             }
+            Err(why) => self.fail(&format!(
+                "測る側のプログラムを始められませんでした(番号 {why})。"
+            )),
         }
     }
 
-    /// The hook goes first; when this returns nothing looks at keys any more.
+    /// When this returns nothing looks at keys any more.
     fn end(&mut self) {
-        SHARED.step.store(0, Ordering::Release);
-        while let Some(thread) = self.threads.pop() {
-            thread.end();
+        if let Some(child) = self.child.take() {
+            child.end();
         }
-        SHARED.way_out.store(false, Ordering::Release);
+    }
+
+    fn outcome(&self) -> Outcome {
+        Outcome {
+            counts: self.board.map(Board::counts).unwrap_or_default(),
+            buses: self.board.map(Board::keyboards).unwrap_or_default(),
+            keyboards: self.guide.keyboards(),
+            remappers: self.guide.ran_along().to_vec(),
+            tries: self.guide.tries(),
+        }
+    }
+
+    /// Writes the result next to the program and says what came out.
+    fn finish(&mut self) {
+        let outcome = self.outcome();
+        let place = match save(file::RESULT, &outcome.text(true)) {
+            Some(path) => {
+                format!("結果のファイル(メモ帳で読めます。回数だけが入っています):\n{path}")
+            }
+            None => "結果のファイルは書けませんでした。この画面を写真に撮ってください。".to_owned(),
+        };
+        self.said = format!("{}\n\n{place}", outcome.sentence());
+    }
+
+    /// The button "save": what was counted so far.
+    fn record(&mut self) {
+        if self.saved.is_empty() && !self.screen.save.is_empty() {
+            let path = save(file::RECORD, &self.outcome().text(false));
+            self.saved = path.map_or("できませんでした".to_owned(), |path| {
+                path.rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            });
+        }
     }
 }
 
-/// Writes the file next to the program and says what came out.
-fn finish() -> String {
-    let record = SHARED.record();
-    let verdict = result::verdict(&record).sentence();
-    let program = std::env::current_exe().ok();
-    let saved = program
-        .as_deref()
-        .and_then(std::path::Path::parent)
-        .and_then(|dir| file::save(dir, &result::text(&record)).ok());
-    match saved {
-        Some(path) => format!(
-            "{verdict}\n\n結果のファイル(メモ帳で読めます。回数だけが入っています):\n{}",
-            path.display()
-        ),
-        None => format!(
-            "{verdict}\n\n結果のファイルは書けませんでした。この画面を写真に撮ってください。"
-        ),
+/// The place of the new file, next to the program.
+fn save(name: &str, text: &str) -> Option<String> {
+    let program = std::env::current_exe().ok()?;
+    let path = file::save(program.parent()?, name, text).ok()?;
+    Some(path.display().to_string())
+}
+
+fn show_buttons(buttons: &[HWND; 3], screen: &Screen) {
+    for (button, text) in buttons.iter().zip([screen.next, screen.save, screen.stop]) {
+        // SAFETY: windows of this thread.
+        unsafe { ShowWindow(*button, if text.is_empty() { SW_HIDE } else { SW_SHOW }) };
+        paint::again(*button);
     }
 }
 
@@ -240,9 +326,9 @@ fn refresh(window: HWND) {
     let before = with(|ui| ui.screen.clone());
     let after = with(|ui| {
         ui.go_on();
-        (ui.screen.clone(), ui.next, ui.stop)
+        (ui.screen.clone(), ui.buttons)
     });
-    let (Some(before), Some((after, next, stop))) = (before, after) else {
+    let (Some(before), Some((after, buttons))) = (before, after) else {
         return;
     };
     guard::WINDOW.alive();
@@ -250,20 +336,9 @@ fn refresh(window: HWND) {
         return;
     }
     paint::again(window);
-    if (before.next, before.stop) != (after.next, after.stop) {
-        // SAFETY: windows of this thread.
-        unsafe {
-            ShowWindow(
-                next,
-                if after.next.is_empty() {
-                    SW_HIDE
-                } else {
-                    SW_SHOW
-                },
-            )
-        };
-        paint::again(next);
-        paint::again(stop);
+    let texts = |s: &Screen| [s.next, s.save, s.stop];
+    if texts(&before) != texts(&after) {
+        show_buttons(&buttons, &after);
     }
 }
 
@@ -298,29 +373,32 @@ unsafe extern "system" fn on_message(
             let item = unsafe { &*(lparam as *const DRAWITEMSTRUCT) };
             let shown = with(|ui| (ui.style.clone(), ui.screen.clone()));
             if let Some((style, screen)) = shown {
-                let is_stop = item.CtlID as usize == STOP;
-                let text = if is_stop { screen.stop } else { screen.next };
-                paint::button(item, &style, text, is_stop);
+                let is = |button| item.CtlID == button as u32;
+                let text = match () {
+                    () if is(Button::Next) => screen.next,
+                    () if is(Button::Save) => screen.save,
+                    () => screen.stop,
+                };
+                paint::button(item, &style, text, is(Button::Stop));
             }
             return 1;
         }
         WM_COMMAND => {
-            let over = |ui: &mut Ui| !ui.guide.measures() && ui.guide.page() != Page::Start;
-            match wparam & 0xffff {
-                NEXT => {
-                    with(|ui| ui.guide.next(SHARED.now()));
-                    refresh(window);
-                }
-                STOP if with(over) == Some(true) => {
-                    // SAFETY: the window of this thread.
-                    unsafe { DestroyWindow(window) };
-                }
-                STOP => {
-                    stop_now();
-                    refresh(window);
-                }
-                _ => {}
+            let over =
+                |ui: &mut Ui| matches!(ui.guide.page(), Page::Done | Page::Stopped | Page::Failed);
+            let is = |button| wparam & 0xffff == button as usize;
+            if is(Button::Next) {
+                with(|ui| ui.guide.next(now(), &ui.view));
+            } else if is(Button::Save) {
+                with(Ui::record);
+            } else if with(over) == Some(true) {
+                // SAFETY: the window of this thread.
+                unsafe { DestroyWindow(window) };
+                return 0;
+            } else {
+                stop_now();
             }
+            refresh(window);
         }
         // The PC goes to sleep: nothing may still be measured when it wakes.
         WM_POWERBROADCAST if wparam == PBT_APMSUSPEND as usize => {

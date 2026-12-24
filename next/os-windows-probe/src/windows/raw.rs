@@ -1,5 +1,5 @@
-//! Raw Input for all keyboards, on a thread and a hidden window of its own, as
-//! a remapper in the background would have it.
+//! Raw Input for all keyboards, on a thread of its own. Its window takes only
+//! messages: it can neither be seen nor be in front.
 
 use std::ptr::null_mut;
 use std::sync::atomic::Ordering;
@@ -10,13 +10,15 @@ use windows_sys::Win32::UI::Input::{
     RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDI_DEVICENAME, RID_INPUT, RIM_TYPEKEYBOARD,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, WM_INPUT,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, WM_INPUT,
 };
 
+use super::measure::SHARED;
 use super::thread::{looping, messages, Looping};
-use super::{fault, guard, wide, SHARED};
+use super::{fault, guard, now, wide};
+use crate::board::{Board, Bus};
 use crate::code::Stroke;
-use crate::record::Bus;
+use crate::counts::Cell;
 
 const BREAK: u16 = 1;
 const E0: u16 = 2;
@@ -32,24 +34,30 @@ struct Keyboards(Vec<usize>);
 
 impl Keyboards {
     /// `None` if Windows names no keyboard: then a program sent the key.
-    fn number(&mut self, handle: HANDLE) -> Option<usize> {
-        let key = handle as usize;
+    fn number(&mut self, board: &Board, handle: HANDLE) -> Option<usize> {
+        let mut key = handle as usize;
+        if fault::asked("two-keyboards") {
+            // Wine knows only one; each step gets its own.
+            key += 1000 * (board.phase().unwrap_or(0) % 2);
+        }
         if key == 0 {
             return None;
         }
         let known = self.0.iter().position(|h| *h == key);
         Some(known.unwrap_or_else(|| {
             self.0.push(key);
-            let bus = Bus::of(&name(handle));
-            SHARED.record().keyboards.push(bus);
+            board.found(self.0.len() - 1, Bus::of(&name(handle)));
             self.0.len() - 1
         }))
     }
 }
 
 /// Starts listening on its own thread; it is over when `end` returns.
-pub fn start() -> Result<Looping, String> {
-    looping(&guard::RAW, |ready| {
+///
+/// # Errors
+/// The number Windows gave as the reason.
+pub fn start(board: &'static Board) -> Result<Looping, u32> {
+    looping(&guard::RAW, move |ready| {
         let window = match open() {
             Ok(window) => window,
             Err(why) => return ready(Err(why)),
@@ -57,8 +65,11 @@ pub fn start() -> Result<Looping, String> {
         ready(Ok(()));
         let mut keyboards = Keyboards::default();
         messages(&guard::RAW, |message| {
-            if message.message == WM_INPUT && SHARED.in_front() {
-                stroke(message.lParam, &mut keyboards);
+            if message.message == WM_INPUT && !fault::asked("no-raw") {
+                if let Some(phase) = SHARED.phase() {
+                    fault::at("raw");
+                    look(board, phase, message.lParam, &mut keyboards);
+                }
             }
             // SAFETY: hands on what was received, so Windows frees the message.
             unsafe { DispatchMessageW(message) };
@@ -68,22 +79,26 @@ pub fn start() -> Result<Looping, String> {
     })
 }
 
-fn stroke(message: LPARAM, keyboards: &mut Keyboards) {
-    let at = SHARED.now();
-    fault::at("raw");
+fn look(board: &Board, phase: usize, message: LPARAM, keyboards: &mut Keyboards) {
+    let at = now();
     let Some((stroke, handle)) = read(message) else {
         return;
     };
-    let Some(keyboard) = keyboards.number(handle) else {
+    board.count(phase, Cell::Raw);
+    let Some(keyboard) = keyboards.number(board, handle) else {
+        return board.count(phase, Cell::Nameless);
+    };
+    let Some(stroke) = stroke else {
         return;
     };
-    let met = SHARED.record().raw(at, stroke, keyboard);
+    board.count(phase, Cell::RawOf(keyboard));
+    let met = SHARED.record().raw(board, at, stroke);
     if let Some(ticket) = met {
         SHARED.met.fetch_max(ticket, Ordering::AcqRel);
     }
 }
 
-fn open() -> Result<HWND, String> {
+fn open() -> Result<HWND, u32> {
     let class = wide("STATIC");
     // SAFETY: the class exists in every Windows, the window is never shown, and
     // the registration structure lives until the call returns.
@@ -97,13 +112,13 @@ fn open() -> Result<HWND, String> {
             0,
             0,
             0,
-            null_mut(),
+            HWND_MESSAGE,
             null_mut(),
             null_mut(),
             std::ptr::null(),
         );
         if window.is_null() {
-            return Err(refused(GetLastError()));
+            return Err(GetLastError());
         }
         let all = RAWINPUTDEVICE {
             usUsagePage: DESKTOP_PAGE,
@@ -114,19 +129,15 @@ fn open() -> Result<HWND, String> {
         if RegisterRawInputDevices(&all, 1, size_of::<RAWINPUTDEVICE>() as u32) == 0 {
             let why = GetLastError();
             DestroyWindow(window);
-            return Err(refused(why));
+            return Err(why);
         }
         Ok(window)
     }
 }
 
-fn refused(why: u32) -> String {
-    format!(
-        "Windowsがキーボードの番号を教えてくれませんでした(番号 {why})。\n何も変わっていません。"
-    )
-}
-
-fn read(message: LPARAM) -> Option<(Stroke, HANDLE)> {
+/// `None` if it is no message of a keyboard. The stroke is `None` for the
+/// helper codes a keyboard sends around some keys.
+fn read(message: LPARAM) -> Option<(Option<Stroke>, HANDLE)> {
     // SAFETY: `input` is as large as said and any bytes are valid in it; the
     // keyboard part is read only if Windows says it is one.
     unsafe {
@@ -144,7 +155,7 @@ fn read(message: LPARAM) -> Option<(Stroke, HANDLE)> {
         }
         let key = input.data.keyboard;
         let has = |flag| key.Flags & flag != 0;
-        let stroke = Stroke::from_raw(key.MakeCode, has(E0), has(E1), !has(BREAK))?;
+        let stroke = Stroke::from_raw(key.MakeCode, has(E0), has(E1), !has(BREAK));
         Some((stroke, input.header.hDevice))
     }
 }

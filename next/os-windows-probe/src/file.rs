@@ -1,10 +1,11 @@
-//! The one file this program writes.
+//! The files this program writes: the result, and a record if asked.
 
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-const NAME: &str = "キーボード測定結果";
+pub const RESULT: &str = "キーボード測定結果";
+pub const RECORD: &str = "キーボード測定の記録";
 const MOST: u32 = 99;
 
 /// Writes a new file into `dir` and gives its place. Never touches a file
@@ -12,14 +13,14 @@ const MOST: u32 = 99;
 ///
 /// # Errors
 /// If the folder cannot be written to.
-pub fn save(dir: &Path, text: &str) -> std::io::Result<PathBuf> {
+pub fn save(dir: &Path, name: &str, text: &str) -> std::io::Result<PathBuf> {
     let mut number = 1;
     loop {
-        let name = match number {
-            1 => format!("{NAME}.txt"),
-            _ => format!("{NAME}-{number}.txt"),
+        let file = match number {
+            1 => format!("{name}.txt"),
+            _ => format!("{name}-{number}.txt"),
         };
-        let path = dir.join(name);
+        let path = dir.join(file);
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {
                 // The mark at the start makes every Windows program read it as UTF-8.
@@ -43,12 +44,12 @@ mod tests {
     fn a_file_that_is_there_stays_as_it_is() {
         let dir = std::env::temp_dir().join(format!("keyrx-probe-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
-        let first = save(&dir, "one").unwrap();
-        let second = save(&dir, "two").unwrap();
+        let first = save(&dir, RESULT, "one").unwrap();
+        let second = save(&dir, RESULT, "two").unwrap();
         assert_ne!(first, second);
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "\u{feff}one");
         assert_eq!(std::fs::read_to_string(&second).unwrap(), "\u{feff}two");
         std::fs::remove_dir_all(&dir).unwrap();
-        assert!(save(&dir, "three").is_err());
+        assert!(save(&dir, RESULT, "three").is_err());
     }
 }
