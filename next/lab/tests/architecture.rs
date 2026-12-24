@@ -131,6 +131,30 @@ fn the_engine_has_no_clock_and_no_unordered_collection() {
     }
 }
 
+/// The form of the configuration is not final, so only one crate knows it.
+#[test]
+fn only_the_config_crate_knows_the_form_of_the_file() {
+    for package in packages() {
+        let manifest = Path::new(package["manifest_path"].as_str().unwrap());
+        let name = package["name"].as_str().unwrap();
+        if !manifest.starts_with(next()) || name == "keyrx-config" {
+            continue;
+        }
+        for dependency in package["dependencies"].as_array().unwrap() {
+            let used = dependency["name"].as_str().unwrap();
+            assert!(!used.contains("toml"), "{name} must not use {used}");
+        }
+        let mut files = Vec::new();
+        rust_files(&manifest.with_file_name("src"), &mut files);
+        for file in files {
+            let text = std::fs::read_to_string(&file).unwrap().to_lowercase();
+            let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
+            let named = code.filter(|l| l.contains("toml")).count();
+            assert_eq!(named, 0, "{} names the form", file.display());
+        }
+    }
+}
+
 #[test]
 fn files_stay_short_enough_to_read_at_once() {
     let mut files = Vec::new();

@@ -17,6 +17,11 @@
 //! ```
 //!
 //! [`parse`] reports every problem with its line; [`write`] is its inverse.
+//!
+//! The form of the file is this crate's secret. Everybody else has the text, a
+//! [`keyrx_engine::Keymap`], [`Problem`]s and [`FILE_ENDING`], so another form
+//! means another `parse` and `write` and nothing else; `next/lab/tests/architecture.rs`
+//! holds the other crates to that.
 #![forbid(unsafe_code)]
 
 mod action;
@@ -28,6 +33,9 @@ mod write;
 pub use notes::notes;
 pub use parse::{is_language, parse};
 pub use write::{write, WriteError};
+
+/// What the name of a configuration file ends in, without the dot.
+pub const FILE_ENDING: &str = "toml";
 
 /// Something wrong in the file.
 #[derive(Clone, PartialEq, Eq, Debug)]
