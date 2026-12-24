@@ -10,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 warn="-std=c11 -Wall -Wextra -Werror -Wno-unused-value -fsanitize=address,undefined"
 # shellcheck disable=SC2086
 ${CC:-cc} $warn -o "$work/mark" "$here/test/test_mark.c"
-"$work/mark" "$here/test/mark-vectors.txt"
+"$work/mark" "$here/test/mark-vectors.list"
 
 rustc --edition 2021 -D warnings --test -o "$work/mark-rs" "$here/test/mark.rs"
 "$work/mark-rs" --quiet

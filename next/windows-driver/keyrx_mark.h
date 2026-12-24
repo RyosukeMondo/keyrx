@@ -11,7 +11,7 @@
  * 64 bits with or without a sign. Pen and touch use 0xFF5157xx.
  *
  * Plain C without Windows, so it is tested on Linux. keyrx reads marks with
- * the same rules; test/mark-vectors.txt holds both sides to them.
+ * the same rules; test/mark-vectors.list holds both sides to them.
  */
 #ifndef KEYRX_MARK_H
 #define KEYRX_MARK_H

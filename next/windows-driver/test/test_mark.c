@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Holds keyrx_mark.h to mark-vectors.txt. */
+/* Holds keyrx_mark.h to mark-vectors.list. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

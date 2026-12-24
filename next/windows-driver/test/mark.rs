@@ -43,7 +43,7 @@ mod tests {
     #[test]
     fn reads_every_vector_like_the_driver() {
         let mut checked = 0;
-        for line in include_str!("mark-vectors.txt").lines() {
+        for line in include_str!("mark-vectors.list").lines() {
             let words: Vec<&str> = line.split_whitespace().collect();
             let (extra, number) = match words[..] {
                 ["read", extra, number] => (value(extra), value(number)),

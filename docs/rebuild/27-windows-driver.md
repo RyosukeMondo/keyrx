@@ -49,7 +49,7 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
 
 ### The mark
 
-`0x4B58` ("KX") in the upper half, a number 1 to 65535 in the lower. `keyrx_mark.h`, `test/mark-vectors.txt`.
+`0x4B58` ("KX") in the upper half, a number 1 to 65535 in the lower. `keyrx_mark.h`, `test/mark-vectors.list`.
 
 | Question | Answer |
 |---|---|
