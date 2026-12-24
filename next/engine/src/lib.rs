@@ -1,0 +1,31 @@
+//! The keyboard state machine.
+//!
+//! [`Engine`] is a pure function of its inputs: key events and the time go in,
+//! key output comes out. It never reads a clock, touches the OS, or iterates
+//! an unordered map, so the same inputs always give the same outputs, and it
+//! does not matter how often or how late the host calls [`Engine::advance`].
+//!
+//! Every choice it makes is reported to an [`Observer`] as a [`Decision`].
+//! With [`Silent`] that costs nothing; with a recording observer the list
+//! answers "why did this key come out like that?".
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+mod device;
+mod engine;
+mod glob;
+mod key;
+mod keymap;
+mod observe;
+mod output;
+mod taphold;
+
+pub use engine::{DeviceId, Emit, Engine};
+pub use key::{Key, KEY_NAMES};
+pub use keymap::{Action, Block, Hold, Keymap, LayerId, Rule, RuleId, Term, Typing};
+pub use observe::{Decision, Observer, Outcome, Silent, Why};
+
+/// Time in microseconds on the host's monotonic clock.
+pub type Micros = u64;

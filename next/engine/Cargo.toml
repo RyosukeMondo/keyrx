@@ -1,0 +1,17 @@
+[package]
+name = "keyrx-engine"
+description = "The keyboard state machine: input and time in, key output and reasons out"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No dependencies, on purpose: see docs/rebuild/10-design-core.md.
+[dependencies]
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true

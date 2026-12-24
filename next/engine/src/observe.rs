@@ -1,0 +1,88 @@
+//! Why the engine did what it did.
+
+use crate::{DeviceId, Key, LayerId, Micros, RuleId};
+
+/// How a tap-hold key was decided.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    Tap,
+    Hold,
+    /// Tapped, but it has no tap key.
+    Nothing,
+}
+
+/// What decided a tap-hold key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    /// It was released before the limit.
+    ReleasedEarly,
+    /// The limit passed.
+    TimeUp,
+    /// This key was pressed and released while it was down.
+    OtherKeyTyped(Key),
+    /// Too many keys were waiting for the decision.
+    TooManyWaiting,
+}
+
+/// One step of reasoning, in the order it happened.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Decision {
+    /// A key event starts being handled.
+    Input { key: Key, press: bool },
+    /// The key is already down (auto-repeat); nothing to decide.
+    Repeat { key: Key },
+    /// It waits until `behind` is known to be a tap or a hold.
+    Waits { key: Key, press: bool, behind: Key },
+    /// It waited and is handled now.
+    Resumes { key: Key, press: bool },
+    /// This rule is for the key but term number `term` does not hold.
+    Skipped { rule: RuleId, term: u16 },
+    /// This rule applies.
+    Matched { rule: RuleId },
+    /// No rule applies: the key is sent as it is.
+    PassedThrough { key: Key },
+    /// Released the way it was pressed, whatever the layers are now.
+    ReleasedAsPressed { key: Key, rule: Option<RuleId> },
+    /// A tap-hold key was decided.
+    Decided {
+        key: Key,
+        rule: RuleId,
+        outcome: Outcome,
+        why: Why,
+        after: Micros,
+        limit: Micros,
+    },
+    /// A layer was switched.
+    Layer { layer: LayerId, on: bool },
+    /// The modifier stays down for the next key.
+    Latched { modifier: Key },
+    /// The next key came, it was cancelled, or its time ran out.
+    Unlatched { modifier: Key },
+    /// Sent to the computer.
+    Sent { key: Key, press: bool },
+    /// Not sent: another key still holds (or already held) the same output.
+    Shared { key: Key, press: bool },
+}
+
+/// Receives decisions.
+pub trait Observer {
+    /// `false` lets the engine skip work that only serves the observer.
+    const ON: bool;
+    fn note(&mut self, at: Micros, device: DeviceId, decision: Decision);
+}
+
+/// Observes nothing, at no cost.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Silent;
+
+impl Observer for Silent {
+    const ON: bool = false;
+    fn note(&mut self, _: Micros, _: DeviceId, _: Decision) {}
+}
+
+impl<F: FnMut(Micros, DeviceId, Decision)> Observer for F {
+    const ON: bool = true;
+    fn note(&mut self, at: Micros, device: DeviceId, decision: Decision) {
+        self(at, device, decision);
+    }
+}

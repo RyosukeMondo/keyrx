@@ -2478,6 +2478,68 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyrx-config"
+version = "1.1.0"
+dependencies = [
+ "keyrx-engine",
+ "toml_edit 0.23.10+spec-1.0.0",
+]
+
+[[package]]
+name = "keyrx-engine"
+version = "1.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
+name = "keyrx-journal"
+version = "1.1.0"
+dependencies = [
+ "keyrx-config",
+ "keyrx-engine",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "keyrx-lab"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "keyrx-config",
+ "keyrx-engine",
+ "keyrx-journal",
+ "serde_json",
+]
+
+[[package]]
+name = "keyrx-migrate"
+version = "1.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "keyrx-config",
+ "keyrx-engine",
+ "keyrx_compiler",
+ "keyrx_core",
+ "rkyv",
+]
+
+[[package]]
+name = "keyrx-web"
+version = "1.1.0"
+dependencies = [
+ "keyrx-config",
+ "keyrx-engine",
+ "keyrx-journal",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "keyrx_compiler"
 version = "1.1.0"
 dependencies = [
@@ -5044,6 +5106,7 @@ dependencies = [
  "indexmap",
  "toml_datetime 0.7.5+spec-1.1.0",
  "toml_parser",
+ "toml_writer",
  "winnow 0.7.14",
 ]
 

@@ -4,6 +4,7 @@ members = [
     "keyrx_core",
     "keyrx_compiler",
     "keyrx_daemon",
+    "next/*",
 ]
 exclude = [
     "keyrx_core/fuzz",
