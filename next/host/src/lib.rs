@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 
 #[cfg(unix)]
-mod answers;
+pub mod answers;
 pub mod beat;
 pub mod choice;
 #[cfg(unix)]
