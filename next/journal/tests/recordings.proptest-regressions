@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d9816dc786ba96bd4c8f37965bcbe8615c8a10e14366442b9b1094690cd2307d # shrinks to recording = Recording { keyboards: [["k"]], events: [Event { at: 0, keyboard: 0, key: Key(257), press: true }, Event { at: 0, keyboard: 0, key: Key(257), press: false }, Event { at: 0, keyboard: 0, key: Key(257), press: true }], masked: false }

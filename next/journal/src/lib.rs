@@ -1,0 +1,22 @@
+//! Recordings of typing.
+//!
+//! A [`Recording`] holds only what went into the engine: keys and times. What
+//! came out, and why, is worked out again by [`replay`], so a recording stays
+//! small and can be tried against a changed configuration.
+//!
+//! What a person types is private. [`Recorder`] keeps the last keys in memory
+//! only, forgets them after a while, and masks every key that cannot influence
+//! a decision before anything leaves it. See `docs/rebuild/11-design-debug.md`.
+#![forbid(unsafe_code)]
+
+mod explain;
+mod mask;
+mod recording;
+mod replay;
+mod words;
+
+pub use explain::{explain, Card, Kind, Step};
+pub use mask::{mask, telling_keys, Reveals};
+pub use recording::{BadRecording, Event, Recorder, Recording};
+pub use replay::{replay, Handled};
+pub use words::Language;

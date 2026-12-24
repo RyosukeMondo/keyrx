@@ -1,0 +1,24 @@
+[package]
+name = "keyrx-web"
+description = "The engine, configuration and explanations for a web view"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+keyrx-config = { path = "../config" }
+keyrx-journal = { path = "../journal" }
+serde_json = { workspace = true }
+wasm-bindgen = { workspace = true }
+
+[lints]
+workspace = true

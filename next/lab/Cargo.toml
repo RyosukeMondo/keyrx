@@ -1,0 +1,19 @@
+[package]
+name = "keyrx-lab"
+description = "Explains recordings and shows what another configuration would do"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+keyrx-config = { path = "../config" }
+keyrx-journal = { path = "../journal" }
+clap = { workspace = true }
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
