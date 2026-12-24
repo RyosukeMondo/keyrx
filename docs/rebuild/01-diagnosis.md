@@ -1,36 +1,37 @@
 # Diagnosis of keyrx 1.1.0 (commit a3c42fec)
 
-Measured 2026-12-24 and 25 on um690-01 (16 threads, other work running). `?` = not
+"Product" lines leave out test files, test helpers and `#[cfg(test)]` blocks,
+counted by a script (approximate). Measured 2026-12-24 and 25 on um690-01 (16 threads, other work running). `?` = not
 measured.
 
 ```
-lines of source (tests excluded)
-screens   keyrx_ui         72,375  ████████████████████████████████████
-daemon    keyrx_daemon     55,659  ████████████████████████████
-core      keyrx_core       14,332  ███████
-compiler  keyrx_compiler    4,438  ██
-documents *.md            143,196  (499 files, 351 of them in .spec-workflow)
+lines under src/                product   with its tests
+screens   keyrx_ui               36,958      72,196   ██████████████████
+daemon    keyrx_daemon           37,431      55,659   ███████████████████
+core      keyrx_core              8,205      14,332   ████
+compiler  keyrx_compiler          4,059       4,438   ██
+documents *.md                  143,196  (499 files, 351 in .spec-workflow)
 ```
 
 ## Verdict
 
 The core works and is fast. What makes the project hard to continue is the
-amount around it: ten times the core's size in screens and services, documents
+amount around it: nine times the core's size in screens and services, documents
 that no longer match, and decisions the program cannot explain.
 
 ## Size and structure
 
 | | Value |
 |---|---|
-| Largest daemon parts, lines | platform 11,457; web 10,537; daemon 7,172; cli 7,000; config 4,915 |
-| Largest UI parts, lines | components 37,131; hooks 9,682; utils 9,052; api 4,180; pages 3,547 |
+| Largest daemon parts, product lines | web 8,001; platform 7,296; cli 5,759; daemon 5,233; config 3,499 |
+| Largest UI parts, product lines | components 17,570; utils 5,238; hooks 4,728; api 1,880; pages 1,291 |
 | Pages, lines | Monitor 494; Devices 404; Config 393 |
-| Files over the project's own 500-line limit | 92 (on a baseline list) |
+| The project's own size gate (500 code lines, tests not counted) | passes, no exceptions. 92 files are longer when tests, comments and blank lines count |
 | HTTP routes | 52 |
 | Direction of dependencies | daemon -> core; compiler -> core; the screens use core through WASM. No cycle between crates; inside the daemon nothing checks |
 | Duplication | two Rhai parsers (core, compiler) with shared builders; the same status over REST, WebSocket, IPC and MCP |
 | Unused or silenced code | 96 `allow(dead_code / unused)`; "permissive hold on press" in core's `event.rs` cannot be reached; unused packages: fixedbitset, getrandom (two versions), serde (compiler), rand (daemon) |
-| `unsafe` | 63 sites, nearly all in `platform/windows` and `uinput_device.rs` |
+| `unsafe` | 63 sites, 38 of them in `platform/windows` and `uinput_device.rs` |
 | macOS | no backend exists |
 | `core/` folder | only a leftover `Cargo.lock` |
 
@@ -66,7 +67,8 @@ What fails:
 - `config-editor` and `rpc-communication` need a running daemon.
 - One `DevicesPage` test failed in the full run and passed alone: flaky.
 
-GitHub CI is switched off, so none of this is noticed.
+The main CI workflow is disabled by its file name and the last runs of the others failed
+(2026-11-18), so none of this is noticed.
 
 ## Time and size
 
@@ -76,7 +78,7 @@ GitHub CI is switched off, so none of this is noticed.
 | WASM build | 1 min 52 s, 2.09 MB |
 | Screens build | 2 min 49 s, 11 MB |
 | Programs | daemon 23.8 MB, compiler 3.5 MB |
-| One key event through the core | 229 ns with the owner's profile, 292 ns with `user_layout` |
+| One key event through the core | 229 ns with the owner's profile, 292 ns with `user_layout`; `process_event` alone 51 ns (project's own benchmark) |
 | Finger to screen through the daemon | `?` |
 
 ## Wrong decisions found in the core

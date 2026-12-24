@@ -103,7 +103,7 @@ No item here is a proven gap; each is "not found in rivals' docs" and narrow.
 
 | Item | Precedent |
 |---|---|
-| Built-in emergency exit that runs before remapping | kanata, keyd, keymapper (section 3) |
+| Built-in emergency exit that runs before remapping (keyrx: on Linux only, `platform/linux/emergency_stop.rs`) | kanata, keyd, keymapper (section 3) |
 | Safe reload: validate first, keep old config on error, no stuck keys | `--check`/`keyd check`; [QMK keycode cache for stuck keys](https://docs.qmk.fm/ChangeLog/20261129) |
 | Hook-removal detection/recovery on Windows | [Microsoft](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc) |
 | Tap-hold refinements listed in (b) | QMK, ZMK, kanata |

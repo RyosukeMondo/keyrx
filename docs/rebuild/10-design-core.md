@@ -6,7 +6,7 @@ Status: built and running (`next/engine`, 1,325 lines, no dependencies).
 
 | Fact | Where |
 |---|---|
-| State lives in several places (device state, tap-hold processor, event queue, held outputs), 8,506 lines | `keyrx_core/src/runtime` |
+| State lives in several places (device state, tap-hold processor, event queue, held outputs), 3,932 product lines | `keyrx_core/src/runtime` |
 | The host decides the result: how often it calls `tick` changes when a waiting key is decided | `Remapper::tick` |
 | Keyboards are visited in the order of a hash map, so two keyboards due at once are handled in a random order | `Known::KeyboardsInHashOrder` |
 | Three more defects follow from split state (settings stick to a key; a layer stays on; a latched modifier is forgotten) | `next/migrate/tests/known_defects.rs` shows each on the old engine alone |
@@ -15,7 +15,7 @@ Status: built and running (`next/engine`, 1,325 lines, no dependencies).
 
 **A. Repair the current core.** Keeps every consumer. Rejected: the four
 defects come from where the state is, so each repair is a change of structure
-in 8,506 lines, with the old behaviour as the only specification.
+in 3,932 lines, with the old behaviour as the only specification.
 
 **B. One pure state machine with time as input (recommended).**
 `engine.key(at, device, key, press)` and `engine.advance(now)` are the only two
@@ -38,9 +38,9 @@ No code of theirs was read for this design.
 |---|---|
 | Same input, same output | no clock, hash map or `std` in the crate: `next/lab/tests/architecture.rs` |
 | A late timer changes nothing | property test: any extra `advance` calls give the same output |
-| No key stays down after all are released | property test |
+| No key stays down after all are released | property test (configurations with an endless one-shot are left out: that one may wait for its key) |
 | Same behaviour as today | differential test against the old engine, below |
-| One decision, one reason | `Decision::Decided { outcome, why, after, limit }` is the only place that decides |
+| One decision, one reason | both places in `taphold.rs` that settle a tap-hold key report `Decided { outcome, why, after, limit }`; the property test "every key gets a finished explanation" fails if one is missing |
 
 **Differential test.** Two runs with different seeds, 10,000 made-up
 configurations each: 48,177,798 key events, 36,935,744 keys sent, 6,485,960
@@ -56,6 +56,12 @@ old engine                229 ns  ███████████████�
 new engine                 52 ns  █████
 new engine, reasons kept   58 ns  ██████
 ```
+
+"Old engine" is `Remapper`, the entry the daemon uses: it includes the timer
+tick, finding the keyboard and its text name on every event. The function inside
+it, `process_event`, takes 51 ns in the project's own benchmark, so the gain comes
+from the shape around it, not from faster rules. Nobody will feel either: it
+is headroom for keeping reasons, not a selling point.
 
 This is the core only. The delay a person feels is dominated by the OS path,
 which was not measured (`?`).

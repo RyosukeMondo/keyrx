@@ -4,25 +4,29 @@
 
 | | A. Tauri 2 (recommended) | B. Daemon + browser (today) | C. Rust only (egui, Slint) |
 |---|---|---|---|
-| Installed size | 6.8 MB on macOS, published | 23.8 MB daemon (measured), UI inside | 11.6 / 14.1 MB, published |
-| Window visible | 163 ms on macOS, 245 ms on Linux, published | browser start, not measured | 168 / 238 ms on macOS, published |
-| Screen reader | the system's web view | best | egui unreliable, Slint good, by the tests cited |
-| Japanese input | works | best | egui and Slint have reported faults |
+| Size | shell program 6.8 MB, **plus** the daemon | nothing beside the daemon (today 23.8 MB, screens inside) | 11.6 / 14.1 MB, plus the daemon |
+| Start on macOS, window visible | 163 ms | the browser's, not measured | 168 / 238 ms |
+| Start on Linux, first content | 245 ms | not measured | 181 / 196 ms |
+| Memory on Linux | 182 MB | the browser's | 47 / 56 MB |
+| Screen reader | the system's web view, fine with Narrator | the browser's (our inference) | egui unreliable, Slint good, by the tests cited |
+| Japanese input | works, candidate text shown in the wrong place (Windows survey, April 2025) | the browser's (our inference) | egui: Tab and candidate trouble; Slint: broken preview, commit works |
 | Tray, updates | built in | own work | extra crates |
 | Open port | none (local IPC) | HTTP + WebSocket on localhost: `auth/` (1,004 lines), CORS, DNS rebinding are ours to defend | none |
 | Upkeep | web + small Rust shell | web + server | one language, own widgets |
 
-Published figures come from other people's machines
-(`research-os-and-shell.md`), not ours: our own shell must be measured in stage 3.
+The size, start and memory figures are of small demo programs on other people's
+machines (`research-os-and-shell.md`), not ours: our own shell must be measured in stage 3.
 
 **A wins on the open port.** A keyboard tool that listens on HTTP has to defend
-itself against every web page. C is out because of Japanese input and
-accessibility. The daemon stays usable by CLI alone.
+itself against every web page. C starts as fast and needs a quarter of the memory; it is
+out because the explanation screen is mostly text, tables and editing, which the
+web does well, and because of screen readers and Japanese input. The app needs
+to run only while somebody uses it, so its memory does not matter much. The daemon stays usable by CLI alone.
 
-Without a framework the three pages here are 85 to 245 lines per file. For the
-product: TypeScript with Svelte 5 or React 19; either works. Recommendation:
-keep React, because the current screens use it, but start from the new
-pages, not from the 72,375 lines.
+The three pages here need no framework (every file under 250 lines). For the
+product: TypeScript and React 19, for its tested accessible parts (dialogs, menus,
+lists) and because helpers such as `keyCodeMapping.ts` can move over. Start from
+the new pages, not from the 36,958 old lines. Svelte 5 would work as well.
 
 ## Two working mockups
 

@@ -59,5 +59,9 @@ every key sent is the same.
 Source: a read-only copy of the backup. The running daemon was not touched. The
 owner's `example.rhai` is not a valid profile for the old compiler either.
 
-The old parser reads the name "Katakana" as the combined Katakana/Hiragana key;
-the new one does not know that alias and says so.
+Moving by hand has one trap: the old parser reads `Katakana` as the combined
+Katakana/Hiragana key, the new one as the separate Katakana key that some
+keyboards have. `convert` handles it; a person must write `KatakanaHiragana`.
+
+The owner's profiles contain no tap-hold key, so for tap-hold the evidence is the
+examples and the made-up configurations, not the owner's own file.
