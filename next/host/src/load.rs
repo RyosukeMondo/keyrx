@@ -73,7 +73,7 @@ pub trait Loader: Send + Sync {
     /// # Errors
     ///
     /// When it is damaged.
-    fn from_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>>;
+    fn read_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>>;
 }
 
 /// Profiles read by `keyrx-config`.
@@ -139,7 +139,7 @@ impl Loader for ConfigFiles {
         })
     }
 
-    fn from_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>> {
+    fn read_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>> {
         Self::read(text, "the kept copy")
     }
 }

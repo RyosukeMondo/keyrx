@@ -81,6 +81,9 @@ pub enum Ask {
         #[serde(default)]
         confirmed: bool,
     },
+    /// The input method was switched, for profiles that ask for it. keyrx
+    /// cannot see that by itself on every system.
+    InputMethod { on: bool, language: String },
     /// The screen was locked: the recorder stops and forgets.
     Lock,
     /// Ends the service.
@@ -151,6 +154,8 @@ pub enum Answer {
     /// Nothing was handed out: ask the user, then ask again with `confirmed`.
     Confirm {
         readable: Vec<String>,
+        /// Every key would be readable.
+        everything: bool,
     },
 }
 
@@ -185,8 +190,8 @@ pub struct Status {
     /// How many keyboards the service holds.
     pub keyboards_held: usize,
     pub layers_on: Vec<String>,
-    /// `Some(keys kept)` while recording. A screen must show it.
-    pub recording: Option<usize>,
+    /// The latest typing is kept in memory. A screen must show it.
+    pub recording: bool,
     pub crashes_in_a_row: u32,
     /// Things the user should know, in English.
     pub notes: Vec<String>,

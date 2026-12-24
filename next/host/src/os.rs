@@ -72,7 +72,10 @@ pub enum Event {
     /// [`Os::keyboards`] may have a new answer.
     KeyboardsChanged,
     /// A taken keyboard is gone. It needs no [`Os::let_go`].
-    Unplugged(KeyboardId),
+    Unplugged {
+        at: Micros,
+        keyboard: KeyboardId,
+    },
     /// All keys of a keyboard that answered [`Taken::KeysDown`] are up:
     /// [`Os::take`] can be tried again.
     Ready(KeyboardId),

@@ -9,8 +9,33 @@
 //! layers that see to it are listed in `docs/rebuild/21-linux-host.md`.
 #![forbid(unsafe_code)]
 
+pub mod beat;
+pub mod choice;
+#[cfg(unix)]
+pub mod cli;
+#[cfg(unix)]
+pub mod client;
+#[cfg(unix)]
+pub mod control;
+mod emergency;
+pub mod fake;
 pub mod load;
+#[cfg(unix)]
+mod notify;
+pub mod options;
+pub mod orders;
 pub mod os;
+mod print;
+pub mod profiles;
 pub mod protocol;
+mod remap;
+mod sent;
+mod service;
+#[cfg(unix)]
+pub mod supervise;
+mod trial;
+#[cfg(unix)]
+mod worker;
 
 pub use os::Os;
+pub use service::{End, Service, Setup};
