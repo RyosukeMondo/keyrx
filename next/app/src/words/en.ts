@@ -29,6 +29,7 @@ export const en: Texts = {
   otherSet: 'another set of keys',
   inTurn: ' → ',
   andThen: ', ',
+  whileThen: (phrase, said, wordFirst) => `${phrase.charAt(0).toUpperCase()}${phrase.slice(1)}, ${wordFirst ? said.charAt(0).toLowerCase() + said.slice(1) : said}`,
 
   kinds: {
     swap: 'Make it another key',
@@ -112,14 +113,14 @@ export const en: Texts = {
     askOut: (key) => `Press the key that ${key} should give`,
     askShortcut: 'Press the combination you want, all together',
     askTap: (key) => `Press the key that a tap of ${key} should give`,
-    askHold: (key) => `Press the key for holding ${key}, or choose on the right`,
+    askHold: (key) => `Press the key for holding ${key}, or choose one from the list`,
     askList: 'Press the keys one by one, in order',
     askModifier: 'Press Shift, Ctrl, Alt or Win',
     idle: 'Click here to choose with the real keys',
     on: 'Listening here. Tab moves on',
     off: 'Not listening',
     blocked: { recording: 'While recording, choose from the picture or the list', trial: 'While you check the new settings, type anywhere as usual' },
-    readOnly: 'Press a key and the right side says what it does',
+    readOnly: 'Press a key to see what it does',
   },
 
   board: {
@@ -299,7 +300,7 @@ export const en: Texts = {
     readOnly: (file) => `The script “${file}” makes this profile. You can look at it here but not change it.`,
     open: (line) => `Open the script at line ${line}`,
     openFile: 'Open the script',
-    where: (file, line) => `${file}, line ${line}`,
+    where: (file, line) => (file ? `${file}, line ${line}` : `line ${line}`),
     opened: 'Opened in your editor. Once you save it, it is read again here',
     copy: 'Make an editable copy (TOML)…',
     copyTitle: 'Make an editable copy',

@@ -58,7 +58,7 @@ export function RuleList() {
                 <li key={rule.key}>
                   <button type="button" data-rule={rule.key} onClick={() => go(at)}>
                     <Sentence parts={sentence(t, rule.key, rule.action)} about={rule.key} />
-                    {place && <small>{t.script.where('', place.line).trim()}</small>}
+                    {place && <small>{t.script.where(place.file === doc?.loaded.file ? '' : place.file, place.line)}</small>}
                   </button>
                 </li>
               );

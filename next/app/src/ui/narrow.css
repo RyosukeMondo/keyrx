@@ -14,7 +14,7 @@
   .cap .was { display: none; }
   .cap:has(.front) .legend, .cap:has(.front):has(.was) .legend { margin: 0 0 12px; }
   .cap .was ~ .legend { margin-top: 0; }
-  .cap .front { line-height: 12px; }
+  .cap .front { line-height: 12px; letter-spacing: -.05em; }
   .work { gap: 5px; padding-block: 6px; }
   .views button, .bar button, .views select { min-height: 28px; padding-block: 1px; }
   .try { padding: 4px; }

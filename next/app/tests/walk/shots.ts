@@ -99,6 +99,20 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await MOMENTS['save']?.(page);
     await page.keyboard.press('Escape');
   },
+  english: async (page) => {
+    await page.click('#look');
+    await page.click('text=English');
+    await page.click('text=US)');
+    await page.keyboard.press('Escape');
+    await page.click('#ear');
+    await MOMENTS['why']?.(page);
+  },
+  englishScript: async (page) => {
+    await page.click('#look');
+    await page.click('text=English');
+    await page.keyboard.press('Escape');
+    await MOMENTS['script']?.(page);
+  },
 };
 
 const browser = await chromium.launch();

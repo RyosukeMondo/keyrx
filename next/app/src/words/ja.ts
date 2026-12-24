@@ -31,6 +31,7 @@ export const ja = {
   otherSet: '別の割り当て',
   inTurn: ' → ',
   andThen: '、',
+  whileThen: ((phrase, said) => `${phrase}、${said}`) as (phrase: string, said: string, wordFirst: boolean) => string,
 
   kinds: {
     swap: '別のキーにする',
@@ -114,14 +115,14 @@ export const ja = {
     askOut: (key: string) => `${key} の代わりに出すキーを押してください`,
     askShortcut: '出したい組み合わせを、一緒に押してください',
     askTap: (key: string) => `${key} を軽く押した時に出すキーを押してください`,
-    askHold: (key: string) => `${key} を押し続けた時のキーを押すか、右で選んでください`,
+    askHold: (key: string) => `${key} を押し続けた時のキーを押すか、一覧から選んでください`,
     askList: '打ちたい順に、1つずつ押してください',
     askModifier: 'Shift・Ctrl・Alt・Win のどれかを押してください',
     idle: 'ここをクリックすると、実物のキーで選べます',
     on: 'この欄で受付中。Tab で次へ',
     off: '休み中',
     blocked: { recording: '記録中は、絵か一覧から選んでください', trial: '新しい設定を確かめている間は、ふつうに打ってみてください' },
-    readOnly: 'キーを押すと、そのキーの働きが右に出ます',
+    readOnly: 'キーを押すと、そのキーの働きが出ます',
   },
 
   board: {
@@ -131,7 +132,7 @@ export const ja = {
     onlyNow: '押下中',
     sameAsUsual: 'ふだんと同じ',
     toggle: '切替',
-    type: '順に打つ',
+    type: '続けて',
     once: (key: string) => `次${key}`,
   },
 
@@ -139,7 +140,7 @@ export const ja = {
     label: '選んだキーの設定',
     all: (n: number) => `すべてのルール（${n}）`,
     none: 'まだ何も変えていません。どのキーも刻印どおりです。',
-    start: '実物のキーを押すか、左の絵をクリックして、変えたいキーを選びます。',
+    start: '実物のキーを押すか、絵のキーをクリックして、変えたいキーを選びます。',
     startIn: (phrase: string) => `${phrase}だけ変わるキーを決めます。決めていないキーは、ふだんと同じです。`,
     steps: ['変えたいキーを選ぶ', '何にするかを決める', '下の「ためす」で打ってみる', '「キーボードに反映する」を押す'],
     find: 'キー名で探す',
@@ -305,7 +306,7 @@ export const ja = {
     readOnly: (file: string) => `この設定はスクリプト「${file}」が作っています。ここでは見るだけで、変えられません。`,
     open: (line: number) => `スクリプトの ${line}行目を開く`,
     openFile: 'スクリプトを開く',
-    where: (file: string, line: number) => `${file} の ${line}行目`,
+    where: (file: string, line: number) => (file ? `${file} の ${line}行目` : `${line}行目`),
     opened: 'エディタで開きました。保存すると、ここに読み込み直します',
     copy: '変えられる写しを作る（TOML）…',
     copyTitle: '変えられる写しを作る',

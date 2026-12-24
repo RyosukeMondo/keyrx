@@ -82,8 +82,11 @@ export function createWords(language: Language, layout: Layout): Words {
   return {
     t, language, layout, key, spokenKey, chord, phrase, set, value, text,
     rule: (keymap, at, action) => {
-      const said = text(keymap, sentence(t, at.key, action), at.key);
-      return at.when.length ? `${phrase(keymap, at.when)}${t.andThen}${said}` : said;
+      const parts = sentence(t, at.key, action);
+      const said = text(keymap, parts, at.key);
+      if (!at.when.length) return said;
+      const first = parts[0];
+      return t.whileThen(phrase(keymap, at.when), said, first !== undefined && 'text' in first && first.text !== '');
     },
   };
 }
