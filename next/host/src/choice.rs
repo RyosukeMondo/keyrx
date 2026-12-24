@@ -13,9 +13,13 @@ pub enum Choice {
 }
 
 impl Choice {
-    /// `None` if neither was asked for, or both.
+    /// `None` if neither was asked for, or both. A name without text comes
+    /// from a setting that somebody forgot to fill in.
     #[must_use]
     pub fn from_options(devices: &[String], all: bool) -> Option<Self> {
+        if devices.iter().any(|name| name.trim().is_empty()) {
+            return None;
+        }
         match (devices.is_empty(), all) {
             (true, true) => Some(Self::All),
             (false, false) => Some(Self::Named(devices.to_vec())),

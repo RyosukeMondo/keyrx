@@ -101,7 +101,10 @@ impl Input {
         match self.device.fetch_events() {
             Ok(events) => early.extend(events),
             Err(e) if e.kind() == ErrorKind::WouldBlock => {}
-            Err(e) => return Err(wrong(&e)),
+            Err(e) => {
+                let _ = self.device.ungrab();
+                return Err(wrong(&e));
+            }
         }
         let is_key = |e: &&InputEvent| e.event_type() == EventType::KEY;
         let mut keys = early.iter().filter(is_key);
