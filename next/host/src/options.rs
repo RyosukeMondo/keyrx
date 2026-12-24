@@ -1,0 +1,113 @@
+//! What can be chosen when the service starts, and where its files are.
+//!
+//! The folder is called `keyrx-next`, so that nothing is shared with the old
+//! daemon while both exist.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use clap::Args;
+use serde::{Deserialize, Serialize};
+
+use crate::choice::Choice;
+
+const FOLDER: &str = "keyrx-next";
+
+#[derive(Clone, Debug, Args, Serialize, Deserialize)]
+pub struct Folders {
+    /// The control socket [default: $XDG_RUNTIME_DIR/keyrx-next/control.sock]
+    #[arg(long, global = true, env = "KEYRX_SOCKET", value_name = "PATH")]
+    pub socket: Option<PathBuf>,
+    /// The folder with the profiles [default: ~/.config/keyrx-next/profiles]
+    #[arg(long, global = true, env = "KEYRX_PROFILES", value_name = "FOLDER")]
+    pub profiles: Option<PathBuf>,
+    /// Where the service remembers the kept profile and its crashes [default:
+    /// ~/.local/state/keyrx-next]
+    #[arg(long, global = true, env = "KEYRX_STATE", value_name = "FOLDER")]
+    pub state: Option<PathBuf>,
+}
+
+fn folder(variable: &str, below_home: &str) -> Option<PathBuf> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let given = set(variable).map(PathBuf::from).filter(|p| p.is_absolute());
+    let home = || Some(PathBuf::from(set("HOME")?).join(below_home));
+    let base = given.or_else(|| (!below_home.is_empty()).then(home)?);
+    base.map(|b| b.join(FOLDER))
+}
+
+impl Folders {
+    /// # Errors
+    ///
+    /// When it is not given and there is no default: a shared folder like
+    /// `/tmp` would let others put their own socket there.
+    pub fn socket(&self) -> Result<PathBuf, String> {
+        let default = || folder("XDG_RUNTIME_DIR", "").map(|f| f.join("control.sock"));
+        self.socket
+            .clone()
+            .or_else(default)
+            .ok_or_else(|| "XDG_RUNTIME_DIR is not set: say --socket PATH".into())
+    }
+
+    /// # Errors
+    ///
+    /// When it is not given and there is no home folder.
+    pub fn profiles(&self) -> Result<PathBuf, String> {
+        let default = || folder("XDG_CONFIG_HOME", ".config").map(|f| f.join("profiles"));
+        self.profiles
+            .clone()
+            .or_else(default)
+            .ok_or_else(|| "HOME is not set: say --profiles FOLDER".into())
+    }
+
+    /// # Errors
+    ///
+    /// When it is not given and there is no home folder.
+    pub fn state(&self) -> Result<PathBuf, String> {
+        self.state
+            .clone()
+            .or_else(|| folder("XDG_STATE_HOME", ".local/state"))
+            .ok_or_else(|| "HOME is not set: say --state FOLDER".into())
+    }
+}
+
+/// The options of `keyrx run`.
+#[derive(Clone, Debug, Args, Serialize, Deserialize)]
+pub struct RunOptions {
+    /// A keyboard to use, by its exact name (see `keyrx devices`). Can be
+    /// given several times.
+    #[arg(long = "device", value_name = "NAME")]
+    pub devices: Vec<String>,
+    /// Use every keyboard.
+    #[arg(long, conflicts_with = "devices")]
+    pub all_keyboards: bool,
+    /// How long a new profile stays without `keyrx profiles keep`.
+    #[arg(long, value_name = "MS", default_value_t = 15_000)]
+    pub trial_ms: u64,
+    /// The watchdog ends a service that gives no sign of life for this long.
+    #[arg(long, value_name = "MS", default_value_t = 2_000)]
+    pub freeze_ms: u64,
+    /// A run is good, and the crashes before it are forgotten, this long after
+    /// its first key.
+    #[arg(long, value_name = "MS", default_value_t = 60_000)]
+    pub good_ms: u64,
+    /// How long reading a profile may take.
+    #[arg(long, value_name = "MS", default_value_t = 5_000)]
+    pub load_ms: u64,
+}
+
+impl RunOptions {
+    /// # Errors
+    ///
+    /// When it was not said which keyboards to use.
+    pub fn choice(&self) -> Result<Choice, String> {
+        Choice::from_options(&self.devices, self.all_keyboards).ok_or_else(|| {
+            "say which keyboards to use: --device NAME (see `keyrx devices`) or --all-keyboards"
+                .into()
+        })
+    }
+
+    #[must_use]
+    pub fn freeze(&self) -> Duration {
+        Duration::from_millis(self.freeze_ms.max(40))
+    }
+}

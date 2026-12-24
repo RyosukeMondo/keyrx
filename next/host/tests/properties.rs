@@ -1,0 +1,177 @@
+//! Whatever happens, at the end no key is left down for the desktop.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+mod common;
+
+use common::{key, profile, Bench};
+use keyrx_host::fake::left_down;
+use keyrx_host::orders::{Order, Profile};
+use keyrx_host::os::{Signal, State};
+use keyrx_host::Os;
+use proptest::prelude::*;
+
+const KEYS: [&str; 7] = ["A", "Space", "F", "LCtrl", "RCtrl", "Escape", "Enter"];
+
+fn profiles() -> [Profile; 3] {
+    [
+        profile("simple", "A = \"B\"\nF = \"LCtrl+C\""),
+        profile(
+            "holds",
+            r#"Space = { tap = "Space", hold_layer = "nav", after = 200 }
+F = { tap = "F", hold = "LShift", after = 150 }
+A = { once = "LShift", within = 300 }
+[[keyboard.when]]
+layer = "nav"
+[keyboard.when.keys]
+A = "Left"
+Enter = { type = ["X", "Y"] }"#,
+        ),
+        profile(
+            "hostile",
+            "Escape = \"A\"\nLCtrl = \"F\"\nRCtrl = \"F\"\nEnter = \"Space\"",
+        ),
+    ]
+}
+
+#[derive(Clone, Debug)]
+enum Act {
+    Key(usize, usize, bool),
+    Unnamed(usize, bool),
+    /// Time passes and the service wakes up when it asked to.
+    Pass(u64),
+    /// Time passes and the service gets no chance to run.
+    Stall(u64),
+    Unplug(usize),
+    Plug(usize),
+    Use(usize),
+    Keep,
+    Gone,
+    Pause,
+    Resume,
+    Turn,
+}
+
+fn act() -> impl Strategy<Value = Act> {
+    prop_oneof![
+        20 => (0..2usize, 0..KEYS.len(), any::<bool>()).prop_map(|(k, n, p)| Act::Key(k, n, p)),
+        1 => (0..2usize, any::<bool>()).prop_map(|(k, p)| Act::Unnamed(k, p)),
+        8 => (0..400_000u64).prop_map(Act::Pass),
+        2 => (0..4_000_000u64).prop_map(Act::Pass),
+        3 => (0..400_000u64).prop_map(Act::Stall),
+        1 => (0..2usize).prop_map(Act::Unplug),
+        2 => (0..2usize).prop_map(Act::Plug),
+        1 => (0..3usize).prop_map(Act::Use),
+        1 => Just(Act::Keep),
+        1 => Just(Act::Gone),
+        1 => Just(Act::Pause),
+        2 => Just(Act::Resume),
+        10 => Just(Act::Turn),
+    ]
+}
+
+fn run(start: usize, acts: &[Act]) -> (Bench, [Option<keyrx_host::os::KeyboardId>; 2]) {
+    let mut b = Bench::new(Some(profiles()[start].clone()));
+    let names = ["kbd", "two"];
+    let mut plugged = names.map(|n| Some(b.plug(n)));
+    for act in acts {
+        match *act {
+            Act::Key(k, n, press) => {
+                if let Some(id) = plugged[k] {
+                    b.computer.key(id, key(KEYS[n]), press);
+                }
+            }
+            Act::Unnamed(k, press) => {
+                let (code, down) = (224, State::Down);
+                let state = if press { down } else { State::Up };
+                if let Some(id) = plugged[k].filter(|&id| b.computer.is_taken(id)) {
+                    b.computer.other(id, Signal::Unnamed { code, state });
+                }
+            }
+            Act::Pass(time) => b.pass(time),
+            Act::Stall(time) => b.computer.pass(time),
+            Act::Unplug(k) => plugged[k].take().into_iter().for_each(|id| {
+                b.computer.unplug(id);
+            }),
+            Act::Plug(k) if plugged[k].is_none() => {
+                plugged[k] = Some(b.computer.plug(&[names[k]]));
+            }
+            Act::Use(p) => drop(b.try_out(profiles()[p].clone(), 1)),
+            Act::Keep => b.give(Order::Keep(std::sync::mpsc::channel().0)),
+            Act::Gone => b.give(Order::Gone(1)),
+            Act::Pause => b.give(Order::Pause),
+            Act::Resume => b.give(Order::Resume),
+            Act::Turn => b.turn(),
+            Act::Plug(_) => {}
+        }
+    }
+    (b, plugged)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 5000, failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn stopping_at_any_moment_leaves_nothing_down(
+        start in 0..3usize, acts in prop::collection::vec(act(), 0..60)
+    ) {
+        let (mut b, plugged) = run(start, &acts);
+        b.desk.give(Order::Stop);
+        b.service.run().unwrap();
+        // Fingers still on the keys type into the desktop from now on.
+        for id in plugged.into_iter().flatten() {
+            prop_assert!(!b.computer.is_taken(id));
+            KEYS.iter().for_each(|n| b.computer.key(id, key(n), false));
+        }
+        let left = left_down(&b.computer.typed());
+        prop_assert!(left.iter().all(|s| matches!(s, Signal::Unnamed { .. })), "{left:?}");
+        prop_assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn when_all_fingers_are_up_nothing_is_down(
+        start in 0..3usize, acts in prop::collection::vec(act(), 0..60)
+    ) {
+        let (mut b, plugged) = run(start, &acts);
+        for (at, id) in plugged.into_iter().enumerate() {
+            if let Some(id) = id {
+                KEYS.iter().for_each(|n| b.computer.key(id, key(n), false));
+                let (code, state) = (224, State::Up);
+                b.computer.other(id, Signal::Unnamed { code, state });
+                prop_assert!(at < 2);
+            }
+        }
+        b.pass(20_000_000);
+        let left = left_down(&b.computer.typed());
+        prop_assert!(left.is_empty(), "{left:?}");
+    }
+
+    /// Reading late changes when keys are sent, never which.
+    #[test]
+    fn a_slow_machine_sends_the_same_keys(
+        start in 0..3usize,
+        typing in prop::collection::vec((0..3usize, any::<bool>(), 0..300_000u64), 1..60),
+        stalls in prop::collection::vec(any::<bool>(), 60)
+    ) {
+        let sent = |stall: bool| {
+            let mut b = Bench::new(Some(profiles()[start].clone()));
+            let id = b.plug("kbd");
+            for (at, (n, press, time)) in typing.iter().enumerate() {
+                b.computer.key(id, key(KEYS[*n]), *press);
+                if stall && stalls[at] {
+                    b.computer.pass(*time);
+                } else {
+                    b.pass(*time);
+                }
+            }
+            b.pass(1_000_000);
+            b.typed()
+        };
+        prop_assert_eq!(sent(false), sent(true));
+    }
+}
+
+#[test]
+fn the_pretend_computer_has_a_waker() {
+    let b = Bench::new(None);
+    (b.computer.waker())();
+}
