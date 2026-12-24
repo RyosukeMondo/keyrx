@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: test-check.sh   (after all.sh: needs finished files in $KEYRX_DIST)
+# Usage: test-check.sh   (after all.sh: needs its $KEYRX_DIST and $KEYRX_BUILD_DIR)
 # Breaks copies of the finished files in one way each and requires check.sh to
 # fail with the message that fits.
 # shellcheck source=lib.sh
@@ -9,6 +9,7 @@ source "$RELEASE_DIR/tools.sh"
 
 ver=$(version)
 [ -f "$DIST_DIR/SHA256SUMS" ] || die "run all.sh first"
+[ -d "$BUILD_DIR/package/windows" ] || die "run all.sh with the same KEYRX_BUILD_DIR first"
 export KEYRX_ALLOW_DIRTY=1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
