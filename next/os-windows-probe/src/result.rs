@@ -32,6 +32,8 @@ pub enum Verdict {
     /// A view was missing for this step.
     Missing(usize, Reason),
     TooFew,
+    /// The PC was late so often that keys were let go without a wait.
+    Slow,
     /// The step was typed on another keyboard.
     WrongKeyboard(usize),
     /// Another program took the keys, so the numbers say nothing.
@@ -57,8 +59,12 @@ impl Outcome {
                 return Verdict::WrongKeyboard(step);
             }
         }
+        let typed = |c: &Counts| c.of(Cell::Strokes) + c.of(Cell::NotHeld);
         if self.steps().any(|c| c.of(Cell::Strokes) < FEWEST) {
-            return Verdict::TooFew;
+            return match self.steps().all(|c| typed(c) >= FEWEST) {
+                true => Verdict::Slow,
+                false => Verdict::TooFew,
+            };
         }
         if self.steps().any(|c| share(c, c.of(Cell::Never)) > 0.5) {
             return Verdict::Disturbed;
@@ -97,6 +103,11 @@ impl Outcome {
                 "決められません。数えた回数が少なすぎます({})。\n\
                  どちらも{FEWEST}回以上必要です。",
                 self.each(|c| format!("{}回", c.of(Cell::Strokes)))
+            ),
+            Verdict::Slow => format!(
+                "決められません。キーは届いたが、PCが遅れたため測れませんでした。\n({})\n\
+                 重いソフトを閉じ、この窓を閉じて、もう一度測ってください。",
+                self.each(|c| format!("遅れ{}回", c.of(Cell::NotHeld)))
             ),
             Verdict::WrongKeyboard(step) => format!(
                 "決められません。{}の番に、\n別のキーボードで多く打たれました。",
@@ -281,6 +292,18 @@ mod tests {
         assert_eq!(of([1000, 0, 0], [5, 95, 0]), Verdict::TooLate);
         assert_eq!(of([1000, 0, 0], [6, 94, 0]), Verdict::Unclear);
         assert_eq!(of([0, 200, 0], [0, 99, 0]), Verdict::TooFew);
+    }
+
+    #[test]
+    fn a_slow_pc_is_named_instead_of_too_few() {
+        let mut o = outcome([[0, 200, 0], [0, 200, 0]]);
+        for (cell, n) in [(Cell::Strokes, 3), (Cell::NotHeld, 197)] {
+            o.counts[STEPS].0[cell.place()] = n;
+        }
+        assert_eq!(o.verdict(), Verdict::Slow);
+        assert!(o.sentence().contains("PCが遅れた"));
+        o.counts[STEPS].0[Cell::NotHeld.place()] = 9;
+        assert_eq!(o.verdict(), Verdict::TooFew);
     }
 
     /// Keys another program eats are no proof that a driver is needed.
