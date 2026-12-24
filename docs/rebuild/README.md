@@ -34,6 +34,7 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `10` core, `11` debugging, `12` analysability, `13` OS, `14` screens, `15` configuration | options, rejected ones and why, recommendation |
 | `16-decision-rewrite.md` | rewrite or keep |
 | `20-roadmap.md` | stages, pass conditions, parallel work, 3 decisions |
+| `22-changed-behaviour.md` | what the new engine does differently on purpose, its new features, how it was checked |
 | `research-os-and-shell.md` | sources |
 
 ## Checks

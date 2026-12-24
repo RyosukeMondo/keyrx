@@ -29,18 +29,21 @@ the main format: larger, and it stores the output text too, which is private.
 
 ## What a recording holds
 
-A header, then one line per event: key, input method switched, keyboard unplugged.
+A header, then one line per event: key, input method switched, application changed, keyboard unplugged.
 
 ```
-{"keyrx_recording":1,"masked":true,"keyboards":[["*"]],"start":{"layers":["nav"],"input_method":{"on":false,"language":"ja"},"in_the_middle":false}}
+{"keyrx_recording":2,"masked":true,"keyboards":[["*"]],"start":{"layers":["nav"],"input_method":{"on":false,"language":"ja"},"app":["code*"],"in_the_middle":false}}
 [0,0,"Space",1]
 [90000,0,"#0",1]
+[400000,"app",[]]
 ```
+
+The number is the format. A file of another one is refused with a clear message, not guessed at.
 
 Old keys are forgotten, but a layer switched on an hour ago is still on. So the
 `Recorder` keeps an engine that has handled everything it forgot, and a recording
-begins at the first moment when no key was down, with the layers and the input
-method of that moment. A property test compares such shortened recordings with the
+begins at the first moment when no key was down, with the layers, the input
+method and the application of that moment. A property test compares such shortened recordings with the
 live run. If a key is stuck there is no such moment; then the recording says
 `in_the_middle` and the tools warn that answers can be wrong until that key is
 released.
@@ -52,7 +55,7 @@ released.
 | Recording without knowing | off at first; a visible sign while on | built in `Recorder`; the sign is a mockup |
 | It stays around | memory only, newest N events and newest T seconds, gone on stop | built and tested |
 | It leaves the machine | no upload exists; a file is made only by the save button | design rule, to be a test of the daemon |
-| The file shows a password | saving hides every key except those that decide something; hidden keys are only numbered while several are down; names of keyboards (they can hold a serial number) become the patterns they match | built and tested |
+| The file shows a password | saving hides every key except those that decide something; hidden keys are only numbered while several are down; names of keyboards (they can hold a serial number) and of applications and their windows become the patterns they match; a change of application no rule asks about is left out; the hand of a hidden key is told only if a rule asks for it; keys of a chord stay readable | built and tested |
 | Keys that *must* stay readable can also type (home-row tap-hold, a letter that is a layer key on one layer) | `telling_keys()` names them; the save dialog must show the list and ask | function built, dialog not |
 | A password typed while recording | stop and forget on lock screen and on the pause key; password fields cannot be seen reliably on any OS, so the screen must **not** claim to detect them | not built |
 | The privacy rules rot | stages 1 and 3 of `20-roadmap.md` have them as pass conditions | planned |

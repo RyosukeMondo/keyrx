@@ -44,6 +44,22 @@ condition without keys, a layer no key switches on. What is odd but harmless (a
 layer that no rule is for, "layer off" for a layer that is never on) is a note of
 `keyrx-lab check`.
 
+## Everything a file can say
+
+| Setting | Where | Means |
+|---|---|---|
+| `tap`, `hold` or `hold_layer`, `after = 200` | key | tap or hold, and the limit in ms |
+| `typing = "decides"`, `"ignored"`, `"other_hand"` | tap-hold key | which other key makes it a hold |
+| `pause = 150` | tap-hold key | a tap if something was typed less than this before |
+| `once`, `within = 0`, `after = 200` | key | one-shot modifier, how long it waits, from when on it is an ordinary one |
+| `type = ["H", "I"]`, `layer`, `toggle` | key | as they say |
+| `"J+K" = ...` | left of `=` | a chord |
+| `chord_within = 50` | `[[keyboard]]` | time for the keys of a chord |
+| `left`, `right`, `either` | `[keyboard.hands]` | keys not typed with the usual hand |
+| `layer`, `device`, `ime`, `language`, `app` | `[[keyboard.when]]` | conditions; all must hold |
+
+The rules behind them are in `22-changed-behaviour.md`.
+
 ## Lost, on purpose
 
 Loops and functions in the configuration; modifier numbers `MD_00` to `MD_FF`
