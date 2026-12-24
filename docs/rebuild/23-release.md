@@ -172,7 +172,7 @@ with `bool` keys, was not searched for). Fix: `cargo update -p serde_json`
 | File, version 1.1.0 | Bytes |
 |---|---|
 | `keyrx-lab` (Linux) | 1,185,680 |
-| `keyrx-lab.exe` | about 1.24 M |
+| `keyrx-lab.exe` | 1,240,064 |
 | `.deb` | 485,044 |
 | `.tar.gz` | 602,070 |
 | `setup.exe` | 617,973 |
