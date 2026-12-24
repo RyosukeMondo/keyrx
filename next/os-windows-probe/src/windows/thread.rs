@@ -33,9 +33,10 @@ impl Looping {
 /// ready, then call [`messages`], then clean up.
 pub fn looping(
     watched: &'static Watched,
-    body: impl FnOnce(&dyn Fn(Result<(), String>)) + Send + 'static,
-) -> Result<Looping, String> {
-    const NO_THREAD: &str = "Windowsが測定の準備を許しませんでした。何も変わっていません。";
+    body: impl FnOnce(&dyn Fn(Result<(), u32>)) + Send + 'static,
+) -> Result<Looping, u32> {
+    /// "Not enough memory": the number Windows has for this.
+    const NO_THREAD: u32 = 8;
     let (ready, is_ready) = channel();
     let thread = std::thread::Builder::new()
         .spawn(move || {
@@ -47,12 +48,12 @@ pub fn looping(
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
                 GetCurrentThreadId()
             };
-            body(&|started: Result<(), String>| {
+            body(&|started: Result<(), u32>| {
                 let _ = ready.send(started.map(|()| id));
             });
         })
-        .map_err(|_| NO_THREAD.to_owned())?;
-    let id = is_ready.recv().map_err(|_| NO_THREAD.to_owned())??;
+        .map_err(|_| NO_THREAD)?;
+    let id = is_ready.recv().map_err(|_| NO_THREAD)??;
     watched.alive();
     watched.ask(id);
     Ok(Looping {

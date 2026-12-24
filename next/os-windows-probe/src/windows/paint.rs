@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::wide;
-use crate::guide::Screen;
+use crate::text::Screen;
 
 const WIDTH: i32 = 760;
 const HEIGHT: i32 = 580;
@@ -34,6 +34,13 @@ const BLUE_PRESSED: COLORREF = rgb(10, 60, 125);
 
 const fn rgb(r: u32, g: u32, b: u32) -> COLORREF {
     r | g << 8 | b << 16
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Next = 1,
+    Save,
+    Stop,
 }
 
 /// Letters and sizes for the screen this program started on.
@@ -101,9 +108,13 @@ impl Style {
         (all.right - all.left, all.bottom - all.top)
     }
 
-    /// Left, top, width and height.
-    pub fn button(&self, stop: bool) -> [i32; 4] {
-        let (left, width) = if stop { (308, 424) } else { (MARGIN, 260) };
+    /// Left, top, width and height of the buttons "next", "save" and "stop".
+    pub fn button(&self, button: Button) -> [i32; 4] {
+        let (left, width) = match button {
+            Button::Next => (MARGIN, 250),
+            Button::Save => (290, 176),
+            Button::Stop => (482, 250),
+        };
         [left, 478, width, 76].map(|n| self.size(n))
     }
 }

@@ -59,11 +59,6 @@ impl Stroke {
         let code = scan | if extended && !same { EXTENDED } else { 0 };
         Some(Self { code, down })
     }
-
-    #[must_use]
-    pub fn is_press(self) -> bool {
-        self.down
-    }
 }
 
 /// Notices both Ctrl keys and Esc. Keeps two yes-or-no answers, no key.

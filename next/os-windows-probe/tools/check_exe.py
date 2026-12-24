@@ -14,7 +14,7 @@ NETWORK = "ws2_32 wsock32 wininet winhttp urlmon mswsock dnsapi iphlpapi netapi3
 # Only the version for the tests has this.
 FAULTS = "KEYRX_PROBE_FAULT"
 # Would write to the registry, start programs, send keys or install something.
-NEVER = ("RegOpen", "RegCreate", "RegSet", "RegDelete", "RegQuery", "CreateProcess", "ShellExecute", "WinExec", "SendInput", "keybd_event",
+NEVER = ("RegOpen", "RegCreate", "RegSet", "RegDelete", "RegQuery", "CreateProcessA", "CreateProcessInternal", "CreateProcessAsUser", "CreateProcessWith", "ShellExecute", "WinExec", "SendInput", "keybd_event",
          "CreateService", "OpenSCManager", "OpenProcess", "WriteProcessMemory",
          "CreateRemoteThread", "SystemParametersInfo", "OpenClipboard", "GetKeyState",
          "GetAsyncKeyState", "GetKeyboardState", "ToUnicode", "MapVirtualKey",

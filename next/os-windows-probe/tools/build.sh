@@ -17,8 +17,9 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-Ctarget-feature=+crt-stat
 cd "$root"
 [ "$kind" = faults ] && features="--features faults" || features=
 nice -n 10 cargo xwin build -j 5 --locked --release --target $target -p $name $features
+[ "$kind" = faults ] && nice -n 10 cargo xwin build -j 5 --locked --release --target $target -p $name $features --example like_yamy
 exe="$CARGO_TARGET_DIR/$target/release/$name.exe"
-[ "$kind" = faults ] && { echo "$exe"; exit; }
+[ "$kind" = faults ] && { dirname "$exe"; exit; }
 python3 "$here/tools/check_exe.py" "$exe"
 out=${OUT:-$HOME/.local/share/keyrx-rebuild/windows-probe}
 mkdir -p "$out"

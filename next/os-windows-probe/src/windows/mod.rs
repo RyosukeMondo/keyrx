@@ -1,88 +1,70 @@
-//! The part that talks to Windows: the window, one thread for the hook, one
-//! for Raw Input, and a guard that ends the program if one of them hangs.
-//! How each kind of end is handled: `docs/rebuild/24-windows-keyboards.md`.
+//! The part that talks to Windows. One program, two processes:
+//!
+//! - the one a person starts has the window (`window`) and never touches keys;
+//! - it starts itself again (`child`) as the measuring process (`measure`),
+//!   which has hook and Raw Input and no window anybody can see.
+//!
+//! They must be apart: Windows does not call a low-level keyboard hook while
+//! the window in front belongs to a process that registered Raw Input for
+//! keyboards. How each kind of end is handled is in
+//! `docs/rebuild/24-windows-keyboards.md`.
 
+mod child;
 mod fault;
 mod guard;
 mod hook;
+mod measure;
 mod paint;
+mod processes;
 mod raw;
 mod thread;
 mod window;
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::LazyLock;
 use std::time::Instant;
 
-use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND};
+use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, MessageBoxW, MB_ICONINFORMATION,
 };
 
-use crate::record::Record;
 use crate::Micros;
 
-/// What the threads share. No key is in it, except for the moment `Record`
-/// needs to find the other view of a stroke.
-struct Shared {
-    start: Instant,
-    /// The window of the program, 0 before it exists.
-    window: AtomicIsize,
-    /// The step whose keys are counted, from 1; 0 is none.
-    step: AtomicUsize,
-    /// The newest ticket Raw Input named the keyboard of.
-    met: AtomicU64,
-    /// Both Ctrl and Esc were pressed.
-    way_out: AtomicBool,
-    record: Mutex<Record>,
+static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// Time since the start of this process.
+fn now() -> Micros {
+    u64::try_from(START.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
-static SHARED: LazyLock<Shared> = LazyLock::new(|| Shared {
-    start: Instant::now(),
-    window: AtomicIsize::new(0),
-    step: AtomicUsize::new(0),
-    met: AtomicU64::new(0),
-    way_out: AtomicBool::new(false),
-    record: Mutex::default(),
-});
-
-impl Shared {
-    fn now(&self) -> Micros {
-        u64::try_from(self.start.elapsed().as_micros()).unwrap_or(u64::MAX)
-    }
-
-    fn record(&self) -> MutexGuard<'_, Record> {
-        self.record.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn step(&self) -> Option<usize> {
-        self.step.load(Ordering::Acquire).checked_sub(1)
-    }
-
-    /// Whether keys go to the window of this program.
-    fn in_front(&self) -> bool {
-        // SAFETY: only asks for a number.
-        let front: HWND = unsafe { GetForegroundWindow() };
-        !front.is_null() && front as isize == self.window.load(Ordering::Relaxed)
-    }
+/// The window that gets the keys now, 0 for none.
+fn front() -> u64 {
+    // SAFETY: only asks for a number.
+    unsafe { GetForegroundWindow() as u64 }
 }
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-/// Shows the window and returns when it is closed.
+/// Runs as the window or, with the arguments `child` gives, as the measuring
+/// process.
 pub fn run() {
-    // A failed program must not go on half alive. The message is dropped: it
+    // A failed process must not go on half alive. The message is dropped: it
     // is not needed, and nobody has to check what could be in it.
     std::panic::set_hook(Box::new(|_| guard::end_at_once(guard::FAILED)));
-    LazyLock::force(&SHARED);
+    LazyLock::force(&START);
+    let mut arguments = std::env::args().skip(1);
+    if arguments.next().as_deref() == Some(child::MEASURE) {
+        let numbers: Vec<u64> = arguments.filter_map(|a| a.parse().ok()).collect();
+        return measure::run_as_child(&numbers);
+    }
     if !is_only_one() {
         say("この測定はもう動いています。先に開いた窓を使ってください。");
         return;
     }
-    if guard::start().is_err() {
+    if guard::start(None).is_err() {
         say("安全のための見張りを始められないので、測定しません。");
         return;
     }

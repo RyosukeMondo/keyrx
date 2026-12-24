@@ -10,17 +10,22 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT,
-    LLKHF_EXTENDED, LLKHF_INJECTED, WH_KEYBOARD_LL, WM_KEYDOWN, WM_SYSKEYDOWN,
+    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_LOWER_IL_INJECTED, WH_KEYBOARD_LL, WM_KEYDOWN,
+    WM_SYSKEYDOWN,
 };
 
+use super::measure::SHARED;
 use super::thread::{looping, messages, Looping};
-use super::{fault, guard, SHARED};
+use super::{fault, guard, now};
+use crate::board::Board;
 use crate::brake::{Brake, LONGEST_WAIT};
 use crate::code::{Stroke, WayOut};
-use crate::record::{Record, Ticket};
+use crate::counts::Cell;
+use crate::guide::STEPS;
+use crate::record::Record;
 use crate::Micros;
 
-/// The hook gives up counting a key rather than wait longer for the counts.
+/// The hook counts a key as "busy" rather than wait longer for the strokes.
 const PATIENCE: Micros = 1_000;
 
 #[derive(Default)]
@@ -34,7 +39,10 @@ thread_local! {
 }
 
 /// Starts the hook on its own thread; it is gone when `end` returns.
-pub fn start() -> Result<Looping, String> {
+///
+/// # Errors
+/// The number Windows gave as the reason.
+pub fn start() -> Result<Looping, u32> {
     looping(&guard::HOOK, |ready| {
         // SAFETY: `on_key` has the signature Windows asks for and stays
         // loaded; the hook is removed before this thread ends.
@@ -42,11 +50,7 @@ pub fn start() -> Result<Looping, String> {
             let module = GetModuleHandleW(std::ptr::null());
             let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), module, 0);
             if hook.is_null() {
-                let why = GetLastError();
-                ready(Err(format!(
-                    "Windowsがキーを見ることを許しませんでした(番号 {why})。\n何も変わっていません。"
-                )));
-                return;
+                return ready(Err(GetLastError()));
             }
             ready(Ok(()));
             messages(&guard::HOOK, |_| {});
@@ -56,77 +60,89 @@ pub fn start() -> Result<Looping, String> {
 }
 
 unsafe extern "system" fn on_key(code: i32, message: WPARAM, info: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 {
+    if code == HC_ACTION as i32 && !fault::hook_is_silent() {
         // SAFETY: for HC_ACTION Windows passes a pointer to this structure.
-        let key = unsafe { &*(info as *const KBDLLHOOKSTRUCT) };
-        if key.flags & LLKHF_INJECTED == 0 {
-            look(key, message);
-        }
+        look(unsafe { &*(info as *const KBDLLHOOKSTRUCT) }, message);
     }
     // SAFETY: hands on exactly what was received.
     unsafe { CallNextHookEx(null_mut(), code, message, info) }
 }
 
 fn look(key: &KBDLLHOOKSTRUCT, message: WPARAM) {
-    let down = matches!(u32::try_from(message), Ok(WM_KEYDOWN | WM_SYSKEYDOWN));
-    let extended = key.flags & LLKHF_EXTENDED != 0;
-    let Some(stroke) = Stroke::from_hook(key.scanCode, extended, down) else {
+    let Some(board) = SHARED.board() else {
         return;
     };
+    let down = matches!(u32::try_from(message), Ok(WM_KEYDOWN | WM_SYSKEYDOWN));
+    let extended = key.flags & LLKHF_EXTENDED != 0;
+    let injected = key.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) != 0;
+    let stroke = Stroke::from_hook(key.scanCode, extended, down);
     // SAFETY: only asks for a number.
     let late = unsafe { GetTickCount() }.wrapping_sub(key.time);
+    let phase = SHARED.phase();
+    let count = |cell| {
+        if let Some(phase) = phase {
+            board.count(phase, cell);
+        }
+    };
+    count(Cell::Called);
+    if injected {
+        count(Cell::Injected);
+    }
+    let Some(stroke) = stroke else {
+        if !injected {
+            count(Cell::Unusable);
+        }
+        return;
+    };
     SIDE.with(|side| {
         // Taken already means Windows called again from within: let it pass.
-        if let Ok(mut side) = side.try_borrow_mut() {
-            side.stroke(stroke, late);
+        let Ok(mut side) = side.try_borrow_mut() else {
+            return count(Cell::Busy);
+        };
+        // A remapper may send the way out again: that counts too.
+        if side.way_out.sees(stroke) {
+            board.take_way_out();
+        } else if let Some(phase) = phase.filter(|_| !injected) {
+            fault::at("hook");
+            side.stroke(board, phase, stroke, late);
         }
     });
 }
 
 impl Side {
-    fn stroke(&mut self, stroke: Stroke, late: u32) {
-        if self.way_out.sees(stroke) {
-            SHARED.way_out.store(true, Ordering::Release);
-        } else if let Some(step) = SHARED.step().filter(|_| SHARED.in_front()) {
-            fault::at("hook");
-            self.hold(step, stroke, late);
+    /// In the measurement, holds the key back until Raw Input names its
+    /// keyboard. The check only looks.
+    fn stroke(&mut self, board: &Board, phase: usize, stroke: Stroke, late: u32) {
+        let holds = phase >= STEPS;
+        if holds && !self.brake.may_wait(late) {
+            return board.count(phase, Cell::NotHeld);
         }
-    }
-
-    /// Holds the key back until Raw Input names its keyboard.
-    fn hold(&mut self, step: usize, stroke: Stroke, late: u32) {
-        if !self.brake.may_wait(late) {
-            if let Some(mut record) = counts() {
-                record.not_held(step);
-            }
-            return;
-        }
-        let start = SHARED.now();
-        let Some((ticket, false)) = count(step, stroke) else {
-            return;
+        let start = now();
+        let Some(mut record) = record() else {
+            return board.count(phase, Cell::Busy);
         };
+        let (ticket, known) = record.hook(board, now(), phase, stroke);
+        drop(record);
+        if !holds || known {
+            return;
+        }
         // Gives way instead of sleeping: a sleep on Windows takes far longer
         // than what is measured here.
-        while SHARED.met.load(Ordering::Acquire) < ticket && SHARED.now() - start < LONGEST_WAIT {
+        while SHARED.met.load(Ordering::Acquire) < ticket && now() - start < LONGEST_WAIT {
             std::thread::yield_now();
         }
-        self.brake.waited(SHARED.now() - start);
+        self.brake.waited(now() - start);
     }
 }
 
-fn count(step: usize, stroke: Stroke) -> Option<(Ticket, bool)> {
-    let at = SHARED.now();
-    Some(counts()?.hook(at, step, stroke))
-}
-
-/// The counts, unless another thread keeps them too long.
-fn counts() -> Option<MutexGuard<'static, Record>> {
-    let start = SHARED.now();
+/// The strokes, unless another thread keeps them too long.
+fn record() -> Option<MutexGuard<'static, Record>> {
+    let start = now();
     loop {
         match SHARED.record.try_lock() {
             Ok(record) => return Some(record),
             Err(TryLockError::Poisoned(record)) => return Some(record.into_inner()),
-            Err(TryLockError::WouldBlock) if SHARED.now() - start < PATIENCE => {
+            Err(TryLockError::WouldBlock) if now() - start < PATIENCE => {
                 std::thread::yield_now();
             }
             Err(TryLockError::WouldBlock) => return None,

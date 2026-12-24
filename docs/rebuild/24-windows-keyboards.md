@@ -195,65 +195,96 @@ Our cost: EV certificate only; the yearly sum in Japan is not checked.
 
 ## Test at the PC
 
-`keyrx-os-windows-probe.exe` answers one question: is the keyboard known while the hook waits? One window in Japanese,
-two steps of 20 s, about a minute. How to run it: `next/os-windows-probe/使い方.md`. **It has never run on Windows.**
-`next/os-windows-probe/tools/build.sh` builds it, checks it and puts program, SHA-256 and text into
+`keyrx-os-windows-probe.exe` answers one question: is the keyboard known while the hook waits? How to run it:
+`next/os-windows-probe/使い方.md`. `tools/build.sh` there builds it, checks it and puts program, SHA-256 and text into
 `~/.local/share/keyrx-rebuild/windows-probe/`.
 
 | Result, on the worse keyboard, within 5 ms | Then |
 |---|---|
 | 99.9 % or more | no driver: wait in the hook. This document is overturned |
-| 5 % or less | as expected: a driver |
-| in between | look at the groups of delays in the file |
+| 5 % or less, and Raw Input came later | as expected: a driver |
+| in between | the file gives the shares and a likely reason |
 
-**Left out**, because the decision does not need it or it is more dangerous: stopping keys and sending them again (our own
-commit `5eb52cdc` says stopped keys give no Raw Input; if that were wrong, a second way without a driver would exist),
-a table per key press, elevated windows, sleep, unplugging, remote desktop. Test those with the first real version.
+### First run (2026-12-25, Windows build 26300): no result, but a finding
+
+Two keyboards "USB" were named and 0 strokes counted. Naming happens only for a Raw Input message with a real keyboard
+while our window is in front. So focus, registration and Raw Input worked; **the hook side alone was empty**.
+
+> **Rule for keyrx: the process with hook and Raw Input must never own a visible window.** Windows does not call a low-level
+> keyboard hook while the window in front belongs to a process that registered Raw Input for keyboards. R, two independent
+> reports: [WacOS][wacos] (Windows 11, "every" such hook of the session; cured by a second process) and [tff2][tff2]
+> (Windows 11 VM; works again as soon as another program is in front). NF at Microsoft. Not yet confirmed on the owner's PC:
+> the second run will show it.
+
+| Possible cause | For | Against | Second version tells by |
+|---|---|---|---|
+| **Hook silent for our own window** | two reports; the first version had exactly this shape; put into Wine by hand, it gives the owner's file byte for byte | no word of Microsoft | two processes: hook counts now. If not: "hook never called" |
+| yamy stops keys and sends them again | yamy ran; it does this ([yamy][yamy]); we did not count sent keys | a newer hook is called first; stopped keys give no Raw Input (R), yet two real keyboards were named | sent keys are counted apart; yamy is asked to be ended |
+| TeamViewer sends the keys | it ran | then no real keyboard would be named | same count |
+| No usable scan code | was dropped without a count | then Raw Input's codes are odd too; both keyboards, all letters | count "unusable" |
+| Counts busy | was dropped without a count | 1 ms of patience, for every key | count "busy" |
+| Typed outside the steps | naming did not depend on the step | 2 x 20 s with a visible countdown | counted per step, check page |
+| Hook removed by Windows for being slow | happens | it never ran once | hook called: 0 or not |
+
+### Second version
+
+Two processes of the same file. The one with the window has neither hook nor Raw Input. It starts the other, which has both
+and only a message window that can never be in front. Between them lies unnamed shared memory with counts and states. Before
+the measurement a check wants keys from both keyboards in both views; if they do not come within 10 s, the window names the
+reason, offers another try and saves a record if asked. Running remappers are named and the person is asked to end them.
+
+**Left out** of the program: stopping keys and sending them again (our own commit `5eb52cdc` says stopped keys give no Raw Input;
+if that were wrong, a second way without a driver would exist), a table per key press, elevated windows, sleep, unplugging,
+remote desktop. Test those with the first real version.
 
 ### What it cannot do, and why
 
 | Claim | Mechanism | Proof |
 |---|---|---|
-| Tells no key | the number is private to `code.rs`, which has no way to print or give it out; a stroke is overwritten when matched or after 30 ms (checked with every key and ten times a second) | `tests/no_key_is_told.rs`: numbers of keys are in no output; different texts with the same timing give identical bytes |
-| No rhythm of typing | only counts and groups of delays are kept, no time of a press | same file |
-| Shows no letter | the window drops every key message and has no input method | keys press no button (Wine) |
-| Counts only its own window | asks which window is in front. The way out alone is looked for everywhere | count stays at 40 while 17 keys go to Notepad (Wine) |
+| Tells no key | the number is private to `code.rs`, which cannot print it or give it out; a stroke is overwritten when matched or after 30 ms | `tests/no_key_is_told.rs`: other keys with the same timing give the same bytes in shared memory, on every screen and in both files; a leak put in was found |
+| No rhythm of typing | only counts and groups of delays, no time of a press | same file |
+| Shows no letter | the window drops every key message and has no input method | Wine |
+| Counts only its own window | asks which window is in front. The way out alone is looked for everywhere | count unchanged while keys go to Notepad (Wine) |
 | Stops and sends no key | the hook always hands on; `SendInput` is not in the program | `tools/imports.txt` |
-| No network | 145 functions of 6 libraries (`user32`, `gdi32`, `imm32`, `kernel32`, `ntdll`, `api-ms-win-core-synch`), all listed in `tools/imports.txt`; none for the network, registry, services or starting programs. Rust's `ws2_32` is not linked | `tools/check_exe.py` fails on any other function; it did fail with a connection put in. In Wine no network library was loaded. Limit: `LoadLibrary` is there (C library, Rust), so the list alone does not exclude loading by name; no name of a network library is in the file |
-| Cannot hold the PC up | at most 10 ms per key (Windows' own limit: 300 ms, at most 1,000); none if the key comes more than 60 ms late; after three troubles never again | tests of `brake.rs` |
-| Changes nothing | no installation, `asInvoker`, one file next to itself, never over an existing one | tests of `file.rs`, manifest checked |
+| No network | 158 functions of 6 libraries (`user32`, `gdi32`, `imm32`, `kernel32`, `ntdll`, `api-ms-win-core-synch`), all in `tools/imports.txt`; none for network, registry or services | `tools/check_exe.py` fails on any other. In Wine neither process loaded a network library. Limit: `LoadLibrary` is there (C library, Rust), so the list does not exclude loading by name; no such name is in the file |
+| Starts only itself | `CreateProcessW` once, with its own path; the job allows no further process | `src/windows/child.rs` |
+| Ends no other program | `OpenProcess` is not in the program, and without it no other can be ended | `tools/check_exe.py` |
+| Names of other programs stay secret | only names of the list in `remappers.rs` leave the function that reads them | its test |
+| Cannot hold the PC up | at most 10 ms per key (Windows' own limit: 300 ms, at most 1,000), only in the measurement; none if the key comes more than 60 ms late; after three troubles never again | tests of `brake.rs` |
+| Changes nothing | no installation, `asInvoker`; files only next to itself, never over an existing one | tests of `file.rs`, manifest checked |
 
 ### Every way it can end
 
-The program changes no key, so no key can stay stuck. Windows takes hook and window away with the process; the guard is a
-thread of its own that needs no message and no lock.
+No key is changed, so none can stay stuck. Windows takes hook and window away with their process. The window holds the measuring
+process in a job that Windows ends when the window process is gone. Each process has a guard thread that needs no message and
+no lock.
 
 | End | What happens | File | Tried in Wine, not Windows |
 |---|---|---|---|
-| All steps done | hook removed, then the result | written | yes |
-| 「止める」, both Ctrl + Esc | hook removed, page "stopped" | none | yes |
-| × | hook removed, program ends | none | yes |
-| 5 minutes after the start | guard ends the process; cannot be changed | as it was | yes, 302 s with Wine's own start |
-| Window hangs | guard, after 5 s; after 1 s if both Ctrl + Esc | none | yes, 4.8 s |
-| Hook or Raw Input hangs | guard, after 2 s | none | yes, 2.3 s each |
-| Internal error in any thread | process ends at once | none | yes, all three threads |
-| Task manager | Windows ends it | none | SIGKILL: keys then reach Notepad, a new start works |
-| Sign-out, shutdown | hook removed at Windows' message | none | no |
-| Sleep in the middle | stopped at Windows' message; if that is missed, the guard ends it after waking | none | no |
+| All steps done | measuring process ends, then the result | result | yes |
+| 「止める」, × | measuring process ends (after 1.5 s by force); page "stopped", or all closed | none, but a saved record stays | yes |
+| Both Ctrl + Esc | the measuring process ends itself at once, without the window | same | yes, also from another window and with a hanging window |
+| 8 minutes after the start | guards end both; cannot be changed | same | yes, 482 s with Wine's own start |
+| Window hangs or fails | its guard after 5 s, or at once; the job takes the other | same | yes |
+| Hook or Raw Input hangs or fails | guard of the measuring process after 2 s, or at once; the window says so | record if asked | yes |
+| Window process killed | job ends the other; if that failed, its guard sees it within 0.1 s | same | yes |
+| Measuring process killed | the window says so | record if asked | yes, typing goes on in Notepad |
+| Sign-out, sleep | stopped at Windows' message; after a missed one the guards end both | same | **no** |
 | Second start | says that it runs already, and ends | none | yes |
 
-An error of memory inside a window message can be swallowed by Windows. This happened once in the trial (first page stayed
-empty) and is fixed; if it happens while the window is busy, the guard sees a window that hangs.
-
-Trial: `next/os-windows-probe/tools/wine/run.sh`. In Wine the delays mean nothing: there Raw Input often comes first.
+Trials: `tools/wine/run.sh`, all at once, 8 min. Wine has one keyboard, calls the hook always and tells Raw Input about stopped
+keys, so the build for the trials imitates two keyboards, the silent hook and missing Raw Input. Its delays mean nothing.
 
 ## Progress (package H)
 
-- Done: comparison; the probe (26 tests, 4 of them on "tells no key"; Wine trial).
-- Next: the run on the PC; the driver is designed in a package of its own.
+- Done: comparison; first run; second version of the probe with its trials.
+- Next: the second run on the PC; the driver is designed in a package of its own.
 - Open: price and conditions of an EV certificate for this owner; whether Microsoft accepts them; how Windows will treat
   attestation from 2027; signature of kbdaddid (its maker says WHQL, not looked at); sign-out and sleep of the probe.
 
+[wacos]: https://github.com/renzyxreal/WacOS/pull/102
+[tff2]: https://github.com/guettli/tff2/pull/133
+[yamy]: https://github.com/byplayer/yamy
 [khs]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-kbdllhookstruct
 [raw]: https://learn.microsoft.com/en-us/windows/win32/inputdev/about-raw-input
 [llkp]: https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc
