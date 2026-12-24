@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 mod ahead;
+pub mod changed;
 pub mod check;
 mod convert;
 mod keyboards;

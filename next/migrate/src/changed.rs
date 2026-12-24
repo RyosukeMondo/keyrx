@@ -1,0 +1,84 @@
+//! Where the new engine behaves differently on purpose.
+//!
+//! Unlike a [`Known`] defect the old engine is not wrong here in its own terms:
+//! the rule changed. `docs/rebuild/22-changed-behaviour.md` says what and why.
+//! A stream may differ only from the decision at which a changed rule acts.
+
+use keyrx_engine::{Decision, DeviceId, Key, Keymap};
+
+use crate::known::{Known, Watch, World};
+
+/// A rule that changed.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Changed {
+    /// The release of a modifier or layer key waits for a key that was pressed
+    /// before it and is not decided.
+    ReleaseWaits,
+}
+
+/// Why the engines may differ from here on.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Cause {
+    /// The old engine goes wrong.
+    OldDefect(Known),
+    /// The new one follows another rule.
+    OnPurpose(Changed),
+}
+
+/// Follows the decisions about all keyboards.
+#[derive(Clone, Debug)]
+pub struct Watching {
+    pub world: World,
+    watches: Vec<Watch>,
+    /// Presses that wait for a decision.
+    waiting: Vec<(DeviceId, Key)>,
+}
+
+impl Watching {
+    pub fn new(watches: Vec<Watch>, layers: usize) -> Self {
+        Self {
+            world: World {
+                layers: vec![false; layers],
+                ..World::default()
+            },
+            watches,
+            waiting: Vec::new(),
+        }
+    }
+
+    /// The engine is about to be called again.
+    pub fn next_call(&mut self) {
+        self.watches.iter_mut().for_each(Watch::next_call);
+    }
+
+    /// Follows one decision; why the engines may differ from it on, if so.
+    pub fn see(&mut self, keymap: &Keymap, device: DeviceId, decision: Decision) -> Option<Cause> {
+        if let Decision::Layer { layer, on } = decision {
+            self.world.layer(layer, on);
+        }
+        let changed = self.changed(device, decision).map(Cause::OnPurpose);
+        let watch = self.watches.get_mut(usize::from(device.0))?;
+        let known = watch.see(keymap, &self.world, decision);
+        changed.or(known.map(Cause::OldDefect))
+    }
+
+    fn changed(&mut self, device: DeviceId, decision: Decision) -> Option<Changed> {
+        match decision {
+            Decision::Waits { key, press, .. } => {
+                let this = (device, key);
+                if press {
+                    self.waiting.push(this);
+                    return None;
+                }
+                let at = self.waiting.iter().position(|w| *w == this);
+                match at {
+                    Some(at) => drop(self.waiting.remove(at)),
+                    None => return Some(Changed::ReleaseWaits),
+                }
+            }
+            Decision::Resumes { .. } => self.waiting.clear(),
+            _ => {}
+        }
+        None
+    }
+}

@@ -1,0 +1,96 @@
+//! The rules in `changed.rs`, old and new engine side by side, and that the
+//! comparison excuses a stream only where such a rule acts.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+mod common;
+
+use std::sync::Arc;
+
+use common::{both, config, on_layer};
+use keyrx_core::config::{BaseKeyMapping as Old, ConfigRoot, KeyCode, KeyMapping};
+use keyrx_engine::{Decision, DeviceId, Key};
+use keyrx_migrate::changed::{Cause, Changed, Watching};
+use keyrx_migrate::known::Watch;
+use keyrx_migrate::{check::check, convert};
+
+use KeyCode::{CapsLock, Escape, LCtrl, LShift, Tab, A, B, X};
+
+/// Down and up of one key.
+fn tap(key: KeyCode) -> [(KeyCode, bool); 2] {
+    [(key, true), (key, false)]
+}
+
+/// The comparison finds nothing that is not explained, and still compares most
+/// streams to their end.
+fn agrees_elsewhere(config: &ConfigRoot) {
+    let report = check(config, &Arc::new(convert(config).keymap), 1, 40_000);
+    assert!(report.differences.is_empty(), "{report:?}");
+    assert!(report.whole * 10 > report.streams * 9, "{report:?}");
+}
+
+#[test]
+fn shift_released_first_still_counts() {
+    let config = config(vec![KeyMapping::Base(Old::TapHoldKey {
+        from: Tab,
+        tap: Some(Escape),
+        hold: LCtrl,
+        threshold_ms: 200,
+    })]);
+    let keys = [
+        (0, LShift, true),
+        (50, Tab, true),
+        (80, LShift, false),
+        (100, Tab, false),
+    ];
+    let (old, new, ..) = both(&config, &keys);
+    let shift = tap(LShift);
+    assert_eq!(old, [shift, tap(Escape)].concat());
+    assert_eq!(new, [&shift[..1], &tap(Escape), &shift[1..]].concat());
+    agrees_elsewhere(&config);
+
+    // The same with a layer.
+    let config = self::config(vec![
+        KeyMapping::modifier(CapsLock, 0),
+        KeyMapping::tap_hold(Tab, Escape, 1, 200),
+        on_layer(0, Old::Simple { from: A, to: X }),
+    ]);
+    let keys = [
+        (0, CapsLock, true),
+        (50, Tab, true),
+        (60, A, true),
+        (80, CapsLock, false),
+        (100, Tab, false),
+        (110, A, false),
+    ];
+    let (old, new, ..) = both(&config, &keys);
+    assert_eq!((old[2], new[2]), ((A, true), (X, true)));
+    agrees_elsewhere(&config);
+}
+
+/// What the watcher says to decisions of an engine with two keyboards.
+fn causes(decisions: &[(u16, Decision)]) -> Vec<Option<Cause>> {
+    let keymap = convert(&config(vec![KeyMapping::simple(A, B)])).keymap;
+    let watch = || Watch::new(Vec::new(), Some(0));
+    let mut watching = Watching::new(vec![watch(), watch()], 0);
+    let see = |&(device, decision)| watching.see(&keymap, DeviceId(device), decision);
+    decisions.iter().map(see).collect()
+}
+
+#[test]
+fn only_an_earlier_key_is_a_release_that_waits() {
+    let waits = |key: u16, press| Decision::Waits {
+        key: Key(key),
+        press,
+        behind: Key(9),
+        since: 0,
+    };
+    let earlier = Some(Cause::OnPurpose(Changed::ReleaseWaits));
+    assert_eq!(
+        causes(&[
+            (0, waits(1, true)),
+            (0, waits(1, false)),
+            (0, waits(2, false))
+        ]),
+        [None, None, earlier]
+    );
+}

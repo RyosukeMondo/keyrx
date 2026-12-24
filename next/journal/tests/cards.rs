@@ -276,3 +276,20 @@ fn a_key_that_sends_nothing_new_says_why() {
         .because
         .ends_with("LCtrl is already down; nothing sent."));
 }
+
+#[test]
+fn a_capital_after_shift_was_released_is_explained() {
+    let recording = typed(&[
+        (0, "LShift", true),
+        (50, "F", true),
+        (80, "LShift", false),
+        (100, "F", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    let because = &cards[1].because;
+    assert!(because.starts_with("Tap"), "{because}");
+    assert!(because.contains("LShift was released first"), "{because}");
+    assert_eq!(cards[0].released, Some(80_000));
+    let waited = |s: &keyrx_journal::Step| s.text.contains("F was pressed before that");
+    assert!(cards[0].steps.iter().any(waited), "{:?}", cards[0]);
+}

@@ -88,8 +88,8 @@ fn show(report: &Report) -> ExitCode {
         report.events, report.streams, report.sent, report.decided
     );
     eprintln!("  {} streams compared to their end", report.whole);
-    for (known, streams) in &report.known {
-        eprintln!("  {streams} streams ended early: the old engine has {known:?}");
+    for (cause, streams) in &report.ended {
+        eprintln!("  {streams} streams ended early: {cause:?}");
     }
     eprintln!("  {} differences", report.differences.len());
     for difference in report.differences.iter().take(2) {

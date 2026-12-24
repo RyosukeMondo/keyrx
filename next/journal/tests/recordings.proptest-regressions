@@ -1,9 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc d9816dc786ba96bd4c8f37965bcbe8615c8a10e14366442b9b1094690cd2307d # shrinks to recording = Recording { keyboards: [["k"]], events: [Event { at: 0, keyboard: 0, key: Key(257), press: true }, Event { at: 0, keyboard: 0, key: Key(257), press: false }, Event { at: 0, keyboard: 0, key: Key(257), press: true }], masked: false }
-cc 8a332b2c9283fb56251f403faf4fca6d955fc024cdcdb287ea510af23c1bf541 # shrinks to recording = Recording { keyboards: [["k"]], start: Start { layers: [], input_method: InputMethod { on: false, language: "" }, in_the_middle: false }, events: [Event { at: 0, what: Key { keyboard: 0, key: Key(517), press: true } }, Event { at: 0, what: Key { keyboard: 0, key: Key(517), press: false } }, Event { at: 0, what: Key { keyboard: 0, key: Key(5), press: true } }, Event { at: 0, what: Key { keyboard: 0, key: Key(517), press: true } }, Event { at: 0, what: Key { keyboard: 0, key: Key(517), press: false } }, Event { at: 0, what: Key { keyboard: 0, key: Key(517), press: true } }], masked: false }
-cc 302f8499e5962ca2b240957e4ca170e86a61e33bdefaf44d13cdaec89601bf14 # shrinks to recording = Recording { keyboards: [["k"]], start: Start { layers: [], input_method: InputMethod { on: false, language: "" }, in_the_middle: false }, events: [Event { at: 0, what: Key { keyboard: 0, key: Key(0), press: true } }, Event { at: 0, what: Key { keyboard: 0, key: Key(257), press: true } }, Event { at: 0, what: Key { keyboard: 0, key: Key(257), press: false } }, Event { at: 0, what: Key { keyboard: 0, key: Key(17), press: true } }], masked: false }

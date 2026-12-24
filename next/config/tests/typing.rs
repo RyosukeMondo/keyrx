@@ -220,9 +220,44 @@ fn another_one_shot_on_the_same_key_begins() {
 }
 
 #[test]
-fn a_key_released_early_no_longer_applies_to_keys_that_wait() {
-    // Like the old engine; "Not solved yet" in docs/rebuild/10-design-core.md.
+fn rolling_off_shift_onto_a_waiting_key_keeps_the_capital() {
     let mut k = keyboard("F = { tap = \"F\", hold = \"LCtrl\" }");
     let sent = k.types("0 +LShift, 50 +F, 80 -LShift, 100 -F");
-    assert_eq!(sent, "+LShift -LShift +F -F");
+    assert_eq!(sent, "+LShift +F -F -LShift");
+    // Shift up again before the second F: that one is small.
+    let sent = k.types("1000 +LShift, 1050 +F, 1080 -LShift, 1085 +X, 1100 -F, 1110 -X");
+    assert_eq!(sent, "+LShift +F -F -LShift +X -X");
+    // F is a hold: both are down for a moment, in the order they were pressed.
+    let sent = k.types("2000 +LShift, 2050 +F, 2080 -LShift, 2400 -F");
+    assert_eq!(sent, "+LShift +LCtrl -LShift -LCtrl");
+}
+
+#[test]
+fn rolling_off_a_layer_key_onto_a_waiting_key_keeps_the_layer() {
+    let mut k = keyboard(&format!(
+        "CapsLock = {{ layer = \"nav\" }}\nF = {{ tap = \"F\", hold = \"LCtrl\" }}\n{NAV}"
+    ));
+    // H was pressed while CapsLock was down, J after.
+    let sent = k.types("0 +CapsLock, 10 +F, 20 +H, 30 -CapsLock, 40 +J, 50 -F, 60 -H, 70 -J");
+    assert_eq!(sent, "+F -F +Left +J -Left -J");
+}
+
+#[test]
+fn a_plain_key_is_released_at_once_while_another_waits() {
+    let mut k = keyboard("F = { tap = \"F\", hold = \"LCtrl\" }");
+    assert_eq!(k.types("0 +A, 10 +LShift, 20 +F, 30 -LShift"), "+A +LShift");
+    assert_eq!(k.types("40 -A"), "-A", "it does not wait behind Shift");
+    // A stray second release changes nothing.
+    assert_eq!(k.types("45 -LShift, 50 -F"), "+F -F -LShift -LShift");
+    assert_eq!(k.engine.held().count(), 0);
+}
+
+#[test]
+fn unplugging_ends_a_release_that_waits() {
+    let mut k = keyboard("F = { tap = \"F\", hold = \"LCtrl\" }");
+    k.types("0 +LShift, 10 +F, 20 -LShift");
+    k.engine
+        .detach(30_000, DeviceId(0), &mut k.sent, &mut Silent);
+    assert_eq!(k.sent(), "-LShift");
+    assert!(k.engine.at_rest());
 }

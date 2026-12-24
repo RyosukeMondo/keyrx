@@ -10,16 +10,19 @@
 //! so the layer this key switches on applies to them. A second tap-hold key
 //! among them is judged by when it was pressed.
 //!
-//! Only presses and their releases wait. A key that was down before is released
-//! at once, and a one-shot modifier runs out at its time; both no longer apply
-//! to a waiting key even if they did when it was pressed. The old engine did the
-//! same. See "Not solved yet" in `docs/rebuild/10-design-core.md`.
+//! The release of a key that was down before waits as well if it would change
+//! modifiers or layers: they were on when the undecided key was pressed, so
+//! they still count for it. Any other key is released at once.
+//!
+//! A one-shot modifier runs out at its time and then no longer applies to a
+//! waiting key even if it did when that was pressed. See "Not solved yet" in
+//! `docs/rebuild/10-design-core.md`.
 
 use alloc::collections::VecDeque;
 
 use crate::device::{Did, Down, KeyEvent, Latch};
 use crate::step::Step;
-use crate::{Action, Decision, Ended, Micros, Observer, Outcome, RuleId, Why};
+use crate::{Action, Decision, Ended, Key, Micros, Observer, Outcome, RuleId, Why};
 
 /// Most events that wait for one decision; then it is a hold.
 const MOST_WAITING: usize = 32;
@@ -63,14 +66,12 @@ impl<O: Observer> Step<'_, O> {
         if press && waits.unwrap_or_else(is_down) {
             self.note(Decision::Repeat { key });
         } else if press {
-            self.wait(event, behind);
-            if self.dev().waiting.len() > MOST_WAITING {
-                self.hold_undecided(Why::TooManyWaiting, at);
-                self.resume(todo, None);
-            }
+            self.wait_or_decide(event, behind, todo);
         } else if key == behind {
             self.run(event);
             self.resume(todo, None);
+        } else if waits != Some(true) && self.dev().colours_others(key) {
+            self.wait_or_decide(event, behind, todo);
         } else if waits != Some(true) {
             self.run(event);
         } else if self.dev().typing_decides() {
@@ -81,7 +82,15 @@ impl<O: Observer> Step<'_, O> {
         }
     }
 
-    fn wait(&mut self, event: KeyEvent, behind: crate::Key) {
+    fn wait_or_decide(&mut self, event: KeyEvent, behind: Key, todo: &mut VecDeque<KeyEvent>) {
+        self.wait(event, behind);
+        if self.dev().waiting.len() > MOST_WAITING {
+            self.hold_undecided(Why::TooManyWaiting, event.at);
+            self.resume(todo, None);
+        }
+    }
+
+    fn wait(&mut self, event: KeyEvent, behind: Key) {
         let KeyEvent { key, press, at } = event;
         self.note(Decision::Waits {
             key,

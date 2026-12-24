@@ -1,0 +1,257 @@
+//! The sentences of an explanation, in each language.
+
+use keyrx_engine::{Ended, Key, LayerId, Micros, Outcome, Rule, Why};
+
+use crate::words::{key, say, Language, Words};
+
+fn ms(time: Micros) -> String {
+    match time {
+        0 => "0".into(),
+        1..=9_999 => format!("{}.{}", time / 1000, time % 1000 / 100),
+        _ => (time / 1000).to_string(),
+    }
+}
+
+impl Words<'_> {
+    pub fn unchanged(&self, skipped: Option<&str>) -> String {
+        match skipped {
+            None => say!(
+                self,
+                "No rule for this key on this keyboard, so it was sent as it is.",
+                "このキーボードでは、このキーの規則はないので、そのまま送りました。"
+            ),
+            Some(why) => say!(self, "Sent as it is. {}.", "そのまま送りました。{}。", why),
+        }
+    }
+
+    pub fn too_early(&self, first: Key) -> String {
+        let first = key(first);
+        say!(
+            self,
+            " {} was down when this key was pressed, but was released too soon to switch the layer on.",
+            "押した時に {} も押されていましたが、早く離されたので、レイヤーは切り替わりませんでした。",
+            first
+        )
+    }
+
+    pub fn by_rule(&self, rule: &Rule) -> String {
+        say!(
+            self,
+            "Did what the rule says: {}.",
+            "規則どおり: {}。",
+            self.line(rule)
+        )
+    }
+
+    pub fn decided(&self, outcome: Outcome, why: Why, after: Micros, limit: Micros) -> String {
+        // From the rounded numbers, so that the sentence adds up.
+        let whole = |time: Micros| {
+            if time < 10_000 {
+                time
+            } else {
+                time / 1000 * 1000
+            }
+        };
+        let (after_ms, limit_ms) = (ms(after), ms(limit));
+        let short = ms(limit.saturating_sub(whole(after)));
+        match (outcome, why) {
+            (Outcome::Tap, _) => say!(
+                self,
+                "Tap: released after {} ms. {} ms more would have made it a hold (limit {} ms).",
+                "軽く押した扱い: {} ミリ秒で離しました。あと {} ミリ秒長ければ「押し続けた」扱いでした（境目は {} ミリ秒）。",
+                after_ms, short, limit_ms
+            ),
+            (Outcome::Nothing, _) => say!(
+                self,
+                "Nothing: released after {} ms, before the {} ms limit, and it has no tap key.",
+                "何も送らず: {} ミリ秒で離しました。境目の {} ミリ秒より前で、軽く押した時のキーは決まっていません。",
+                after_ms, limit_ms
+            ),
+            (Outcome::Hold, Why::OtherKeyTyped(other)) => say!(
+                self,
+                "Hold: {} was pressed and released while it was down, after {} ms (the {} ms limit did not matter).",
+                "押し続けた扱い: 押している間に {} が押されて離されました（{} ミリ秒の時点。境目の {} ミリ秒は待っていません）。",
+                key(other), after_ms, limit_ms
+            ),
+            (Outcome::Hold, Why::TooManyWaiting) => say!(
+                self,
+                "Hold: too many keys were waiting ({} ms, limit {} ms).",
+                "押し続けた扱い: 待っているキーが多すぎました（{} ミリ秒、境目 {} ミリ秒）。",
+                after_ms, limit_ms
+            ),
+            (Outcome::Hold, _) => say!(
+                self,
+                "Hold: it was still down at the {} ms limit.",
+                "押し続けた扱い: 境目の {} ミリ秒を過ぎても押されていました。",
+                limit_ms
+            ),
+        }
+    }
+
+    pub fn waits(&self, press: bool, behind: Key) -> String {
+        let behind = key(behind);
+        if press {
+            say!(
+                self,
+                "Pressed, but waited: {} was not yet a tap or a hold.",
+                "押されたが待った: {} がまだどちらか決まっていない。",
+                behind
+            )
+        } else {
+            say!(
+                self,
+                "Released, still waiting for {}.",
+                "離された。まだ {} を待っている。",
+                behind
+            )
+        }
+    }
+
+    pub fn release_waits(&self, behind: Key) -> String {
+        say!(
+            self,
+            "Released, but {} was pressed before that and is not decided, so what this key does ends after it.",
+            "離された。ただし {} はその前に押されていてまだ決まっていないので、このキーの働きはその後で終わる。",
+            key(behind)
+        )
+    }
+
+    pub fn still_counts(&self, other: Key) -> String {
+        say!(
+            self,
+            "{} was released first, but still counts: it was down when this key was pressed.",
+            "先に離された {} も、このキーを押した時に押されていたので有効です。",
+            key(other)
+        )
+    }
+
+    pub fn resumes(&self) -> String {
+        say!(self, "The wait is over.", "待ち終わり。")
+    }
+
+    pub fn taken_back(&self, modifier: Key) -> String {
+        say!(
+            self,
+            "Pressed again: {} is no longer waiting for a key, and nothing else is sent.",
+            "もう一度押されたので、待っていた {} を取り消しました。ほかには何も送りません。",
+            key(modifier)
+        )
+    }
+
+    pub fn hidden(&self) -> String {
+        say!(
+            self,
+            "Hidden: the recording does not say which key this was, nor whether a rule applied.",
+            "隠したキー: 記録には、どのキーか、規則が使われたかは残っていません。"
+        )
+    }
+
+    pub fn unplugged(&self) -> String {
+        say!(
+            self,
+            "Never decided: the keyboard was unplugged.",
+            "決まらないまま、キーボードが外されました。"
+        )
+    }
+
+    pub fn undecided(&self) -> String {
+        say!(
+            self,
+            "Not decided yet: this key is still waiting.",
+            "まだ決まっていません。待っています。"
+        )
+    }
+
+    pub fn released(&self) -> String {
+        say!(self, "Released.", "離された。")
+    }
+
+    pub fn repeat(&self) -> String {
+        say!(
+            self,
+            "Repeated by the keyboard.",
+            "キーボードの自動の繰り返し。"
+        )
+    }
+
+    pub fn switched(&self, id: LayerId, on: bool) -> String {
+        if on {
+            say!(
+                self,
+                "Layer {} on.",
+                "レイヤー {} がオンになった。",
+                self.layer(id)
+            )
+        } else {
+            say!(
+                self,
+                "Layer {} off.",
+                "レイヤー {} がオフになった。",
+                self.layer(id)
+            )
+        }
+    }
+
+    pub fn stays_on(&self, id: LayerId) -> String {
+        say!(
+            self,
+            "Layer {} stays on: something else keeps it on.",
+            "レイヤー {} はオンのまま。ほかの操作でもオンになっている。",
+            self.layer(id)
+        )
+    }
+
+    pub fn latched(&self, modifier: Key) -> String {
+        say!(
+            self,
+            "{} stays down for the next key.",
+            "{} を次のキーまで押したままにする。",
+            key(modifier)
+        )
+    }
+
+    pub fn unlatched(&self, modifier: Key, ended: Ended) -> String {
+        let modifier = key(modifier);
+        match ended {
+            Ended::Used => say!(
+                self,
+                "{} was for one key only and ends.",
+                "1キー分の {} が終わり。",
+                modifier
+            ),
+            Ended::TimeUp => say!(
+                self,
+                "{} ends: its time ran out.",
+                "時間が来たので、{} は終わり。",
+                modifier
+            ),
+            Ended::Cancelled => say!(self, "{} is taken back.", "{} を取り消した。", modifier),
+        }
+    }
+
+    pub fn sent(&self, k: Key, press: bool) -> String {
+        if press {
+            say!(self, "Sent: {} down.", "送った: {} を押す。", key(k))
+        } else {
+            say!(self, "Sent: {} up.", "送った: {} を離す。", key(k))
+        }
+    }
+
+    pub fn shared(&self, k: Key, press: bool) -> String {
+        if press {
+            say!(
+                self,
+                "{} is already down; nothing sent.",
+                "{} はもう押されているので送らない。",
+                key(k)
+            )
+        } else {
+            say!(
+                self,
+                "Something else still holds {}; nothing sent.",
+                "{} はほかの操作でも押されているので離さない。",
+                key(k)
+            )
+        }
+    }
+}

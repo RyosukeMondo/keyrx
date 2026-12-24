@@ -1,8 +1,9 @@
-//! Looks ahead on a copy of the new engine: would the old one go wrong?
+//! Looks ahead on a copy of the new engine: would the engines differ, because
+//! the old one goes wrong or a rule changed?
 
-use keyrx_engine::{Decision, DeviceId, Engine, Key, Keymap, Micros, Observer};
+use keyrx_engine::{Decision, DeviceId, Engine, Key, Micros, Observer};
 
-use crate::known::{Known, Watch, World};
+use crate::changed::Watching;
 
 /// Keyboard, key, and whether it goes down.
 pub type Typed = (usize, Key, bool);
@@ -20,17 +21,15 @@ impl Observer for Log {
 /// A copy of a stream's new engine that runs ahead of it.
 pub struct Ahead {
     new: Engine,
-    watches: Vec<Watch>,
-    world: World,
+    watching: Watching,
     wrong: bool,
 }
 
 impl Ahead {
-    pub fn new(new: &Engine, watches: &[Watch], world: &World) -> Self {
+    pub fn new(new: &Engine, watching: &Watching) -> Self {
         Self {
             new: new.clone(),
-            watches: watches.to_vec(),
-            world: world.clone(),
+            watching: watching.clone(),
             wrong: false,
         }
     }
@@ -78,11 +77,10 @@ impl Ahead {
     fn call(&mut self, run: impl FnOnce(&mut Engine, &mut Log)) {
         let mut log = Log::default();
         run(&mut self.new, &mut log);
-        self.watches.iter_mut().for_each(Watch::next_call);
+        self.watching.next_call();
         for (_, device, decision) in log.0 {
-            let (watches, world) = (&mut self.watches, &mut self.world);
-            let known = watch(watches, self.new.keymap(), world, device, decision);
-            self.wrong |= known.is_some();
+            let cause = self.watching.see(self.new.keymap(), device, decision);
+            self.wrong |= cause.is_some();
         }
     }
 }
@@ -92,21 +90,6 @@ impl Ahead {
 /// `grid`, at least the number of keyboards, divides 1000.
 pub fn on_grid(now: Micros, device: usize, grid: Micros) -> Micros {
     now.next_multiple_of(grid) + device as Micros
-}
-
-/// Follows one decision; whether the old engine goes wrong at it.
-pub fn watch(
-    watches: &mut [Watch],
-    keymap: &Keymap,
-    world: &mut World,
-    device: DeviceId,
-    decision: Decision,
-) -> Option<Known> {
-    if let Decision::Layer { layer, on } = decision {
-        world.layer(layer, on);
-    }
-    let watch = watches.get_mut(usize::from(device.0))?;
-    watch.see(keymap, world, decision)
 }
 
 pub fn device_id(index: usize) -> DeviceId {

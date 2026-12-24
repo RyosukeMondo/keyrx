@@ -47,6 +47,15 @@ impl Did {
             _ => None,
         }
     }
+
+    /// Whether undoing it changes what other keys mean.
+    fn colours_others(&self) -> bool {
+        match self {
+            Self::Keys(keys) => keys.iter().any(|k| k.is_modifier()),
+            Self::Layer(_) | Self::Once { .. } => true,
+            Self::Nothing | Self::Undecided { .. } => false,
+        }
+    }
 }
 
 /// A physical key that is down.
@@ -123,6 +132,13 @@ impl Device {
     pub fn undecided_at(&self) -> Option<(usize, Down)> {
         let mut down = self.down.iter().cloned().enumerate();
         down.find(|(_, d)| matches!(d.did, Did::Undecided { .. }))
+    }
+
+    /// Whether releasing `key` changes modifiers or layers. One that was down
+    /// before the engine started does what its name says.
+    pub fn colours_others(&self, key: Key) -> bool {
+        let down = self.down.iter().find(|d| d.key == key);
+        down.map_or(key.is_modifier(), |d| d.did.colours_others())
     }
 
     /// Whether typing may decide the undecided key.

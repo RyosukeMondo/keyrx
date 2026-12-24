@@ -1,0 +1,22 @@
+# What the new engine does differently on purpose
+
+Each entry: before, now, example, who notices, whether the file has to say so.
+"Before" is the old engine and the new one until stage 2. The names in
+brackets are the ones `keyrx-migrate fuzz` counts (`next/migrate/src/changed.rs`):
+the comparison allows a stream to differ only from the decision at which the
+rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
+
+## 1. A modifier counts for a key pressed while it was down (`ReleaseWaits`)
+
+- **Before:** while a tap-hold key was undecided, the release of Shift or of a layer
+  key took effect at once, so a key typed by rolling off Shift came out small.
+- **Now:** while a key is undecided, the release of an earlier key waits its turn if undoing it
+  changes modifiers or layers. Other earlier keys are released at once as before.
+- **Example:** F is F or Ctrl. Shift down, F down, Shift up, F up: before `f`, now `F`.
+- **Who notices:** fast typists with home-row or space tap-hold keys. A
+  program sees Shift go up later than the finger, by at most the limit of the
+  undecided key. If that key becomes a hold, both are down for a moment in the
+  order they were pressed (Shift, Ctrl, then Shift up).
+- **In the file:** nothing.
+- A combination such as `LCtrl+C` counts as a modifier key, since undoing it changes Ctrl.
+  Unplugging the keyboard ends such a release at once.

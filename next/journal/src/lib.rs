@@ -11,9 +11,11 @@
 
 mod explain;
 mod mask;
+mod reasons;
 mod recorder;
 mod recording;
 mod replay;
+mod sentences;
 mod words;
 
 pub use explain::{explain, Card, Kind, Step};
