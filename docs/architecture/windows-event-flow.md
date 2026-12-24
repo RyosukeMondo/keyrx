@@ -1,5 +1,8 @@
 # Windows Keyboard Event Flow Analysis
 
+> **Outdated.** The order below and the second "quote" were not found at Microsoft and
+> contradict commit `5eb52cdc`. See `docs/rebuild/24-windows-keyboards.md`, section a.
+
 ## Question: Does Low-Level Hook Blocking Affect Raw Input?
 
 ### Windows Event Flow (Documented)
