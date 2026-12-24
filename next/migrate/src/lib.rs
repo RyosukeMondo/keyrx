@@ -12,6 +12,7 @@ mod keyboards;
 pub mod known;
 mod load;
 pub mod random;
+pub mod report;
 pub mod speed;
 
 pub use convert::{convert, Converted};

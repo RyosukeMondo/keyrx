@@ -25,7 +25,7 @@ fn tap(key: KeyCode) -> [(KeyCode, bool); 2] {
 fn agrees_elsewhere(config: &ConfigRoot) {
     let report = check(config, &Arc::new(convert(config).keymap), 1, 40_000);
     assert!(report.differences.is_empty(), "{report:?}");
-    assert!(report.whole * 10 > report.streams * 9, "{report:?}");
+    assert!(report.whole == report.streams, "{report:?}");
 }
 
 #[test]

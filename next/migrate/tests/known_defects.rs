@@ -274,7 +274,7 @@ fn the_comparison_avoids_a_known_defect_and_reports_a_new_one() {
     let report = check(&sticky, &keymap(&sticky), 1, 40_000);
     // It keeps clear of the defect and compares what is left to the end.
     assert!(report.differences.is_empty(), "{report:?}");
-    assert!(report.whole * 10 > report.streams * 9, "{report:?}");
+    assert!(report.whole == report.streams, "{report:?}");
 }
 
 #[test]
