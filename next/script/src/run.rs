@@ -5,11 +5,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rhai::{
-    Dynamic, Engine, EvalAltResult, Module, ModuleResolver, NativeCallContext, Position, Scope, AST,
+    Dynamic, Engine, EvalAltResult, Module, ModuleResolver, NativeCallContext, OptimizationLevel,
+    Position, Scope, AST,
 };
 
 use crate::api::{self, Answer, Shared};
-use crate::errors::{explain, Fatal};
+use crate::errors::{explain, innermost, Fatal};
 use crate::finish::finish;
 use crate::limits::{
     Host, Imported, Limits, CALLS_DEEP, EXPRESSION_DEEP, FILES_DEEP, FILE_STEPS, FUNCTIONS,
@@ -109,8 +110,8 @@ struct Run {
     running: Rc<RefCell<Vec<String>>>,
     /// How many of them came by `import`.
     imports: Rc<Cell<usize>>,
-    /// The last problem inside a loaded file, for its place.
-    deeper: Rc<RefCell<Option<Problem>>>,
+    /// The last problem inside a loaded file, and where that file was loaded.
+    deeper: Rc<RefCell<Option<(Problem, Position)>>>,
 }
 
 /// Runs the script in this thread, which needs [`crate::STACK_BYTES`].
@@ -181,6 +182,8 @@ impl Run {
             explain(&error, &file.name, &[])
         })?;
         ast.set_source(file.name.as_str());
+        let in_time = self.meter.check_time();
+        in_time.map_err(|message| (problem(message), true))?;
         Ok(ast)
     }
 
@@ -189,14 +192,20 @@ impl Run {
     fn problem(&self, error: &EvalAltResult, file: &str, ast: &AST) -> (Problem, bool) {
         let functions = ast.iter_functions().map(|f| f.name.to_owned());
         let (problem, fatal) = explain(error, file, &functions.collect::<Vec<_>>());
+        let position = innermost(error, file).0.position();
         match self.deeper.take() {
-            Some(deeper) if deeper.message == problem.message => (deeper, fatal),
+            // Otherwise the script caught it and went on.
+            Some((deeper, at)) if at == position && deeper.message == problem.message => {
+                (deeper, fatal)
+            }
             _ => (problem, fatal),
         }
     }
 
     fn engine(&self, file: &str, calls: usize) -> Engine {
         let mut engine = Engine::new();
+        // It takes minutes for some large files, and a script runs only once.
+        engine.set_optimization_level(OptimizationLevel::None);
         engine.set_max_expr_depths(EXPRESSION_DEEP, EXPRESSION_DEEP);
         engine.set_max_call_levels(calls);
         engine.set_max_string_size(TEXT_BYTES);
@@ -244,7 +253,7 @@ impl Run {
             return EvalAltResult::ErrorTerminated(Dynamic::from(fatal), position).into();
         }
         let message = problem.message.clone();
-        self.deeper.replace(Some(problem));
+        self.deeper.replace(Some((problem, position)));
         EvalAltResult::ErrorRuntime(message.into(), position).into()
     }
 

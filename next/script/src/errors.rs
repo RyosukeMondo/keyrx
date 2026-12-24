@@ -18,7 +18,10 @@ pub struct Fatal {
 }
 
 /// The error behind the calls that led to it, and the file it is in.
-fn innermost<'e>(error: &'e EvalAltResult, file: &'e str) -> (&'e EvalAltResult, &'e str, bool) {
+pub fn innermost<'e>(
+    error: &'e EvalAltResult,
+    file: &'e str,
+) -> (&'e EvalAltResult, &'e str, bool) {
     let (mut error, mut file, mut in_function) = (error, file, false);
     loop {
         match error {

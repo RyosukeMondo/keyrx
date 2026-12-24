@@ -135,13 +135,14 @@ pub fn here(importer: Arc<dyn Importer>) -> Host {
 fn memory() -> Option<Arc<dyn Fn() -> usize + Send + Sync>> {
     // Resident pages of this process; opened once, because it is read often.
     let file = std::fs::File::open("/proc/self/statm").ok()?;
+    let page = rustix::param::page_size();
     let used = move || -> Option<usize> {
         use std::os::unix::fs::FileExt;
         let mut line = [0; 80];
         let length = file.read_at(&mut line, 0).ok()?;
         let text = std::str::from_utf8(line.get(..length)?).ok()?;
         let pages: usize = text.split(' ').nth(1)?.parse().ok()?;
-        Some(pages * 4096)
+        Some(pages * page)
     };
     Some(Arc::new(move || used().unwrap_or_default()))
 }

@@ -92,7 +92,7 @@ pub fn finish(state: &mut State) -> (Keymap, Places) {
     let mut places = Vec::new();
     let mut blocks = Vec::new();
     for (pattern, _, found) in kept {
-        places.push(found.iter().map(|f| f.at).collect());
+        places.push(found.iter().map(|f| (f.at.file, f.at.line)).collect());
         let rules = found.into_iter().map(|f| f.rule).collect();
         blocks.push(Block::new(pattern, rules));
     }

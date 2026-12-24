@@ -11,6 +11,10 @@ repository.workspace = true
 keyrx-engine = { path = "../engine" }
 keyrx-config = { path = "../config" }
 keyrx-script = { path = "../script" }
+serde_json = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["param", "process"] }
 
 [lints]
 workspace = true

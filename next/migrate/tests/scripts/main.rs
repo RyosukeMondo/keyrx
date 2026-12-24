@@ -10,7 +10,7 @@ use generator::{write, RULE_CALLS};
 use keyrx_engine::{Block, Keymap, Rule, RuleId};
 use keyrx_migrate::random::Random;
 use keyrx_migrate::{convert, load};
-use keyrx_profile::Loaded;
+use keyrx_profile::{same_meaning, Loaded};
 
 /// Without lines, which the old compiler does not give.
 fn bare(keymap: &Keymap) -> Keymap {
@@ -165,6 +165,9 @@ fn random_script(seed: u64) -> [u64; 3] {
         Ok(loaded.clone()),
         "another time"
     );
+    let copy = keyrx_profile::editable_copy(&loaded, "main.rhai").unwrap();
+    let copy = keyrx_config::parse(&copy).unwrap_or_else(|e| panic!("{}: {e:?}", main.display()));
+    assert!(same_meaning(&copy, &loaded.keymap), "{}", main.display());
     let mut rules = 0;
     for (block, b) in loaded.keymap.blocks.iter().enumerate() {
         for (id, rule) in (0..).map(RuleId).zip(b.rules()) {

@@ -24,9 +24,9 @@ impl Default for Limits {
         Self {
             steps: 4_000_000,
             rules: 10_000,
-            file_bytes: 1024 * 1024,
+            file_bytes: 256 * 1024,
             time: Duration::from_secs(5),
-            memory: 64 * 1024 * 1024,
+            memory: 32 * 1024 * 1024,
         }
     }
 }

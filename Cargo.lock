@@ -2537,6 +2537,8 @@ dependencies = [
  "keyrx-config",
  "keyrx-engine",
  "keyrx-script",
+ "rustix",
+ "serde_json",
 ]
 
 [[package]]

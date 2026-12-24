@@ -10,13 +10,17 @@
 //! apart except by asking [`Loaded::form`].
 #![forbid(unsafe_code)]
 
+#[cfg(not(target_family = "wasm"))]
+pub mod apart;
+mod copy;
 mod files;
 
 use std::path::Path;
 use std::sync::Arc;
 
+pub use copy::{editable_copy, same_meaning, write_editable_copy, CopyError};
 pub use files::{here, Files};
-use keyrx_engine::Keymap;
+use keyrx_engine::{Keymap, RuleId};
 pub use keyrx_script::{Host, Imported, Importer, Limits, NoFiles, Place, Places, Problem};
 
 /// How a profile is written.
@@ -106,26 +110,60 @@ pub fn load_text(name: &str, text: &str, form: Form, host: &Host) -> Result<Load
         },
         message: p.message,
     };
-    let (keymap, places, mut notes) = match form {
+    match form {
         Form::Settings => {
             let keymap = keyrx_config::parse(text)
                 .map_err(|all| all.into_iter().map(in_file).collect::<Vec<_>>())?;
             let lines = keymap.blocks.iter();
-            let lines = lines.map(|b| b.rules().iter().map(|r| r.line).collect());
-            let places = Places::in_one_file(name.to_owned(), lines.collect());
-            (keymap, places, Vec::new())
+            let lines = lines.map(|b| b.rules().iter().map(|r| (0, r.line)).collect());
+            let places = Places::new(vec![name.to_owned()], lines.collect());
+            let notes = keyrx_config::notes(&keymap).into_iter().map(in_file);
+            Ok(Loaded {
+                notes: notes.collect(),
+                keymap,
+                form,
+                places,
+            })
         }
         Form::Script => {
             let script = keyrx_script::run(name, text, host, &Limits::default())
                 .map_err(|problem| vec![problem])?;
-            (script.keymap, script.places, script.notes)
+            let mut notes = script.notes;
+            notes.extend(notes_on(&script.keymap, &script.places));
+            Ok(Loaded {
+                keymap: script.keymap,
+                form,
+                notes,
+                places: script.places,
+            })
         }
+    }
+}
+
+/// The notes on `keymap`, which only know lines, with the right files.
+fn notes_on(keymap: &Keymap, places: &Places) -> Vec<Problem> {
+    let mut all = Vec::new();
+    let mut blocks = Vec::new();
+    for (at, block) in keymap.blocks.iter().enumerate() {
+        let mut ids = (0..).map(RuleId);
+        blocks.push(copy::with_lines(block, || {
+            let place = ids.next().and_then(|id| places.of(at, id));
+            all.push(place.unwrap_or_default());
+            // The number of the rule from 1 takes the place of its line.
+            u32::try_from(all.len()).unwrap_or(0)
+        }));
+    }
+    let numbered = Keymap {
+        blocks,
+        layers: keymap.layers.clone(),
     };
-    notes.extend(keyrx_config::notes(&keymap).into_iter().map(in_file));
-    Ok(Loaded {
-        keymap,
-        form,
-        notes,
-        places,
-    })
+    let notes = keyrx_config::notes(&numbered).into_iter();
+    let note = |note: keyrx_config::Problem| Problem {
+        place: (note.line as usize)
+            .checked_sub(1)
+            .and_then(|at| all.get(at).cloned())
+            .unwrap_or_default(),
+        message: note.message,
+    };
+    notes.map(note).collect()
 }

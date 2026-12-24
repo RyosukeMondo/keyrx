@@ -54,27 +54,26 @@ pub(crate) struct At {
 pub struct Places {
     files: Vec<String>,
     /// For each block of the keymap, for each of its rules.
-    rules: Vec<Vec<At>>,
+    rules: Vec<Vec<(u16, u32)>>,
 }
 
 impl Places {
-    pub(crate) fn new(files: Vec<String>, rules: Vec<Vec<At>>) -> Self {
-        Self { files, rules }
-    }
-
-    /// Places in a single file, given the line of every rule of every block.
+    /// `rules`: for each block of the keymap, for each of its rules, the number
+    /// of the file in `files` and the line.
     #[must_use]
-    pub fn in_one_file(file: String, lines: Vec<Vec<u32>>) -> Self {
-        let place = |line| At { file: 0, line };
-        let block = |lines: Vec<u32>| lines.into_iter().map(place).collect();
-        Self::new(vec![file], lines.into_iter().map(block).collect())
+    pub fn new(files: Vec<String>, rules: Vec<Vec<(u16, u32)>>) -> Self {
+        Self { files, rules }
     }
 
     /// Where the rule `rule` of the block number `block` was written.
     #[must_use]
     pub fn of(&self, block: usize, rule: RuleId) -> Option<Place> {
         let at = self.rules.get(block)?.get(rule.0 as usize)?;
-        Some(self.place(*at))
+        let (file, line) = *at;
+        Some(Place {
+            file: self.files.get(usize::from(file))?.clone(),
+            line,
+        })
     }
 
     /// Every file that was read, the profile itself first. A change in any of
@@ -82,16 +81,5 @@ impl Places {
     #[must_use]
     pub fn files(&self) -> &[String] {
         &self.files
-    }
-
-    pub(crate) fn place(&self, at: At) -> Place {
-        Place {
-            file: self
-                .files
-                .get(usize::from(at.file))
-                .cloned()
-                .unwrap_or_default(),
-            line: at.line,
-        }
     }
 }

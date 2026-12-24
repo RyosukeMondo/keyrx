@@ -36,7 +36,7 @@ const FUNCTIONS: &[(&str, Parameters, usize)] = &[
     ),
     ("hold_only", &[KEY, HOLD, TIME], 1),
     ("one_shot", &[KEY, ("modifier", &[Text]), TIME], 1),
-    ("sequence", &[KEY, ("[keys]", &[List])], 0),
+    ("sequence", &[KEY, ("keys", &[List])], 0),
     ("when_start", &[("condition", &[Text, List])], 0),
     ("when_end", &[], 0),
     ("when_not_start", &[("condition", &[Text])], 0),
