@@ -60,6 +60,13 @@ fn it_says_why_space_and_h_were_typed_instead_of_left() {
         "{}",
         cards[1].because
     );
+    assert!(
+        cards[2]
+            .because
+            .contains("H was pressed and released while"),
+        "{}",
+        cards[2].because
+    );
     assert_eq!(cards[3].line, Some(13));
     assert_eq!(cards[3].released, Some(1_150_000));
     let japanese = explain(
@@ -175,6 +182,31 @@ fn it_says_how_a_modifier_for_one_key_ended() {
     let again = end(&[(100, "RShift", true), (110, "RShift", false)]);
     assert!(again.contains("is taken back"), "{again}");
     assert!(end(&[(100, "H", true)]).contains("was for one key only"));
+}
+
+#[test]
+fn the_end_of_a_modifier_belongs_to_its_own_keyboard() {
+    // Both keyboards tap RShift; the first one's is used by H.
+    let mut recording = typed(&[
+        (0, "RShift", true),
+        (10, "RShift", false),
+        (20, "RShift", true),
+        (30, "RShift", false),
+        (100, "H", true),
+    ]);
+    recording.keyboards.push(vec!["second".into()]);
+    for event in &mut recording.events[2..4] {
+        if let What::Key { keyboard, .. } = &mut event.what {
+            *keyboard = 1;
+        }
+    }
+    let cards = cards(&recording, &layout());
+    let ended = |card: &keyrx_journal::Card| {
+        let end = |s: &&keyrx_journal::Step| s.text.contains("one key only");
+        card.steps.iter().find(end).map(|s| s.at)
+    };
+    assert_eq!(ended(&cards[0]), Some(100_000));
+    assert_eq!(ended(&cards[1]), None);
 }
 
 #[test]

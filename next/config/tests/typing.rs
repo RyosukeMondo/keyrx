@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use keyrx_config::parse;
-use keyrx_engine::{DeviceId, Emit, Engine, Key, Micros, Silent};
+use keyrx_engine::{DeviceId, Emit, Engine, Key, Micros, Silent, KEY_NAMES};
 
 struct Keyboard {
     engine: Engine,
@@ -127,6 +127,20 @@ fn thirty_two_events_wait_and_one_more_decides() {
 }
 
 #[test]
+fn thirty_two_presses_wait_and_one_more_decides() {
+    let mut k = keyboard("F = { tap = \"F\", hold = \"LCtrl\", after = 9000 }");
+    k.types("0 +F");
+    let others = KEY_NAMES.iter().filter(|(_, name)| *name != "F");
+    for (at, (_, name)) in (1..=32).zip(others) {
+        k.on(0, at * 1_000, name, true);
+    }
+    assert_eq!(k.sent(), "", "32 presses wait");
+    let sent = k.types("50 +Space");
+    assert!(sent.starts_with("+LCtrl +A"), "{sent}");
+    assert!(sent.ends_with(" +Space"), "{sent}");
+}
+
+#[test]
 fn unplugging_lets_go_of_everything() {
     let mut k = keyboard(&format!(
         "CapsLock = {{ layer = \"nav\" }}\nRShift = {{ once = \"RShift\" }}\n{NAV}"
@@ -168,4 +182,20 @@ fn time_never_runs_backwards_or_out() {
     k.on(0, Micros::MAX - 5, "F", true);
     k.engine.advance(Micros::MAX, &mut k.sent, &mut Silent);
     assert_eq!(k.sent(), "+LCtrl", "and it ends");
+}
+
+#[test]
+fn the_input_method_changes_only_what_comes_after() {
+    let mut k = keyboard(
+        "F = { tap = \"F\", hold = \"LCtrl\" }\n\
+         [[keyboard.when]]\nime = true\n[keyboard.when.keys]\nH = \"Left\"\n",
+    );
+    k.types("0 +F, 50 +H");
+    // F was a hold at 200 ms, and H was typed then.
+    let sent = &mut k.sent;
+    k.engine.set_ime(300_000, true, "ja", sent, &mut Silent);
+    assert_eq!(
+        k.types("310 -H, 320 -F, 330 +H"),
+        "+LCtrl +H -H -LCtrl +Left"
+    );
 }

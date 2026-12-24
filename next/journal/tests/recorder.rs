@@ -95,16 +95,23 @@ fn time_that_goes_back_is_recorded_like_the_engine_saw_it() {
     assert_eq!(Recording::from_text(&text).unwrap(), recording);
 }
 
-/// What the computer gets from `events`, one list for each.
-fn live(events: &[Event]) -> Vec<Vec<keyrx_engine::Emit>> {
+/// What the computer gets from each of `events` from number `first` on.
+/// What still ends before that one is not part of it.
+fn live(events: &[Event], first: usize) -> Vec<Vec<keyrx_engine::Emit>> {
     let mut engine = Engine::new(layout());
     engine.attach(vec!["k".into()]);
-    let sent = events.iter().map(|event| {
+    let mut all = Vec::new();
+    for (index, event) in events.iter().enumerate() {
         let mut sent = Vec::new();
+        if index == first {
+            engine.advance(event.at, &mut Vec::new(), &mut Silent);
+        }
         event.apply(&mut engine, &mut sent, &mut Silent);
-        sent
-    });
-    sent.collect()
+        if index >= first {
+            all.push(sent);
+        }
+    }
+    all
 }
 
 proptest! {
@@ -124,7 +131,7 @@ proptest! {
             event.apply(&mut again, &mut sent, &mut Silent);
             sent
         }).collect();
-        let live = live(&recording.events);
-        prop_assert_eq!(&again[..], &live[live.len() - again.len()..]);
+        let live = live(&recording.events, recording.events.len() - again.len());
+        prop_assert_eq!(again, live);
     }
 }

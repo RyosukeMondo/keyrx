@@ -242,6 +242,19 @@ fn a_rule_the_old_engine_never_tried_is_left_out() {
 }
 
 #[test]
+fn a_block_for_keyboards_already_taken_is_left_out() {
+    let mut config = config(vec![KeyMapping::simple(A, B)]);
+    let mut second = config.devices[0].clone();
+    second.identifier.pattern = "usb*".into();
+    config.devices.push(second);
+    let converted = convert(&config);
+    assert_eq!(converted.keymap.blocks.len(), 1);
+    assert_eq!(converted.dead.len(), 1);
+    let text = keyrx_config::write(&converted.keymap).unwrap();
+    assert!(keyrx_config::parse(&text).is_ok());
+}
+
+#[test]
 fn the_comparison_avoids_a_known_defect_and_reports_a_new_one() {
     let same = config(vec![KeyMapping::simple(A, B)]);
     let changed = config(vec![KeyMapping::simple(A, X)]);
