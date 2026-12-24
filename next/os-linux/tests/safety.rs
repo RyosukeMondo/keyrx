@@ -9,7 +9,7 @@
 
 mod pretend;
 
-use std::process::Stdio;
+use std::process::{Child, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::Signal;
@@ -18,6 +18,12 @@ use pretend::service::{faulty, rules, until_plain, Service, KEYRX};
 use pretend::{pause, wait_until, Eyes, Pretend};
 
 const HOSTILE: &str = "Escape = \"A\"\nLCtrl = \"B\"\nRCtrl = \"C\"\nF13 = \"D\"";
+
+/// How it ended. It fails instead of waiting for ever.
+fn ended(child: &mut Child) -> ExitStatus {
+    wait_until("a command to end", || child.try_wait().unwrap().is_some());
+    child.wait().unwrap()
+}
 
 fn is_there(pid: Pid) -> bool {
     let status = std::fs::read_to_string(format!("/proc/{pid}/stat"));
@@ -84,7 +90,7 @@ fn layer_2_a_new_profile_goes_unless_it_is_kept() {
     k.tap("A");
     k.down("A");
     out.expect("+C -C +C");
-    let gone = client.wait().unwrap();
+    let gone = ended(&mut client);
     println!("trial of 700 ms took about {:?}", start.elapsed());
     assert!(!gone.success(), "it was not kept");
     out.expect("-C");
@@ -109,7 +115,7 @@ fn layer_2_a_new_profile_goes_when_whoever_tried_it_is_killed() {
     let on_trial = || !service.ok(&["status"])["trial_seconds_left"].is_null();
     wait_until("the trial", on_trial);
     client.kill().unwrap();
-    client.wait().unwrap();
+    ended(&mut client);
     let time = wait_until("the end of the trial", || !on_trial());
     println!("client killed to old profile: {time:?} (it would have been 15 s)");
     k.tap("A");
@@ -282,7 +288,7 @@ fn layer_5_a_profile_on_trial_that_crashes_is_not_used_again() {
     let on_trial = || !service.ok(&["status"])["trial_seconds_left"].is_null();
     wait_until("the trial", on_trial);
     k.tap("A");
-    assert!(!client.wait().unwrap().success());
+    assert!(!ended(&mut client).success());
     service.wait_until_held();
     assert_eq!(service.ok(&["status"])["profile"], "first");
     let mut out = service.output();

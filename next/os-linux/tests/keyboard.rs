@@ -8,9 +8,16 @@
 
 mod pretend;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use evdev::EventType;
+use keyrx_host::os::{Keyboard, Os, Taken};
+use keyrx_os_linux::Linux;
 use nix::sys::signal::Signal;
 use pretend::service::{rules, Service, KEYRX};
-use pretend::{pause, wait_until, Eyes, Pretend, Seen, UNNAMED};
+use pretend::{pause, reader, wait_until, Eyes, Pretend, Seen, UNNAMED};
 
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
@@ -122,6 +129,47 @@ fn taking_in_the_middle_of_typing_loses_nothing() {
     // Giving back with a key down leaves a release without a press at most.
     let last = plain.iter().rev().find(|s| s.2 != 2).unwrap();
     assert_eq!(last.2, 0);
+}
+
+/// The same moment as above, hit thousands of times: a key goes down between
+/// looking and taking. Whoever else reads the keyboard must not be left with a
+/// key that never goes up.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
+fn whoever_else_reads_it_is_never_left_with_a_key_down() {
+    let mut k = Pretend::new("race");
+    let name = k.name.clone();
+    let mut other = reader(&name);
+    let mut linux = Linux::open().unwrap();
+    let id = |k: &Keyboard| (k.name == name).then_some(k.id);
+    let id = linux.keyboards().unwrap().iter().find_map(id).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = Arc::clone(&stop);
+    let typist = std::thread::spawn(move || {
+        while !stopped.load(Ordering::Relaxed) {
+            k.tap("F13");
+        }
+        k
+    });
+    let (mut taken, mut left_down) = (0, 0);
+    let start = Instant::now();
+    while taken < 3_000 && start.elapsed() < Duration::from_secs(20) {
+        if linux.take(id).unwrap() == Taken::Yes {
+            taken += 1;
+            let mut last = 0;
+            while let Ok(events) = other.fetch_events() {
+                let keys = events.filter(|e| e.event_type() == EventType::KEY);
+                last = keys.last().map_or(last, |e| e.value());
+            }
+            left_down += last;
+        }
+        linux.let_go(id);
+    }
+    stop.store(true, Ordering::Relaxed);
+    drop(typist.join().unwrap());
+    println!("taken {taken} times while somebody typed");
+    assert!(taken >= 50, "only {taken}");
+    assert_eq!(left_down, 0, "of {taken}");
 }
 
 #[test]

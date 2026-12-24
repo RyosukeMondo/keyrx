@@ -1,5 +1,6 @@
 //! The whole way through the new service, compared to the old engine: the same
-//! typing on a pretend keyboard has to give the same keys in the same order.
+//! typing on a pretend keyboard has to give the same keys in the same order, and
+//! in time.
 //!
 //! The old engine gets the times at which the typing really happened, and a
 //! timer tick every 0.1 ms. The typing is planned with the new engine only to
@@ -15,7 +16,7 @@ mod pretend;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use keyrx_core::config::ConfigRoot;
 use keyrx_core::runtime::{KeyEvent, Remapper};
@@ -24,14 +25,17 @@ use keyrx_migrate::known::old_key;
 use keyrx_migrate::{convert, load};
 use pretend::service::Service;
 use pretend::typing::{plan, Step};
-use pretend::{pause, unique, Pretend};
+use pretend::{pause, unique, word, Pretend, Seen};
 
 const EVENTS: usize = 400;
 const TICK: u64 = 100;
 
-/// Types it and returns when each event was written, in microseconds.
-fn type_it(keyboard: &mut Pretend, steps: &[Step]) -> Vec<u64> {
-    let start = Instant::now();
+/// A key like `+A`, and when it was sent, in microseconds.
+type Sent = (u64, String);
+
+/// Types it. Returns the wall clock at 1 s, and when each event was written.
+fn type_it(keyboard: &mut Pretend, steps: &[Step]) -> (SystemTime, Vec<u64>) {
+    let (wall, start) = (SystemTime::now(), Instant::now());
     let mut due = Duration::from_secs(1);
     let written = steps.iter().map(|&(wait, key, press)| {
         due += Duration::from_micros(wait);
@@ -41,20 +45,27 @@ fn type_it(keyboard: &mut Pretend, steps: &[Step]) -> Vec<u64> {
         let at = start.elapsed() + Duration::from_secs(1);
         u64::try_from(at.as_micros()).unwrap()
     });
-    written.collect()
+    (wall, written.collect())
 }
 
 /// What the old engine sends for it.
-fn from_old(old: &ConfigRoot, name: &str, steps: &[Step], times: &[u64]) -> Vec<String> {
+fn from_old(old: &ConfigRoot, name: &str, steps: &[Step], times: &[u64]) -> Vec<Sent> {
     let mut old = Remapper::from_blocks(&old.devices);
-    let mut sent = Vec::new();
+    let word = |at: u64, e: &KeyEvent| {
+        let sign = if e.is_press() { '+' } else { '-' };
+        (
+            at,
+            format!("{sign}{}", Key(e.keycode() as u16).name().unwrap()),
+        )
+    };
     let mut now = 1_000_000;
-    let mut pass = |old: &mut Remapper, until: u64, sent: &mut Vec<KeyEvent>| {
+    let mut pass = |old: &mut Remapper, until: u64, sent: &mut Vec<Sent>| {
         while now < until {
             now = until.min(now + TICK);
-            sent.extend(old.tick(now));
+            sent.extend(old.tick(now).iter().map(|e| word(now, e)));
         }
     };
+    let mut sent = Vec::new();
     for (&(_, key, press), &at) in steps.iter().zip(times) {
         pass(&mut old, at, &mut sent);
         let code = old_key(key).unwrap();
@@ -64,49 +75,85 @@ fn from_old(old: &ConfigRoot, name: &str, steps: &[Step], times: &[u64]) -> Vec<
             KeyEvent::release(code)
         };
         let event = event.with_timestamp(at).with_device_id(name.into());
-        sent.extend(old.process(event, |_| vec![name.into()], None).outputs);
+        let done = old.process(event, |_| vec![name.into()], None);
+        sent.extend(done.outputs.iter().map(|e| word(at, e)));
     }
     pass(&mut old, times.last().unwrap() + 2_000_000, &mut sent);
-    let word = |e: &KeyEvent| {
-        let sign = if e.is_press() { '+' } else { '-' };
-        format!("{sign}{}", Key(e.keycode() as u16).name().unwrap())
-    };
-    sent.iter().map(word).collect()
+    sent
 }
 
-/// Returns how many keys the service sent, and where it first differs.
-fn compare(old: &ConfigRoot, tag: &str, seed: u64) -> (usize, Option<usize>, [String; 2]) {
+struct Compared {
+    sent: usize,
+    /// The first key that is different.
+    differs: Option<usize>,
+    /// A few keys around it, of the old engine and of the service.
+    around: [String; 2],
+    /// How much later than the old engine the service sent each key, sorted.
+    late: Vec<Duration>,
+}
+
+impl Compared {
+    /// Not one that waits for the next key instead of its time. Some slack is
+    /// for a computer with other work.
+    fn is_in_time(&self) -> bool {
+        self.late[self.late.len() * 98 / 100] < Duration::from_millis(8)
+    }
+
+    fn say(&self, what: &str) {
+        let [half, worst] = [self.late.len() / 2, self.late.len() - 1].map(|i| self.late[i]);
+        let sent = self.sent;
+        println!(
+            "{what}: {EVENTS} key events typed, {sent} sent, all the same, \
+             later by {half:?} (half) and {worst:?} (worst)"
+        );
+    }
+}
+
+fn compare(old: &ConfigRoot, tag: &str, seed: u64) -> Compared {
     let text = keyrx_config::write(&convert(old).keymap).unwrap();
     let new: Arc<Keymap> = Arc::new(keyrx_config::parse(&text).unwrap());
     let mut keyboard = Pretend::named(&unique(tag));
     let steps = plan(&new, &keyboard.name, seed, EVENTS);
     let service = Service::start(&keyboard, &text);
     let mut out = service.output();
-    let times = type_it(&mut keyboard, &steps);
+    let (wall, times) = type_it(&mut keyboard, &steps);
     pause(2_000);
-    let new = out.typed();
-    let new: Vec<&str> = new.split_whitespace().collect();
-    let old = from_old(old, &keyboard.name, &steps, &times);
-    let longest = old.len().max(new.len());
-    let at = (0..longest).find(|&i| old.get(i).map(String::as_str) != new.get(i).copied());
-    let around = |i: usize| i.saturating_sub(5)..i + 5;
-    let part = |all: &[&str]| {
-        let range = around(at.unwrap_or(0));
-        let part = all.iter().skip(range.start).take(range.len());
-        part.copied().collect::<Vec<_>>().join(" ")
+    let told = |seen: &Seen| {
+        let since = seen.0.duration_since(wall).unwrap_or_default();
+        let at = u64::try_from(since.as_micros()).unwrap() + 1_000_000;
+        (at, word(seen))
     };
-    let old: Vec<&str> = old.iter().map(String::as_str).collect();
-    (new.len(), at, [part(&old), part(&new)])
+    let new: Vec<Sent> = out.look().iter().map(told).collect();
+    let old = from_old(old, &keyboard.name, &steps, &times);
+    let key = |all: &[Sent], i: usize| all.get(i).map(|(_, word)| word.clone());
+    let longest = old.len().max(new.len());
+    let differs = (0..longest).find(|&i| key(&old, i) != key(&new, i));
+    let from = differs.unwrap_or(0).saturating_sub(5);
+    let part = |all: &[Sent]| {
+        let part = (from..from + 10).filter_map(|i| key(all, i));
+        part.collect::<Vec<_>>().join(" ")
+    };
+    let pairs = old.iter().zip(&new);
+    let late = pairs.map(|((old, _), (new, _))| Duration::from_micros(new.saturating_sub(*old)));
+    let mut late: Vec<_> = late.collect();
+    late.sort_unstable();
+    Compared {
+        sent: new.len(),
+        differs,
+        around: [part(&old), part(&new)],
+        late,
+    }
 }
 
 fn example(file: &str, tag: &str) {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let old = load(&examples.join(file)).unwrap();
     for seed in [1, 2] {
-        let (sent, differs, [before, now]) = compare(&old, tag, seed);
-        assert_eq!(differs, None, "{file} {seed}\nold: {before}\nnew: {now}");
-        assert!(sent >= EVENTS / 2, "{file}: only {sent} keys");
-        println!("{file} {tag:?}: {EVENTS} key events typed, {sent} sent, all the same");
+        let done = compare(&old, tag, seed);
+        assert_eq!(done.differs, None, "{file} {seed}: {:#?}", done.around);
+        assert!(done.sent >= EVENTS / 2, "{file}: only {} keys", done.sent);
+        assert!(done.is_in_time(), "{file} {seed}: {:?}", done.late);
+        done.say(&format!("{file} {tag:?}"));
     }
 }
 
@@ -181,9 +228,10 @@ fn profiles_of_the_owner() {
             let mut old = old.clone();
             old.devices = vec![old.devices.swap_remove(block)];
             old.devices[0].identifier.pattern = "*".into();
-            let (sent, differs, _) = compare(&old, "any", 1);
-            assert_eq!(differs, None, "profile {number} differs at this key");
-            println!("profile {number}: {EVENTS} key events typed, {sent} sent, all the same");
+            let done = compare(&old, "any", 1);
+            assert_eq!(done.differs, None, "profile {number} differs at this key");
+            assert!(done.is_in_time(), "profile {number} is late");
+            done.say(&format!("profile {number}"));
             compared += 1;
         }
     }

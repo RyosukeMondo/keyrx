@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Runs the tests of keyrx-os-linux that need pretend keyboards.
+#
+# They need /dev/uinput, which only root has. Root is taken in a container that
+# has no network, sees this folder read-only and may use input devices. The
+# tests use only devices they made themselves. SYS_PTRACE is there because the
+# service hides its files from other programs, and the tests look at them.
+#
+#   scripts/uinput-tests.sh                    all, debug build
+#   scripts/uinput-tests.sh --release latency  one file of tests, release build
+#   scripts/uinput-tests.sh safety kill        only tests with "kill" in the name
+#
+# KEYRX_OWNER_CONFIG=FOLDER  also give the tests this folder (read-only).
+# THREADS=N                  tests at the same time (4).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+image=python:3.13-slim # any image with glibc
+fail() { echo "uinput-tests: $*" >&2; exit 2; }
+
+[ -e /dev/uinput ] || fail "there is no /dev/uinput (sudo modprobe uinput)"
+[ -d /dev/input ] || fail "there is no /dev/input"
+docker info >/dev/null 2>&1 || fail "docker does not answer"
+docker image inspect "$image" >/dev/null 2>&1 || fail "docker has no image $image"
+
+profile=()
+[ "${1:-}" = --release ] && { profile=(--release); shift; }
+only=${1:-}
+filter=${2:-}
+
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/target/next}
+cd "$root"
+built=$(nice -n 10 cargo test --offline -j 5 "${profile[@]}" -p keyrx-os-linux --no-run --message-format=json) ||
+  fail "the tests do not build"
+mapfile -t tests < <(python3 -c '
+import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("executable") and m["target"]["kind"] == ["test"]:
+        print(m["target"]["name"], m["executable"])' <<<"$built" | sort -u)
+
+owner=()
+if [ -n "${KEYRX_OWNER_CONFIG:-}" ]; then
+  owner=(-v "$KEYRX_OWNER_CONFIG:/owner-config:ro" -e KEYRX_OWNER_CONFIG=/owner-config)
+fi
+failed=0 ran=0
+for test in "${tests[@]}"; do
+  read -r name program <<<"$test"
+  [ -z "$only" ] || [ "$only" = "$name" ] || continue
+  # Measuring needs the computer for itself: only when asked for by name.
+  [ "$name" != latency ] || [ "$only" = latency ] || continue
+  ran=$((ran + 1))
+  echo "== $name"
+  docker run --rm --init --network none --memory 1g --cap-add SYS_PTRACE \
+    --device /dev/uinput -v /dev/input:/dev/input --device-cgroup-rule 'c 13:* rmw' \
+    -v "$root:$root:ro" -v "$CARGO_TARGET_DIR:$CARGO_TARGET_DIR:ro" -w "$root" "${owner[@]}" \
+    "$image" "$program" --ignored --test-threads "${THREADS:-4}" ${SHOW:+--nocapture} $filter || failed=1
+done
+[ "$ran" -gt 0 ] || fail "no file of tests is called '$only'"
+exit "$failed"

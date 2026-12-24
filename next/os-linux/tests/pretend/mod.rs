@@ -137,8 +137,26 @@ impl Pretend {
     }
 }
 
+/// Opens the device called `name`. Reading does not wait.
+pub fn reader(name: &str) -> RawDevice {
+    let device = RawDevice::open(node(name).unwrap()).unwrap();
+    let fd = device.as_raw_fd();
+    let flags = OFlag::from_bits_retain(fcntl(fd, FcntlArg::F_GETFL).unwrap());
+    fcntl(fd, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK)).unwrap();
+    device
+}
+
 /// A key event: when it was stamped, its code and value.
 pub type Seen = (std::time::SystemTime, u16, i32);
+
+/// Like `+A`.
+pub fn word(&(_, code, value): &Seen) -> String {
+    let sign = ["-", "+", "="][usize::try_from(value).unwrap()];
+    match key_of(code) {
+        Some(key) => format!("{sign}{}", key.name().unwrap()),
+        None => format!("{sign}{code}"),
+    }
+}
 
 /// What another program sees of a device. A thread reads all the time, as a
 /// desktop does.
@@ -154,10 +172,7 @@ impl Eyes {
     /// else, so that it does nothing to the computer the test runs on.
     pub fn on(name: &str, alone: bool) -> Self {
         wait_until("a device to look at", || node(name).is_some());
-        let mut device = RawDevice::open(node(name).unwrap()).unwrap();
-        let fd = device.as_raw_fd();
-        let flags = OFlag::from_bits_retain(fcntl(fd, FcntlArg::F_GETFL).unwrap());
-        fcntl(fd, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK)).unwrap();
+        let mut device = reader(name);
         if alone {
             device.grab().unwrap();
         }
@@ -187,14 +202,8 @@ impl Eyes {
     /// What was seen since the last call, like `+A -A`.
     pub fn typed(&mut self) -> String {
         self.look();
-        let words = self.seen.drain(..).map(|(_, code, value)| {
-            let sign = ["-", "+", "="][usize::try_from(value).unwrap()];
-            match key_of(code) {
-                Some(key) => format!("{sign}{}", key.name().unwrap()),
-                None => format!("{sign}{code}"),
-            }
-        });
-        words.collect::<Vec<_>>().join(" ")
+        let words: Vec<_> = self.seen.drain(..).map(|seen| word(&seen)).collect();
+        words.join(" ")
     }
 
     /// Waits until exactly this was typed.

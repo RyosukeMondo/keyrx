@@ -105,6 +105,7 @@ impl Service {
             !self.ok(&["status"])["trial_seconds_left"].is_null()
         });
         self.ok(&["profiles", "keep"]);
+        wait_until("the trial to end", || trial.try_wait().unwrap().is_some());
         assert!(trial.wait().unwrap().success());
     }
 
