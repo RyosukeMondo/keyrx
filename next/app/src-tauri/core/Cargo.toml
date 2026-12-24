@@ -1,0 +1,25 @@
+[package]
+name = "keyrx-app-core"
+description = "What the window of keyrx may do: ask the service, and care for the profile files"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/RyosukeMondo/keyrx"
+publish = false
+
+[dependencies]
+keyrx-profile = { path = "../../../profile" }
+# What a screen shows of a script has one definition, for the page and here.
+keyrx-web = { path = "../../../web", features = ["scripts"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The real service, on a pretend computer without keyboards.
+keyrx-engine = { path = "../../../engine" }
+keyrx-host = { path = "../../../host" }
+tempfile = "3"
+
+[lints]
+workspace = true

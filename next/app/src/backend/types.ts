@@ -1,0 +1,172 @@
+// What the screens need from outside. Two things implement it: `lab.ts` (files
+// in memory, for development, tests and the demo page) and `host.ts` (the
+// service, through the shell). `tests/unit/backend.contract.ts` runs the same
+// expectations against both.
+import type { Address, Keymap, KeyName } from '../model/keymap.ts';
+import type { Language } from '../words/words.ts';
+
+export type Form = 'toml' | 'script';
+
+/** A profile the app may write. There is no way to make one of a script. */
+export interface EditableProfile {
+  readonly name: string;
+  readonly form: 'toml';
+}
+
+export interface ProfileInfo {
+  name: string;
+  form: Form;
+  inUse: boolean;
+}
+
+/** `line` is 0 when only the file is known. */
+export interface Place {
+  file: string;
+  line: number;
+}
+
+export interface Problem {
+  place: Place | null;
+  message: string;
+}
+
+export interface GoodProfile {
+  good: true;
+  name: string;
+  form: Form;
+  file: string;
+  keymap: Keymap;
+  /** Where each rule is written, in the order of `numbered(keymap)`. */
+  places: (Place | null)[];
+  notes: Problem[];
+  /** Writing it would lose comments or order written by hand. */
+  handWritten: boolean;
+  /** For a script: the text of a settings file that does the same. */
+  copy: string | null;
+}
+
+/** What came out of a script: `shown` in `next/web/src/script.rs`. */
+export interface ScriptResult {
+  keymap: Keymap;
+  places: Place[];
+  notes: Problem[];
+  copy: string;
+}
+
+export interface BadProfile {
+  good: false;
+  name: string;
+  form: Form;
+  file: string;
+  problems: Problem[];
+}
+
+export type LoadedProfile = GoodProfile | BadProfile;
+
+export type Mode = 'remapping' | 'no_profile' | 'paused' | 'emergency' | 'pass_through' | 'offline';
+
+export interface Keyboard {
+  name: string;
+  /** keyrx holds it, or would if it were not paused. */
+  taken: boolean;
+  problem: string | null;
+}
+
+export interface Status {
+  mode: Mode;
+  profile: string | null;
+  /** Seconds until the profile on trial is dropped; told several times a second. */
+  trialLeft: number | null;
+  keyboards: Keyboard[];
+  /** How many keys are recorded; null when nothing is recorded. */
+  recording: number | null;
+}
+
+/** One key, from press to release: `Card` in `next/journal/src/explain.rs`. */
+export interface Card {
+  key: KeyName;
+  keyboard: number;
+  pressed: number;
+  released: number | null;
+  waited: number;
+  kind: 'undecided' | 'tap' | 'hold' | 'nothing' | 'rule' | 'unchanged' | 'hidden';
+  limit: number | null;
+  because: string;
+  line: number | null;
+  sent: KeyName[];
+  steps: { at: number; text: string }[];
+}
+
+export interface Recorded {
+  cards: Card[];
+  /** Which rule the line in each card means; not there if it is not sure. */
+  rules: Record<number, Address>[];
+  /** What the keys were judged by. */
+  keymap: Keymap;
+  /** A key was down when it began, so reasons can be wrong until its release. */
+  inTheMiddle: boolean;
+}
+
+export type PlainKeys = 'plain' | 'recording' | 'trial';
+
+export type TrialEnd = 'kept' | 'time' | 'asked' | 'other';
+
+/** The new settings work already; they go away unless somebody keeps them. */
+export interface Trial {
+  seconds: number;
+  ended: Promise<TrialEnd>;
+}
+
+export interface Backend {
+  readonly kind: 'lab' | 'host';
+  /** Tells the state now and whenever it changes. Returns how to stop. */
+  watch: (tell: (status: Status) => void) => () => void;
+  profiles: () => Promise<ProfileInfo[]>;
+  load: (name: string) => Promise<LoadedProfile>;
+  /** Tells the name of a profile whose file changed outside the app. */
+  watchFiles: (tell: (name: string) => void) => () => void;
+
+  /** Writes `keymap` as the profile and puts it on trial. */
+  apply: (profile: EditableProfile, keymap: Keymap) => Promise<Trial>;
+  /** Puts a profile on trial as it is. */
+  use: (name: string) => Promise<Trial>;
+  keep: () => Promise<void>;
+  back: () => Promise<void>;
+
+  create: (name: string) => Promise<EditableProfile>;
+  /** Writes what a script results in as a new profile beside it. */
+  copyOfScript: (name: string, copy: string) => Promise<EditableProfile>;
+  openInEditor: (name: string, place: Place | null) => Promise<void>;
+
+  pause: () => Promise<void>;
+  resume: () => Promise<void>;
+  /**
+   * A field of this window wants the keys as they are printed, or no longer.
+   * Answers whether it gets them, or what is in the way.
+   */
+  plainKeys: (wanted: boolean) => Promise<PlainKeys>;
+
+  /** Starts, or stops and forgets. */
+  record: (on: boolean) => Promise<void>;
+  recorded: (language: Language) => Promise<Recorded>;
+  /** Keys that would stay readable in a saved recording. */
+  readable: () => Promise<KeyName[]>;
+  /** Saves with the other keys hidden; answers where. */
+  saveRecording: () => Promise<string>;
+}
+
+export class BackendError extends Error {
+  readonly problems: Problem[];
+  constructor(message: string, problems: Problem[] = []) {
+    super(message);
+    this.name = 'BackendError';
+    this.problems = problems;
+  }
+}
+
+/** The last guard before a file is written, whatever the types said. */
+export function mustBeEditable(profile: { name: string; form: Form }): asserts profile is EditableProfile {
+  if (profile.form !== 'toml') throw new BackendError(`"${profile.name}" is a script; the app never writes one`);
+}
+
+export const goodName = (name: string): boolean => /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,63}$/u.test(name);

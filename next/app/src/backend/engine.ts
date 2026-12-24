@@ -1,0 +1,66 @@
+// The engine in WebAssembly, with types: configurations and typing.
+import init, { action_kinds, key_names, keymap_of, Lab, notes, readable_keys, text_of } from '../engine/keyrx_web.js';
+import type { Keymap, KeyName } from '../model/keymap.ts';
+import type { Language } from '../words/words.ts';
+import type { Card } from './types.ts';
+
+interface LineProblem {
+  line: number;
+  message: string;
+}
+
+export type Read = { good: true; keymap: Keymap; notes: LineProblem[]; handWritten: boolean } | { good: false; problems: LineProblem[] };
+
+/** Loads the engine; needed once before anything else here. */
+export const loadEngine = async (): Promise<void> => {
+  await init();
+};
+
+const parse = <T>(json: string): T => JSON.parse(json) as T;
+
+export function readFile(text: string): Read {
+  try {
+    const keymap = parse<Keymap>(keymap_of(text));
+    return { good: true, keymap, notes: parse(notes(text)), handWritten: writeFile(keymap).trim() !== text.trim() };
+  } catch (error) {
+    if (typeof error !== 'string' || !error.startsWith('[')) throw error;
+    return { good: false, problems: parse(error) };
+  }
+}
+
+export const writeFile = (keymap: Keymap): string => text_of(JSON.stringify(keymap));
+
+export const readableKeys = (keymap: Keymap): KeyName[] => parse(readable_keys(JSON.stringify(keymap)));
+
+export const allKeyNames = (): KeyName[] => parse(key_names());
+
+export const engineActionKinds = (): string[] => parse(action_kinds());
+
+export interface Typed {
+  key: (at: number, key: KeyName, press: boolean) => void;
+  advance: (at: number) => void;
+  /** When `advance` has to be called next, in microseconds. */
+  due: () => number | undefined;
+  cards: () => Card[];
+  cardsWith: (keymap: Keymap) => Card[];
+  recording: (masked: boolean) => string;
+  load: (recording: string, at: number) => void;
+  forget: () => void;
+  free: () => void;
+}
+
+/** A keyboard called `name` with this keymap; times are microseconds. */
+export function typeWith(keymap: Keymap, name: string, language: Language): Typed {
+  const lab = Lab.of(JSON.stringify(keymap), name, language === 'ja');
+  return {
+    key: (at, key, press) => void lab.key(at, key, press),
+    advance: (at) => void lab.advance(at),
+    due: () => lab.next_deadline(),
+    cards: () => parse(lab.cards()),
+    cardsWith: (other) => parse(lab.cards_of(JSON.stringify(other))),
+    recording: (masked) => lab.recording(masked),
+    load: (recording, at) => lab.load(recording, at),
+    forget: () => lab.forget(),
+    free: () => lab.free(),
+  };
+}

@@ -2597,6 +2597,7 @@ dependencies = [
  "keyrx-engine",
  "keyrx-journal",
  "keyrx-profile",
+ "serde",
  "serde_json",
  "wasm-bindgen",
 ]

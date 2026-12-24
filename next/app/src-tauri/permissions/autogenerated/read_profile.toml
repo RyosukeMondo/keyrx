@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-profile"
+description = "Enables the read_profile command without any pre-configured scope."
+commands.allow = ["read_profile"]
+
+[[permission]]
+identifier = "deny-read-profile"
+description = "Denies the read_profile command without any pre-configured scope."
+commands.deny = ["read_profile"]

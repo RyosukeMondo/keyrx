@@ -1,0 +1,165 @@
+// Changes to the configuration, as pure functions from one state to the next.
+import {
+  addressId, effective, emptyKeymap, layerNameFor, ruleAt, sameAction, viewOf, withOwnBlock, withoutBlock, withRule,
+  type Action, type Address, type Change, type Keymap, type KeyName, type Term,
+} from '../model/keymap.ts';
+import { isModifier } from '../model/keys.ts';
+import { actionFrom, FORMS, kindOf, valuesOf, type Kind, type SlotName, type Value, type Values } from '../words/sentence.ts';
+import { actionAt, addressOf, canEdit, docOf, draftOf, type Doc, type Editing, type State } from './state.ts';
+
+export type Step = Partial<State>;
+
+const MOST_PAST = 200;
+
+/** The blank to fill first when a kind of rule is chosen. */
+const FIRST: Record<Kind, SlotName> = { swap: 'out', shortcut: 'out', tap_hold: 'hold', once: 'modifier', type: 'list', layer: 'layer', toggle: 'layer' };
+
+function editingFor(action: Action | null): Editing {
+  if (!action) return { kind: 'swap', values: {}, slot: 'out' };
+  return { kind: kindOf(action), values: valuesOf(action), slot: null };
+}
+
+export function withDraft(s: State, draft: Keymap): Step {
+  const doc = docOf(s);
+  if (!doc || s.open === null || !canEdit(s)) return {};
+  const past = [...doc.past, doc.draft].slice(-MOST_PAST);
+  return { docs: { ...s.docs, [s.open]: { ...doc, draft, past } } };
+}
+
+function setRule(s: State, at: Address, action: Action | null): Step {
+  const doc = docOf(s);
+  if (!doc || sameAction(ruleAt(doc.draft, at)?.action ?? null, action)) return {};
+  return withDraft(s, withRule(doc.draft, at, action));
+}
+
+export function select(s: State, key: KeyName): Step {
+  const editing = canEdit(s) ? editingFor(actionAt(s, key)) : null;
+  return { selected: key, editing, lit: null, note: null };
+}
+
+export const unselect = (): Step => ({ selected: null, editing: null, lit: null });
+
+/** Shows other conditions; the panel lists all rules again. */
+export const look = (when: Term[]): Step => ({ when, ...unselect(), note: null });
+
+export const lookAt = (s: State, at: Address): Step => {
+  const there = { ...s, match: at.match, when: at.when };
+  return { match: at.match, when: at.when, ...select(there, at.key) };
+};
+
+/** What was chosen so far and still makes sense for the other kind. */
+function carried(from: Editing, kind: Kind, key: KeyName): Values {
+  const begin = FORMS[kind].begin(key);
+  const out = from.values.out;
+  if (kind === 'tap_hold' && out && 'keys' in out && out.keys.length === 1) return { ...begin, tap: out };
+  return begin;
+}
+
+export function chooseKind(s: State, kind: Kind): Step {
+  if (s.selected === null || !s.editing) return {};
+  const now = actionAt(s, s.selected);
+  if (now && kindOf(now) === kind) return { editing: { kind, values: valuesOf(now), slot: FIRST[kind] } };
+  return { editing: { kind, values: carried(s.editing, kind, s.selected), slot: FIRST[kind] }, note: null };
+}
+
+export const chooseSlot = (s: State, slot: SlotName | null): Step => (s.editing ? { editing: { ...s.editing, slot } } : {});
+
+/** Fills a blank. The rule changes as soon as no blank is left. */
+export function fillSlot(s: State, slot: SlotName, value: Value, stay = false): Step {
+  const { selected, editing } = s;
+  if (selected === null || !editing || !canEdit(s)) return {};
+  const values = { ...editing.values, [slot]: value };
+  const action = actionFrom(editing.kind, values);
+  const next = action || stay ? (stay ? slot : null) : FIRST[editing.kind];
+  return { ...(action ? setRule(s, addressOf(s, selected), action) : {}), editing: { ...editing, values, slot: next } };
+}
+
+/** Lets the selected key switch to a set of keys, a new one by default. */
+export function switchTo(s: State, layer?: string): Step {
+  const { selected, editing } = s;
+  if (selected === null || !editing) return {};
+  const name = layer ?? layerNameFor(draftOf(s), selected);
+  const step = fillSlot(s, editing.kind === 'tap_hold' ? 'hold' : 'layer', { layer: name });
+  // A new set is empty, so its keys are what to choose next.
+  return layer === undefined && step.docs ? { ...step, ...look([{ is: 'layer', layer: name, on: true }]) } : step;
+}
+
+export function backToPrinted(s: State): Step {
+  if (s.selected === null) return {};
+  return { ...setRule(s, addressOf(s, s.selected), null), editing: canEdit(s) ? { kind: 'swap', values: {}, slot: null } : null };
+}
+
+/** A real key while the field above the picture listens. */
+export function hear(s: State, key: KeyName, heldModifiers: KeyName[]): Step {
+  const { selected, editing } = s;
+  if (selected === null || !editing?.slot) return select(s, key);
+  const { kind, slot, values } = editing;
+  switch (slot) {
+    case 'out':
+      if (kind === 'swap') {
+        // The key itself: it stays as it is.
+        if (key === selected && !actionAt(s, key)) return { editing: { ...editing, slot: null } };
+        return fillSlot(s, 'out', { keys: [key] });
+      }
+      return isModifier(key) ? {} : fillSlot(s, 'out', { keys: [...heldModifiers, key] });
+    case 'tap':
+    case 'hold':
+      return fillSlot(s, slot, { keys: [key] });
+    case 'modifier':
+      return isModifier(key) ? fillSlot(s, slot, { keys: [key] }) : {};
+    case 'list': {
+      const list = values.list && 'keys' in values.list ? values.list.keys : [];
+      return fillSlot(s, slot, { keys: [...list, key], inTurn: true }, true);
+    }
+    default:
+      return select(s, key);
+  }
+}
+
+/** Keeps the panel in step with a draft that was changed from elsewhere. */
+export function settled(s: State): Step {
+  const views = new Set(draftOf(s).keyboards.map((b) => b.match));
+  const match = views.has(s.match) ? s.match : draftOf(s).keyboards[0]?.match ?? '*';
+  // Conditions stay in sight only while something leads to them.
+  const alive = !s.when.length || viewOf(s.when) === '' || stillLed(draftOf(s), s.when);
+  const when = alive ? s.when : [];
+  const at = { ...s, match, when };
+  if (!alive) return { match, when, ...unselect() };
+  return { match, when, ...(s.selected === null ? {} : { editing: canEdit(s) ? editingFor(actionAt(at, s.selected)) : null }) };
+}
+
+function stillLed(keymap: Keymap, when: Term[]): boolean {
+  const probe = withRule(keymap, { match: keymap.keyboards[0]?.match ?? '*', when, key: 'F24' }, { do: 'keys', keys: ['F24'] });
+  return effective(probe).keyboards.some((b) => b.rules.some((r) => viewOf(r.when) === viewOf(when)));
+}
+
+function changed(s: State, step: Step): Step {
+  return { ...step, ...settled({ ...s, ...step }) };
+}
+
+export const revertChange = (s: State, change: Change): Step => changed(s, setRule(s, change, change.was));
+
+export function undo(s: State): Step {
+  const doc = docOf(s);
+  const draft = doc?.past.at(-1);
+  if (!doc || !draft || s.open === null) return {};
+  const back: Doc = { ...doc, draft, past: doc.past.slice(0, -1) };
+  return changed(s, { docs: { ...s.docs, [s.open]: back } });
+}
+
+export function dropChanges(s: State): Step {
+  const doc = docOf(s);
+  return doc ? changed(s, withDraft(s, doc.applied)) : {};
+}
+
+export const toStart = (s: State): Step => changed(s, withDraft(s, emptyKeymap()));
+
+export const ownKeyboard = (s: State, name: string): Step => {
+  if (!canEdit(s)) return {};
+  const step = withDraft(s, withOwnBlock(draftOf(s), name, s.match));
+  return { ...step, match: name, ...look([]) };
+};
+
+export const dropKeyboard = (s: State, match: string): Step => changed(s, withDraft(s, withoutBlock(draftOf(s), match)));
+
+export const sameAddress = (a: Address, b: Address): boolean => addressId(a) === addressId(b);

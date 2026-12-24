@@ -10,6 +10,7 @@ exclude = [
     "keyrx_core/fuzz",
     "fuzz",
     "next/ui-lab",
+    "next/app",
     # A Windows kernel driver in C, not a crate.
     "next/windows-driver",
 ]

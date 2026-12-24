@@ -1,0 +1,18 @@
+{
+  "identifier": "window",
+  "description": "What the one window may call: the commands of this program and hearing its two events",
+  "local": true,
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-ask",
+    "allow-plain-keys",
+    "allow-try-text",
+    "allow-read-profile",
+    "allow-read-script",
+    "allow-create-profile",
+    "allow-open-in-editor",
+    "allow-save-recording"
+  ]
+}

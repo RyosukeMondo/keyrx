@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "keyrx",
+  "identifier": "org.keyrx.app",
+  "build": { "frontendDist": "../dist" },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      { "label": "main", "title": "keyrx", "width": 1200, "height": 820, "minWidth": 480, "minHeight": 320, "center": true, "dragDropEnabled": false }
+    ],
+    "security": {
+      "freezePrototype": true,
+      "capabilities": ["window"],
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
+        "style-src": "'self'",
+        "img-src": "'self' data:",
+        "connect-src": "'self' ipc: http://ipc.localhost",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      }
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.png"] }
+}
