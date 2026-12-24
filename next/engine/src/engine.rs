@@ -5,7 +5,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use crate::device::{Device, Ime};
-use crate::keymap::{Block, Keymap};
+use crate::keymap::{Block, Keymap, Term};
 use crate::keys::{KeyEvent, Keys, Switch};
 use crate::layers::Layers;
 use crate::output::Held;
@@ -205,13 +205,19 @@ impl Engine {
         self.keymap.blocks.get(self.devices.get(device)?.block?)
     }
 
+    /// Whether all of `when` holds for this keyboard now.
+    pub(crate) fn holds(&self, device: usize, when: &[Term]) -> bool {
+        let device = self.devices.get(device);
+        device.is_some_and(|d| d.failing_term(when, &self.layers, &self.ime).is_none())
+    }
+
     /// The block of the keymap that applies to `device`.
     #[must_use]
     pub fn block_of(&self, device: DeviceId) -> Option<usize> {
         self.devices.get(usize::from(device.0))?.block
     }
 
-    /// The rule `key` would use if it were pressed now.
+    /// The rule `key` would use if it were pressed now, by itself.
     #[must_use]
     pub fn rule_for(&self, device: DeviceId, key: Key) -> Option<RuleId> {
         let device = self.devices.get(usize::from(device.0))?;

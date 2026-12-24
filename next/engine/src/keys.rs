@@ -38,6 +38,11 @@ pub enum Did {
         limit: Micros,
         typing: Typing,
     },
+    /// The first key of a possible chord, which waits for the others.
+    Gathering { since: Micros, within: Micros },
+    /// A key of a chord that `first` began and keeps; the first of them that is
+    /// released ends it.
+    Member { first: Switch },
     /// A one-shot modifier; `used` says what was typed while it was down.
     /// `turn` counts such keys in the order they were pressed.
     Once {
@@ -49,10 +54,11 @@ pub enum Did {
 }
 
 impl Did {
-    /// When an undecided key becomes a hold.
+    /// When an undecided key becomes a hold or a key of its own.
     pub fn due(&self) -> Option<Micros> {
         match self {
             Self::Undecided { since, limit, .. } => Some(since.saturating_add(*limit)),
+            Self::Gathering { since, within } => Some(since.saturating_add(*within)),
             _ => None,
         }
     }
@@ -62,7 +68,10 @@ impl Did {
         match self {
             Self::Keys(keys) => keys.iter().any(|k| k.is_modifier()),
             Self::Layer(_) | Self::Once { .. } => true,
-            Self::Nothing | Self::Undecided { .. } => false,
+            Self::Nothing
+            | Self::Undecided { .. }
+            | Self::Gathering { .. }
+            | Self::Member { .. } => false,
         }
     }
 }
@@ -115,10 +124,11 @@ impl Keys {
         self.down.iter().position(|d| d.switch == switch)
     }
 
-    /// The place of the tap-hold key that is not decided yet. There is at most
-    /// one: a key pressed while one is undecided waits, on any keyboard.
+    /// The place of the key that is not decided yet: a tap-hold key, or the first
+    /// of a possible chord. There is at most one: a key pressed while one is
+    /// undecided waits, on any keyboard.
     pub fn undecided_at(&self) -> Option<usize> {
-        let undecided = |d: &Down| matches!(d.did, Did::Undecided { .. });
+        let undecided = |d: &Down| matches!(d.did, Did::Undecided { .. } | Did::Gathering { .. });
         self.down.iter().position(undecided)
     }
 
@@ -129,8 +139,38 @@ impl Keys {
     /// Whether releasing `switch` changes modifiers or layers. One that was
     /// down before the engine started does what its name says.
     pub fn colours_others(&self, switch: Switch) -> bool {
-        let down = self.place(switch).and_then(|at| self.down.get(at));
+        let get = |switch| self.place(switch).and_then(|at| self.down.get(at));
+        let down = match get(switch) {
+            Some(Down {
+                did: Did::Member { first },
+                ..
+            }) => get(*first),
+            down => down,
+        };
         down.map_or(switch.key.is_modifier(), |d| d.did.colours_others())
+    }
+
+    /// A key that did `did` was released. If it is one of a chord, the chord
+    /// ends: its other keys do nothing more. Returns what is to undo.
+    pub fn end_chord(&mut self, switch: Switch, did: Did) -> Did {
+        let (first, mut undo) = match did {
+            Did::Member { first } => (first, None),
+            did => (switch, Some(did)),
+        };
+        for down in &mut self.down {
+            if down.did == (Did::Member { first }) {
+                down.did = Did::Nothing;
+            } else if undo.is_none() && down.switch == first {
+                undo = Some(core::mem::replace(&mut down.did, Did::Nothing));
+            }
+        }
+        undo.unwrap_or(Did::Nothing)
+    }
+
+    /// Whether the undecided key waits for a chord.
+    pub fn gathering(&self) -> bool {
+        self.undecided()
+            .is_some_and(|d| matches!(d.did, Did::Gathering { .. }))
     }
 
     /// How typing decides the undecided key.

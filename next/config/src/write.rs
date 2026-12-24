@@ -2,7 +2,9 @@
 
 use std::fmt::{self, Write as _};
 
-use keyrx_engine::{Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing};
+use keyrx_engine::{
+    Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing, USUAL_CHORD_TIME,
+};
 use toml_edit::Value;
 
 use crate::action::DEFAULT_AFTER_MS;
@@ -56,15 +58,29 @@ fn quoted(text: &str) -> String {
     Value::from(text).to_string()
 }
 
+/// Left of the `=`.
+fn title(rule: &Rule) -> Written<String> {
+    let names: Vec<_> = rule.keys().map(name).collect::<Written<_>>()?;
+    let title = names.join("+");
+    Ok(if rule.is_chord() {
+        quoted(&title)
+    } else {
+        title
+    })
+}
+
 fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<()> {
     let _ = writeln!(out, "\n[[keyboard]]\nmatch = {}", quoted(&block.pattern));
+    if block.chord_time() != USUAL_CHORD_TIME {
+        let _ = writeln!(out, "chord_within = {}", millis(block.chord_time())?);
+    }
     write_hands(out, block.hands())?;
     // Rules with the same condition form one group, unless a group in between
     // has the same key: rules for one key keep their order.
     let mut groups: Vec<(&[Term], Vec<&Rule>)> = vec![(&[], Vec::new())];
     for rule in block.rules() {
         let same = |(when, _): &(&[Term], Vec<&Rule>)| *when == rule.when;
-        let has_key = |(_, rules): &(&[Term], Vec<&Rule>)| rules.iter().any(|r| r.key == rule.key);
+        let has_key = |(_, rules): &(&[Term], Vec<&Rule>)| rules.iter().any(|r| r.same_keys(rule));
         let at = groups.iter().rposition(same);
         let at = at.filter(|&at| rule.when.is_empty() || !groups.iter().skip(at + 1).any(has_key));
         match at.and_then(|at| groups.get_mut(at)) {
@@ -80,14 +96,14 @@ fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<()> 
             write_terms(out, keymap, when)?;
             out.push_str("[keyboard.when.keys]\n");
         }
-        let mut seen: Vec<Key> = Vec::new();
+        let mut seen: Vec<&Rule> = Vec::new();
         for rule in rules {
-            if seen.contains(&rule.key) {
+            if seen.iter().any(|r| r.same_keys(rule)) {
                 return Err(WriteError::Twice(rule.key));
             }
-            seen.push(rule.key);
+            seen.push(rule);
             let action = action(keymap, &rule.action)?;
-            let _ = writeln!(out, "{} = {action}", name(rule.key)?);
+            let _ = writeln!(out, "{} = {action}", title(rule)?);
         }
     }
     Ok(())

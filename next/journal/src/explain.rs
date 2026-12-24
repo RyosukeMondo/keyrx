@@ -72,6 +72,13 @@ pub struct Open<'k> {
     pub stage: Stage,
 }
 
+impl Open<'_> {
+    /// It was handled, but no rule was looked for yet: it waits for a chord.
+    pub fn gathers(&self) -> bool {
+        self.stage == Stage::Handled && self.card.kind == Kind::Undecided && self.rule.is_none()
+    }
+}
+
 /// How far a key has come. The same key can be pressed again while it waits,
 /// so several cards for it can be open; the oldest is handled first.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -140,7 +147,7 @@ pub fn explain(
 }
 
 impl<'k> Writer<'k> {
-    fn rule(&self, device: DeviceId, id: RuleId) -> Option<&'k Rule> {
+    pub fn rule(&self, device: DeviceId, id: RuleId) -> Option<&'k Rule> {
         let block = self.blocks.get(usize::from(device.0)).copied()??;
         self.words.keymap.blocks.get(block)?.rule(id)
     }
@@ -246,6 +253,10 @@ impl<'k> Writer<'k> {
                 if let Some(open) = self.now() {
                     open.skipped.push((rule, usize::from(term)));
                 }
+            }
+            Decision::Gathers { within, .. } => self.step(at, words.gathers(within)),
+            Decision::Alone { .. } | Decision::Joins { .. } | Decision::Chord { .. } => {
+                self.chord(at, device, decision);
             }
             Decision::Matched { rule } => {
                 let Some(rule) = self.rule(device, rule) else {

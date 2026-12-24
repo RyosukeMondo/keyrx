@@ -13,7 +13,7 @@ use crate::{
 
 /// The state a call changes and where its results go.
 pub struct Step<'e, O> {
-    engine: &'e mut Engine,
+    pub engine: &'e mut Engine,
     /// The keyboard whose key is handled.
     pub device: usize,
     /// When the call happens. A key that waited was pressed earlier.
@@ -88,6 +88,19 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     fn press(&mut self, event: KeyEvent) {
+        if !self.begins_chord(event) {
+            self.press_by_rule(event);
+        }
+    }
+
+    /// A key that waited for a chord in vain is an ordinary one.
+    pub fn press_alone(&mut self, event: KeyEvent) {
+        self.typed = false;
+        self.press_by_rule(event);
+        self.after_typing();
+    }
+
+    fn press_by_rule(&mut self, event: KeyEvent) {
         let switch = event.switch;
         let key = switch.key;
         let latch = self.take_latch(switch);
@@ -123,7 +136,7 @@ impl<'e, O: Observer> Step<'e, O> {
     }
 
     /// Starts `action`; returns what the release has to undo.
-    fn act(&mut self, event: KeyEvent, rule: RuleId, action: &Action, again: bool) -> Did {
+    pub fn act(&mut self, event: KeyEvent, rule: RuleId, action: &Action, again: bool) -> Did {
         match action {
             Action::Keys(keys) => {
                 for &key in keys {
@@ -223,7 +236,10 @@ impl<'e, O: Observer> Step<'e, O> {
                     }
                 }
             }
-            did => self.undo(did),
+            did => {
+                let did = self.keys().end_chord(event.switch, did);
+                self.undo(did);
+            }
         }
     }
 
@@ -240,7 +256,7 @@ impl<'e, O: Observer> Step<'e, O> {
                 self.note_layer(layer, changed);
             }
             Did::Once { modifier, .. } => self.send(modifier, false),
-            Did::Nothing | Did::Undecided { .. } => {}
+            Did::Nothing | Did::Undecided { .. } | Did::Gathering { .. } | Did::Member { .. } => {}
         }
     }
 

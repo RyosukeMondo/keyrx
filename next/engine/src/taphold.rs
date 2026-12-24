@@ -25,7 +25,9 @@ use alloc::vec::Vec;
 
 use crate::keys::{Did, Down, KeyEvent, Latch, Switch};
 use crate::step::{device_id, Step};
-use crate::{Action, Decision, Ended, Key, Micros, Observer, Outcome, RuleId, Typing, Why};
+use crate::{
+    Action, Decision, Ended, Key, Micros, NoChord, Observer, Outcome, RuleId, Typing, Why,
+};
 
 /// Most events that wait for one decision; then it is a hold.
 const MOST_WAITING: usize = 32;
@@ -69,6 +71,8 @@ impl<O: Observer> Step<'_, O> {
         if press && waits.unwrap_or_else(|| keys.place(switch).is_some()) {
             self.device = switch.device;
             self.note(Decision::Repeat { key: switch.key });
+        } else if press && keys.gathering() {
+            self.gather(event, behind, todo);
         } else if press {
             if self.ends_as_tap(switch, behind) {
                 self.wait(event, behind);
@@ -77,6 +81,9 @@ impl<O: Observer> Step<'_, O> {
             } else {
                 self.wait_or_decide(event, behind, todo);
             }
+        } else if keys.gathering() && (switch == behind || waits == Some(true)) {
+            self.end_gathering(NoChord::Released(switch.key));
+            self.resume(todo, Some(event));
         } else if switch == behind {
             self.run(event);
             self.resume(todo, None);
@@ -110,12 +117,16 @@ impl<O: Observer> Step<'_, O> {
     fn wait_or_decide(&mut self, event: KeyEvent, behind: Switch, todo: &mut VecDeque<KeyEvent>) {
         self.wait(event, behind);
         if self.keys().waiting.len() > MOST_WAITING {
-            self.hold_undecided(Why::TooManyWaiting, event.at);
+            if self.keys().gathering() {
+                self.end_gathering(NoChord::Released(event.switch.key));
+            } else {
+                self.hold_undecided(Why::TooManyWaiting, event.at);
+            }
             self.resume(todo, None);
         }
     }
 
-    fn wait(&mut self, event: KeyEvent, behind: Switch) {
+    pub fn wait(&mut self, event: KeyEvent, behind: Switch) {
         self.device = event.switch.device;
         self.note(Decision::Waits {
             key: event.switch.key,
@@ -128,7 +139,7 @@ impl<O: Observer> Step<'_, O> {
     }
 
     /// Puts what waited, then `then`, in front of `todo`.
-    fn resume(&mut self, todo: &mut VecDeque<KeyEvent>, then: Option<KeyEvent>) {
+    pub fn resume(&mut self, todo: &mut VecDeque<KeyEvent>, then: Option<KeyEvent>) {
         if let Some(event) = then {
             todo.push_front(event);
         }
@@ -254,7 +265,11 @@ impl<O: Observer> Step<'_, O> {
             self.outlast(switch, over);
             if did.due().is_some_and(|d| d <= due) {
                 // What waited was typed before anything else that is due.
-                self.hold_undecided(Why::TimeUp, due);
+                if let Did::Gathering { within, .. } = did {
+                    self.chord_time_is_up(within);
+                } else {
+                    self.hold_undecided(Why::TimeUp, due);
+                }
                 self.resume(todo, None);
             }
             return;

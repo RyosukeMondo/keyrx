@@ -13,6 +13,7 @@
 
 extern crate alloc;
 
+mod chord;
 mod device;
 mod engine;
 mod glob;
@@ -32,8 +33,10 @@ pub use engine::{DeviceId, Emit, Engine};
 pub use glob::matches as matches_pattern;
 pub use hands::Hand;
 pub use key::{Key, KEY_NAMES};
-pub use keymap::{Action, Block, Hold, Keymap, LayerId, Rule, RuleId, Term, Typing, USUAL_LIMIT};
-pub use observe::{Decision, Ended, Observer, Ordinary, Outcome, Silent, Why};
+pub use keymap::{
+    Action, Block, Hold, Keymap, LayerId, Rule, RuleId, Term, Typing, USUAL_CHORD_TIME, USUAL_LIMIT,
+};
+pub use observe::{Decision, Ended, NoChord, Observer, Ordinary, Outcome, Silent, Why};
 
 /// Time in microseconds on the host's monotonic clock.
 pub type Micros = u64;

@@ -227,6 +227,7 @@ fn rules(device: &DeviceConfig, layers: &mut Layers) -> (Vec<Rule>, Vec<Rule>) {
         for old in mappings {
             let rule = Rule {
                 key: key(old.source_key()),
+                with: Vec::new(),
                 when: when.clone().unwrap_or_default(),
                 action: layers.action(old),
                 line: 0,

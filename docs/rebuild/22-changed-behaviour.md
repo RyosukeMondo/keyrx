@@ -123,3 +123,27 @@ that typed something was *pressed*, F is a tap at once, without any delay.
 - Cost: Ctrl+C right after a word needs the pause.
 - A recording never begins within such a pause, because its first key could not be explained.
 - Known from ZMK's documentation as "require-prior-idle".
+
+## C. Chords: `"J+K" = "Escape"`
+
+Two to ten keys left of the `=`. All of them have to go down within `chord_within` milliseconds of the
+first (50 unless `[[keyboard]]` says otherwise), in any order, on one keyboard. A chord can send
+keys, type, hold a layer or switch one; not tap-or-hold, not one-shot.
+
+| Case | Rule |
+|---|---|
+| Only one chord fits | it happens as soon as its last key is down |
+| A longer one still fits (`J+K` and `J+K+L`) | waits for it until the time is over, a key is released or another key is pressed; then the longest complete chord counts |
+| Two of one length share a key | the one that was complete first |
+| No chord | the first key is an ordinary key, pressed when it was pressed; the next one can begin a chord of its own |
+| A member is a tap-hold key | chord first; if none, its limit counts from its real press |
+| Release | the first key that is released ends what the chord does; the others do nothing more |
+| Conditions (`when`) | as they are for the first key; a more specific rule wins |
+| Keys typed meanwhile | wait behind it like behind a tap-hold key, at most 32 |
+
+- Cost: a key that is part of a chord comes up to `chord_within` later when typed alone and held;
+  a short tap or a next key ends the wait at once. Keys without a chord have no delay.
+- Fast typists who roll over two neighbours of a chord will trigger it: choose keys
+  that do not follow each other in words, or a shorter time. Nothing here looks at a pause before a chord (`?`
+  whether anybody needs it).
+- The keys of a chord stay readable in a masked recording, and `telling_keys` names them.

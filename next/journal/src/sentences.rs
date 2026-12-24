@@ -1,6 +1,6 @@
 //! The sentences of an explanation, in each language.
 
-use keyrx_engine::{Ended, Key, LayerId, Micros, Ordinary, Outcome, Rule, Why};
+use keyrx_engine::{Ended, Key, LayerId, Micros, NoChord, Ordinary, Outcome, Rule, Why};
 
 use crate::words::{key, say, Language, Words};
 
@@ -141,6 +141,61 @@ impl Words<'_> {
             "Pressed, but waited: {} on another keyboard was not yet a tap or a hold, and it could change this key.",
             "押されたが待った: 別のキーボードの {} がまだどちらか決まっていない。このキーの働きも変わりうる。",
             key(behind)
+        )
+    }
+
+    /// [`Words::waits`] for the first key of a possible chord.
+    pub fn waits_for_chord(&self, press: bool, behind: Key) -> String {
+        if !press {
+            return self.waits(press, behind);
+        }
+        say!(
+            self,
+            "Pressed, but waited: {} could still begin a chord.",
+            "押されたが待った: {} がまだ同時押しの始まりかもしれない。",
+            key(behind)
+        )
+    }
+
+    pub fn gathers(&self, within: Micros) -> String {
+        say!(
+            self,
+            "It can begin a chord, so it waits up to {} ms for the other keys.",
+            "同時押しの始まりかもしれないので、ほかのキーを {} ミリ秒まで待つ。",
+            ms(within)
+        )
+    }
+
+    pub fn alone(&self, why: NoChord) -> String {
+        match why {
+            NoChord::TimeUp { within } => say!(
+                self,
+                "No chord: the other keys did not follow within {} ms.",
+                "同時押しではない: ほかのキーが {} ミリ秒以内に続かなかった。",
+                ms(within)
+            ),
+            NoChord::Released(other) => say!(
+                self,
+                "No chord: {} was released before it was complete.",
+                "同時押しではない: そろう前に {} が離された。",
+                key(other)
+            ),
+            NoChord::OtherKey(other) => say!(
+                self,
+                "No chord: {} was pressed, which does not belong to one.",
+                "同時押しではない: 組にない {} が押された。",
+                key(other)
+            ),
+        }
+    }
+
+    pub fn joins(&self, rule: &Rule, first: Key) -> String {
+        say!(
+            self,
+            "Part of a chord with {}, which did the work: {}.",
+            "{} との同時押し。働いた規則: {}。",
+            key(first),
+            self.line(rule)
         )
     }
 

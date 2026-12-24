@@ -7,6 +7,7 @@ const GOOD: &str = r#"version = 1
 
 [[keyboard]]
 match = "*"
+chord_within = 60
 
 [keyboard.hands]
 left = ["Num6"]
@@ -22,6 +23,8 @@ F2 = { type = ["H", "I"] }
 F3 = { toggle = "game" }
 RShift = { once = "RShift", within = 900, after = 300 }
 RCtrl = { once = "RCtrl" }
+"J+K" = "Escape"
+"J+K+L" = { layer = "nav" }
 
 [[keyboard.when]]
 layer = ["nav", "!game"]
@@ -50,17 +53,18 @@ fn problems(text: &str) -> Vec<String> {
 #[test]
 fn every_mistake_is_reported_with_its_line_and_a_hint() {
     let text = GOOD
-        .replace("\"Escape\"", "\"Esacpe\"")
+        .replace("CapsLock = \"Escape\"", "CapsLock = \"Esacpe\"")
         .replace("hold_layer = \"nav\"", "hold_layer = \"nva\"")
+        .replace("{ layer = \"nav\" }", "\"Tab\"")
         .replace("ime = true", "imee = true")
         .replace("after = 180", "after = -1");
     assert_eq!(
         problems(&text),
         [
-            "line 11: there is no key \"Esacpe\"; did you mean \"Escape\"?",
-            "line 13: \"after\" takes milliseconds, 0 to 65535",
-            "line 22: no key switches on layer \"nav\"; did you mean \"nva\"?",
-            "line 27: unknown setting \"imee\"; did you mean \"ime\"?",
+            "line 12: there is no key \"Esacpe\"; did you mean \"Escape\"?",
+            "line 14: \"after\" takes milliseconds, 0 to 65535",
+            "line 25: no key switches on layer \"nav\"; did you mean \"nva\"?",
+            "line 30: unknown setting \"imee\"; did you mean \"ime\"?",
         ]
     );
 }
@@ -147,6 +151,34 @@ fn other_mistakes() {
             "line 3: this [[keyboard.when]] has no",
         ),
         (
+            "version = 1\n[[keyboard]]\nchord_within = \"5\"",
+            "line 3: \"chord_within\" takes milliseconds, 0 to 65535",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\n\"J+Kk\" = \"A\"",
+            "line 4: there is no key \"Kk\"; did you mean \"K\"?",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\n\"J+J\" = \"A\"",
+            "line 4: J is twice in the chord J+J",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\n\"J+K\" = { once = \"LShift\" }",
+            "line 4: J+K is a chord, which cannot be tapped and held or wait",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\n\"J+K\" = \"A\"\n\"K+J\" = \"B\"",
+            "line 5: line 4 already says what K+J does then",
+        ),
+        (
+            "version = 1\n[[keyboard]]\nchord_within = 0\n[keyboard.keys]\n\"J+K\" = \"A\"",
+            "line 5: 0 ms for chords leaves no time to press J+K together",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\n\"A+B+C+D+E+F+G+H+I+J+K\" = \"A\"",
+            "line 4: a chord has at most 10 keys",
+        ),
+        (
             "version = 1\n[[keyboard]]\nhands = 3",
             "line 3: \"hands\" is a table",
         ),
@@ -178,13 +210,13 @@ fn one_mistake_is_one_problem_and_shows_the_way() {
     assert_eq!(
         with("afterr"),
         [format!(
-            "line 12: \"afterr\" {start} did you mean \"after\"?"
+            "line 13: \"afterr\" {start} did you mean \"after\"?"
         )]
     );
     assert_eq!(
         with("timeout"),
         [format!(
-            "line 12: \"timeout\" {start} these do: tap, after, typing, pause"
+            "line 13: \"timeout\" {start} these do: tap, after, typing, pause"
         )]
     );
 }
@@ -194,17 +226,17 @@ fn conditions_that_cannot_be_meant() {
     let twice = format!("{GOOD}\n[[keyboard.when]]\nlayer = [\"!game\", \"nav\"]\n[keyboard.when.keys]\nH = \"Up\"\n");
     assert_eq!(
         problems(&twice),
-        ["line 36: line 24 already says what H does then"]
+        ["line 39: line 27 already says what H does then"]
     );
     let language = GOOD.replace("\"ja\"", "\"Japanese\"");
-    let says = "line 28: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
+    let says = "line 31: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
     assert_eq!(problems(&language), [says]);
     let same = format!(
         "{GOOD}\n[[keyboard.when]]\nlanguage = \"ja-JP\"\nime = true\ndevice = \"*NUMpad*\"\n[keyboard.when.keys]\nJ = \"Up\"\n"
     );
     assert_eq!(
         problems(&same),
-        ["line 38: line 31 already says what J does then"]
+        ["line 41: line 34 already says what J does then"]
     );
 }
 
@@ -221,7 +253,12 @@ fn conditions_that_exclude_each_other_are_noted() {
             "{notes:?}"
         );
     }
-    assert_eq!(keyrx_config::notes(&parse(GOOD).unwrap()), []);
+    // The one thing to know about the good file.
+    let notes = keyrx_config::notes(&parse(GOOD).unwrap());
+    let notes: Vec<_> = notes.iter().map(ToString::to_string).collect();
+    let says = "line 21: J+K is also the beginning of J+K+L (line 22), so it comes up to 60 ms \
+                after the first key";
+    assert_eq!(notes, [says]);
 }
 
 #[test]

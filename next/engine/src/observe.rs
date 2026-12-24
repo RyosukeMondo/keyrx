@@ -55,6 +55,17 @@ pub enum Ordinary {
     PressedAgain,
 }
 
+/// Why the first key of a possible chord is a key of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoChord {
+    /// The other keys did not follow in time.
+    TimeUp { within: Micros },
+    /// This key was released before the chord was complete.
+    Released(Key),
+    /// This key does not belong to a chord with it.
+    OtherKey(Key),
+}
+
 /// One step of reasoning, in the order it happened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Decision {
@@ -99,6 +110,26 @@ pub enum Decision {
     ReleasedAsPressed {
         key: Key,
         rule: Option<RuleId>,
+    },
+    /// This key can begin a chord: it waits so long for the others.
+    Gathers {
+        key: Key,
+        within: Micros,
+    },
+    /// It did not become a chord and is handled as a key of its own.
+    Alone {
+        key: Key,
+        why: NoChord,
+    },
+    /// This key completes the chord `rule` that `first` began.
+    Joins {
+        key: Key,
+        rule: RuleId,
+        first: Key,
+    },
+    /// The chord that `key` began is complete. What follows is what it does.
+    Chord {
+        key: Key,
     },
     /// A tap-hold key was decided.
     Decided {

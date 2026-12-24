@@ -156,7 +156,7 @@ impl Reader<'_> {
     }
 
     fn keyboard(&mut self, table: &toml_edit::Table) -> Block {
-        self.only(table, &["match", "hands", "keys", "when"]);
+        self.only(table, &["match", "chord_within", "hands", "keys", "when"]);
         let pattern = match table.get("match").map(Item::as_str) {
             None => "*",
             Some(Some(pattern)) if !pattern.is_empty() => pattern,
@@ -186,7 +186,18 @@ impl Reader<'_> {
             }
         }
         let hands = self.hands(table);
-        Block::new(pattern.to_owned(), rules).with_hands(hands)
+        let block = Block::new(pattern.to_owned(), rules).with_hands(hands);
+        match table.get("chord_within").map(Item::as_value) {
+            None => block,
+            Some(value) => match value.map_or(Err(()), |v| action::whole_millis(v).ok_or(())) {
+                Ok(time) => block.with_chord_time(time),
+                Err(()) => {
+                    let line = self.line_of(table, "chord_within");
+                    self.problem(line, action::takes_millis("chord_within"));
+                    block
+                }
+            },
+        }
     }
 
     /// `[keyboard.hands]`: keys that are not typed with the usual hand.
@@ -235,11 +246,12 @@ impl Reader<'_> {
                 }
                 layer_id(at)
             };
-            let rule = action::key(name).and_then(|key| {
+            let rule = action::keys(name).and_then(|(key, with)| {
                 let form = || format!("write it in one line: {name} = {{ ... }}");
                 let value = item.as_value().filter(|v| !is_dotted(v)).ok_or_else(form)?;
                 Ok(Rule {
                     key,
+                    with,
                     when: when.to_vec(),
                     action: action::read(value, &mut switch)?,
                     line,

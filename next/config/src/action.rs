@@ -53,6 +53,13 @@ pub fn key(name: &str) -> Result<Key, String> {
     })
 }
 
+/// Left of the `=`: a key, or the keys of a chord, `"J+K"`.
+pub fn keys(name: &str) -> Result<(Key, Vec<Key>), String> {
+    let mut keys = name.split('+').map(key);
+    let first = keys.next().ok_or("there is no key")??;
+    Ok((first, keys.collect::<Result<_, _>>()?))
+}
+
 /// Reads an action; `layer` turns a layer name into its id.
 pub fn read(
     value: &Value,
@@ -175,10 +182,15 @@ fn millis(table: &InlineTable, name: &str, default: u64) -> Result<u64, String> 
     let Some(value) = table.get(name) else {
         return Ok(default * 1000);
     };
-    value
-        .as_integer()
-        .and_then(|ms| u64::try_from(ms).ok())
-        .filter(|ms| *ms <= 65_535)
-        .map(|ms| ms * 1000)
-        .ok_or_else(|| format!("\"{name}\" takes milliseconds, 0 to 65535"))
+    whole_millis(value).ok_or_else(|| takes_millis(name))
+}
+
+pub fn takes_millis(name: &str) -> String {
+    format!("\"{name}\" takes milliseconds, 0 to 65535")
+}
+
+/// Whole milliseconds as microseconds.
+pub fn whole_millis(value: &Value) -> Option<u64> {
+    let ms = u64::try_from(value.as_integer()?).ok()?;
+    (ms <= 65_535).then_some(ms * 1000)
 }

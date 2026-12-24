@@ -122,7 +122,7 @@ proptest! {
         for (at, (device, decision)) in notes.iter().enumerate() {
             let rest = &notes[at + 1..];
             match decision {
-                Decision::Input { key, press: true } => {
+                Decision::Input { key, press: true } | Decision::Alone { key, .. } => {
                     if matches!(rest.first(), Some((_, Decision::Repeat { .. }))) { continue }
                     pressed.retain(|(d, k, _)| (d, k) != (device, key));
                     let unlatched = |d: &Decision| matches!(d, Decision::Unlatched { .. });
@@ -131,7 +131,10 @@ proptest! {
                     pressed.push((*device, *key, still_down.collect()));
                 }
                 Decision::ReleasedAsPressed { key, rule } => {
-                    let action = rule.and_then(|r| keymap.blocks[0].rule(r)).map(|r| &r.action);
+                    let rule = rule.and_then(|r| keymap.blocks[0].rule(r));
+                    // A chord ends with the first of its keys: `tests/chords.rs`.
+                    if rule.is_some_and(Rule::is_chord) { continue }
+                    let action = rule.map(|r| &r.action);
                     let nothing = match action {
                         None | Some(Action::Keys(_)) => false,
                         Some(Action::Type(_) | Action::Toggle(_) | Action::Layer(_)) => true,

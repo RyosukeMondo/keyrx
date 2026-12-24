@@ -1,9 +1,9 @@
 //! The parts of an explanation that need more than one decision: waiting for
 //! another key, the end of the wait, and why no rule applied.
 
-use keyrx_engine::{Action, Decision, DeviceId, Hold, Micros, Term};
+use keyrx_engine::{Action, Decision, DeviceId, Hold, Key, Micros, Term};
 
-use crate::explain::{Kind, Stage, Writer};
+use crate::explain::{Kind, Open, Stage, Writer};
 
 impl Writer<'_> {
     pub fn waiting(&mut self, at: Micros, device: DeviceId, decision: Decision) {
@@ -40,6 +40,8 @@ impl Writer<'_> {
                         open.still.push(key);
                     }
                     self.step(at, words.still_counts(key));
+                } else if first.is_some_and(|at| self.cards.get(at).is_some_and(Open::gathers)) {
+                    self.step(at, words.waits_for_chord(press, behind));
                 } else if on == device {
                     self.step(at, words.waits(press, behind));
                 } else {
@@ -56,6 +58,43 @@ impl Writer<'_> {
             }
             _ => {}
         }
+    }
+
+    pub fn chord(&mut self, at: Micros, device: DeviceId, decision: Decision) {
+        let words = self.words;
+        match decision {
+            Decision::Alone { key, why } => {
+                self.current = self.undecided(device, key);
+                self.step(at, words.alone(why));
+            }
+            Decision::Chord { key } => self.current = self.undecided(device, key),
+            Decision::Joins { key, rule, first } => {
+                self.current = self.latest(device, key, |o| o.stage == Stage::Waiting);
+                let Some(rule) = self.rule(device, rule) else {
+                    return;
+                };
+                if let Some(open) = self.now() {
+                    open.stage = Stage::Handled;
+                    open.rule = Some(rule);
+                    open.card.waited = at.saturating_sub(open.card.pressed);
+                }
+                self.conclude(Kind::Rule, words.joins(rule, first), Some(rule.line));
+                self.step(at, words.matched(rule));
+            }
+            _ => {}
+        }
+    }
+
+    /// The card of `key`, which is handled but not decided. It may be closed
+    /// already: a release is handled first. Later presses of the same key are
+    /// still waiting.
+    fn undecided(&self, device: DeviceId, key: Key) -> Option<usize> {
+        self.cards.iter().position(|o| {
+            o.key == key
+                && o.card.keyboard == device.0
+                && o.stage == Stage::Handled
+                && o.card.kind == Kind::Undecided
+        })
     }
 
     /// Why no rule applied. If the key for the missing layer was down but not
@@ -97,14 +136,7 @@ impl Writer<'_> {
         else {
             return;
         };
-        // Its card may be closed already: the release is handled first. Later
-        // presses of the same key are still waiting.
-        self.current = self.cards.iter().position(|o| {
-            o.key == key
-                && o.card.keyboard == device.0
-                && o.stage == Stage::Handled
-                && o.card.kind == Kind::Undecided
-        });
+        self.current = self.undecided(device, key);
         let mut text = self.words.decided(outcome, why, after, limit);
         self.step(at, text.clone());
         let still = self.now().map(|open| core::mem::take(&mut open.still));

@@ -2,6 +2,7 @@
 
 use keyrx_engine::{same_language, Action, Hand, Hold, Keymap, LayerId, Rule, Term, Typing};
 
+use crate::check::names;
 use crate::Problem;
 
 /// Layers that a key switches but no rule asks for, rules for "layer off"
@@ -88,6 +89,25 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
             line: 0,
             message: message.into(),
         });
+    }
+    for block in &keymap.blocks {
+        for (_, short) in block.chords() {
+            let inside = |long: &Rule| short.keys().all(|k| long.keys().any(|l| l == k));
+            let mut others = block.chords().map(|(_, r)| r);
+            let longer = others.find(|r| r.keys().count() > short.keys().count() && inside(r));
+            if let Some(longer) = longer {
+                let (short_keys, long_keys) = (names(short), names(longer));
+                let ms = block.chord_time() / 1000;
+                notes.push(Problem {
+                    line: short.line,
+                    message: format!(
+                        "{short_keys} is also the beginning of {long_keys} (line {}), so it \
+                         comes up to {ms} ms after the first key",
+                        longer.line
+                    ),
+                });
+            }
+        }
     }
     notes.sort_by_key(|n| n.line);
     notes

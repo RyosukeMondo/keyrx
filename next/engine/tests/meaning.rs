@@ -43,6 +43,7 @@ fn setting() -> impl Strategy<Value = Setting> {
 fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keymap> {
     let rule = |key, when, action| Rule {
         key: Key(key),
+        with: Vec::new(),
         when,
         action,
         line: 0,

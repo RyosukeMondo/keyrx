@@ -29,6 +29,10 @@ pub enum Term {
 /// From when on a key counts as held, unless the user says otherwise.
 pub const USUAL_LIMIT: Micros = 200_000;
 
+/// How soon the keys of a chord follow each other, unless the user says
+/// otherwise.
+pub const USUAL_CHORD_TIME: Micros = 50_000;
+
 /// What a held tap-hold key does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hold {
@@ -82,6 +86,13 @@ pub enum Action {
 }
 
 impl Action {
+    /// Whether a chord can do it. Tapping and holding, and waiting for the next
+    /// key, are for single keys: a chord is decided already.
+    #[must_use]
+    pub fn can_be_chord(&self) -> bool {
+        !matches!(self, Self::TapHold { .. } | Self::Once { .. })
+    }
+
     /// Whether the key only types something: it is over when it is released,
     /// and no other key asks for it.
     #[must_use]
@@ -109,10 +120,30 @@ impl Term {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Rule {
     pub key: Key,
+    /// For a chord: the other keys that are pressed together with `key`.
+    pub with: Vec<Key>,
     pub when: Vec<Term>,
     pub action: Action,
     /// Line in the source file, 0 if unknown.
     pub line: u32,
+}
+
+impl Rule {
+    /// All its keys: one, or those of a chord.
+    pub fn keys(&self) -> impl Iterator<Item = Key> + '_ {
+        core::iter::once(self.key).chain(self.with.iter().copied())
+    }
+
+    #[must_use]
+    pub fn is_chord(&self) -> bool {
+        !self.with.is_empty()
+    }
+
+    /// Whether both are for the same key or the same chord.
+    #[must_use]
+    pub fn same_keys(&self, other: &Self) -> bool {
+        self.with.len() == other.with.len() && self.keys().all(|k| other.keys().any(|o| o == k))
+    }
 }
 
 /// The rules for the keyboards matching `pattern`.
@@ -122,6 +153,10 @@ pub struct Block {
     rules: Vec<Rule>,
     /// `(key, rules in the order they are tried)`, sorted by key.
     order: Vec<(Key, Vec<RuleId>)>,
+    /// Rules for chords, in the order they are tried.
+    chords: Vec<RuleId>,
+    /// The keys of a chord are pressed within this time.
+    chord_time: Micros,
     /// Keys whose hand is not the usual one.
     hands: Vec<(Key, Hand)>,
 }
@@ -152,8 +187,15 @@ impl Block {
     #[must_use]
     pub fn new(pattern: String, rules: Vec<Rule>) -> Self {
         let mut order: Vec<(Key, Vec<RuleId>)> = Vec::new();
+        let mut chords = Vec::new();
         for (index, rule) in rules.iter().enumerate() {
             let id = RuleId(u32::try_from(index).unwrap_or(u32::MAX));
+            if rule.is_chord() {
+                if rule.action.can_be_chord() {
+                    insert(&mut chords, id, &rules);
+                }
+                continue;
+            }
             let slot = match order.binary_search_by_key(&rule.key, |(key, _)| *key) {
                 Ok(at) => order.get_mut(at),
                 Err(at) => {
@@ -162,22 +204,34 @@ impl Block {
                 }
             };
             let Some((_, tried)) = slot else { continue };
-            let at = tried
-                .iter()
-                .position(|other| {
-                    rules
-                        .get(other.0 as usize)
-                        .is_some_and(|other| more_general(&other.when, &rule.when))
-                })
-                .unwrap_or(tried.len());
-            tried.insert(at, id);
+            insert(tried, id, &rules);
         }
         Self {
             pattern,
             rules,
             order,
+            chords,
+            chord_time: USUAL_CHORD_TIME,
             hands: Vec::new(),
         }
+    }
+
+    /// How soon after the first key the last one of a chord has to follow.
+    #[must_use]
+    pub fn with_chord_time(mut self, time: Micros) -> Self {
+        self.chord_time = time;
+        self
+    }
+
+    #[must_use]
+    pub fn chord_time(&self) -> Micros {
+        self.chord_time
+    }
+
+    /// The rules for chords, in the order they are tried.
+    pub fn chords(&self) -> impl Iterator<Item = (RuleId, &Rule)> {
+        let rules = self.chords.iter();
+        rules.filter_map(|&id| Some((id, self.rule(id)?)))
     }
 
     /// Says which hand types some keys, where [`Hand::usual`] is not right.
@@ -227,6 +281,18 @@ impl Block {
             .flat_map(|(_, ids)| ids)
             .filter_map(|&id| Some((id, self.rule(id)?)))
     }
+}
+
+/// Puts rule `id` into `tried`: before the first one for the same keys whose
+/// conditions are more general.
+fn insert(tried: &mut Vec<RuleId>, id: RuleId, rules: &[Rule]) {
+    let get = |id: RuleId| rules.get(id.0 as usize);
+    let Some(rule) = get(id) else { return };
+    let after = |other: &RuleId| {
+        get(*other).is_some_and(|o| o.same_keys(rule) && more_general(&o.when, &rule.when))
+    };
+    let at = tried.iter().position(after).unwrap_or(tried.len());
+    tried.insert(at, id);
 }
 
 /// `general` holds whenever `specific` does, and not the other way round.

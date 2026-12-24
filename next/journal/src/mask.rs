@@ -15,10 +15,15 @@ pub enum Reveals {
 }
 
 /// Whether a key may be written down: its identity influences what *other*
-/// keys do. A key that only ever types something may not.
+/// keys do, or it is part of a chord. A key that only ever types something may
+/// not.
 fn decides(keymap: &Keymap, key: Key) -> bool {
     let mut rules = keymap.blocks.iter().flat_map(|b| b.rules());
-    key.is_modifier() || rules.any(|rule| rule.key == key && !rule.action.only_types())
+    key.is_modifier()
+        || rules.any(|rule| {
+            let asks = rule.is_chord() || !rule.action.only_types();
+            asks && rule.keys().any(|k| k == key)
+        })
 }
 
 /// Keys that would be written down although pressing them can also type
@@ -41,10 +46,11 @@ pub fn telling_keys(keymap: &Keymap) -> Vec<Key> {
             && blocks.all(|b| b.candidates(key).any(|(_, rule)| rule.when.is_empty()))
     };
     let mut keys: Vec<Key> = rules()
-        .map(|rule| rule.key)
+        .flat_map(Rule::keys)
         .filter(|&key| decides(keymap, key))
         .filter(|&key| {
-            (!key.is_modifier() && !always(key)) || rules().any(|r| r.key == key && types(r))
+            (!key.is_modifier() && !always(key))
+                || rules().any(|r| r.keys().any(|k| k == key) && types(r))
         })
         .collect();
     keys.sort_unstable();

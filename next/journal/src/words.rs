@@ -41,6 +41,11 @@ fn keys(list: &[Key], between: &str) -> String {
     names.join(between)
 }
 
+/// `Space`, or `J+K` for a chord.
+fn chord(rule: &Rule) -> String {
+    keys(&rule.keys().collect::<Vec<_>>(), "+")
+}
+
 impl Words<'_> {
     pub fn layer(&self, id: LayerId) -> &str {
         let name = self.keymap.layers.get(usize::from(id.0));
@@ -96,7 +101,7 @@ impl Words<'_> {
         } else {
             format!(" ({})", when.join(", "))
         };
-        format!("{} → {action}{when}", key(rule.key))
+        format!("{} → {action}{when}", chord(rule))
     }
 
     /// The condition as it is written (`holds`) or as it was instead.

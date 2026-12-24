@@ -56,18 +56,31 @@ pub fn action() -> impl Strategy<Value = Action> {
 
 pub fn keymap() -> impl Strategy<Value = Arc<Keymap>> {
     let term = (layer(), any::<bool>()).prop_map(|(id, on)| Term::Layer(id, on));
-    let rule =
-        (key(), prop::collection::vec(term, 0..2), action()).prop_map(|(key, when, action)| Rule {
+    // Mostly single keys; the chords can overlap.
+    let with = prop_oneof![
+        3 => Just(Vec::new()),
+        1 => prop::collection::vec(key(), 1..3),
+    ];
+    let when = prop::collection::vec(term, 0..2);
+    let rule = (key(), with, when, action()).prop_map(|(key, mut with, when, action)| {
+        with.retain(|k| *k != key);
+        with.sort_unstable();
+        with.dedup();
+        Rule {
             key,
+            with,
             when,
             action,
             line: 0,
-        });
+        }
+    });
     let hand = prop_oneof![Just(Hand::Left), Just(Hand::Right), Just(Hand::Either)];
     let hands = prop::collection::vec((key(), hand), 0..6);
-    (prop::collection::vec(rule, 0..16), hands).prop_map(|(rules, hands)| {
+    (prop::collection::vec(rule, 0..16), hands, 0u64..150).prop_map(|(rules, hands, chord_time)| {
         Arc::new(Keymap {
-            blocks: vec![Block::new("*".into(), rules).with_hands(hands)],
+            blocks: vec![Block::new("*".into(), rules)
+                .with_hands(hands)
+                .with_chord_time(chord_time)],
             layers: (0..LAYERS).map(|i| i.to_string()).collect(),
         })
     })
@@ -194,6 +207,9 @@ pub fn sent(notes: &[(DeviceId, Decision)]) -> Vec<(Key, bool)> {
                 | Decision::Resumes { .. }
                 | Decision::Unlatched { .. }
                 | Decision::Decided { .. }
+                | Decision::Alone { .. }
+                | Decision::Joins { .. }
+                | Decision::Chord { .. }
         )
     });
     same_event

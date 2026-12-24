@@ -59,7 +59,9 @@ pub fn typed(events: &[(u64, &str, bool)]) -> Recording {
 
 /// Typing with at most `most_down` keys down at once.
 pub fn recording(most_down: usize) -> impl Strategy<Value = Recording> {
-    let used = ["Space", "CapsLock", "F", "RShift", "H", "Q", "LShift"];
+    let used = [
+        "Space", "J", "K", "CapsLock", "F", "RShift", "H", "Q", "LShift",
+    ];
     let key = prop_oneof![
         prop::sample::select(used.to_vec()).prop_map(key),
         prop::sample::select(KEY_NAMES).prop_map(|(id, _)| Key(id)),

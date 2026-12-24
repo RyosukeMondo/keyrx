@@ -33,6 +33,17 @@ fn a_masked_file_does_not_name_what_was_typed() {
 }
 
 #[test]
+fn the_keys_of_a_chord_stay_readable_and_are_told() {
+    let text = LAYOUT.replace("Q = \"Quote\"\n", "\"J+Num1\" = \"Escape\"\n");
+    let keymap = keyrx_config::parse(&text).unwrap();
+    for name in ["J", "Num1"] {
+        assert!(telling_keys(&keymap).contains(&key(name)), "{name}");
+        let masked = mask(&typed(&[(0, name, true)]), &keymap);
+        assert!(masked.to_text().unwrap().contains(&format!("\"{name}\"")));
+    }
+}
+
+#[test]
 fn a_letter_that_is_a_layer_key_only_sometimes_is_a_telling_key() {
     let text = LAYOUT.replace("Q = \"LShift\"", "J = { layer = \"nav\" }");
     let keymap = keyrx_config::parse(&text).unwrap();
@@ -129,17 +140,19 @@ fn decisions(
                 },
             ))
         }
-        Decision::Layer { .. } | Decision::Latched { .. } | Decision::Unlatched { .. } => {
-            Some((at, decision))
-        }
+        Decision::Layer { .. }
+        | Decision::Latched { .. }
+        | Decision::Unlatched { .. }
+        | Decision::Joins { .. } => Some((at, decision)),
         _ => None,
     });
     kept.collect()
 }
 
-/// A layout whose decisions need the hand of hidden keys.
+/// A layout whose decisions need the hand of hidden keys, and with a chord.
 fn hands() -> std::sync::Arc<keyrx_engine::Keymap> {
     let text = LAYOUT.replace("typing = \"ignored\"", "typing = \"other_hand\"");
+    let text = text.replace("Q = \"Quote\"\n", "Q = \"Quote\"\n\"J+K\" = \"Escape\"\n");
     let hands = "match = \"*\"\n[keyboard.hands]\nleft = [\"H\"]\nright = [\"D\"]\n";
     let text = text.replace("match = \"*\"\n", hands);
     std::sync::Arc::new(keyrx_config::parse(&text).unwrap())
@@ -150,7 +163,7 @@ fn a_masked_file_tells_the_hand_only_if_a_rule_asks() {
     let recording = typed(&[
         (0, "D", true),
         (9, "G", true),
-        (20, "K", true),
+        (20, "L", true),
         (30, "Mute", true),
     ]);
     let keys = |keymap: &keyrx_engine::Keymap| {
@@ -182,14 +195,15 @@ proptest! {
 
     #[test]
     fn every_key_gets_a_finished_explanation(recording in recording(99)) {
-        let keymap = layout();
-        let cards = explain(&recording, &replay(&recording, &keymap), &keymap, Language::English);
-        let presses = recording.events.iter().filter(|e| matches!(e.what, What::Key { press: true, .. })).count();
-        prop_assert_eq!(cards.len(), presses);
-        for card in cards {
-            prop_assert!(!card.because.is_empty(), "{:?}", card);
-            if card.released.is_some() {
-                prop_assert_ne!(card.kind, Kind::Undecided, "{:?}", card);
+        for keymap in [layout(), hands()] {
+            let cards = explain(&recording, &replay(&recording, &keymap), &keymap, Language::English);
+            let presses = recording.events.iter().filter(|e| matches!(e.what, What::Key { press: true, .. })).count();
+            prop_assert_eq!(cards.len(), presses);
+            for card in cards {
+                prop_assert!(!card.because.is_empty(), "{:?}", card);
+                if card.released.is_some() {
+                    prop_assert_ne!(card.kind, Kind::Undecided, "{:?}", card);
+                }
             }
         }
     }
