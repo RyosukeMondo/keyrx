@@ -131,17 +131,12 @@ impl Keys {
         down.map_or(switch.key.is_modifier(), |d| d.did.colours_others())
     }
 
-    /// Whether typing may decide the undecided key.
-    pub fn typing_decides(&self) -> bool {
-        self.undecided().is_some_and(|d| {
-            matches!(
-                d.did,
-                Did::Undecided {
-                    typing: Typing::Decides,
-                    ..
-                }
-            )
-        })
+    /// How typing decides the undecided key.
+    pub fn typing(&self) -> Option<Typing> {
+        match self.undecided()?.did {
+            Did::Undecided { typing, .. } => Some(typing),
+            _ => None,
+        }
     }
 
     /// When something happens by itself next, and on which keyboard.

@@ -18,6 +18,9 @@
 //!
 //! [`parse`] reports every problem with its line; [`write`] is its inverse.
 //!
+//! [`check`] and [`notes`] look at the keymap alone, so they are right for any
+//! form.
+//!
 //! The form of the file is this crate's secret. Everybody else has the text, a
 //! [`keyrx_engine::Keymap`], [`Problem`]s and [`FILE_ENDING`], so another form
 //! means another `parse` and `write` and nothing else; `next/lab/tests/architecture.rs`
@@ -25,11 +28,13 @@
 #![forbid(unsafe_code)]
 
 mod action;
+mod check;
 mod notes;
 mod parse;
 mod suggest;
 mod write;
 
+pub use check::check;
 pub use notes::notes;
 pub use parse::{is_language, parse};
 pub use write::{write, WriteError};

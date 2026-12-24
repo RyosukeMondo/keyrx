@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use keyrx_engine::{
-    Action, Block, Decision, DeviceId, Emit, Engine, Hold, Key, Keymap, LayerId, Micros, Outcome,
-    Rule, Term, Typing,
+    Action, Block, Decision, DeviceId, Emit, Engine, Hand, Hold, Key, Keymap, LayerId, Micros,
+    Outcome, Rule, Term, Typing,
 };
 use proptest::prelude::*;
 
@@ -22,15 +22,20 @@ const ONCE: Key = Key(ALL);
 const ALT: Key = Key(0x105);
 const KEYBOARDS: u16 = 2;
 
-/// What a tap-hold key does, its limit, and whether typing decides.
-type Setting = (Hold, Micros, bool);
+/// What a tap-hold key does, its limit, and how typing decides.
+type Setting = (Hold, Micros, Typing);
 
 fn setting() -> impl Strategy<Value = Setting> {
     let hold = prop_oneof![
         Just(Hold::Layer(LayerId(0))),
         (0x102u16..0x105).prop_map(|k| Hold::Key(Key(k))),
     ];
-    (hold, 1u64..300, any::<bool>())
+    let typing = prop_oneof![
+        Just(Typing::Decides),
+        Just(Typing::Ignored),
+        Just(Typing::OtherHand),
+    ];
+    (hold, 1u64..300, typing)
 }
 
 fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keymap> {
@@ -44,12 +49,7 @@ fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keyma
     let plain = (0..PLAIN).map(|k| rule(k, on(), Action::Keys(vec![Key(ON_LAYER + k)])));
     let holds = (PLAIN..)
         .zip(settings)
-        .map(|(key, &(hold, limit, decides))| {
-            let typing = if decides {
-                Typing::Decides
-            } else {
-                Typing::Ignored
-            };
+        .map(|(key, &(hold, limit, typing))| {
             let tap = Some(Key(key));
             let action = Action::TapHold {
                 tap,
@@ -66,8 +66,11 @@ fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keyma
     };
     let once = [rule(ONCE.0, Vec::new(), once)];
     let rules = plain.chain(holds).chain(once).collect();
+    // Every second key is of the right hand.
+    let right = (0..ALL).filter(|k| k % 2 == 1);
+    let hands = right.map(|k| (Key(k), Hand::Right)).collect();
     Arc::new(Keymap {
-        blocks: vec![Block::new("*".into(), rules)],
+        blocks: vec![Block::new("*".into(), rules).with_hands(hands)],
         layers: vec!["one".into()],
     })
 }

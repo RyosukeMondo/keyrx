@@ -4,6 +4,7 @@
 //! - it is released before its limit: a **tap**;
 //! - a key pressed after it is released while it is still down: a **hold**
 //!   (not for keys with [`Typing::Ignored`](crate::Typing));
+//! - with [`Typing::OtherHand`](crate::Typing), a key of the same hand is typed: a **tap**;
 //! - its limit passes: a **hold**.
 //!
 //! Keys pressed meanwhile wait and are handled in order after the decision,
@@ -22,7 +23,7 @@ use alloc::vec::Vec;
 
 use crate::keys::{Did, Down, KeyEvent, Latch, Switch};
 use crate::step::{device_id, Step};
-use crate::{Action, Decision, Ended, Micros, Observer, Outcome, RuleId, Why};
+use crate::{Action, Decision, Ended, Key, Micros, Observer, Outcome, RuleId, Typing, Why};
 
 /// Most events that wait for one decision; then it is a hold.
 const MOST_WAITING: usize = 32;
@@ -67,7 +68,13 @@ impl<O: Observer> Step<'_, O> {
             self.device = switch.device;
             self.note(Decision::Repeat { key: switch.key });
         } else if press {
-            self.wait_or_decide(event, behind, todo);
+            if self.ends_as_tap(switch, behind) {
+                self.wait(event, behind);
+                self.tap_undecided(Why::SameHand(switch.key), at);
+                self.resume(todo, None);
+            } else {
+                self.wait_or_decide(event, behind, todo);
+            }
         } else if switch == behind {
             self.run(event);
             self.resume(todo, None);
@@ -75,12 +82,27 @@ impl<O: Observer> Step<'_, O> {
             self.wait_or_decide(event, behind, todo);
         } else if waits != Some(true) {
             self.run(event);
-        } else if keys.typing_decides() {
-            self.hold_undecided(Why::OtherKeyTyped(switch.key), at);
-            self.resume(todo, Some(event));
         } else {
-            self.wait(event, behind);
+            match keys.typing() {
+                Some(Typing::Decides) => self.hold_undecided(Why::OtherKeyTyped(switch.key), at),
+                Some(Typing::OtherHand) if self.same_hand(switch, behind) => {
+                    self.tap_undecided(Why::SameHand(switch.key), at);
+                }
+                Some(Typing::OtherHand) => {
+                    self.hold_undecided(Why::OtherKeyTyped(switch.key), at);
+                }
+                Some(Typing::Ignored) | None => return self.wait(event, behind),
+            }
+            self.resume(todo, Some(event));
         }
+    }
+
+    /// Whether pressing `switch` makes the undecided key a tap: it is of the
+    /// same hand and only types, so nobody holds the two together.
+    fn ends_as_tap(&mut self, switch: Switch, undecided: Switch) -> bool {
+        self.keys().typing() == Some(Typing::OtherHand)
+            && self.same_hand(switch, undecided)
+            && self.only_types(switch)
     }
 
     fn wait_or_decide(&mut self, event: KeyEvent, behind: Switch, todo: &mut VecDeque<KeyEvent>) {
@@ -148,6 +170,48 @@ impl<O: Observer> Step<'_, O> {
         }
     }
 
+    /// The undecided key is a tap at `at` although it is still down. From then
+    /// on it is an ordinary key: the tap key is down for as long as it is.
+    fn tap_undecided(&mut self, why: Why, at: Micros) {
+        let Some(place) = self.keys().undecided_at() else {
+            return;
+        };
+        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+            return;
+        };
+        self.device = switch.device;
+        let (Did::Undecided { since, .. }, Some(rule)) = (did, rule) else {
+            return;
+        };
+        let did = self.typing_by_itself(|step| {
+            step.tap_at_once(switch.key, rule, why, at.saturating_sub(since))
+        });
+        if let Some(down) = self.keys().down.get_mut(place) {
+            down.did = did;
+        }
+    }
+
+    /// Starts the tap side of a tap-hold key that stays down.
+    pub fn tap_at_once(&mut self, key: Key, rule: RuleId, why: Why, after: Micros) -> Did {
+        let Some(Action::TapHold { tap, limit, .. }) = self.action_of(Some(rule)) else {
+            return Did::Nothing;
+        };
+        let outcome = if tap.is_some() {
+            Outcome::Tap
+        } else {
+            Outcome::Nothing
+        };
+        self.note(Decision::Decided {
+            key,
+            rule,
+            outcome,
+            why,
+            after,
+            limit,
+        });
+        tap.map_or(Did::Nothing, |tap| self.hold_tap(tap))
+    }
+
     /// The undecided key becomes a hold at `at`.
     fn hold_undecided(&mut self, why: Why, at: Micros) {
         let Some(place) = self.keys().undecided_at() else {
@@ -172,7 +236,7 @@ impl<O: Observer> Step<'_, O> {
             after,
             limit,
         });
-        let did = self.start_hold(hold);
+        let did = self.typing_by_itself(|step| step.start_hold(hold));
         if let Some(down) = self.keys().down.get_mut(place) {
             down.did = did;
         }

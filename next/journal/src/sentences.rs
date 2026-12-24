@@ -55,6 +55,18 @@ impl Words<'_> {
         let (after_ms, limit_ms) = (ms(after), ms(limit));
         let short = ms(limit.saturating_sub(whole(after)));
         match (outcome, why) {
+            (Outcome::Tap, Why::SameHand(other)) => say!(
+                self,
+                "Tap: {} of the same hand was typed next, after {} ms, and only the other hand makes a hold.",
+                "軽く押した扱い: 次に同じ手の {} が打たれました（{} ミリ秒後）。押し続けた扱いになるのは、反対の手のキーの時だけです。",
+                key(other), after_ms
+            ),
+            (Outcome::Nothing, Why::SameHand(other)) => say!(
+                self,
+                "Nothing: {} of the same hand was typed next, after {} ms, so it is no hold, and it has no tap key.",
+                "何も送らず: 次に同じ手の {} が打たれました（{} ミリ秒後）。軽く押した時のキーは決まっていません。",
+                key(other), after_ms
+            ),
             (Outcome::Tap, _) => say!(
                 self,
                 "Tap: released after {} ms. {} ms more would have made it a hold (limit {} ms).",

@@ -1,6 +1,6 @@
 //! Hides what was typed and keeps how it was decided.
 
-use keyrx_engine::{matches_pattern, Action, Hold, Key, Keymap, Rule, Term};
+use keyrx_engine::{matches_pattern, Action, Block, Hand, Hold, Key, Keymap, Rule, Term, Typing};
 
 use crate::recording::{Event, Recording, What};
 
@@ -17,19 +17,8 @@ pub enum Reveals {
 /// Whether a key may be written down: its identity influences what *other*
 /// keys do. A key that only ever types something may not.
 fn decides(keymap: &Keymap, key: Key) -> bool {
-    let types = |keys: &[Key]| keys.iter().any(|k| !k.is_modifier());
     let mut rules = keymap.blocks.iter().flat_map(|b| b.rules());
-    key.is_modifier()
-        || rules.any(|rule| {
-            rule.key == key
-                && match &rule.action {
-                    Action::Keys(keys) | Action::Type(keys) => !types(keys),
-                    Action::Layer(_)
-                    | Action::Toggle(_)
-                    | Action::TapHold { .. }
-                    | Action::Once { .. } => true,
-                }
-        })
+    key.is_modifier() || rules.any(|rule| rule.key == key && !rule.action.only_types())
 }
 
 /// Keys that would be written down although pressing them can also type
@@ -67,9 +56,30 @@ pub fn telling_keys(keymap: &Keymap) -> Vec<Key> {
 /// "one key" from its press to its release and is then used again, so it does
 /// not tell whether two presses were the same key. Names of keyboards, which
 /// can contain a serial number, become the patterns they match.
+///
+/// If a tap-hold key asks for the other hand, a number also tells the hand of
+/// its key: without it the decisions could not be explained.
 #[must_use]
 pub fn mask(recording: &Recording, keymap: &Keymap) -> Recording {
     let mut numbers = Numbers::default();
+    let mut rules = keymap.blocks.iter().flat_map(|b| b.rules());
+    let hands = rules.any(|r| {
+        let Action::TapHold { typing, .. } = r.action else {
+            return false;
+        };
+        typing == Typing::OtherHand
+    });
+    // Each keyboard can say for itself which hand types a key.
+    let blocks: Vec<Option<&Block>> = recording
+        .keyboards
+        .iter()
+        .map(|names| keymap.blocks.iter().find(|b| b.is_for(names)))
+        .collect();
+    let hand = |keyboard: u16, key| match blocks.get(usize::from(keyboard)) {
+        _ if !hands => Hand::Either,
+        Some(Some(block)) => block.hand(key),
+        _ => Hand::usual(key),
+    };
     let events = recording.events.iter().map(|event| match event.what {
         What::Key {
             keyboard,
@@ -79,7 +89,7 @@ pub fn mask(recording: &Recording, keymap: &Keymap) -> Recording {
             at: event.at,
             what: What::Key {
                 keyboard,
-                key: numbers.replace(keyboard, key, press),
+                key: Key::masked(numbers.replace(keyboard, key, press), hand(keyboard, key)),
                 press,
             },
         },
@@ -100,7 +110,7 @@ pub fn mask(recording: &Recording, keymap: &Keymap) -> Recording {
 struct Numbers(Vec<Option<(u16, Key)>>);
 
 impl Numbers {
-    fn replace(&mut self, keyboard: u16, key: Key, press: bool) -> Key {
+    fn replace(&mut self, keyboard: u16, key: Key, press: bool) -> u16 {
         let this = Some((keyboard, key));
         let slot = self.0.iter().position(|d| *d == this);
         let slot = slot.or_else(|| self.0.iter().position(Option::is_none));
@@ -111,8 +121,7 @@ impl Numbers {
         if let Some(entry) = self.0.get_mut(slot) {
             *entry = this.filter(|_| press);
         }
-        let number = u16::try_from(slot).unwrap_or(0) & 0x0FFF;
-        Key(Key::FIRST_MASKED + number)
+        u16::try_from(slot).unwrap_or(0)
     }
 }
 

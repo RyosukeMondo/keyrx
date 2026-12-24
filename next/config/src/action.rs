@@ -142,7 +142,11 @@ fn read_table(
             typing: match table.get("typing").map(Value::as_str) {
                 None | Some(Some("decides")) => Typing::Decides,
                 Some(Some("ignored")) => Typing::Ignored,
-                Some(_) => return Err("\"typing\" is \"decides\" or \"ignored\"".into()),
+                Some(Some("other_hand")) => Typing::OtherHand,
+                Some(_) => {
+                    let forms = "\"decides\", \"ignored\" or \"other_hand\"";
+                    return Err(format!("\"typing\" is {forms}"));
+                }
             },
         },
     })

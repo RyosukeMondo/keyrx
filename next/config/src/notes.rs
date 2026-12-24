@@ -1,6 +1,6 @@
 //! What is allowed in a file but probably not meant.
 
-use keyrx_engine::{same_language, Action, Hold, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{same_language, Action, Hand, Hold, Keymap, LayerId, Rule, Term, Typing};
 
 use crate::Problem;
 
@@ -49,6 +49,12 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
         last = Some(rule);
         let message = match rule.action {
             Action::TapHold {
+                typing: Typing::OtherHand,
+                ..
+            } if either(keymap, rule) => {
+                "this key belongs to neither hand, so typing = \"other_hand\" is the same as \"decides\""
+            }
+            Action::TapHold {
                 tap: Some(_),
                 limit: 0,
                 ..
@@ -63,8 +69,30 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
             message: message.into(),
         });
     }
+    let asks = |r: &Rule| {
+        let Action::TapHold { typing, .. } = r.action else {
+            return false;
+        };
+        typing == Typing::OtherHand
+    };
+    let told = keymap.blocks.iter().any(|b| !b.hands().is_empty());
+    if told && !rules().any(asks) {
+        let message =
+            "no key has typing = \"other_hand\", so saying which hand types a key does nothing";
+        notes.push(Problem {
+            line: 0,
+            message: message.into(),
+        });
+    }
     notes.sort_by_key(|n| n.line);
     notes
+}
+
+/// Whether the key of `rule` belongs to neither hand on its keyboard.
+fn either(keymap: &Keymap, rule: &Rule) -> bool {
+    let mut blocks = keymap.blocks.iter();
+    let own = blocks.find(|b| b.rules().iter().any(|r| core::ptr::eq(r, rule)));
+    own.is_some_and(|b| b.hand(rule.key) == Hand::Either)
 }
 
 /// A layer both on and off, or two different languages.

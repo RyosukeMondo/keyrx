@@ -372,3 +372,18 @@ fn a_key_typed_while_another_holds_it_says_so() {
     let again = |s: &keyrx_journal::Step| s.text.starts_with("Something else holds Escape");
     assert!(card.steps.iter().any(again), "{card:?}");
 }
+
+#[test]
+fn a_tap_because_of_the_same_hand_names_the_key() {
+    let text = LAYOUT.replace("typing = \"ignored\"", "typing = \"other_hand\"");
+    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
+    let recording = typed(&[(0, "F", true), (150, "D", true), (260, "F", false)]);
+    let card = cards(&recording, &keymap).remove(0);
+    assert_eq!((card.kind, &*card.sent), (Kind::Tap, &["F".to_owned()][..]));
+    assert!(
+        card.because.contains("D of the same hand"),
+        "{}",
+        card.because
+    );
+    assert_eq!(card.released, Some(260_000));
+}

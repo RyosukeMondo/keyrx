@@ -5,7 +5,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use crate::device::{Device, Ime};
-use crate::keymap::Keymap;
+use crate::keymap::{Block, Keymap};
 use crate::keys::{KeyEvent, Keys, Switch};
 use crate::layers::Layers;
 use crate::output::Held;
@@ -194,6 +194,10 @@ impl Engine {
     #[must_use]
     pub fn keymap(&self) -> &Keymap {
         &self.keymap
+    }
+
+    pub(crate) fn block(&self, device: usize) -> Option<&Block> {
+        self.keymap.blocks.get(self.devices.get(device)?.block?)
     }
 
     /// The block of the keymap that applies to `device`.

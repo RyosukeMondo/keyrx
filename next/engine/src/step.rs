@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use crate::keymap::{Action, Hold, Keymap};
 use crate::keys::{Did, Down, KeyEvent, Keys, Latch, Switch};
 use crate::{
-    Decision, DeviceId, Emit, Ended, Engine, Key, LayerId, Micros, Observer, Ordinary, RuleId,
+    Decision, DeviceId, Emit, Ended, Engine, Hand, Key, LayerId, Micros, Observer, Ordinary, RuleId,
 };
 
 /// The state a call changes and where its results go.
@@ -215,17 +215,18 @@ impl<'e, O: Observer> Step<'e, O> {
         }
     }
 
-    /// Starts the hold side of a tap-hold key. A hold can type, too.
-    pub fn start_hold(&mut self, hold: Hold) -> Did {
+    /// Does something that can type outside of [`Step::run`].
+    pub fn typing_by_itself(&mut self, start: impl FnOnce(&mut Self) -> Did) -> Did {
         self.typed = false;
-        let did = self.begin_hold(hold);
+        let did = start(self);
         if self.typed {
             self.use_one_shots();
         }
         did
     }
 
-    fn begin_hold(&mut self, hold: Hold) -> Did {
+    /// Starts the hold side of a tap-hold key.
+    pub fn start_hold(&mut self, hold: Hold) -> Did {
         match hold {
             Hold::Layer(layer) => {
                 self.hold_layer(layer);
@@ -238,16 +239,31 @@ impl<'e, O: Observer> Step<'e, O> {
         }
     }
 
-    /// Down and up again. A key that something else holds goes up first, or
-    /// nothing would be typed; it stays down for the other one. A modifier that
-    /// is held does what it is for already.
+    /// Types `key` and holds it. A modifier is only tapped: a tap must not
+    /// change the keys that follow.
+    pub fn hold_tap(&mut self, key: Key) -> Did {
+        if key.is_modifier() {
+            self.type_key(key);
+            return Did::Nothing;
+        }
+        self.press_anew(key);
+        Did::Keys(vec![key])
+    }
+
+    /// Down and up again.
     pub fn type_key(&mut self, key: Key) {
+        self.press_anew(key);
+        self.send(key, false);
+    }
+
+    /// Down. A key that something else holds goes up first, or nothing would be
+    /// typed. A modifier that is held does what it is for already.
+    fn press_anew(&mut self, key: Key) {
         if key.is_modifier() || !self.engine.held.keys().any(|held| held == key) {
-            self.send(key, true);
-            self.send(key, false);
-            return;
+            return self.send(key, true);
         }
         self.typed = true;
+        self.engine.held.press(key);
         self.note(Decision::Again { key });
         for press in [false, true] {
             self.out.push(Emit { key, press });
@@ -312,80 +328,22 @@ impl<'e, O: Observer> Step<'e, O> {
         }
     }
 
-    /// `timeout` and `limit` of a one-shot rule.
-    fn once_times(&self, rule: Option<RuleId>) -> (Micros, Micros) {
-        match self.action_of(rule) {
-            Some(Action::Once { timeout, limit, .. }) => (timeout, limit),
-            _ => (0, Micros::MAX),
-        }
+    /// Whether `switch` would only type something if it were pressed now.
+    pub fn only_types(&self, switch: Switch) -> bool {
+        let Switch { device, key } = switch;
+        let rule = self.engine.rule_for(device_id(device), key);
+        let block = self.engine.block(device);
+        let rule = rule.and_then(|id| block?.rule(id));
+        rule.map_or(!key.is_modifier(), |rule| rule.action.only_types())
     }
 
-    fn latch(&mut self, event: KeyEvent, timeout: Micros, modifier: Key, turn: u32) {
-        let latches = &mut self.keys().latches;
-        let at = latches.partition_point(|l| l.turn < turn);
-        latches.insert(
-            at,
-            Latch {
-                switch: event.switch,
-                modifier,
-                since: event.at,
-                timeout,
-                turn,
-                outlasts: false,
-            },
-        );
-        self.note(Decision::Latched { modifier });
-    }
-
-    /// The latch `switch` made, if any, which is nobody's from now on.
-    fn take_latch(&mut self, switch: Switch) -> Option<Latch> {
-        let latches = &mut self.keys().latches;
-        let at = latches.iter().position(|l| l.switch == switch)?;
-        Some(latches.remove(at))
-    }
-
-    /// The key that made `latch` is pressed again and does `action`. If that
-    /// is the same modifier, the key takes it over: `true`.
-    fn goes_on(&mut self, latch: Latch, action: Option<&Action>) -> bool {
-        let modifier = latch.modifier;
-        let same = matches!(action, Some(Action::Once { modifier: m, .. }) if *m == modifier);
-        if same {
-            let ended = Ended::PressedAgain;
-            self.note(Decision::Unlatched { modifier, ended });
-        } else {
-            self.unlatch(latch, Ended::Cancelled);
-        }
-        same
-    }
-
-    /// Ends `latch`; told for the keyboard that made it.
-    pub fn unlatch(&mut self, latch: Latch, ended: Ended) {
-        let device = core::mem::replace(&mut self.device, latch.switch.device);
-        self.note(Decision::Unlatched {
-            modifier: latch.modifier,
-            ended,
-        });
-        self.send(latch.modifier, false);
-        self.device = device;
-    }
-
-    /// Something was typed: latched modifiers have done their job, held ones
-    /// are ordinary modifiers from now on. Modifiers are held for the computer,
-    /// so this is true for those of every keyboard.
-    fn use_one_shots(&mut self) {
-        let typing = self.device;
-        for down in &mut self.keys().down {
-            if let Did::Once { used, .. } = &mut down.did {
-                if down.switch.device == typing {
-                    *used = Some(Ordinary::Used);
-                } else if *used != Some(Ordinary::Used) {
-                    *used = Some(Ordinary::UsedElsewhere);
-                }
-            }
-        }
-        for latch in core::mem::take(&mut self.keys().latches) {
-            self.unlatch(latch, Ended::Used);
-        }
+    /// Whether both keys belong to the same hand, each by its own keyboard.
+    pub fn same_hand(&self, a: Switch, b: Switch) -> bool {
+        let hand = |s: Switch| {
+            let block = self.engine.block(s.device);
+            block.map_or_else(|| Hand::usual(s.key), |b| b.hand(s.key))
+        };
+        hand(a).same(hand(b))
     }
 
     pub fn action_of(&self, rule: Option<RuleId>) -> Option<Action> {

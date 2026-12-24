@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use keyrx_engine::{DeviceId, Emit, Engine, Key, Keymap, Micros, Observer};
+use keyrx_engine::{DeviceId, Emit, Engine, Hand, Key, Keymap, Micros, Observer};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -93,15 +93,26 @@ const UNPLUGGED: &str = "unplugged";
 fn key_name(key: Key) -> String {
     match key.name() {
         Some(name) => name.to_owned(),
-        None => format!("#{}", key.0.wrapping_sub(Key::FIRST_MASKED)),
+        None => {
+            let hand = match key.masked_hand() {
+                Some(Hand::Left) => "L",
+                Some(Hand::Right) => "R",
+                _ => "",
+            };
+            format!("#{hand}{}", key.masked_number())
+        }
     }
 }
 
 fn key_from(name: &str) -> Option<Key> {
     match name.strip_prefix('#') {
         Some(number) => {
-            let number: u16 = number.parse().ok()?;
-            Some(Key(Key::FIRST_MASKED.checked_add(number)?))
+            let hands = [("L", Hand::Left), ("R", Hand::Right), ("", Hand::Either)];
+            let (number, hand) = hands
+                .into_iter()
+                .find_map(|(letter, hand)| Some((number.strip_prefix(letter)?, hand)))?;
+            let key = Key::masked(number.parse().ok()?, hand);
+            (key.masked_number().to_string() == number).then_some(key)
         }
         None => Key::from_name(name),
     }

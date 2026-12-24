@@ -2,10 +2,11 @@
 
 use std::fmt::{self, Write as _};
 
-use keyrx_engine::{Action, Block, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing};
+use keyrx_engine::{Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing};
 use toml_edit::Value;
 
 use crate::action::DEFAULT_AFTER_MS;
+use crate::parse::HANDS;
 
 /// A keymap that the file format cannot say.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -57,6 +58,7 @@ fn quoted(text: &str) -> String {
 
 fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<()> {
     let _ = writeln!(out, "\n[[keyboard]]\nmatch = {}", quoted(&block.pattern));
+    write_hands(out, block.hands())?;
     // Rules with the same condition form one group, unless a group in between
     // has the same key: rules for one key keep their order.
     let mut groups: Vec<(&[Term], Vec<&Rule>)> = vec![(&[], Vec::new())];
@@ -86,6 +88,22 @@ fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<()> 
             seen.push(rule.key);
             let action = action(keymap, &rule.action)?;
             let _ = writeln!(out, "{} = {action}", name(rule.key)?);
+        }
+    }
+    Ok(())
+}
+
+fn write_hands(out: &mut String, hands: &[(Key, Hand)]) -> Written<()> {
+    if hands.is_empty() {
+        return Ok(());
+    }
+    out.push_str("\n[keyboard.hands]\n");
+    for (setting, hand) in HANDS {
+        let of = hands.iter().filter(|(_, h)| *h == hand);
+        let keys: Written<Vec<_>> = of.map(|&(key, _)| Ok(quoted(name(key)?))).collect();
+        let keys = keys?;
+        if !keys.is_empty() {
+            let _ = writeln!(out, "{setting} = [{}]", keys.join(", "));
         }
     }
     Ok(())
@@ -188,8 +206,10 @@ fn action(keymap: &Keymap, action: &Action) -> Written<String> {
             if limit != DEFAULT_AFTER_MS {
                 parts.push(format!("after = {limit}"));
             }
-            if *typing == Typing::Ignored {
-                parts.push("typing = \"ignored\"".into());
+            match typing {
+                Typing::Decides => {}
+                Typing::Ignored => parts.push("typing = \"ignored\"".into()),
+                Typing::OtherHand => parts.push("typing = \"other_hand\"".into()),
             }
             format!("{{ {} }}", parts.join(", "))
         }

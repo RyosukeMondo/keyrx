@@ -88,3 +88,25 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
   sends nothing. There is no better rule for everybody: a typist would like a second letter, but
   in a game the first key would flicker, and the release could belong to either. A
   modifier is never sent again: it is down, which is all it is for.
+
+# New, and off unless the file asks for it
+
+## A. Only the other hand makes a hold: `typing = "other_hand"`
+
+`A = { tap = "A", hold = "LShift", typing = "other_hand" }`
+
+| Next key while A is undecided | Result |
+|---|---|
+| of the other hand, pressed and released | hold, as with `"decides"` |
+| of the same hand, and it only types something | A is a **tap at once**, so slow rolls stay letters |
+| of the same hand, but a modifier, layer, one-shot or tap-hold key | waits: both may be held together; typed on its own it makes A a tap |
+| thumb key (Space, Alt, Meta, Muhenkan, Henkan, Katakana/Hiragana), media or unknown key | goes with both hands: decides like the other hand |
+| none before the limit | hold: Shift and a mouse click still work |
+
+- After a tap at once the key is an ordinary key: the letter is down until the finger goes up.
+- Hands go by the *place* of the key, the way a touch typist types on US, ISO and JIS keyboards
+  (6 right, B left); `next/engine/src/hands.rs` has the list. The file can say otherwise per keyboard:
+  `[keyboard.hands]` with `left`, `right` and `either`.
+- A masked recording then tells the hand of a hidden key (`#L0`), and only then: without it
+  the decision could not be replayed. That is about one bit per key more.
+- The idea is known from QMK ("chordal hold") and ZMK ("positional hold-tap"), from their public documentation.

@@ -100,8 +100,11 @@ fn a_broken_file_says_where() {
 }
 
 /// When which tap-hold key became what: the part a masked recording must keep.
-fn decisions(recording: &Recording) -> Vec<(u64, Decision)> {
-    let handled = replay(recording, &layout());
+fn decisions(
+    recording: &Recording,
+    keymap: &std::sync::Arc<keyrx_engine::Keymap>,
+) -> Vec<(u64, Decision)> {
+    let handled = replay(recording, keymap);
     let all = handled.into_iter().flat_map(|h| h.decisions);
     let kept = all.filter_map(|(at, _, decision)| match decision {
         Decision::Decided {
@@ -134,6 +137,31 @@ fn decisions(recording: &Recording) -> Vec<(u64, Decision)> {
     kept.collect()
 }
 
+/// A layout whose decisions need the hand of hidden keys.
+fn hands() -> std::sync::Arc<keyrx_engine::Keymap> {
+    let text = LAYOUT.replace("typing = \"ignored\"", "typing = \"other_hand\"");
+    let hands = "match = \"*\"\n[keyboard.hands]\nleft = [\"H\"]\nright = [\"D\"]\n";
+    let text = text.replace("match = \"*\"\n", hands);
+    std::sync::Arc::new(keyrx_config::parse(&text).unwrap())
+}
+
+#[test]
+fn a_masked_file_tells_the_hand_only_if_a_rule_asks() {
+    let recording = typed(&[
+        (0, "D", true),
+        (9, "G", true),
+        (20, "K", true),
+        (30, "Mute", true),
+    ]);
+    let keys = |keymap: &keyrx_engine::Keymap| {
+        let text = mask(&recording, keymap).to_text().unwrap();
+        let keys = text.lines().skip(1).filter_map(|l| l.split('"').nth(1));
+        keys.map(str::to_owned).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(keys(&layout()), "#0 #1 #2 #3");
+    assert_eq!(keys(&hands()), "#R0 #L1 #R2 #3");
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(3000))]
 
@@ -145,9 +173,11 @@ proptest! {
 
     #[test]
     fn masking_changes_no_decision(recording in recording(99)) {
-        let masked = mask(&recording, &layout());
-        let text = masked.to_text().unwrap();
-        prop_assert_eq!(decisions(&Recording::from_text(&text).unwrap()), decisions(&recording));
+        for keymap in [layout(), hands()] {
+            let masked = mask(&recording, &keymap).to_text().unwrap();
+            let masked = Recording::from_text(&masked).unwrap();
+            prop_assert_eq!(decisions(&masked, &keymap), decisions(&recording, &keymap));
+        }
     }
 
     #[test]

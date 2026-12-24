@@ -24,10 +24,7 @@ pub struct Ime {
 
 impl Device {
     pub fn new(keymap: &Keymap, names: Vec<alloc::string::String>) -> Self {
-        let block = keymap
-            .blocks
-            .iter()
-            .position(|b| b.pattern == "*" || names.iter().any(|n| glob::matches(n, &b.pattern)));
+        let block = keymap.blocks.iter().position(|b| b.is_for(&names));
         Self { block, names }
     }
 

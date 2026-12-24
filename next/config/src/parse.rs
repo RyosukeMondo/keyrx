@@ -1,10 +1,10 @@
 //! Text to keymap.
 
-use keyrx_engine::{matches_pattern, Block, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{matches_pattern, Block, Hand, Key, Keymap, LayerId, Rule, Term};
 use toml_edit::{Document, InlineTable, Item, TableLike, Value};
 
 use crate::suggest::closest;
-use crate::{action, Problem};
+use crate::{action, check, Problem};
 
 /// Reads a configuration file.
 ///
@@ -24,10 +24,12 @@ pub fn parse(source: &str) -> Result<Keymap, Vec<Problem>> {
         problems: Vec::new(),
     };
     let blocks = reader.file(doc.as_table());
+    let layers = reader.layers.iter().map(|l| l.name.clone()).collect();
+    let keymap = Keymap { blocks, layers };
+    reader.problems.append(&mut check(&keymap));
     reader.check_layers();
     if reader.problems.is_empty() {
-        let layers = reader.layers.into_iter().map(|l| l.name).collect();
-        return Ok(Keymap { blocks, layers });
+        return Ok(keymap);
     }
     reader.problems.sort_by_key(|p| (p.line == 0, p.line));
     Err(reader.problems)
@@ -71,11 +73,12 @@ fn layer_id(index: usize) -> LayerId {
     LayerId(u16::try_from(index).unwrap_or(u16::MAX))
 }
 
-/// Whether both rules are for one key under the same conditions.
-fn same_case(a: &Rule, b: &Rule) -> bool {
-    let within = |a: &Rule, b: &Rule| a.when.iter().all(|t| b.when.iter().any(|u| t.same_as(u)));
-    a.key == b.key && within(a, b) && within(b, a)
-}
+/// The settings of `[keyboard.hands]`.
+pub const HANDS: [(&str, Hand); 3] = [
+    ("left", Hand::Left),
+    ("right", Hand::Right),
+    ("either", Hand::Either),
+];
 
 /// `ja` or `en-US`: what the operating systems report, not `Japanese`.
 #[must_use]
@@ -153,7 +156,7 @@ impl Reader<'_> {
     }
 
     fn keyboard(&mut self, table: &toml_edit::Table) -> Block {
-        self.only(table, &["match", "keys", "when"]);
+        self.only(table, &["match", "hands", "keys", "when"]);
         let pattern = match table.get("match").map(Item::as_str) {
             None => "*",
             Some(Some(pattern)) if !pattern.is_empty() => pattern,
@@ -182,7 +185,35 @@ impl Reader<'_> {
                 self.problem(line, "write conditions as [[keyboard.when]]");
             }
         }
-        Block::new(pattern.to_owned(), rules)
+        let hands = self.hands(table);
+        Block::new(pattern.to_owned(), rules).with_hands(hands)
+    }
+
+    /// `[keyboard.hands]`: keys that are not typed with the usual hand.
+    fn hands(&mut self, keyboard: &dyn TableLike) -> Vec<(Key, Hand)> {
+        let Some(item) = keyboard.get("hands") else {
+            return Vec::new();
+        };
+        let Some(table) = item.as_table_like() else {
+            let line = self.line_of(keyboard, "hands");
+            self.problem(line, "\"hands\" is a table: left = [\"B\"], right, either");
+            return Vec::new();
+        };
+        self.only(table, &HANDS.map(|(setting, _)| setting));
+        let mut hands: Vec<(Key, Hand)> = Vec::new();
+        for (setting, hand) in HANDS {
+            for name in self.names(table, setting) {
+                let line = self.line_of(table, setting);
+                match action::key(&name) {
+                    Ok(key) if hands.iter().any(|(k, _)| *k == key) => {
+                        self.problem(line, format!("{name} is given a hand twice"));
+                    }
+                    Ok(key) => hands.push((key, hand)),
+                    Err(message) => self.problem(line, message),
+                }
+            }
+        }
+        hands
     }
 
     fn keys(&mut self, parent: &dyn TableLike, when: &[Term], rules: &mut Vec<Rule>) {
@@ -215,14 +246,7 @@ impl Reader<'_> {
                 })
             });
             match rule {
-                Ok(rule) => {
-                    if let Some(first) = rules.iter().find(|r| same_case(r, &rule)) {
-                        let text =
-                            format!("line {} already says what {name} does then", first.line);
-                        self.problem(line, text);
-                    }
-                    rules.push(rule);
-                }
+                Ok(rule) => rules.push(rule),
                 Err(message) => self.problem(line, message),
             }
         }

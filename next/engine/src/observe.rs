@@ -20,6 +20,8 @@ pub enum Why {
     TimeUp,
     /// This key was pressed and released while it was down.
     OtherKeyTyped(Key),
+    /// This key of the same hand was typed next.
+    SameHand(Key),
     /// Too many keys were waiting for the decision.
     TooManyWaiting,
 }

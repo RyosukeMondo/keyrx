@@ -3,7 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::{same_language, Key, Micros};
+use crate::{matches_pattern, same_language, Hand, Key, Micros};
 
 /// Index into [`Keymap::layers`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -43,6 +43,11 @@ pub enum Typing {
     Decides,
     /// Only the time decides.
     Ignored,
+    /// A key of the other hand decides like [`Typing::Decides`]. One of the same
+    /// hand that types something makes it a tap: at once, unless it could be
+    /// held together with this one (a modifier, layer or tap-hold key), then
+    /// when it is released.
+    OtherHand,
 }
 
 /// What a key does.
@@ -71,6 +76,18 @@ pub enum Action {
         timeout: Micros,
         limit: Micros,
     },
+}
+
+impl Action {
+    /// Whether the key only types something: it is over when it is released,
+    /// and no other key asks for it.
+    #[must_use]
+    pub fn only_types(&self) -> bool {
+        match self {
+            Self::Keys(keys) | Self::Type(keys) => keys.iter().any(|k| !k.is_modifier()),
+            Self::Layer(_) | Self::Toggle(_) | Self::TapHold { .. } | Self::Once { .. } => false,
+        }
+    }
 }
 
 impl Term {
@@ -102,6 +119,8 @@ pub struct Block {
     rules: Vec<Rule>,
     /// `(key, rules in the order they are tried)`, sorted by key.
     order: Vec<(Key, Vec<RuleId>)>,
+    /// Keys whose hand is not the usual one.
+    hands: Vec<(Key, Hand)>,
 }
 
 /// A whole configuration.
@@ -141,7 +160,35 @@ impl Block {
             pattern,
             rules,
             order,
+            hands: Vec::new(),
         }
+    }
+
+    /// Says which hand types some keys, where [`Hand::usual`] is not right.
+    #[must_use]
+    pub fn with_hands(mut self, hands: Vec<(Key, Hand)>) -> Self {
+        self.hands = hands;
+        self
+    }
+
+    /// What [`Block::with_hands`] was told.
+    #[must_use]
+    pub fn hands(&self) -> &[(Key, Hand)] {
+        &self.hands
+    }
+
+    /// The hand that types `key`.
+    #[must_use]
+    pub fn hand(&self, key: Key) -> Hand {
+        let own = self.hands.iter().find(|(k, _)| *k == key);
+        own.map_or_else(|| Hand::usual(key), |&(_, hand)| hand)
+    }
+
+    /// Whether it is for a keyboard known by `names`.
+    #[must_use]
+    pub fn is_for(&self, names: &[String]) -> bool {
+        let matches = |name: &String| matches_pattern(name, &self.pattern);
+        self.pattern == "*" || names.iter().any(matches)
     }
 
     #[must_use]

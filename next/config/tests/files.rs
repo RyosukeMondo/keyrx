@@ -8,10 +8,15 @@ const GOOD: &str = r#"version = 1
 [[keyboard]]
 match = "*"
 
+[keyboard.hands]
+left = ["Num6"]
+right = ["B"]
+
 [keyboard.keys]
 CapsLock = "Escape"
 Space = { tap = "Space", hold_layer = "nav" }
 A = { tap = "A", hold = "LCtrl", after = 180, typing = "ignored" }
+S = { tap = "S", hold = "LAlt", typing = "other_hand" }
 F1 = "LCtrl+LShift+T"
 F2 = { type = ["H", "I"] }
 F3 = { toggle = "game" }
@@ -52,10 +57,10 @@ fn every_mistake_is_reported_with_its_line_and_a_hint() {
     assert_eq!(
         problems(&text),
         [
-            "line 7: there is no key \"Esacpe\"; did you mean \"Escape\"?",
-            "line 9: \"after\" takes milliseconds, 0 to 65535",
-            "line 17: no key switches on layer \"nav\"; did you mean \"nva\"?",
-            "line 22: unknown setting \"imee\"; did you mean \"ime\"?",
+            "line 11: there is no key \"Esacpe\"; did you mean \"Escape\"?",
+            "line 13: \"after\" takes milliseconds, 0 to 65535",
+            "line 22: no key switches on layer \"nav\"; did you mean \"nva\"?",
+            "line 27: unknown setting \"imee\"; did you mean \"ime\"?",
         ]
     );
 }
@@ -141,6 +146,22 @@ fn other_mistakes() {
             "version = 1\n[[keyboard]]\n[[keyboard.when]]\nlayer = \"!a\"",
             "line 3: this [[keyboard.when]] has no",
         ),
+        (
+            "version = 1\n[[keyboard]]\nhands = 3",
+            "line 3: \"hands\" is a table",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.hands]\nboth = [\"A\"]",
+            "line 4: unknown setting \"both\"; expected left, right, either",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.hands]\nleft = [\"A\"]\nright = [\"A\"]",
+            "line 5: A is given a hand twice",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { hold = \"B\", typing = \"x\" }",
+            "line 4: \"typing\" is \"decides\", \"ignored\" or \"other_hand\"",
+        ),
     ] {
         let first = problems(text).remove(0);
         assert!(first.starts_with(says), "{first} / {says}");
@@ -157,13 +178,13 @@ fn one_mistake_is_one_problem_and_shows_the_way() {
     assert_eq!(
         with("afterr"),
         [format!(
-            "line 8: \"afterr\" {start} did you mean \"after\"?"
+            "line 12: \"afterr\" {start} did you mean \"after\"?"
         )]
     );
     assert_eq!(
         with("timeout"),
         [format!(
-            "line 8: \"timeout\" {start} these do: tap, after, typing"
+            "line 12: \"timeout\" {start} these do: tap, after, typing"
         )]
     );
 }
@@ -173,17 +194,17 @@ fn conditions_that_cannot_be_meant() {
     let twice = format!("{GOOD}\n[[keyboard.when]]\nlayer = [\"!game\", \"nav\"]\n[keyboard.when.keys]\nH = \"Up\"\n");
     assert_eq!(
         problems(&twice),
-        ["line 31: line 19 already says what H does then"]
+        ["line 36: line 24 already says what H does then"]
     );
     let language = GOOD.replace("\"ja\"", "\"Japanese\"");
-    let says = "line 23: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
+    let says = "line 28: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
     assert_eq!(problems(&language), [says]);
     let same = format!(
         "{GOOD}\n[[keyboard.when]]\nlanguage = \"ja-JP\"\nime = true\ndevice = \"*NUMpad*\"\n[keyboard.when.keys]\nJ = \"Up\"\n"
     );
     assert_eq!(
         problems(&same),
-        ["line 33: line 26 already says what J does then"]
+        ["line 38: line 31 already says what J does then"]
     );
 }
 
@@ -241,4 +262,27 @@ fn times_that_leave_nothing_to_tap_are_noted() {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].to_string().starts_with("line 4: after = 0 is"));
     }
+}
+
+#[test]
+fn hands_that_change_nothing_are_noted() {
+    let notes = |keys: &str| {
+        let text = format!("version = 1\n[[keyboard]]\n{keys}");
+        let notes = keyrx_config::notes(&parse(&text).unwrap());
+        notes.iter().map(ToString::to_string).collect::<Vec<_>>()
+    };
+    let unused = notes("[keyboard.hands]\nleft = [\"H\"]\n");
+    assert!(
+        unused[0].contains("which hand types a key does nothing"),
+        "{unused:?}"
+    );
+    let thumb =
+        "[keyboard.keys]\nSpace = { tap = \"Space\", hold = \"LCtrl\", typing = \"other_hand\" }\n";
+    let either = notes(thumb);
+    assert!(
+        either[0].starts_with("line 4: this key belongs to neither hand"),
+        "{either:?}"
+    );
+    let told = notes(&format!("{thumb}[keyboard.hands]\nleft = [\"Space\"]\n"));
+    assert_eq!(told, [""; 0]);
 }
