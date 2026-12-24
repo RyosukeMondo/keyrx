@@ -1,6 +1,6 @@
 # Core: one state machine, time as an input
 
-Status: built and running (`next/engine`, about 1,500 lines, no dependencies).
+Status: built and running (`next/engine`, about 1,600 lines, no dependencies).
 
 ## The problem today
 
@@ -44,7 +44,10 @@ No code of theirs was read for this design.
 | Same behaviour as today | differential test against the old engine, below |
 | One decision, one reason | both places in `taphold.rs` that settle a tap-hold key report `Decided { outcome, why, after, limit }`; the property test "every key gets a finished explanation" fails if one is missing |
 
-**Differential test.** @@FUZZ@@ Before each key it runs a copy of the new
+**Differential test.** Two runs with different seeds, 40,000 made-up
+configurations each: 291,895,541 key events, 229,815,900 keys sent, 37,429,482
+tap-or-hold decisions, **0 differences**. 780,921 of 800,000 streams (97.6%) were
+compared from their first event to their last. Before each key it runs a copy of the new
 engine ahead and types something else if the old engine would reach one of its
 eight known defects, so that most streams run to their end. Where no way around is found the
 stream stops there and is counted, because from then on the two are *meant* to
@@ -61,9 +64,9 @@ after new tests for those they catch all 30.
 owner's profile; reading the clock costs 20 ns of every figure:
 
 ```
-old engine                229 ns  ████████████████████████
-new engine                 52 ns  █████
-new engine, reasons kept   58 ns  ██████
+old engine                217 ns  ████████████████████████
+new engine                 49 ns  █████
+new engine, reasons kept   56 ns  ██████
 ```
 
 "Old engine" is `Remapper`, the entry the daemon uses: it includes the timer

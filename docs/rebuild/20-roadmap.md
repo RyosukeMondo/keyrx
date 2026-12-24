@@ -9,7 +9,7 @@
 
 | Stage | Passes when |
 |---|---|
-| **0. Slice** | done: @@N@@ tests, @@M@@ M events without a difference, three pages on the real engine |
+| **0. Slice** | done: 85 tests, 292 M events without a difference, three pages on the real engine |
 | **1. Linux host** | on a pretend keyboard: all 6 safety layers of `13-design-os.md` tested one by one, including kill -9 and a frozen process; owner's profile sends the same as the old daemon end to end; added delay p99 under 1 ms; no open network port; the recorder is off after every start, forgets on stop, screen lock and pause key, and a test shows that nothing is written or sent without the save command; profiles, devices and status through the CLI with `--json` |
 | **2. Engine extras** | opposite-hand and prior-idle hold, chords, rules per app, and the points under "Not solved yet" in `10-design-core.md`: each with a property test and an explanation sentence; the comparison with the old engine still shows 0 differences |
 | **3. App** | chosen mockup in Tauri 2; a fresh person or Claude does the five jobs without help and can say *why* for a wrong key; the save dialog names the letters that stay readable and asks; explanations arrive as parts, not text, so all screens use the same words; window visible in under 500 ms; keyboard only and a screen reader reach everything |

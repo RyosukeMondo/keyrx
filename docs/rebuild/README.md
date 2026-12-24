@@ -6,8 +6,9 @@ First round: diagnosis, design, and one slice that works end to end. Branch
 ## まとめ（日本語）
 
 - 判断の中心（engine）は作り直し、外側は順に置き換えるのがお勧めです。新しい engine
-  は、自動で作った 4,800万回あまりのキー操作で、今の物と違いが0件でした。
-  ただし、約半分の試行は、今の物の既知の不具合に当たった所で比べるのを止めています。
+  は、自動で作った約2億9,200万回のキー操作で、今の物と違いが0件でした。
+  80万の試行のうち 97.6% を最後まで比べ、残りは、今の物の既知の不具合（8種類）に
+  当たった所で止めています。
 - 「なぜこのキーが出たか」は1画面で分かり、設定を書き替えると、同じ入力の結果がどう
   変わるかもその場で出ます。
 - 画面の見本は2案とも、本物の engine で動きます。
@@ -39,6 +40,6 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 
 ```sh
 cargo nextest run -p keyrx-engine -p keyrx-config -p keyrx-journal -p keyrx-lab -p keyrx-web -p keyrx-migrate
-cargo run --release -p keyrx-migrate -- fuzz --configs 10000 --events 4000 --seed 1   # about 1-2 min
+cargo run --release -p keyrx-migrate -- fuzz --configs 40000 --events 4000 --seed 1   # about 2-3 min on 16 threads
 for page in a b explain; do node next/ui-lab/$page/walk.test.mjs; done   # server from build.sh running
 ```

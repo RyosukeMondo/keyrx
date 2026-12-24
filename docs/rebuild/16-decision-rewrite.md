@@ -2,9 +2,9 @@
 
 | | A. Keep the core, redo the outside | B. New core, old one as judge (recommended) | C. New repository, start over |
 |---|---|---|---|
-| Core source to understand, product lines | 12,264 | about 3,700, exists | about 3,700 |
+| Core source to understand, product lines | 12,264 | about 3,900, exists | about 3,900 |
 | Known core defects | eight stay until redesigned | gone; each has a test | gone |
-| Proof of same behaviour | none needed | @@FUZZ16@@ | the same, if the old code is imported |
+| Proof of same behaviour | none needed | 292 M events, 0 differences; 97.6% of the made-up streams run to their end, the others stop where the old engine hits a known defect | the same, if the old code is imported |
 | Explanations | need a trace through old state | exist | exist |
 | Outside left to build | screens, shell, macOS | screens, shell, macOS, host | all of it, and history is lost |
 | Main risk | the split state blocks debugging again | two engines live side by side until stage 4 | users of the public repository are left behind |

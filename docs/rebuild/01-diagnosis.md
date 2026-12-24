@@ -78,7 +78,7 @@ The main CI workflow is disabled by its file name and the last runs of the other
 | WASM build | 1 min 52 s, 2.09 MB |
 | Screens build | 2 min 49 s, 11 MB |
 | Programs | daemon 23.8 MB, compiler 3.5 MB |
-| One key event through the core | 229 ns with the owner's profile, 292 ns with `user_layout`; `process_event` alone 51 ns (project's own benchmark) |
+| One key event through the core | 217 ns with the owner's profile, 261 ns with `user_layout`; `process_event` alone 51 ns (project's own benchmark) |
 | Finger to screen through the daemon | `?` |
 
 ## Wrong decisions found in the core
