@@ -171,3 +171,35 @@ H = "Left"
   `bank*` was in use, and never a name or title the configuration does not contain. A recording that shows all keys shows the names, too.
 - The format of a recording has the number 2 since then. An older file is refused with
   "made by an older version ... record it again".
+
+# How it was checked, and what is left (25 December 2026)
+
+Everything above is built, in settings files and in scripts (`25-scripts.md`).
+
+| What | Command | Result |
+|---|---|---|
+| Old engine against new | `keyrx-migrate fuzz --configs 40000 --seed 101`, and `202` | 294,017,160 key events, **0 differences**; 800,000 of 800,000 streams compared to their end (before: 97.6%) |
+| New engine before stage 2 against now, on configurations without new features | a throw-away program, not in the repository | 390,314,674 events: 5 differences in 8,000,000 streams. The 3 that were looked at are one thing: two one-shot modifiers of two keyboards that end in the same microsecond go up in the order they were pressed, before in the order the keyboards were attached |
+| Scripts for the old compiler | `KEYRX_EVENTS=300000 KEYRX_SCRIPTS=30000 cargo test --release -p keyrx-migrate --test scripts` | 30,000 random scripts, 2,486,970 key events, 0 differences |
+| Speed, owner's profile | `keyrx-migrate speed`, the engine before and after in turn, 5 times | median 60 to 101 ns before, 70 ns after, on a busy machine: not slower |
+| The three pages | `next/ui-lab/*/walk.test.mjs` | pass. The walk of page b holds a key for 230 ms of real time and failed twice while the machine was overloaded |
+
+- **What the comparison does not cover.** A stream is led around the changed rules (309,396 steps,
+  0.1% of the events), so the rules themselves, and all of A to D, rest on the
+  models and property tests in `next/engine/tests` and on the examples in `next/config/tests`.
+- **Deliberate mistakes.** 46 were put in, at least two for every rule and feature: 43 were caught at
+  first. Two of the others showed missing tests (two thumb keys are not one hand; a key of another keyboard ends
+  the wait for a chord), which exist now and fail with the mistake. The third changed nothing that can be seen, and the
+  code became simpler. The three for rule 2 were caught because the engine never came to an end.
+- **The owner's profiles.** 5 of 6 files convert with 0 differences. The sixth calls a function the old
+  compiler does not know either. They only map single keys: no tap-hold, one-shot, layer, macro
+  or condition. So **none of the rules 1 to 6 can act there**.
+
+Left:
+
+- No host tells the application or its window yet, so rules per application only work in tests, recordings and the lab.
+- The mouse is not seen; the input method and the application count when a key is handled
+  (`10-design-core.md`, "Not solved yet").
+- The 200 ms after which a one-shot key is an ordinary modifier, and the 50 ms for chords, are choices, not
+  measurements: nobody has typed with them on a real keyboard.
+- The pages of `next/ui-lab` have no controls for the new settings.

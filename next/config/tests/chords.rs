@@ -107,3 +107,16 @@ fn modifiers_count_for_a_chord_like_for_a_key() {
         "+LShift +Tab -LShift"
     );
 }
+
+#[test]
+fn a_key_of_another_keyboard_ends_the_wait() {
+    let mut k = keyboard("\"J+K+L\" = \"Escape\"");
+    k.on(0, 0, "J", true);
+    assert_eq!(k.sent(), "", "K and L could follow");
+    k.on(1, 10_000, "K", true);
+    // K of the other keyboard waits for a chord of its own.
+    assert_eq!(k.sent(), "+J");
+    k.engine
+        .advance(100_000, &mut k.sent, &mut keyrx_engine::Silent);
+    assert_eq!(k.sent(), "+K");
+}

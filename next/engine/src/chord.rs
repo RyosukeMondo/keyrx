@@ -137,7 +137,7 @@ impl<O: Observer> Step<'_, O> {
             let member = Switch { key, ..first };
             // Not the release of an earlier press that waits, too.
             let press = |w: &KeyEvent| w.press && w.switch == member;
-            if let Some(at) = self.keys().waiting.iter().rposition(press) {
+            if let Some(at) = self.keys().waiting.iter().position(press) {
                 self.keys().waiting.remove(at);
             }
             self.note(Decision::Joins {

@@ -54,6 +54,12 @@ fn thumbs_and_unknown_keys_go_with_both_hands() {
         k.types("200 +J, 250 +Mute, 290 -Mute, 300 -J"),
         "+RCtrl +Mute -Mute -RCtrl"
     );
+    // Two of them are not one hand either.
+    let mut k = keyboard("Space = { tap = \"Space\", hold = \"LCtrl\", typing = \"other_hand\" }");
+    assert_eq!(
+        k.types("0 +Space, 50 +Mute, 90 -Mute, 100 -Space"),
+        "+LCtrl +Mute -Mute -LCtrl"
+    );
 }
 
 #[test]
