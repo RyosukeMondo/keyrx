@@ -116,6 +116,20 @@ fn a_one_shot_key_held_or_pressed_again_is_an_ordinary_modifier() {
     agrees_elsewhere(&config);
 }
 
+#[test]
+fn a_tap_arrives_although_another_key_holds_its_output() {
+    let config = config(vec![KeyMapping::Base(Old::Sequence {
+        from: Tab,
+        keys: vec![A],
+    })]);
+    let keys = [(0, A, true), (10, Tab, true), (20, Tab, false)];
+    let (old, new, ..) = both(&config, &keys);
+    let a = tap(A);
+    assert_eq!(old, [a[0]]);
+    assert_eq!(new, [a[0], a[1], a[0]]);
+    agrees_elsewhere(&config);
+}
+
 /// What the watcher says to decisions of an engine with two keyboards.
 fn causes(decisions: &[(u16, Decision)]) -> Vec<Option<Cause>> {
     let keymap = convert(&config(vec![KeyMapping::simple(A, B)])).keymap;

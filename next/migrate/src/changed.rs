@@ -25,6 +25,8 @@ pub enum Changed {
     OneShotPressedAgain,
     /// A one-shot key that was held for long leaves nothing latched.
     OneShotHeld,
+    /// A tap types its key although another key holds the same output.
+    TapSentAgain,
 }
 
 /// Why the engines may differ from here on.
@@ -106,6 +108,7 @@ impl Watching {
                 why: Ordinary::Held { .. },
                 ..
             } => return Some(Changed::OneShotHeld),
+            Decision::Again { .. } => return Some(Changed::TapSentAgain),
             Decision::Outlasts { .. } => return Some(Changed::OneShotOutlasts),
             Decision::Resumes { .. } => self.waiting.clear(),
             _ => {}

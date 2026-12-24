@@ -139,6 +139,10 @@ pub enum Decision {
         key: Key,
         press: bool,
     },
+    /// Something else holds this key, so it goes up and down again to be typed.
+    Again {
+        key: Key,
+    },
     /// Not sent: another key still holds (or already held) the same output.
     Shared {
         key: Key,

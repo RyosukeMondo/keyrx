@@ -75,3 +75,16 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
   wrong. **Somebody who taps slowly**, longer than 200 ms, no longer gets the modifier
   on the next key and has to raise the number.
 - **In the file:** nothing, or `RShift = { once = "RShift", after = 400 }`.
+
+## 6. A tap always types its key (`TapSentAgain`)
+
+- **Before:** the key of a `tap` or `type` action was not sent if another key held the same
+  output at that moment. Typing E and rolling onto a macro `T E` lost the last letter.
+- **Now:** that output goes up and down again, and stays down for the key that holds it.
+- **Who notices:** fast typists with macros or two keys for one letter. A program that watches
+  a held key sees it go up and down once.
+- **In the file:** nothing.
+- **Kept:** two keys that *hold* one output (`Q = "E"` while E is down) are still one, and the second
+  sends nothing. There is no better rule for everybody: a typist would like a second letter, but
+  in a game the first key would flicker, and the release could belong to either. A
+  modifier is never sent again: it is down, which is all it is for.

@@ -349,3 +349,24 @@ fn unplugging_ends_a_release_that_waits() {
     assert_eq!(k.sent(), "-LShift");
     assert!(k.engine.at_rest());
 }
+
+#[test]
+fn a_tap_types_its_letter_although_another_key_holds_it() {
+    let mut k = keyboard(
+        "F = { tap = \"E\", hold = \"LCtrl\" }\nG = { type = [\"T\", \"E\"] }\nQ = \"E\"\n\
+         J = { type = [\"LShift\"] }",
+    );
+    // E is still down when the macro types T E: the computer sees E go up and
+    // down again, and it stays down for the first key.
+    let sent = k.types("0 +E, 10 +G, 20 -G, 30 -E");
+    assert_eq!(sent, "+E +T -T -E +E -E");
+    let sent = k.types("100 +E, 110 +F, 120 -F, 130 -E");
+    assert_eq!(sent, "+E -E +E -E");
+    // Two keys that hold one output are still one: a game would see it flicker.
+    assert_eq!(k.types("200 +E, 210 +Q, 220 -E, 230 -Q"), "+E -E");
+    // A modifier that is down does its work already.
+    assert_eq!(
+        k.types("300 +LShift, 310 +J, 320 -J, 330 -LShift"),
+        "+LShift -LShift"
+    );
+}

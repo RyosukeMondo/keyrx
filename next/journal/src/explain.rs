@@ -309,6 +309,7 @@ impl<'k> Writer<'k> {
                 }
                 self.ending = None;
             }
+            Decision::Again { key } => self.step(at, words.again(key)),
             Decision::Shared { key, press } => {
                 let text = words.shared(key, press);
                 if let Some(Open { card, .. }) = self.now().filter(|_| press) {

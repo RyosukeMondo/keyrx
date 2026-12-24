@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use keyrx_engine::{
     Action, Block, Decision, DeviceId, Emit, Engine, Hold, Key, Keymap, LayerId, Micros, Observer,
-    Rule, Silent, Term, Typing,
+    Outcome, Rule, Silent, Term, Typing,
 };
 use proptest::prelude::*;
 
@@ -225,6 +225,37 @@ proptest! {
             late.0.key(at, late.1[keyboard], key, press, &mut b, &mut Silent);
         }
         prop_assert_eq!(a, b);
+    }
+
+    /// A tap or a `type` action always makes its keys go down, also one that
+    /// is held, and leaves what is held as it was.
+    #[test]
+    fn whatever_is_typed_arrives(keymap in keymap(), typed in typed()) {
+        let mut notes = Notes::default();
+        play(&keymap, &typed, &[], &mut notes);
+        let notes = notes.0;
+        let rule = |id| keymap.blocks[0].rule(id).map(|r| &r.action);
+        for (at, (_, decision)) in notes.iter().enumerate() {
+            let expected = match decision {
+                Decision::Matched { rule: id } => match rule(*id) {
+                    Some(Action::Type(keys)) => keys.clone(),
+                    _ => continue,
+                },
+                Decision::Decided { rule: id, outcome: Outcome::Tap, .. } => match rule(*id) {
+                    Some(Action::TapHold { tap: Some(key), .. }) => vec![*key],
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            let ours = notes[at + 1..].iter().take_while(|(_, d)| matches!(d,
+                Decision::Sent { .. } | Decision::Shared { .. } | Decision::Again { .. }));
+            let arrived: Vec<Key> = ours.filter_map(|(_, d)| match d {
+                Decision::Sent { key, press: true } => Some(*key),
+                Decision::Shared { key, press: true } if key.is_modifier() => Some(*key),
+                _ => None,
+            }).collect();
+            prop_assert_eq!(arrived, expected);
+        }
     }
 
     /// When every key is up, nothing is held and no layer is stuck.

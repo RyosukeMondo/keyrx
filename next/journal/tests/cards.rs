@@ -359,3 +359,16 @@ fn a_one_shot_held_for_long_says_why_nothing_waits() {
     assert!(because.starts_with("Held for 620 ms"), "{because}");
     assert!(because.contains("shorter than 200 ms"), "{because}");
 }
+
+#[test]
+fn a_key_typed_while_another_holds_it_says_so() {
+    let recording = typed(&[
+        (0, "Escape", true),
+        (10, "CapsLock", true),
+        (50, "CapsLock", false),
+    ]);
+    let card = cards(&recording, &layout()).remove(1);
+    assert_eq!(card.sent, ["Escape"]);
+    let again = |s: &keyrx_journal::Step| s.text.starts_with("Something else holds Escape");
+    assert!(card.steps.iter().any(again), "{card:?}");
+}

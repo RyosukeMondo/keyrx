@@ -298,6 +298,15 @@ impl Words<'_> {
         }
     }
 
+    pub fn again(&self, k: Key) -> String {
+        say!(
+            self,
+            "Something else holds {}, so it goes up and down again to be typed.",
+            "{} はほかの操作で押されたままなので、一度離して押し直す。",
+            key(k)
+        )
+    }
+
     pub fn shared(&self, k: Key, press: bool) -> String {
         if press {
             say!(

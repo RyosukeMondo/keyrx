@@ -122,8 +122,7 @@ impl<'e, O: Observer> Step<'e, O> {
             }
             Action::Type(keys) => {
                 for &key in keys {
-                    self.send(key, true);
-                    self.send(key, false);
+                    self.type_key(key);
                 }
                 Did::Nothing
             }
@@ -236,6 +235,23 @@ impl<'e, O: Observer> Step<'e, O> {
                 self.send(key, true);
                 Did::Keys(vec![key])
             }
+        }
+    }
+
+    /// Down and up again. A key that something else holds goes up first, or
+    /// nothing would be typed; it stays down for the other one. A modifier that
+    /// is held does what it is for already.
+    pub fn type_key(&mut self, key: Key) {
+        if key.is_modifier() || !self.engine.held.keys().any(|held| held == key) {
+            self.send(key, true);
+            self.send(key, false);
+            return;
+        }
+        self.typed = true;
+        self.note(Decision::Again { key });
+        for press in [false, true] {
+            self.out.push(Emit { key, press });
+            self.note(Decision::Sent { key, press });
         }
     }
 

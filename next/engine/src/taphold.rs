@@ -142,8 +142,7 @@ impl<O: Observer> Step<'_, O> {
         };
         if let Some(tap) = tap {
             self.note(decided(Outcome::Tap));
-            self.send(tap, true);
-            self.send(tap, false);
+            self.type_key(tap);
         } else {
             self.note(decided(Outcome::Nothing));
         }
