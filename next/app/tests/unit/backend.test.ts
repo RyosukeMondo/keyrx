@@ -86,6 +86,15 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     expect((await backend.profiles()).find((p) => p.inUse)?.name).toBe('はじめて');
   });
 
+  it('takes the end of the first trial not for the end of the second', async () => {
+    const { backend } = setup();
+    const first = await backend.use('仕事');
+    const second = await backend.use('vim');
+    expect(await first.ended).toBe('other');
+    await backend.keep();
+    expect(await second.ended).toBe('kept');
+  });
+
   it('goes back at once when asked', async () => {
     const { backend } = setup();
     const trial = await backend.use('仕事');
@@ -154,6 +163,26 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     editOutside('仕事', 'version = 1\n[[keyboard]]\n[keyboard.keys]\nA = "B"\n');
     expect(told).toEqual(['仕事']);
     expect((await good(backend, '仕事')).keymap.keyboards[0]?.rules).toHaveLength(1);
+  });
+});
+
+describe('the way to the service', () => {
+  it('is not even asked to write a script', async () => {
+    const wire = fakeHost();
+    const backend = createHost(wire);
+    const { keymap } = await good(backend, 'はじめて');
+    await expect(backend.apply({ name: 'vim', form: 'script' } as unknown as EditableProfile, keymap)).rejects.toThrow('never writes');
+    expect(wire.written).toEqual([]);
+  });
+
+  it('says that something is recorded only while it is, and how many keys', async () => {
+    const wire = fakeHost();
+    const status = watching(createHost(wire, { every: 20 }));
+    expect((await status.until((s) => s.mode === 'remapping')).recording).toBeNull();
+    await wire.ask({ ask: 'record', on: true });
+    await status.until((s) => s.recording === 0);
+    wire.type('A', true);
+    await status.until((s) => s.recording === 1);
   });
 });
 

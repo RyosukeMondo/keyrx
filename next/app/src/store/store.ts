@@ -154,9 +154,9 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   }
 
   function onStatus(status: Status) {
-    const keys = status.recording !== state.status.recording;
     put({ status });
-    if (keys && status.recording !== null) void doing(lookBack);
+    // Also without a new key: the last one may have been released.
+    if (status.recording !== null) void doing(lookBack);
   }
 
   const change = (step: (s: State) => edit.Step) => put(step(state));

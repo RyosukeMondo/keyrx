@@ -5,6 +5,7 @@ import {
   BackendError, goodName, mustBeEditable,
   type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Problem, type Status, type Trial, type TrialEnd,
 } from './types.ts';
+import type { Language } from '../words/words.ts';
 import type { Answer, Ask, HostProblem, Refusal, Wire } from './wire.ts';
 
 export interface HostOptions {
@@ -32,16 +33,18 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   const watchers = new Set<(status: Status) => void>();
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  async function ask<I extends Answer['is']>(request: Ask, is: I): Promise<Extract<Answer, { is: I }>> {
+  async function answered<I extends Answer['is']>(waiting: Promise<Answer>, is: I): Promise<Extract<Answer, { is: I }>> {
     try {
-      const answer = await wire.ask(request);
+      const answer = await waiting;
       if (answer.is === is) return answer as Extract<Answer, { is: I }>;
-      throw new BackendError(`the service answered "${answer.is}" to "${request.ask}"`);
+      throw new BackendError(`the service answered "${answer.is}" instead of "${is}"`);
     } catch (error) {
       if (!isRefusal(error)) throw error;
       throw new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
     }
   }
+
+  const ask = <I extends Answer['is']>(request: Ask, is: I) => answered(wire.ask(request), is);
 
   async function shell<T>(work: Promise<T>): Promise<T> {
     try {
@@ -51,15 +54,18 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
   }
 
+  const why = (language: Language) => ask({ ask: 'why', all_keys: true, japanese: language === 'ja' }, 'why');
+
   async function look() {
     try {
       const [status, { devices }] = await Promise.all([ask({ ask: 'status' }, 'status'), ask({ ask: 'devices' }, 'devices')]);
+      const count = status.recording ? (await why('en')).cards.length : null;
       last = {
         mode: pausedForField && status.mode === 'paused' ? 'remapping' : status.mode,
         profile: status.profile,
         trialLeft: status.trial_seconds_left,
         keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })),
-        recording: status.recording,
+        recording: count,
       };
     } catch {
       last = OFFLINE;
@@ -73,22 +79,22 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   }
 
   wire.onTrialEnded((end) => {
+    // `begin` has already told whoever waited for the trial before this one.
+    if (end.because === 'replaced') return;
     const how: TrialEnd = end.kept ? 'kept' : end.because === 'time' ? 'time' : end.because === 'asked' ? 'asked' : 'other';
-    void wire.settle(end.kept).finally(() => {
-      ending?.(how);
-      ending = null;
-      void look();
-    });
+    ending?.(how);
+    ending = null;
+    void look();
   });
 
-  async function begin(profile: string): Promise<Trial> {
+  async function begin(asking: () => Promise<Answer>): Promise<Trial> {
     // The answer to `use` and the end of the trial come on the same line, so
     // whoever waits for the end is there before the question is asked.
     ending?.('other');
     const ended = new Promise<TrialEnd>((resolve) => {
       ending = resolve;
     });
-    const { seconds } = await ask({ ask: 'use', profile }, 'trial');
+    const { seconds } = await answered(asking(), 'trial');
     void look();
     return { seconds, ended };
   }
@@ -137,15 +143,9 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     load,
     apply: async (profile, keymap) => {
       mustBeEditable(profile);
-      await shell(wire.write(profile.name, writeFile(keymap)));
-      try {
-        return await begin(profile.name);
-      } catch (error) {
-        await wire.settle(false);
-        throw error;
-      }
+      return begin(() => wire.tryText(profile.name, writeFile(keymap)));
     },
-    use: begin,
+    use: (profile) => begin(() => wire.ask({ ask: 'use', profile })),
     keep: async () => void (await ask({ ask: 'keep' }, 'done')),
     back: async () => void (await ask({ ask: 'back' }, 'done')),
     create: (name) => make(name, emptyKeymap()),
@@ -182,7 +182,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       await look();
     },
     recorded: async (language) => {
-      const why = await ask({ ask: 'why', all_keys: true, japanese: language === 'ja' }, 'why');
+      const told = await why(language);
       const { profile } = await ask({ ask: 'status' }, 'status');
       const used = profile === null ? null : await load(profile);
       const keymap = used?.good ? used.keymap : emptyKeymap();
@@ -191,7 +191,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       numbered(keymap).forEach((at, i) => {
         rules[lines[i] ?? 0] ??= at;
       });
-      return { cards: why.cards, rules, keymap, inTheMiddle: why.in_the_middle };
+      return { cards: told.cards, rules, keymap, inTheMiddle: told.in_the_middle };
     },
     readable: async () => {
       const answer = await wire.ask({ ask: 'save', all_keys: false, confirmed: false });

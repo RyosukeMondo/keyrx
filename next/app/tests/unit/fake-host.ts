@@ -9,6 +9,8 @@ import type { Answer, Ask, Refusal, TrialEnded, Wire } from '../../src/backend/w
 export interface FakeHost extends Wire {
   files: Map<string, { form: string; file: string; text: string }>;
   asked: Ask[];
+  /** What the app asked the shell to write. */
+  written: string[];
   /** The service is gone. */
   dead: boolean;
   type: (key: string, press: boolean) => void;
@@ -23,7 +25,6 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   let trial: { profile: string; before: string | null; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let kept: { name: string; text: string } | null = null;
   let recorder: Lab | null = null;
-  let count = 0;
   const ends = new Set<(e: TrialEnded) => void>();
   const changes = new Set<(name: string) => void>();
   const refuse = (kind: string, message: string, problems: Refusal['problems'] = []): never => {
@@ -36,19 +37,26 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     return read.good ? read.keymap : { keyboards: [] };
   };
 
+  /** The shell does this when it hears the end of a trial. */
+  function settle(keep: boolean) {
+    if (!keep && kept) files.set(kept.name, { ...fileOf(kept.name), text: kept.text });
+    kept = null;
+  }
+
   function end(profileKept: boolean, because: string) {
     if (!trial) return refuse('no_trial', 'nothing is on trial');
     clearTimeout(trial.timer);
     const { profile, before } = trial;
     trial = null;
     if (!profileKept) inUse = before;
+    settle(profileKept);
     ends.forEach((tell) => tell({ is: 'trial_ended', profile, kept: profileKept, because }));
   }
 
   function answer(ask: Ask): Answer {
     switch (ask.ask) {
       case 'status':
-        return { is: 'status', mode, profile: inUse, trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null, recording: recorder ? count : null };
+        return { is: 'status', mode, profile: inUse, trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null, recording: recorder !== null };
       case 'devices':
         return { is: 'devices', devices: [{ name: 'Desk Keyboard', state: 'held', problem: null }, { name: 'Pad', state: 'not_chosen', problem: null }] };
       case 'profiles':
@@ -70,7 +78,6 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       case 'record':
         // The service explains with the file, so its lines are lines of the file.
         recorder = ask.on ? new Lab(fileOf(inUse ?? '').text, 'Desk Keyboard', true) : null;
-        count = 0;
         return { is: 'done' };
       case 'why':
         return recorder ? { is: 'why', cards: JSON.parse(recorder.cards()) as Card[], places: [], in_the_middle: false } : refuse('not_recording', 'nothing is recorded');
@@ -83,22 +90,25 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   }
 
   const host: FakeHost = {
-    files, asked: [], dead: false,
+    files, asked: [], written: [], dead: false,
     ask: (request) => Promise.resolve().then(() => {
       host.asked.push(request);
       return host.dead ? refuse('offline', 'the service does not answer') : (JSON.parse(JSON.stringify(answer(request))) as Answer);
     }),
     onTrialEnded: (tell) => { ends.add(tell); return () => ends.delete(tell); },
     read: (name) => Promise.resolve().then(() => fileOf(name)),
-    write: (name, text) => Promise.resolve().then(() => {
+    tryText: (name, text) => Promise.resolve().then(() => {
       const file = fileOf(name);
       if (file.form !== 'toml') refuse('files', 'not a file the app may write');
       kept = { name, text: file.text };
       files.set(name, { ...file, text });
-    }),
-    settle: (keep) => Promise.resolve().then(() => {
-      if (!keep && kept) files.set(kept.name, { ...fileOf(kept.name), text: kept.text });
-      kept = null;
+      host.written.push(name);
+      try {
+        return answer({ ask: 'use', profile: name });
+      } catch (error) {
+        settle(false);
+        throw error;
+      }
     }),
     create: (name, text) => Promise.resolve().then(() => {
       if (files.has(name)) refuse('files', 'there is one already');
@@ -107,7 +117,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     openEditor: (name) => Promise.resolve().then(() => void fileOf(name)),
     saveRecording: () => Promise.resolve('/downloads/keyrx-recording.jsonl'),
     onFileChanged: (tell) => { changes.add(tell); return () => changes.delete(tell); },
-    type: (key, press) => { recorder?.key(performance.now() * 1000, key, press); if (press) count += 1; },
+    type: (key, press) => { recorder?.key(performance.now() * 1000, key, press); },
     mode: () => mode,
     save: (name, text) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); },
   };

@@ -15,7 +15,7 @@ export interface HostStatus {
   mode: Exclude<Mode, 'offline'>;
   profile: string | null;
   trial_seconds_left: number | null;
-  recording: number | null;
+  recording: boolean;
 }
 
 export interface HostDevice {
@@ -56,16 +56,17 @@ export interface Refusal {
 }
 
 /** The commands of the shell. It writes `.toml` files of the profile folder
- * and nothing else; there is no command that could write a script. */
+ * and nothing else; there is no command that could write a script. The shell
+ * keeps the old text of a file on trial, and puts it back itself when the
+ * trial is not kept: also when this window is gone by then. */
 export interface Wire {
   ask: (request: Ask) => Promise<Answer>;
   onTrialEnded: (tell: (end: TrialEnded) => void) => () => void;
   /** The text of a profile and the name of its file. */
   read: (profile: string) => Promise<{ form: string; file: string; text: string }>;
-  /** Writes a profile that exists, and keeps the old text until `settle`. */
-  write: (profile: string, text: string) => Promise<void>;
-  /** Forgets the old text, or puts it back. */
-  settle: (kept: boolean) => Promise<void>;
+  /** Writes a profile that exists and asks the service to try it. If the
+   * service refuses, the old text is back before the answer. */
+  tryText: (profile: string, text: string) => Promise<Answer>;
   create: (profile: string, text: string) => Promise<void>;
   openEditor: (profile: string, line: number) => Promise<void>;
   /** Writes a recording into the folder for downloads; answers where. */
@@ -82,8 +83,7 @@ export const tauriWire: Wire = {
   ask: (request) => invoke('ask', { request }),
   onTrialEnded: (tell) => events('trial-ended', tell),
   read: (profile) => invoke('read_profile', { profile }),
-  write: (profile, text) => invoke('write_profile', { profile, text }),
-  settle: (kept) => invoke('settle_profile', { kept }),
+  tryText: (profile, text) => invoke('try_text', { profile, text }),
   create: (profile, text) => invoke('create_profile', { profile, text }),
   openEditor: (profile, line) => invoke('open_in_editor', { profile, line }),
   saveRecording: (text) => invoke('save_recording', { text }),
