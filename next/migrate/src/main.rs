@@ -11,6 +11,7 @@ use keyrx_core::config::ConfigRoot;
 use keyrx_engine::Keymap;
 use keyrx_migrate::check::{check, Report};
 use keyrx_migrate::random::{config, Random};
+use keyrx_migrate::speed::{speed, Cost};
 use keyrx_migrate::{convert, load};
 
 /// Moves .rhai and .krx profiles to the new format.
@@ -36,6 +37,12 @@ enum Command {
         events: u64,
         #[arg(long, default_value_t = 1)]
         seed: u64,
+    },
+    /// Measure both engines on one key event with this profile.
+    Speed {
+        profile: PathBuf,
+        #[arg(long, default_value_t = 2_000_000)]
+        events: usize,
     },
 }
 
@@ -136,6 +143,16 @@ fn main() -> Result<ExitCode> {
                 Ok(total)
             })?;
             Ok(show(&report))
+        }
+        Command::Speed { profile, events } => {
+            let old = load(&profile)?;
+            let (_, keymap, _) = through_text(&old)?;
+            println!("ns per key event                mean  median  99.9%");
+            for (name, cost) in speed(&old, &Arc::new(keymap), events) {
+                let Cost { mean, median, p999 } = cost;
+                println!("{name:<28} {mean:>7} {median:>7} {p999:>6}");
+            }
+            Ok(ExitCode::SUCCESS)
         }
     }
 }

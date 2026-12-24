@@ -1,0 +1,102 @@
+/* Direction: a keycap set on a workbench. The plate is the screen's one object;
+   a changed cap is reprinted like a custom legend: new legend on top, hold
+   legend on the cap's front face. One vermilion accent, as on an accent key. */
+:root {
+  --desk: #eceae5; --sheet: #f8f7f3; --ink: #1c1f1d; --soft: #51564f;
+  --line: rgba(28, 31, 29, .16); --plate: #c4c1b8; --cap: #fbfaf6; --side: #a9a69c;
+  --accent: #a83a12; --on-accent: #fff; --wash: #f6e3da; --front: #262b28; --on-front: #fff;
+  --font: system-ui, "Noto Sans JP", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desk: #131516; --sheet: #1b1e1f; --ink: #ecebe5; --soft: #aaafa7;
+    --line: rgba(236, 235, 229, .15); --plate: #0b0c0d; --cap: #2c3032; --side: #191b1c;
+    --accent: #ff8f62; --on-accent: #1a0d07; --wash: #3a231a; --front: #e4e2da; --on-front: #16181a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--desk); color: var(--ink); font: 14px/1.5 var(--font);
+}
+button, input, summary { font: inherit; color: inherit; }
+button {
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 6px;
+  padding: 5px 11px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--ink); }
+button:disabled { cursor: default; color: var(--soft); border-style: dashed; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--desk); border-color: var(--ink); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.primary:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+.link { background: none; border: 0; padding: 2px 4px; text-decoration: underline; }
+a { color: inherit; }
+kbd {
+  font: 700 .95em var(--font); background: var(--cap); border: 1px solid var(--line);
+  border-bottom: 3px solid var(--side); border-radius: 5px; padding: 0 7px; white-space: nowrap;
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.top { display: flex; align-items: center; gap: 16px; padding: 7px 20px; border-bottom: 1px solid var(--line); }
+.top h1 { font-size: 17px; margin: 0; letter-spacing: -.01em; }
+.top h1 span { font-weight: 400; color: var(--soft); margin-left: 6px; font-size: 14px; }
+.sample { margin: 0 auto 0 0; font-size: 12px; border: 1px dashed var(--soft); border-radius: 4px; padding: 0 8px; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 364px; min-height: 0; }
+.work { display: flex; flex-direction: column; gap: 8px; padding: 10px 16px 6px 20px; min-height: 0; width: 100%; max-width: 1180px; justify-self: center; }
+
+.ear, .pad {
+  display: flex; align-items: baseline; gap: 12px; padding: 7px 14px; cursor: pointer;
+  border: 2px dashed var(--line); border-radius: 8px;
+}
+.ear strong, .pad strong { font-size: 13px; border: 1px solid currentColor; border-radius: 4px; padding: 0 8px; white-space: nowrap; }
+.ear span, .pad span { font-size: 16px; font-weight: 700; }
+.ear small, .pad small { margin-left: auto; color: var(--soft); font-size: 12px; text-align: right; }
+.ear:focus, .pad:focus { border: 2px solid var(--accent); background: var(--wash); outline: none; }
+.ear:focus strong, .pad:focus strong { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ear:focus small, .pad:focus small { color: var(--ink); }
+
+.views { display: flex; gap: 6px; margin-bottom: -4px; }
+.views button { font-weight: 700; padding: 3px 14px; }
+
+.plate { background: var(--plate); border-radius: 12px; padding: 10px; container-type: inline-size; flex: none; }
+#board { --u: calc(100cqw / 15); }
+.row { display: flex; }
+.row:first-child { margin-bottom: 5px; }
+.gap { width: calc(var(--u) * var(--w)); }
+.cap {
+  position: relative; width: calc(var(--u) * var(--w) - 4px); height: calc(var(--u) * .86); margin: 2px;
+  padding: 0; background: var(--cap); border: 1px solid var(--line); border-bottom: 5px solid var(--side);
+  border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: clamp(11px, calc(var(--u) * .23), 17px); line-height: 1.15; flex: none;
+}
+.row:first-child .cap { height: calc(var(--u) * .62); }
+.cap .leg { font-weight: 600; white-space: nowrap; }
+.cap .was { position: absolute; top: 0; left: 4px; font-size: 10px; color: var(--soft); text-decoration: line-through; }
+.cap .new { font-weight: 800; margin-top: 8px; }
+.cap .new.long { font-size: 10px; }
+.cap .front {
+  width: 100%; margin-top: auto; background: var(--front); color: var(--on-front);
+  font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap;
+}
+.cap .new + .front { margin-top: auto; }
+.cap.changed { border-color: var(--accent); border-width: 2px 2px 5px; border-bottom-color: var(--accent); }
+.row:first-child .cap .new { margin-top: 6px; }
+.cap.selected { background: var(--accent); color: var(--on-accent); }
+.cap.selected .was { color: var(--on-accent); }
+.cap.lit { outline: 4px solid var(--accent); outline-offset: 1px; z-index: 1; }
+.cap.down { transform: translateY(3px); border-bottom-width: 2px; background: var(--wash); color: var(--ink); }
+.cap.owner { border-style: dashed; border-color: var(--ink); border-width: 2px; }
+
+@media (max-height: 850px) {
+  .cap { height: calc(var(--u) * .8); }
+  .work { gap: 6px; padding-top: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cap { transition: transform 60ms, background-color 90ms; }
+}

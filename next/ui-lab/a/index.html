@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keyrx — キーを変える</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="panels.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header class="top">
+  <h1>keyrx <span>キーを変える</span></h1>
+  <p class="sample">見本: 本物のキーボードには反映しません</p>
+  <div class="seg" role="group" aria-label="キーボードの種類">
+    <button type="button" data-layout="jis">日本語（JIS）</button>
+    <button type="button" data-layout="us">英語（US）</button>
+  </div>
+  <a href="../explain/">くわしい説明の画面</a>
+</header>
+<main>
+  <section class="work" aria-label="キーボード">
+    <div id="ear" class="ear" tabindex="0" role="application" aria-describedby="ear-hint">
+      <strong id="ear-mode"></strong><span id="ear-ask"></span><small id="ear-hint"></small>
+    </div>
+    <div class="views" id="views" role="group" aria-label="見ている配列"></div>
+    <div class="plate"><div id="board"></div></div>
+    <div class="bar">
+      <button type="button" id="review" class="primary" aria-expanded="false" aria-controls="list"></button>
+      <button type="button" id="undo">ひとつ戻す</button>
+      <button type="button" id="reset">全部元に戻す</button>
+      <span id="bar-note" role="status"></span>
+      <div id="list" class="list" hidden></div>
+    </div>
+    <div class="try">
+      <div id="trypad" class="pad" tabindex="0" role="application" aria-describedby="try-hint">
+        <strong>ためす</strong><span id="try-ask"></span><small id="try-hint"></small>
+      </div>
+      <div class="head" aria-hidden="true"><span>押したキー</span><span>パソコンに届いたキー</span><span>理由（いまの設定で判定）</span><span>時間</span></div>
+      <ol id="rows"></ol>
+      <p id="say" class="sr" aria-live="polite"></p>
+    </div>
+  </section>
+  <aside id="inspector" class="inspector" aria-label="選んだキーの設定"></aside>
+</main>
+<footer>
+  <p><b>困った時:</b> 左Ctrl + 右Ctrl + Esc を同時に押すと、いつものキーボードに戻ります <span class="tag">設計中・この見本では動きません</span></p>
+  <p>入力の記録は、この画面を閉じると消えます <button type="button" id="forget">忘れる</button></p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

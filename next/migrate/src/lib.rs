@@ -9,6 +9,7 @@ mod convert;
 pub mod known;
 mod load;
 pub mod random;
+pub mod speed;
 
 pub use convert::{convert, Converted};
 pub use load::load;

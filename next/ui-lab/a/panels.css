@@ -1,0 +1,57 @@
+/* The panel beside the keyboard, the change bar, the try strip and the foot. */
+.inspector { overflow: auto; padding: 14px 18px; background: var(--sheet); border-left: 1px solid var(--line); }
+.inspector h2 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+.inspector h3, .inspector .h3 { display: block; font-size: 13px; font-weight: 700; margin: 12px 0 5px; }
+.inspector h4 { font-size: 12px; color: var(--soft); margin: 8px 0 4px; font-weight: 500; }
+.inspector p { margin: 4px 0 8px; }
+.now, .how { color: var(--soft); font-size: 12.5px; }
+.steps { padding-left: 20px; line-height: 2; }
+.tabs { display: flex; flex-direction: column; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: none; }
+.tabs button { text-align: left; border: 0; border-radius: 0; font-weight: 600; }
+.tabs button + button { border-top: 1px solid var(--line); }
+.tabs button:focus-visible { outline-offset: -3px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { min-width: 40px; padding: 2px 8px; border-bottom: 3px solid var(--side); }
+.wide { display: block; width: 100%; text-align: left; margin-bottom: 6px; }
+.wide span { display: block; font-size: 12px; }
+.line { display: flex; align-items: center; gap: 8px; }
+summary { cursor: pointer; margin: 8px 0 0; font-size: 12.5px; }
+#after { width: 100%; accent-color: var(--accent); margin: 0; }
+output { font-variant-numeric: tabular-nums; margin-left: 6px; }
+.meter { position: relative; height: 12px; background: var(--desk); border: 1px solid var(--line); border-radius: 3px; margin-top: 4px; }
+.meter i { position: absolute; inset: 0; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.meter em { position: absolute; top: -3px; bottom: -3px; left: calc(var(--limit) * 100%); border-left: 3px solid var(--ink); }
+
+.bar { position: relative; display: flex; align-items: center; gap: 8px; }
+#bar-note { font-size: 12.5px; color: var(--soft); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.list {
+  position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: min(640px, 100%); max-height: 260px; overflow: auto;
+  background: var(--sheet); border: 2px solid var(--ink); border-radius: 8px; padding: 10px 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+}
+.list h3 { margin: 0; font-size: 13px; }
+.list ul { list-style: none; padding: 0; margin: 6px 0 10px; }
+.list li { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 3px 0; }
+.list li button { white-space: nowrap; }
+
+.try { flex: 1; min-height: 150px; display: flex; flex-direction: column; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
+.head, #rows > li > button { display: grid; grid-template-columns: 130px 150px minmax(0, 1fr) 72px; gap: 10px; }
+.head { font-size: 11px; color: var(--soft); padding: 5px 9px 2px; }
+#rows { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; }
+#rows > li { border-top: 1px solid var(--line); }
+#rows > li > button { width: 100%; text-align: left; background: none; border: 0; border-radius: 0; align-items: baseline; padding: 4px 8px; }
+#rows > li > button:focus-visible { outline-offset: -3px; }
+#rows > li > button:hover { background: var(--wash); }
+#rows .got { font-weight: 800; font-size: 15px; }
+#rows small { margin-left: 6px; font-size: 11px; color: var(--soft); }
+#rows u { margin-left: 8px; white-space: nowrap; font-size: 12px; }
+#rows .why { font-size: 12.5px; }
+#rows .time { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--soft); }
+#rows .empty { padding: 10px 9px; color: var(--soft); }
+.trace { list-style: none; margin: 0; padding: 4px 8px 8px 148px; font-size: 12.5px; background: var(--wash); }
+.trace time { display: inline-block; width: 52px; font-variant-numeric: tabular-nums; }
+
+footer { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; padding: 5px 20px; border-top: 1px solid var(--line); font-size: 12px; }
+footer p { margin: 0; }
+footer button { padding: 0 10px; margin-left: 8px; }
+.tag { border: 1px dashed var(--soft); border-radius: 4px; padding: 0 6px; margin-left: 6px; color: var(--soft); }

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>keyrx — 文で読むキー設定（見本）</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header class="top">
+  <h1>keyrx <span>キー設定を、文で読む</span></h1>
+  <p class="sample">見本: 本物のキーボードには反映しません</p>
+  <div class="layout" role="group" aria-label="キーボードの種類">
+    <button type="button" data-layout="jis" aria-pressed="true">JIS</button>
+    <button type="button" data-layout="us" aria-pressed="false">US</button>
+  </div>
+  <a href="../explain/">くわしい説明の画面</a>
+</header>
+
+<main>
+  <div class="page">
+    <section class="write" aria-label="文を書く">
+      <div id="finder"></div>
+      <div id="sentence"></div>
+    </section>
+
+    <section class="try" aria-labelledby="try-title">
+      <h2 id="try-title">ここで試す</h2>
+      <div id="try-listener"></div>
+      <div class="pending" id="pending" hidden>
+        <p id="pending-text"></p>
+        <div class="track"><div class="fill" id="pending-fill"></div></div>
+      </div>
+      <dl class="got"><dt>届いたキー</dt><dd id="got" data-sent="">まだありません</dd></dl>
+      <div id="reason" class="reason" aria-live="polite"></div>
+      <div id="offer"></div>
+    </section>
+
+    <section class="why" aria-labelledby="why-title">
+      <h2 id="why-title">なぜ？ <small>直前のキー10件</small></h2>
+      <ol id="log"></ol>
+      <p class="privacy">入力の記録は、この画面を閉じると消えます
+        <button type="button" id="forget">忘れる</button></p>
+    </section>
+  </div>
+
+  <aside class="all" aria-labelledby="all-title">
+    <h2 id="all-title">いまの設定（すべての文）</h2>
+    <div id="search"></div>
+    <div id="list"></div>
+    <p class="emergency">困った時: <kbd>左Ctrl</kbd> + <kbd>右Ctrl</kbd> + <kbd>Esc</kbd> を同時に押すと、いつものキーボードに戻ります
+      <small>（設計中の機能です。この見本では動きません）</small></p>
+  </aside>
+</main>
+
+<footer id="changes" class="changes" hidden></footer>
+<p id="notice" class="notice" role="status"></p>
+<dialog id="picker"></dialog>
+<script type="module" src="main.js"></script>
+</body>
+</html>
