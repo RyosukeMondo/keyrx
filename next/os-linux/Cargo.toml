@@ -1,0 +1,30 @@
+[package]
+name = "keyrx-os-linux"
+description = "keyrx on Linux: evdev in, uinput out, and the program itself"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "keyrx"
+path = "src/main.rs"
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+keyrx-host = { path = "../host" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = { workspace = true }
+nix = { version = "0.29", features = ["event", "fs", "inotify", "ioctl", "mman", "poll", "process", "resource", "signal", "time"] }
+
+[dev-dependencies]
+keyrx-profile = { path = "../profile" }
+keyrx-migrate = { path = "../migrate" }
+keyrx_core = { path = "../../keyrx_core" }
+serde_json = { workspace = true }
+tempfile = "3"
+
+[lints]
+workspace = true

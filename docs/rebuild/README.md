@@ -36,6 +36,7 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `16-decision-rewrite.md` | rewrite or keep |
 | `24-windows-keyboards.md` | how Windows can tell keyboards apart; test for the Dell |
 | `20-roadmap.md` | stages, pass conditions, parallel work, 3 decisions |
+| `21-linux-host.md` | the Linux service: design, safety tests, numbers, socket for the app |
 | `research-os-and-shell.md` | sources |
 
 ## Checks

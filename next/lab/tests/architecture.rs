@@ -42,8 +42,32 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-profile",
         ],
     ),
+    (
+        "keyrx-host",
+        &["keyrx-engine", "keyrx-profile", "keyrx-journal"],
+    ),
+    // The arrow goes from a system to the host: the host has the trait, the
+    // system implements it and builds the program.
+    (
+        "keyrx-os-linux",
+        &[
+            "keyrx-engine",
+            "keyrx-host",
+            // Tests only: the service has to send what the old engine sends.
+            "keyrx_core",
+            "keyrx-profile",
+            "keyrx-migrate",
+        ],
+    ),
     // A measuring tool; nothing of the product may grow in it.
     ("keyrx-os-windows-probe", &[]),
+];
+
+/// Only tests may use these.
+const FOR_TESTS: &[(&str, &str)] = &[
+    ("keyrx-os-linux", "keyrx-profile"),
+    ("keyrx-os-linux", "keyrx-migrate"),
+    ("keyrx-os-linux", "keyrx_core"),
 ];
 
 /// Words the engine must not contain: they would let the same input give
@@ -116,6 +140,10 @@ fn crates_use_only_what_they_may() {
             assert!(
                 !ours.contains(used) || may.contains(&used),
                 "{name} must not use {used}"
+            );
+            assert!(
+                !FOR_TESTS.contains(&(name, used)) || dependency["kind"] == "dev",
+                "only the tests of {name} may use {used}"
             );
             assert!(
                 name != "keyrx-engine" || dependency["kind"] == "dev",

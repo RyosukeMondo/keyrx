@@ -2493,6 +2493,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyrx-host"
+version = "1.1.0"
+dependencies = [
+ "clap",
+ "keyrx-engine",
+ "keyrx-journal",
+ "keyrx-profile",
+ "nix 0.29.0",
+ "proptest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "signal-hook",
+ "tempfile",
+]
+
+[[package]]
 name = "keyrx-journal"
 version = "1.1.0"
 dependencies = [
@@ -2528,6 +2545,21 @@ dependencies = [
  "keyrx_compiler",
  "keyrx_core",
  "rkyv",
+]
+
+[[package]]
+name = "keyrx-os-linux"
+version = "1.1.0"
+dependencies = [
+ "evdev",
+ "keyrx-engine",
+ "keyrx-host",
+ "keyrx-migrate",
+ "keyrx-profile",
+ "keyrx_core",
+ "nix 0.29.0",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -3020,6 +3052,7 @@ dependencies = [
  "cfg-if 1.0.4",
  "cfg_aliases",
  "libc",
+ "memoffset 0.9.1",
 ]
 
 [[package]]
