@@ -1,0 +1,43 @@
+# Decisions of the owner, and what follows
+
+Where another document here says something else, this one is right until it is updated.
+
+## 1. Two forms of configuration, one engine (2026-12-25)
+
+TOML for everybody, Rhai scripts for experts; both are supported for good.
+
+```
+ profile.toml --> keyrx-config --\
+                                  >-- keyrx-profile --> Keymap --> engine
+ profile.rhai --> keyrx-script --/     (by file ending)  (the IR)
+```
+
+- The IR is `keyrx_engine::Keymap`. The engine, host, recorder and screens never learn which form it came from,
+  except to show it.
+- `keyrx-profile` is the only crate others load through:
+  `load(path or text + form) -> Result<Loaded, Vec<Problem>>`, `Loaded { keymap, form, notes, places }`;
+  a `Place` is file and line (a script may import another file). A `Problem` has a place, too.
+- Every profile that the old compiler accepts must give the same `Keymap` as before (`convert(old) == new`), held by tests.
+- `.krx` is not a form of configuration any more. `keyrx-migrate` still reads it.
+- A script has limits: steps, time, memory, depth, sizes; no file, network or clock except importing files beside
+  it. The same script always gives the same keymap.
+
+### The app and a script
+
+- The app shows the result of a script on the same keyboard picture, and *why* leads to the line of the script.
+- **It never writes to a script.** Editing is off, with one sentence saying so and two ways on: open the
+  script at that line in the user's editor (the app reloads when it is saved), or **"make an editable copy"**, which
+  writes a new TOML profile beside it. The copy says that loops and variables are written out and that the
+  two files no longer follow each other. The script stays the active one until the user chooses.
+- Rejected: changes from the app as a second layer over the script. Two files would then decide one key, *why*
+  would have two answers, and an edit of the script could silently undo or revive a change in the layer. Script
+  users have the script for this freedom.
+
+## 2. Screen: mockup A with the sentences of B
+
+The keyboard picture is where one starts; the chosen key and the list of rules read as sentences.
+
+## 3. Windows must know the keyboards apart
+
+"No driver, so no rules per keyboard" is withdrawn. The ways are compared in `24-windows-keyboards.md`; the
+owner decides from there.

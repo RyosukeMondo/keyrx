@@ -16,7 +16,7 @@
 | **4. Daily use on linux-5090** | the owner chooses the day; the old daemon stays installed and one command goes back; 14 days without returning to it |
 | **5. Windows** | tested on the Dell with files built elsewhere: hook survives a forced timeout, sleep, UAC and sign-out; JIS keys; list of games and windows that do not work is measured, not guessed |
 | **6. macOS** | the same list on a Mac; whether one is available is unknown (`?`) |
-| **7. Remove and release** | old crates, Rhai, `.krx`, old screens gone; documents checked for dead paths by a test; CI on; release by the owner |
+| **7. Remove and release** | old crates, `.krx`, old screens gone (Rhai lives on in `keyrx-script`); documents checked for dead paths by a test; CI on; release by the owner |
 
 Sizes, to judge effort (new source lines, estimated from the parts that are
 kept or replaced, not measured): host and Linux 6-7,000 of which about 5,600 move
@@ -29,20 +29,21 @@ over; app 5-8,000; Windows 3-4,000 of which most is reviewed old code; macOS
 |---|---|---|
 | A. host + Linux + safety | `next/host`, `next/os-linux` | - |
 | B. engine extras | `next/engine`, `next/config`, `next/journal/src/words.rs` | - |
-| C. app screens | `next/app` | choice of mockup |
+| C. app screens | `next/app` | - (decided: A with sentences of B) |
 | D. Windows | `next/os-windows` | A's trait (first day of A) |
 | E. macOS | `next/os-macos` | A's trait, a Mac |
 | F. release line: cargo-xwin, installer, licence list, CI file | `.github`, `scripts` | - |
 
-A, B and F can start now, C after decision 2; they share no folder. C works against
+A, B, C and F share no folder. C works against
 the WASM engine until A's socket exists, and stage 3 passes only with A.
 
-## Decisions for the owner
+Added after the decisions in `17-decisions.md`:
 
-1. **TOML instead of Rhai and `.krx`.** Reverses the rule "`.krx` is the source of
-   configuration" in `.claude/CLAUDE.md`. Recommended: yes.
-2. **Which mockup, A (keyboard) or B (sentences).** Recommendation in
-   `03-first-time-user.md`.
-3. **What to promise on Windows and macOS.** Recommended: Windows without a
-   driver, so no rules per keyboard and nothing on the lock screen; macOS through
-   Karabiner's driver, after Windows.
+| Package | Touches only | Passes when |
+|---|---|---|
+| G. scripts | `next/script`, `next/profile` | every script the old compiler accepts gives the same keymap; errors and *why* name file and line; hostile scripts end within the limits |
+| H. Windows keyboards | `next/os-windows*`, `docs/rebuild/24-windows-keyboards.md` | the ways compared with sources and numbers, one recommended; a test plan and finished program for the Dell |
+
+## Decisions of the owner
+
+See `17-decisions.md`. Open: how Windows tells keyboards apart.
