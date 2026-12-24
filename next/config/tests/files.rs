@@ -65,6 +65,10 @@ fn other_mistakes() {
         ("", "line 1: the file must say version = 1"),
         ("version = 1", "there is no [[keyboard]]"),
         (
+            "# mine\nversion = 2\n[[keyboard]]",
+            "line 2: the file must say",
+        ),
+        (
             "version = 1\n[[keyboard]]\nkeys = 3",
             "line 3: \"keys\" is a table",
         ),
@@ -83,6 +87,26 @@ fn other_mistakes() {
         (
             "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { once = \"B\", after = 3 }",
             "line 4: \"after\" does not go with \"once\"; these do: within",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { once = \"B\" }",
+            "line 4: \"once\" takes a modifier: LCtrl",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = \"B+B\"",
+            "line 4: \"B\" is twice in it",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = \"1\"",
+            "line 4: there is no key \"1\"; did you mean \"Num1\"?",
+        ),
+        (
+            "version = 1\n[[keyboard]]\nmatch = \"usb*\"\n\n[[keyboard]]\nmatch = \"USB*pad\"",
+            "line 5: this [[keyboard]] is never used: the one in line 2",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[[keyboard.when]]\nlayer = \"!a\"",
+            "line 3: this [[keyboard.when]] has no",
         ),
     ] {
         let first = problems(text).remove(0);
@@ -109,4 +133,16 @@ fn one_mistake_is_one_problem_and_shows_the_way() {
             "line 8: \"timeout\" {start} these do: tap, after, typing"
         )]
     );
+}
+
+#[test]
+fn conditions_that_cannot_be_meant() {
+    let twice = format!("{GOOD}\n[[keyboard.when]]\nlayer = [\"!game\", \"nav\"]\n[keyboard.when.keys]\nH = \"Up\"\n");
+    assert_eq!(
+        problems(&twice),
+        ["line 30: line 18 already says what H does then"]
+    );
+    let language = GOOD.replace("\"ja\"", "\"Japanese\"");
+    let says = "line 22: \"Japanese\" is not a language tag such as \"ja\" or \"en-US\"";
+    assert_eq!(problems(&language), [says]);
 }

@@ -1,6 +1,6 @@
 //! Text to keymap.
 
-use keyrx_engine::{Block, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{matches_pattern, Block, Keymap, LayerId, Rule, Term};
 use toml_edit::{Document, Item, TableLike, Value};
 
 use crate::suggest::closest;
@@ -71,6 +71,22 @@ fn layer_id(index: usize) -> LayerId {
     LayerId(u16::try_from(index).unwrap_or(u16::MAX))
 }
 
+/// Whether both rules are for one key under the same conditions.
+fn same_case(a: &Rule, b: &Rule) -> bool {
+    a.key == b.key
+        && a.when.iter().all(|t| b.when.contains(t))
+        && b.when.iter().all(|t| a.when.contains(t))
+}
+
+/// `ja` or `en-US`: what the operating systems report, not `Japanese`.
+fn is_language(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    let first = parts.next().unwrap_or_default();
+    let letters = first.bytes().all(|b| b.is_ascii_alphabetic());
+    let rest = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric());
+    letters && (2..=3).contains(&first.len()) && parts.all(rest)
+}
+
 impl Reader<'_> {
     fn problem(&mut self, line: u32, message: impl Into<String>) {
         let message = message.into();
@@ -101,13 +117,28 @@ impl Reader<'_> {
     fn file(&mut self, root: &dyn TableLike) -> Vec<Block> {
         self.only(root, &["version", "keyboard"]);
         if root.get("version").and_then(Item::as_integer) != Some(1) {
-            self.problem(1, "the file must say version = 1");
+            let line = self.line_of(root, "version").max(1);
+            self.problem(line, "the file must say version = 1");
         }
         let Some(keyboards) = root.get("keyboard").and_then(Item::as_array_of_tables) else {
             self.problem(0, "there is no [[keyboard]]");
             return Vec::new();
         };
-        keyboards.iter().map(|k| self.keyboard(k)).collect()
+        let mut blocks: Vec<(u32, Block)> = Vec::new();
+        for table in keyboards {
+            let line = table.span().map_or(0, |s| line_at(self.source, s.start));
+            let block = self.keyboard(table);
+            let takes = |(_, b): &&(u32, Block)| matches_pattern(&block.pattern, &b.pattern);
+            if let Some((first, _)) = blocks.iter().find(takes) {
+                let text = format!(
+                    "this [[keyboard]] is never used: the one in line {first} takes the same \
+                     keyboards; put the narrower name first"
+                );
+                self.problem(line, text);
+            }
+            blocks.push((line, block));
+        }
+        blocks.into_iter().map(|(_, block)| block).collect()
     }
 
     fn keyboard(&mut self, table: &toml_edit::Table) -> Block {
@@ -128,6 +159,11 @@ impl Reader<'_> {
                 for block in blocks {
                     self.only(block, &["layer", "device", "ime", "language", "keys"]);
                     let terms = self.terms(block);
+                    if !block.contains_key("keys") {
+                        let line = block.span().map_or(0, |s| line_at(self.source, s.start));
+                        let text = "this [[keyboard.when]] has no [keyboard.when.keys]";
+                        self.problem(line, text);
+                    }
                     self.keys(block, &terms, &mut rules);
                 }
             } else {
@@ -167,7 +203,14 @@ impl Reader<'_> {
                 })
             });
             match rule {
-                Ok(rule) => rules.push(rule),
+                Ok(rule) => {
+                    if let Some(first) = rules.iter().find(|r| same_case(r, &rule)) {
+                        let text =
+                            format!("line {} already says what {name} does then", first.line);
+                        self.problem(line, text);
+                    }
+                    rules.push(rule);
+                }
                 Err(message) => self.problem(line, message),
             }
         }
@@ -197,13 +240,18 @@ impl Reader<'_> {
             }
         }
         for tag in self.names(block, "language") {
+            if !is_language(tag.strip_prefix('!').unwrap_or(&tag)) {
+                let line = self.line_of(block, "language");
+                let text = format!("\"{tag}\" is not a language tag such as \"ja\" or \"en-US\"");
+                self.problem(line, text);
+            }
             terms.push(match tag.strip_prefix('!') {
                 Some(tag) => Term::Language(tag.to_owned(), false),
                 None => Term::Language(tag, true),
             });
         }
         terms.extend(self.names(block, "device").into_iter().map(Term::Device));
-        if terms.is_empty() {
+        if terms.is_empty() && block.contains_key("keys") {
             let line = self.line_of(block, "keys");
             self.problem(
                 line,

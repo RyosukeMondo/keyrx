@@ -20,10 +20,12 @@
 #![forbid(unsafe_code)]
 
 mod action;
+mod notes;
 mod parse;
 mod suggest;
 mod write;
 
+pub use notes::notes;
 pub use parse::parse;
 pub use write::{write, WriteError};
 

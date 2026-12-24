@@ -13,6 +13,10 @@ const FORMS: &str = "a key (\"Escape\"), a combination (\"LCtrl+C\"), or one of 
 
 pub fn key(name: &str) -> Result<Key, String> {
     Key::from_name(name.trim()).ok_or_else(|| {
+        let digit = format!("Num{}", name.trim());
+        if Key::from_name(&digit).is_some() {
+            return format!("there is no key \"{name}\"; did you mean \"{digit}\"?");
+        }
         let names = KEY_NAMES.iter().map(|&(_, n)| n);
         match closest(name, names) {
             Some(near) => format!("there is no key \"{name}\"; did you mean \"{near}\"?"),
@@ -27,15 +31,31 @@ pub fn read(
     layer: &mut dyn FnMut(&str) -> keyrx_engine::LayerId,
 ) -> Result<Action, String> {
     match value {
-        Value::String(text) => text
-            .value()
-            .split('+')
-            .map(key)
-            .collect::<Result<_, _>>()
-            .map(Action::Keys),
+        Value::String(text) => combination(text.value()).map(Action::Keys),
         Value::InlineTable(table) => read_table(table, layer),
         _ => Err(format!("expected {FORMS}")),
     }
+}
+
+fn combination(text: &str) -> Result<Vec<Key>, String> {
+    let mut keys = Vec::new();
+    for name in text.split('+') {
+        let key = key(name)?;
+        if keys.contains(&key) {
+            let twice = "is twice in it; to type several keys use { type = [...] }";
+            return Err(format!("\"{}\" {twice}", name.trim()));
+        }
+        keys.push(key);
+    }
+    Ok(keys)
+}
+
+fn modifier(name: &str) -> Result<Key, String> {
+    let list = "LCtrl, LShift, LAlt, LMeta, RCtrl, RShift, RAlt or RMeta";
+    key(name)?
+        .is_modifier()
+        .then_some(key(name)?)
+        .ok_or_else(|| format!("\"once\" takes a modifier: {list}"))
 }
 
 fn read_table(
@@ -63,7 +83,7 @@ fn read_table(
         "layer" => Action::Layer(layer(text(table, kind)?)),
         "toggle" => Action::Toggle(layer(text(table, kind)?)),
         "once" => Action::Once {
-            modifier: key(text(table, kind)?)?,
+            modifier: modifier(text(table, kind)?)?,
             timeout: millis(table, "within", 0)?,
         },
         "type" => {

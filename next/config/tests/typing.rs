@@ -1,0 +1,171 @@
+//! What single keys do, written the way a user would tell it.
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+use std::sync::Arc;
+
+use keyrx_config::parse;
+use keyrx_engine::{DeviceId, Emit, Engine, Key, Micros, Silent};
+
+struct Keyboard {
+    engine: Engine,
+    sent: Vec<Emit>,
+}
+
+fn keyboard(rules: &str) -> Keyboard {
+    let text = format!("version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n{rules}");
+    let keymap = parse(&text).unwrap_or_else(|p| panic!("{p:?}\n{text}"));
+    let mut engine = Engine::new(Arc::new(keymap));
+    engine.attach(vec!["one".into()]);
+    engine.attach(vec!["two".into()]);
+    Keyboard {
+        engine,
+        sent: Vec::new(),
+    }
+}
+
+impl Keyboard {
+    fn on(&mut self, device: u16, at: Micros, key: &str, press: bool) {
+        let key = Key::from_name(key).unwrap();
+        let sent = &mut self.sent;
+        self.engine
+            .key(at, DeviceId(device), key, press, sent, &mut Silent);
+    }
+
+    /// `"0 +A, 50 -A"`: milliseconds, then down or up. Returns what was sent.
+    fn types(&mut self, keys: &str) -> String {
+        for event in keys.split(", ") {
+            let (ms, key) = event.split_once(' ').unwrap();
+            let at = ms.parse::<Micros>().unwrap() * 1000;
+            self.on(0, at, key.get(1..).unwrap(), key.starts_with('+'));
+        }
+        self.sent()
+    }
+
+    fn sent(&mut self) -> String {
+        let one = |e: Emit| {
+            format!(
+                "{}{}",
+                if e.press { '+' } else { '-' },
+                e.key.name().unwrap()
+            )
+        };
+        let all: Vec<_> = self.sent.drain(..).map(one).collect();
+        all.join(" ")
+    }
+}
+
+const NAV: &str = "\n[[keyboard.when]]\nlayer = \"nav\"\n[keyboard.when.keys]\nH = \"Left\"\n";
+
+#[test]
+fn a_repeating_tap_hold_key_is_still_one_press() {
+    let rule = "Space = { tap = \"Space\", hold = \"LCtrl\", after = 300 }";
+    let mut k = keyboard(rule);
+    assert_eq!(k.types("0 +Space, 250 +Space, 280 -Space"), "+Space -Space");
+    assert_eq!(k.engine.held().count(), 0);
+    // A key held from before repeats once: that is not typing.
+    let mut k = keyboard(rule);
+    assert_eq!(
+        k.types("0 +A, 10 +Space, 20 +A, 30 -A, 40 -Space"),
+        "+A -A +Space -Space"
+    );
+}
+
+#[test]
+fn a_layer_stays_on_until_the_last_key_lets_go() {
+    let mut k = keyboard(&format!(
+        "CapsLock = {{ layer = \"nav\" }}\nRAlt = {{ layer = \"nav\" }}\n{NAV}"
+    ));
+    let sent = k.types("0 +CapsLock, 10 +RAlt, 20 -CapsLock, 30 +H, 40 -H, 50 -RAlt, 60 +H, 70 -H");
+    assert_eq!(sent, "+Left -Left +H -H");
+}
+
+#[test]
+fn holding_a_layer_does_not_switch_off_a_toggled_one() {
+    let mut k = keyboard(&format!(
+        "F1 = {{ toggle = \"nav\" }}\nCapsLock = {{ layer = \"nav\" }}\n{NAV}"
+    ));
+    let sent = k.types("0 +F1, 5 -F1, 10 +CapsLock, 20 -CapsLock, 30 +H, 40 -H");
+    assert_eq!(sent, "+Left -Left");
+}
+
+#[test]
+fn keys_that_waited_are_judged_by_when_they_were_pressed() {
+    // F decides slowly; Space reaches its own limit while waiting for F.
+    let mut k = keyboard(&format!(
+        "F = {{ tap = \"F\", hold = \"LShift\", after = 400, typing = \"ignored\" }}\n\
+         Space = {{ tap = \"Space\", hold_layer = \"nav\", after = 100 }}\n{NAV}"
+    ));
+    let sent = k.types("0 +F, 10 +Space, 200 +H, 205 -Space, 300 -F, 400 -H");
+    assert_eq!(sent, "+F -F +Left -Left");
+}
+
+#[test]
+fn a_one_shot_that_ran_out_while_waiting_shifts_nothing() {
+    let mut k = keyboard(
+        "F = { tap = \"F\", hold = \"LCtrl\", after = 400, typing = \"ignored\" }\n\
+         RShift = { once = \"RShift\", within = 50 }",
+    );
+    let sent = k.types("0 +F, 10 +RShift, 20 -RShift, 200 +H, 210 -H, 300 -F");
+    assert_eq!(sent, "+F -F +RShift -RShift +H -H");
+}
+
+#[test]
+fn thirty_two_events_wait_and_one_more_decides() {
+    let mut k =
+        keyboard("F = { tap = \"F\", hold = \"LCtrl\", after = 9000, typing = \"ignored\" }");
+    k.types("0 +F");
+    for at in 1..=16 {
+        k.on(0, at * 10_000, "A", true);
+        k.on(0, at * 10_000 + 5_000, "A", false);
+    }
+    assert_eq!(k.sent(), "", "32 events wait");
+    assert_eq!(
+        k.types("500 +B"),
+        format!("+LCtrl{} +B", " +A -A".repeat(16)),
+        "nothing is lost"
+    );
+}
+
+#[test]
+fn unplugging_lets_go_of_everything() {
+    let mut k = keyboard(&format!(
+        "CapsLock = {{ layer = \"nav\" }}\nRShift = {{ once = \"RShift\" }}\n{NAV}"
+    ));
+    assert_eq!(
+        k.types("0 +CapsLock, 10 +A, 20 +RShift, 30 -RShift"),
+        "+A +RShift"
+    );
+    let sent = &mut k.sent;
+    k.engine.detach(40_000, DeviceId(0), sent, &mut Silent);
+    assert_eq!(k.sent(), "-A -RShift");
+    k.on(1, 50_000, "H", true);
+    assert_eq!(k.sent(), "+H", "the layer went with its key");
+}
+
+#[test]
+fn keyboards_due_together_go_in_the_order_they_were_attached() {
+    let mut k =
+        keyboard("F = { tap = \"F\", hold = \"LCtrl\" }\nJ = { tap = \"J\", hold = \"LShift\" }");
+    k.on(1, 0, "J", true);
+    k.on(0, 0, "F", true);
+    k.engine.advance(300_000, &mut k.sent, &mut Silent);
+    assert_eq!(k.sent(), "+LCtrl +LShift");
+}
+
+#[test]
+fn a_key_held_since_before_the_start_can_be_released_once() {
+    let mut k = keyboard("Q = \"A\"");
+    assert_eq!(k.types("0 -B"), "-B");
+    assert_eq!(k.types("10 +Q, 20 -A, 30 -Q"), "+A -A", "Q still held A");
+}
+
+#[test]
+fn time_never_runs_backwards_or_out() {
+    let rule = "F = { tap = \"F\", hold = \"LCtrl\" }";
+    let mut k = keyboard(rule);
+    assert_eq!(k.types("500 +F, 400 -F"), "+F -F");
+    let mut k = keyboard(rule);
+    k.on(0, Micros::MAX - 5, "F", true);
+    k.engine.advance(Micros::MAX, &mut k.sent, &mut Silent);
+    assert_eq!(k.sent(), "+LCtrl", "and it ends");
+}

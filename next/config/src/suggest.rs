@@ -6,7 +6,7 @@ pub fn closest<'a>(word: &str, candidates: impl Iterator<Item = &'a str>) -> Opt
     candidates
         .map(|c| (distance(&word, &c.to_ascii_lowercase()), c))
         .min_by_key(|&(d, _)| d)
-        .filter(|&(d, _)| d <= 1 + word.chars().count() / 4)
+        .filter(|&(d, _)| d <= 1 + word.chars().count() / 4 && d < word.chars().count())
         .map(|(_, c)| c)
 }
 
@@ -43,6 +43,7 @@ mod tests {
         assert_eq!(closest("Esacpe", keys.into_iter()), Some("Escape"));
         assert_eq!(closest("capslock", keys.into_iter()), Some("CapsLock"));
         assert_eq!(closest("Hyper", keys.into_iter()), None);
+        assert_eq!(closest("1", ["A"].into_iter()), None);
         assert_eq!(closest("nva", ["nav", "game"].into_iter()), Some("nav"));
     }
 }
