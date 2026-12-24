@@ -7,6 +7,7 @@
 mod ahead;
 pub mod check;
 mod convert;
+mod keyboards;
 pub mod known;
 mod load;
 pub mod random;

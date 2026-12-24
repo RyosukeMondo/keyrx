@@ -73,9 +73,12 @@ fn layer_id(index: usize) -> LayerId {
 
 /// Whether both rules are for one key under the same conditions.
 fn same_case(a: &Rule, b: &Rule) -> bool {
-    a.key == b.key
-        && a.when.iter().all(|t| b.when.contains(t))
-        && b.when.iter().all(|t| a.when.contains(t))
+    let same = |a: &Term, b: &Term| match (a, b) {
+        (Term::Language(a, is), Term::Language(b, too)) => a.eq_ignore_ascii_case(b) && is == too,
+        _ => a == b,
+    };
+    let within = |a: &Rule, b: &Rule| a.when.iter().all(|t| b.when.iter().any(|u| same(t, u)));
+    a.key == b.key && within(a, b) && within(b, a)
 }
 
 /// `ja` or `en-US`: what the operating systems report, not `Japanese`.
@@ -157,8 +160,8 @@ impl Reader<'_> {
         self.only(table, &["match", "keys", "when"]);
         let pattern = match table.get("match").map(Item::as_str) {
             None => "*",
-            Some(Some(pattern)) => pattern,
-            Some(None) => {
+            Some(Some(pattern)) if !pattern.is_empty() => pattern,
+            Some(_) => {
                 let line = self.line_of(table, "match");
                 self.problem(line, "\"match\" takes a keyboard name in quotes");
                 "*"
@@ -290,7 +293,8 @@ impl Reader<'_> {
             }
             Some(_) => None,
         };
-        names.unwrap_or_else(|| {
+        let whole = |names: &Vec<String>| !names.is_empty() && names.iter().all(|n| !n.is_empty());
+        names.filter(whole).unwrap_or_else(|| {
             let line = self.line_of(table, setting);
             self.problem(
                 line,

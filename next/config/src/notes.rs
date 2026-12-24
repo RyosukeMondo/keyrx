@@ -18,7 +18,13 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
                 .any(|t| matches!(t, Term::Layer(l, _) if *l == id))
         };
         let asked = rules().find(asks);
+        let needs = |r: &Rule| r.when.contains(&Term::Layer(id, true));
+        let mut switching = rules().filter(|r| switches(r) == Some(id));
         let (line, message) = match (switch, asked) {
+            (Some(rule), Some(_)) if switching.all(needs) => (
+                rule.line,
+                format!("layer \"{name}\" is only switched on by keys on that layer, so never"),
+            ),
             (Some(rule), None) => (
                 rule.line,
                 format!("no rule is for layer \"{name}\", so switching it does nothing"),

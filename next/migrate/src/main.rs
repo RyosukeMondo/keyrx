@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 use keyrx_core::config::ConfigRoot;
-use keyrx_engine::Keymap;
+use keyrx_engine::{Keymap, RuleId};
 use keyrx_migrate::check::{check, Report};
 use keyrx_migrate::random::{config, Random};
 use keyrx_migrate::speed::{speed, Cost};
@@ -102,6 +102,19 @@ fn show(report: &Report) -> ExitCode {
     ExitCode::from(u8::from(!report.differences.is_empty()))
 }
 
+/// Lines of the rules that no key of the comparison got to.
+fn unused(report: &Report, keymap: &Keymap) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (index, block) in keymap.blocks.iter().enumerate() {
+        for (id, rule) in (0..).map(RuleId).zip(block.rules()) {
+            if !report.used.contains(&(index, id)) {
+                lines.push(rule.line.to_string());
+            }
+        }
+    }
+    lines
+}
+
 fn main() -> Result<ExitCode> {
     match Command::parse() {
         Command::Convert {
@@ -118,6 +131,11 @@ fn main() -> Result<ExitCode> {
                 eprintln!("{dead} rules never did anything and were left out");
             }
             let code = show(&report);
+            let unused = unused(&report, &keymap);
+            if !unused.is_empty() {
+                let lines = unused.join(", ");
+                eprintln!("  never used in the comparison, so not checked: rules in lines {lines}");
+            }
             if report.differences.is_empty() {
                 match out {
                     Some(path) => std::fs::write(&path, text)

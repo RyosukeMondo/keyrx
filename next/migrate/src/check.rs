@@ -10,14 +10,15 @@
 //! that nearly all streams are compared to their end. Not typed: auto-repeat,
 //! which the old Linux daemon drops before its engine.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use keyrx_core::config::{ConfigRoot, ImeState, KeyCode};
 use keyrx_core::runtime::{KeyEvent, Remapper};
-use keyrx_engine::{Decision, DeviceId, Emit, Engine, Key, Keymap, Micros, KEY_NAMES};
+use keyrx_engine::{Decision, DeviceId, Emit, Engine, Key, Keymap, Micros, RuleId, KEY_NAMES};
 
 use crate::ahead::{device_id, on_grid, watch, Ahead, Log, Typed};
+use crate::keyboards::{keyboards, languages, GRIDS};
 use crate::known::{old_key, Known, Watch, World};
 use crate::random::Random;
 
@@ -42,6 +43,8 @@ pub struct Report {
     /// Streams that ended early because the old engine went wrong.
     pub known: BTreeMap<Known, u64>,
     pub differences: Vec<Difference>,
+    /// Rules that were used, by block.
+    pub used: BTreeSet<(usize, RuleId)>,
 }
 
 /// The first place where a stream differs.
@@ -66,6 +69,7 @@ impl Report {
             *self.known.entry(known).or_default() += count;
         }
         self.differences.extend(other.differences);
+        self.used.extend(other.used);
     }
 }
 
@@ -94,6 +98,9 @@ struct Stream {
     /// Keys worth pressing, and the keys that are down per keyboard.
     keys: Vec<Key>,
     down: Vec<(usize, Key)>,
+    languages: Vec<String>,
+    /// Times of keyboard N leave the remainder N.
+    grid: Micros,
     most_down: usize,
     now: Micros,
     /// Waiting times are divided by this: some streams are very fast.
@@ -103,25 +110,14 @@ struct Stream {
     report: Report,
 }
 
-/// Names that match the patterns of the configuration, and one that may not.
-fn keyboards(keymap: &Keymap) -> Vec<Vec<String>> {
-    let mut names: Vec<Vec<String>> = keymap
-        .blocks
-        .iter()
-        .take(3)
-        .enumerate()
-        .map(|(i, b)| vec![format!("id-{i}"), b.pattern.replace('*', "x")])
-        .collect();
-    names.push(vec!["id-other".into(), "some other keyboard b".into()]);
-    names
-}
-
 impl Stream {
     fn new(old: &ConfigRoot, keymap: &Arc<Keymap>, seed: u64) -> Self {
         let mut random = Random(seed);
         let mut new = Engine::new(Arc::clone(keymap));
         let mut old = Remapper::from_blocks(&old.devices);
         let names = keyboards(keymap);
+        let enough = |grid: &u64| *grid >= names.len() as u64;
+        let grid = GRIDS.into_iter().find(enough).unwrap_or(1000);
         let mut watches = Vec::new();
         for names in &names {
             let device = new.attach(names.clone());
@@ -149,6 +145,8 @@ impl Stream {
             },
             keys,
             down: Vec::new(),
+            languages: languages(keymap),
+            grid,
             most_down,
             now: 1_000_000,
             speed,
@@ -180,7 +178,7 @@ impl Stream {
             }
         }
         while let Some((device, key)) = self.down.pop() {
-            self.now = on_grid(self.now + 1_000, device);
+            self.now = on_grid(self.now + 1_000, device, self.grid);
             if !self.compare(STREAM_EVENTS, self.now, Some((device, key, false))) {
                 return;
             }
@@ -217,25 +215,27 @@ impl Stream {
     /// after it: tried on a copy of the new one.
     fn would_go_wrong(&self, now: Micros, typed: Option<Typed>) -> bool {
         let ahead = Ahead::new(&self.new, &self.watches, &self.world);
-        ahead.goes_wrong(now, typed, self.down.clone())
+        ahead.goes_wrong(now, typed, self.down.clone(), self.grid)
     }
 
     fn pass_time(&mut self, device: usize) -> Micros {
         let due = self.new.next_deadline();
-        let r = &mut self.random;
+        let (r, grid) = (&mut self.random, self.grid);
         let now = match (r.below(10), due) {
-            (0..=2, Some(due)) => (due + 4 * r.below(3)).saturating_sub(4),
+            (0..=2, Some(due)) => (due + grid * r.below(3)).saturating_sub(grid),
             (0..=5, _) => self.now + r.below(30_000) / self.speed,
             (6 | 7, _) => self.now + r.below(150_000) / self.speed,
             (8, _) => self.now + r.below(700_000) / self.speed,
             _ => self.now,
         };
-        on_grid(now.max(self.now), device)
+        on_grid(now.max(self.now), device, self.grid)
     }
 
     fn switch_ime(&mut self) {
         self.world.ime = self.random.chance(50);
-        self.world.language = if self.random.chance(50) { "ja" } else { "en" }.into();
+        let at = self.random.below(self.languages.len() as u64);
+        let language = self.languages.get(usize::try_from(at).unwrap_or(0));
+        self.world.language = language.cloned().unwrap_or_default();
         let World { ime, language, .. } = &self.world;
         // Everything due by now has happened.
         let (sent, silent) = (&mut Vec::new(), &mut keyrx_engine::Silent);
@@ -350,6 +350,10 @@ impl Stream {
             self.report.decided += u64::from(matches!(decision, Decision::Decided { .. }));
             let (watches, world) = (&mut self.watches, &mut self.world);
             let known = watch(watches, self.new.keymap(), world, device, decision);
+            if let (Decision::Matched { rule }, Some(block)) = (decision, self.new.block_of(device))
+            {
+                self.report.used.insert((block, rule));
+            }
             self.went_wrong = self.went_wrong.or(known);
             self.trail.push(format!("    {at} {decision:?}"));
         }

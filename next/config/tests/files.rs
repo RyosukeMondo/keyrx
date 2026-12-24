@@ -89,6 +89,22 @@ fn other_mistakes() {
             "line 4: \"after\" does not go with \"once\"; these do: within",
         ),
         (
+            "version = 1\n[[keyboard]]\nmatch = \"\"",
+            "line 3: \"match\" takes a keyboard name",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[[keyboard.when]]\nlayer = []\n[keyboard.when.keys]",
+            "line 4: \"layer\" takes a name or a list",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { tap = \"LShift+A\", hold = \"B\" }",
+            "line 4: \"LShift+A\" is a combination; only one key",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = \"esc\"",
+            "line 4: there is no key \"esc\"; it is called \"Escape\" here",
+        ),
+        (
             "version = 1\n[keyboard]\nmatch = \"*\"",
             "line 2: write [[keyboard]] with two brackets",
         ),
@@ -188,4 +204,15 @@ fn part_of_a_millisecond_cannot_be_written() {
         write(&keymap),
         Err(keyrx_config::WriteError::NotMillis(500))
     );
+}
+
+#[test]
+fn a_layer_only_its_own_keys_switch_on_is_noted() {
+    let text = "version = 1\n[[keyboard]]\n[[keyboard.when]]\nlayer = \"nav\"\n\
+        [keyboard.when.keys]\nA = { layer = \"nav\" }\n";
+    let notes = keyrx_config::notes(&parse(text).unwrap());
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0]
+        .to_string()
+        .starts_with("line 6: layer \"nav\" is only"));
 }

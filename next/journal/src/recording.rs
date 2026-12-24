@@ -203,6 +203,14 @@ impl Recording {
         engine
     }
 
+    /// Layers that were on at the start and that `keymap` does not have.
+    #[must_use]
+    pub fn unknown_layers(&self, keymap: &Keymap) -> Vec<&str> {
+        let layers = self.start.layers.iter().map(String::as_str);
+        let known = |name: &&str| keymap.layers.iter().any(|l| l == name);
+        layers.filter(|name| !known(name)).collect()
+    }
+
     /// The file form: a header line, then one line per event.
     ///
     /// # Errors
@@ -235,6 +243,9 @@ impl Recording {
         let header: Header = serde_json::from_str(first).map_err(|e| bad(1, e.to_string()))?;
         if header.keyrx_recording != 1 {
             return Err(bad(1, "made by a newer version".into()));
+        }
+        if header.keyboards.is_empty() {
+            return Err(bad(1, "there is no keyboard in it".into()));
         }
         let mut events: Vec<Event> = Vec::new();
         for (index, line) in lines.filter(|(_, l)| !l.trim().is_empty()) {

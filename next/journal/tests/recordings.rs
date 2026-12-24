@@ -381,3 +381,19 @@ fn a_key_whose_hold_types_a_letter_is_a_telling_key() {
     let keymap = keyrx_config::parse(&text).unwrap();
     assert!(telling_keys(&keymap).contains(&key("F")));
 }
+
+#[test]
+fn a_tap_hold_key_pressed_twice_while_waiting_has_its_own_answers() {
+    let recording = typed(&[
+        (0, "F", true),
+        (20, "CapsLock", true),
+        (60, "CapsLock", false),
+        (100, "CapsLock", true),
+        (140, "CapsLock", false),
+        (170, "F", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    for card in &cards[1..] {
+        assert_eq!((card.kind, card.sent.len()), (Kind::Tap, 1), "{card:?}");
+    }
+}

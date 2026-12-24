@@ -370,9 +370,14 @@ impl<'k> Writer<'k> {
         else {
             return;
         };
-        // Its card may be closed already: the release is handled first.
-        let is = |o: &Open| o.key == key && o.card.keyboard == device.0;
-        self.current = self.cards.iter().rposition(is);
+        // Its card may be closed already: the release is handled first. Later
+        // presses of the same key are still waiting.
+        self.current = self.cards.iter().position(|o| {
+            o.key == key
+                && o.card.keyboard == device.0
+                && o.stage == Stage::Handled
+                && o.card.kind == Kind::Undecided
+        });
         let text = self.words.decided(outcome, why, after, limit);
         self.step(at, text.clone());
         let kind = match outcome {

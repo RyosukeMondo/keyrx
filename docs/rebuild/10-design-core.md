@@ -106,3 +106,9 @@ change of behaviour to decide in stage 2 of `20-roadmap.md`, not a slip:
   decided too late, that key comes out without the modifier.
 - **One-shot modifiers belong to one keyboard.** Shift tapped on one keyboard is
   held for the computer, so a key typed on another gets it but does not end it.
+- **A one-shot key pressed a second time does nothing but cancel**, even if it is
+  then held like an ordinary Shift. And a one-shot key held for long without
+  typing (Shift and a mouse click) still applies to the next key when released.
+
+One difference is meant and not reported: the old engine let the parts of a
+keyboard pattern overlap, so that `ab*b` matched "ab". The new one does not.

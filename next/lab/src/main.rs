@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use clap::Parser;
 use keyrx_engine::{Decision, Emit, Keymap, Micros};
-use keyrx_journal::{explain, mask, replay, Card, Language, Recording};
+use keyrx_journal::{explain, mask, replay, telling_keys, Card, Language, Recording};
 
 /// Explains recordings and shows what another configuration would do.
 #[derive(Parser)]
@@ -85,7 +85,11 @@ fn cards(recording: &Recording, keymap: &Arc<Keymap>, ja: bool) -> (Vec<Card>, S
     (cards, sent.collect())
 }
 
-fn warn(recording: &Recording) {
+fn warn(recording: &Recording, keymap: &Keymap, config: &Path) {
+    for layer in recording.unknown_layers(keymap) {
+        let config = config.display();
+        eprintln!("Layer \"{layer}\" was on when the recording began; {config} has no such layer.");
+    }
     if recording.start.in_the_middle {
         eprintln!("The recording begins while a key was down: the first answers can be wrong.");
     }
@@ -162,9 +166,9 @@ fn run() -> Result<ExitCode> {
             json,
             ja,
         } => {
-            let recording = recording(&path)?;
-            warn(&recording);
-            let (cards, _) = cards(&recording, &config(&keymap)?, ja);
+            let (recording, keymap, path) = (recording(&path)?, config(&keymap)?, keymap);
+            warn(&recording, &keymap, &path);
+            let (cards, _) = cards(&recording, &keymap, ja);
             if json {
                 println!("{}", serde_json::to_string_pretty(&cards)?);
             } else {
@@ -183,17 +187,27 @@ fn run() -> Result<ExitCode> {
                     "The recording is masked: hidden keys are compared as if no rule was for them."
                 );
             }
-            warn(&recording);
-            let differs = diff(&recording, &config(&before)?, &config(&new)?, ja);
+            let (old, changed) = (config(&before)?, config(&new)?);
+            warn(&recording, &old, &before);
+            warn(&recording, &changed, &new);
+            let differs = diff(&recording, &old, &changed, ja);
             return Ok(ExitCode::from(u8::from(differs)));
         }
         Command::Mask {
             recording: path,
             config: keymap,
-        } => print!(
-            "{}",
-            mask(&recording(&path)?, &*config(&keymap)?).to_text()?
-        ),
+        } => {
+            let (recording, keymap) = (recording(&path)?, config(&keymap)?);
+            let telling = telling_keys(&keymap);
+            let telling: Vec<_> = telling.iter().filter_map(|k| k.name()).collect();
+            if !telling.is_empty() {
+                let list = telling.join(", ");
+                eprintln!(
+                    "Not hidden, because they decide something, although they can type: {list}"
+                );
+            }
+            print!("{}", mask(&recording, &keymap).to_text()?);
+        }
         Command::Check { config: path } => {
             let keymap = config(&path)?;
             let rules: usize = keymap.blocks.iter().map(|b| b.rules().len()).sum();

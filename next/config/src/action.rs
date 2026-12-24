@@ -11,11 +11,39 @@ pub const DEFAULT_AFTER_MS: u64 = 200;
 const FORMS: &str = "a key (\"Escape\"), a combination (\"LCtrl+C\"), or one of \
 { tap, hold | hold_layer }, { layer }, { toggle }, { once }, { type }";
 
+/// What keys are called elsewhere.
+const OTHER_NAMES: &[(&str, &str)] = &[
+    ("Esc", "Escape"),
+    ("Return", "Enter"),
+    ("Del", "Delete"),
+    ("Ins", "Insert"),
+    ("PgUp", "PageUp"),
+    ("PgDn", "PageDown"),
+    ("Ctrl", "LCtrl"),
+    ("Control", "LCtrl"),
+    ("Shift", "LShift"),
+    ("Alt", "LAlt"),
+    ("AltGr", "RAlt"),
+    ("Win", "LMeta"),
+    ("Super", "LMeta"),
+    ("Cmd", "LMeta"),
+    ("Meta", "LMeta"),
+];
+
 pub fn key(name: &str) -> Result<Key, String> {
     Key::from_name(name.trim()).ok_or_else(|| {
         let digit = format!("Num{}", name.trim());
         if Key::from_name(&digit).is_some() {
             return format!("there is no key \"{name}\"; did you mean \"{digit}\"?");
+        }
+        if name.contains('+') {
+            return format!("\"{name}\" is a combination; only one key can stand here");
+        }
+        let other = OTHER_NAMES
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name.trim()));
+        if let Some((_, ours)) = other {
+            return format!("there is no key \"{name}\"; it is called \"{ours}\" here");
         }
         let names = KEY_NAMES.iter().map(|&(_, n)| n);
         match closest(name, names) {

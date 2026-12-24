@@ -34,7 +34,8 @@ layer = "nav"
 H = "Left"
 ```
 
-All problems of a file are reported together, each with its line and a guess at
+All problems of a file are reported together (except an error in the TOML
+itself, which is reported alone), each with its line and a guess at
 what was meant: `line 7: there is no key "Escpae"; did you mean "Escape"?`
 
 A rule that can never apply is a problem, too: a second rule for the same key
@@ -53,7 +54,8 @@ Loops and functions in the configuration; modifier numbers `MD_00` to `MD_FF`
 `keyrx-migrate convert PROFILE` translates, writes TOML, **reads that TOML
 back**, and types about 1,000,000 made-up key events into the old engine with
 the old profile and the new engine with the new one. It writes a file only if
-every key sent is the same.
+every key sent is the same, and
+names the rules that no key of the comparison got to.
 
 | Profile | Result |
 |---|---|

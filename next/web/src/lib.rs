@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use keyrx_engine::{Emit, Engine, Key, Keymap, Micros, Silent, KEY_NAMES};
-use keyrx_journal::{explain, mask, replay_until, Event, Language, Recording, Start, What};
+use keyrx_journal::{explain, mask, replay_until, Event, Language, Recording, What};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// One keyboard with one configuration, and what was typed on it.
@@ -15,6 +15,8 @@ pub struct Lab {
     keymap: Arc<Keymap>,
     engine: Engine,
     recording: Recording,
+    /// What the keyboard was called at first.
+    names: Vec<Vec<String>>,
     /// The page's time at which the recording's time is 0: before the page was
     /// opened if a long recording was loaded.
     origin: Option<i64>,
@@ -71,6 +73,7 @@ impl Lab {
         Ok(Self {
             engine: recording.engine(&keymap),
             keymap,
+            names: recording.keyboards.clone(),
             recording,
             origin: None,
             now: 0,
@@ -180,11 +183,12 @@ impl Lab {
         Ok(())
     }
 
-    /// Forgets what was typed.
+    /// Forgets what was typed and a file that was loaded.
     pub fn forget(&mut self) {
-        self.recording.events.clear();
-        self.recording.start = Start::default();
-        self.recording.masked = false;
+        self.recording = Recording {
+            keyboards: self.names.clone(),
+            ..Recording::default()
+        };
         self.restart();
     }
 }

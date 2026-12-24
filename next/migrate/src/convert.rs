@@ -48,7 +48,7 @@ impl Layers {
             ConditionItem::ModifierActive(id) => Term::Layer(self.modifier(*id), is),
             ConditionItem::LockActive(id) => Term::Layer(self.lock(*id), is),
             ConditionItem::ImeActive => Term::Ime(is),
-            ConditionItem::InputLanguage(tag) => Term::Language(tag.clone(), is),
+            ConditionItem::InputLanguage(tag) => Term::Language(tag.to_lowercase(), is),
         }
     }
 
@@ -79,7 +79,7 @@ impl Layers {
             Condition::NotActive(none) => none.iter().map(|i| self.term(i, false)).collect(),
             Condition::DeviceMatches(pattern) => vec![Term::Device(pattern.clone())],
             Condition::ImeActive => vec![Term::Ime(true)],
-            Condition::InputLanguage(tag) => vec![Term::Language(tag.clone(), true)],
+            Condition::InputLanguage(tag) => vec![Term::Language(tag.to_lowercase(), true)],
         }
     }
 

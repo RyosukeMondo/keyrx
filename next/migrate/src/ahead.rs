@@ -42,6 +42,7 @@ impl Ahead {
         now: Micros,
         typed: Option<Typed>,
         mut down: Vec<(usize, Key)>,
+        grid: Micros,
     ) -> bool {
         self.advance(now);
         if let Some((device, key, press)) = typed {
@@ -55,7 +56,7 @@ impl Ahead {
         let mut later = now + 100_000_000;
         self.advance(later);
         for (device, key) in down.into_iter().rev() {
-            later = on_grid(later + 1_000, device);
+            later = on_grid(later + 1_000, device, grid);
             self.advance(later);
             self.key(later, device, key, false);
         }
@@ -87,9 +88,10 @@ impl Ahead {
 }
 
 /// The next moment that belongs to `device` alone, so that two keyboards are
-/// never due together. Limits are whole milliseconds and keep the remainder.
-pub fn on_grid(now: Micros, device: usize) -> Micros {
-    now.next_multiple_of(4) + (device as Micros % 4)
+/// never due together. Limits are whole milliseconds and keep the remainder:
+/// `grid`, at least the number of keyboards, divides 1000.
+pub fn on_grid(now: Micros, device: usize, grid: Micros) -> Micros {
+    now.next_multiple_of(grid) + device as Micros
 }
 
 /// Follows one decision; whether the old engine goes wrong at it.
