@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use keyrx_engine::{Action, Key, Term};
+use keyrx_engine::{Action, Hand, Key, Micros, Term};
 
 use crate::limits::{Limits, DEVICES, PRINTS, PRINT_BYTES};
 use crate::names;
@@ -28,6 +28,8 @@ impl From<String> for Refused {
 #[derive(Clone, Debug)]
 pub struct Entry {
     pub key: Key,
+    /// For a chord: the other keys.
+    pub with: Vec<Key>,
     /// Layers have the numbers of [`crate::names`] here.
     pub action: Action,
     pub at: At,
@@ -53,7 +55,24 @@ pub enum Item {
 pub struct Device {
     pub pattern: String,
     pub items: Vec<Item>,
+    pub settings: Settings,
     pub at: At,
+}
+
+/// What is true for the whole keyboard, and where it was said.
+#[derive(Clone, Debug, Default)]
+pub struct Settings {
+    /// Keys not typed with the usual hand.
+    pub hands: Vec<(Key, Hand, At)>,
+    /// Time for the keys of a chord.
+    pub chord_time: Option<(Micros, At)>,
+}
+
+/// The same for the same keys in any order.
+pub fn sorted(keys: impl Iterator<Item = Key>) -> Vec<Key> {
+    let mut keys: Vec<Key> = keys.collect();
+    keys.sort_unstable();
+    keys
 }
 
 #[derive(Debug)]
@@ -65,7 +84,7 @@ pub struct State {
     device: Option<Device>,
     block: Option<Conditional>,
     /// Keys with a rule at the top of the open device, and in the open block.
-    taken: [BTreeMap<Key, At>; 2],
+    taken: [BTreeMap<Vec<Key>, At>; 2],
     rules: usize,
     printed: usize,
 }
@@ -144,6 +163,7 @@ impl State {
         self.device = Some(Device {
             pattern: pattern.to_owned(),
             items: Vec::new(),
+            settings: Settings::default(),
             at,
         });
         Ok(())
@@ -230,30 +250,67 @@ impl State {
         }
     }
 
+    /// The settings of the open device; they are for all its rules, so they
+    /// cannot stand under a condition.
+    pub fn settings(&mut self, func: &str, at: At) -> Result<&mut Settings, Refused> {
+        if let Some(open) = &self.block {
+            let text = format!(
+                "{func}() is for the whole keyboard; write it before the {} in {}",
+                open.opened,
+                self.seen_from(open.at, at)
+            );
+            return Err(Refused::Call(text));
+        }
+        let device = self.device.as_mut().ok_or_else(|| outside(func))?;
+        Ok(&mut device.settings)
+    }
+
     /// Adds a rule to the open block.
     pub fn rule(&mut self, func: &str, key: Key, action: Action, at: At) -> Result<(), Refused> {
+        self.rule_for(func, vec![key], action, at)
+    }
+
+    /// Adds a rule for `keys`: one, or a chord.
+    pub fn rule_for(
+        &mut self,
+        func: &str,
+        keys: Vec<Key>,
+        action: Action,
+        at: At,
+    ) -> Result<(), Refused> {
         if self.device.is_none() {
             return Err(outside(func));
         }
         let [top, inside] = &self.taken;
         let taken = if self.block.is_some() { inside } else { top };
-        if let Some(first) = taken.get(&key) {
+        let known = sorted(keys.iter().copied());
+        if let Some(first) = taken.get(&known) {
+            let names: Vec<_> = keys.iter().filter_map(|k| k.name()).collect();
             return Err(Refused::Call(format!(
                 "{} already has a rule in this block ({}); remove one of the two",
-                key.name().unwrap_or("this key"),
+                names.join("+"),
                 self.seen_from(*first, at)
             )));
         }
         self.count()?;
         let [top, inside] = &mut self.taken;
-        let entry = Entry { key, action, at };
+        let mut keys = keys.into_iter();
+        let Some(key) = keys.next() else {
+            return Ok(());
+        };
+        let entry = Entry {
+            key,
+            with: keys.collect(),
+            action,
+            at,
+        };
         match (&mut self.block, &mut self.device) {
             (Some(block), _) => {
-                inside.insert(key, at);
+                inside.insert(known, at);
                 block.entries.push(entry);
             }
             (None, Some(device)) => {
-                top.insert(key, at);
+                top.insert(known, at);
                 device.items.push(Item::Always(entry));
             }
             (None, None) => {}

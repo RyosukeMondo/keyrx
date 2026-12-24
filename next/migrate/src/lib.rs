@@ -5,12 +5,14 @@
 #![forbid(unsafe_code)]
 
 mod ahead;
+pub mod changed;
 pub mod check;
 mod convert;
 mod keyboards;
 pub mod known;
 mod load;
 pub mod random;
+pub mod report;
 pub mod speed;
 
 pub use convert::{convert, Converted};

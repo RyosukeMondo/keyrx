@@ -1,6 +1,6 @@
 //! "Why did this key come out like that?", key by key.
 
-use keyrx_engine::{Action, Decision, DeviceId, Hold, Key, Keymap, Micros, Rule, RuleId, Term};
+use keyrx_engine::{Action, Decision, DeviceId, Ended, Key, Keymap, Micros, Rule, RuleId};
 use serde::Serialize;
 
 use crate::recording::{Recording, What};
@@ -54,41 +54,51 @@ pub struct Step {
     pub text: String,
 }
 
-struct Open<'k> {
-    key: Key,
-    card: Card,
-    latched: Option<Key>,
+/// A card that is being written.
+pub struct Open<'k> {
+    pub key: Key,
+    pub card: Card,
+    pub latched: Option<Key>,
     /// The rule that applied.
-    rule: Option<&'k Rule>,
+    pub rule: Option<&'k Rule>,
     /// Rules for this key that did not apply, and the term that did not hold.
-    skipped: Vec<(&'k Rule, usize)>,
+    pub skipped: Vec<(&'k Rule, usize)>,
     /// The card of the undecided key this one had to wait for.
-    behind: Option<usize>,
+    pub behind: Option<usize>,
     /// When it was released, if it was still waiting then.
-    let_go: Option<Micros>,
-    stage: Stage,
+    pub let_go: Option<Micros>,
+    /// Keys released before this one was decided that still count for it.
+    pub still: Vec<Key>,
+    pub stage: Stage,
+}
+
+impl Open<'_> {
+    /// It was handled, but no rule was looked for yet: it waits for a chord.
+    pub fn gathers(&self) -> bool {
+        self.stage == Stage::Handled && self.card.kind == Kind::Undecided && self.rule.is_none()
+    }
 }
 
 /// How far a key has come. The same key can be pressed again while it waits,
 /// so several cards for it can be open; the oldest is handled first.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Stage {
+pub enum Stage {
     Waiting,
     /// It stopped waiting, but may have to wait for another key.
     Resumed,
     Handled,
 }
 
-struct Writer<'k> {
-    words: Words<'k>,
-    blocks: Vec<Option<usize>>,
-    cards: Vec<Open<'k>>,
+pub struct Writer<'k> {
+    pub words: Words<'k>,
+    pub blocks: Vec<Option<usize>>,
+    pub cards: Vec<Open<'k>>,
     /// Keyboards that went away.
-    unplugged: Vec<u16>,
+    pub unplugged: Vec<u16>,
     /// The card the current decisions belong to.
-    current: Option<usize>,
+    pub current: Option<usize>,
     /// The card whose one-shot modifier is being released meanwhile.
-    ending: Option<usize>,
+    pub ending: Option<usize>,
 }
 
 /// Explains every key of a replayed recording, in the order pressed.
@@ -137,26 +147,26 @@ pub fn explain(
 }
 
 impl<'k> Writer<'k> {
-    fn rule(&self, device: DeviceId, id: RuleId) -> Option<&'k Rule> {
+    pub fn rule(&self, device: DeviceId, id: RuleId) -> Option<&'k Rule> {
         let block = self.blocks.get(usize::from(device.0)).copied()??;
         self.words.keymap.blocks.get(block)?.rule(id)
     }
 
     /// The latest card of a key that is down or waits, for which `is` holds.
-    fn latest(&self, device: DeviceId, key: Key, is: impl Fn(&Open) -> bool) -> Option<usize> {
+    pub fn latest(&self, device: DeviceId, key: Key, is: impl Fn(&Open) -> bool) -> Option<usize> {
         self.cards.iter().rposition(|o| {
             o.key == key && o.card.keyboard == device.0 && o.card.released.is_none() && is(o)
         })
     }
 
     /// Like [`Writer::latest`], but the oldest one.
-    fn oldest(&self, device: DeviceId, key: Key, is: impl Fn(&Open) -> bool) -> Option<usize> {
+    pub fn oldest(&self, device: DeviceId, key: Key, is: impl Fn(&Open) -> bool) -> Option<usize> {
         self.cards.iter().position(|o| {
             o.key == key && o.card.keyboard == device.0 && o.card.released.is_none() && is(o)
         })
     }
 
-    fn start(&mut self, at: Micros, device: DeviceId, key: Key) -> usize {
+    pub fn start(&mut self, at: Micros, device: DeviceId, key: Key) -> usize {
         self.cards.push(Open {
             key,
             latched: None,
@@ -164,6 +174,7 @@ impl<'k> Writer<'k> {
             skipped: Vec::new(),
             behind: None,
             let_go: None,
+            still: Vec::new(),
             stage: Stage::Waiting,
             card: Card {
                 key: key_name(key),
@@ -182,7 +193,7 @@ impl<'k> Writer<'k> {
         self.cards.len() - 1
     }
 
-    fn step(&mut self, at: Micros, text: String) {
+    pub fn step(&mut self, at: Micros, text: String) {
         if let Some(open) = self.now() {
             open.card.steps.push(Step { at, text });
         }
@@ -199,54 +210,15 @@ impl<'k> Writer<'k> {
         }
     }
 
-    fn now(&mut self) -> Option<&mut Open<'k>> {
+    pub fn now(&mut self) -> Option<&mut Open<'k>> {
         self.cards.get_mut(self.current?)
     }
 
-    fn conclude(&mut self, kind: Kind, because: String, line: Option<u32>) {
+    pub fn conclude(&mut self, kind: Kind, because: String, line: Option<u32>) {
         if let Some(Open { card, .. }) = self.now() {
             card.kind = kind;
             card.because = because;
             card.line = line.filter(|&l| l > 0).or(card.line);
-        }
-    }
-
-    fn waiting(&mut self, at: Micros, device: DeviceId, decision: Decision) {
-        let words = self.words;
-        match decision {
-            Decision::Waits {
-                key,
-                press,
-                behind,
-                since,
-            } => {
-                let first = self.latest(device, behind, |o| o.stage == Stage::Handled);
-                self.current = if press {
-                    let card = self.oldest(device, key, |o| o.stage == Stage::Resumed);
-                    card.or_else(|| Some(self.start(at, device, key)))
-                } else {
-                    let card = self.oldest(device, key, |o| o.let_go == Some(since));
-                    card.or_else(|| self.latest(device, key, |o| o.let_go.is_none()))
-                };
-                if let Some(open) = self.now() {
-                    if press {
-                        open.stage = Stage::Waiting;
-                        open.behind = first.or(open.behind);
-                    } else {
-                        open.let_go = Some(since);
-                    }
-                }
-                self.step(at, words.waits(press, behind));
-            }
-            Decision::Resumes { key, press: true } => {
-                self.current = self.latest(device, key, |o| o.stage == Stage::Waiting);
-                if let Some(open) = self.now() {
-                    open.stage = Stage::Resumed;
-                    open.card.waited = at.saturating_sub(open.card.pressed);
-                }
-                self.step(at, words.resumes());
-            }
-            _ => {}
         }
     }
 
@@ -282,6 +254,10 @@ impl<'k> Writer<'k> {
                     open.skipped.push((rule, usize::from(term)));
                 }
             }
+            Decision::Gathers { within, .. } => self.step(at, words.gathers(within)),
+            Decision::Alone { .. } | Decision::Joins { .. } | Decision::Chord { .. } => {
+                self.chord(at, device, decision);
+            }
             Decision::Matched { rule } => {
                 let Some(rule) = self.rule(device, rule) else {
                     return;
@@ -305,9 +281,6 @@ impl<'k> Writer<'k> {
             Decision::Decided { .. } => self.decided(at, device, decision),
             Decision::ReleasedAsPressed { .. } => {}
             Decision::Layer { layer, on } => self.step(at, words.switched(layer, on)),
-            Decision::TakenBack { modifier } => {
-                self.conclude(Kind::Rule, words.taken_back(modifier), None);
-            }
             Decision::LayerShared { layer } => self.step(at, words.stays_on(layer)),
             Decision::Latched { modifier } => {
                 self.step(at, words.latched(modifier));
@@ -315,10 +288,30 @@ impl<'k> Writer<'k> {
                     open.latched = Some(modifier);
                 }
             }
+            Decision::NotLatched { modifier, why } => {
+                let text = words.not_latched(modifier, why);
+                self.step(at, text.clone());
+                self.conclude(Kind::Rule, text, None);
+            }
+            Decision::Outlasts {
+                modifier,
+                behind,
+                on,
+            } => {
+                let made = |o: &Open| o.latched == Some(modifier) && o.card.keyboard == device.0;
+                self.current = self.cards.iter().rposition(made);
+                self.step(at, words.outlasts(modifier, behind));
+                self.current = self.latest(on, behind, |o| o.stage == Stage::Handled);
+                self.step(at, words.in_time_for(modifier));
+            }
             Decision::Unlatched { modifier, ended } => {
                 let made = |o: &Open| o.latched == Some(modifier) && o.card.keyboard == device.0;
                 self.ending = self.cards.iter().rposition(made);
                 self.aside(at, words.unlatched(modifier, ended));
+                if ended == Ended::PressedAgain {
+                    // Nothing is sent: the key holds the modifier now.
+                    self.ending = None;
+                }
             }
             Decision::Sent { key, press } => {
                 self.aside(at, words.sent(key, press));
@@ -327,6 +320,7 @@ impl<'k> Writer<'k> {
                 }
                 self.ending = None;
             }
+            Decision::Again { key } => self.step(at, words.again(key)),
             Decision::Shared { key, press } => {
                 let text = words.shared(key, press);
                 if let Some(Open { card, .. }) = self.now().filter(|_| press) {
@@ -339,66 +333,6 @@ impl<'k> Writer<'k> {
                 self.aside(at, text);
                 self.ending = None;
             }
-        }
-    }
-
-    /// Why no rule applied. If the key for the missing layer was down but not
-    /// decided when this one was pressed, and then became a tap, that is why.
-    fn unchanged(&self) -> String {
-        let words = self.words;
-        let Some(open) = self.current.and_then(|at| self.cards.get(at)) else {
-            return words.unchanged(None);
-        };
-        let behind = open.behind.and_then(|at| self.cards.get(at));
-        let behind = behind.filter(|b| matches!(b.card.kind, Kind::Tap | Kind::Nothing));
-        let behind = behind.and_then(|b| match b.rule?.action {
-            Action::TapHold { hold, .. } => Some((b.key, hold)),
-            _ => None,
-        });
-        for &(rule, term) in open.skipped.iter().rev() {
-            if let (Some((key, Hold::Layer(would))), Some(Term::Layer(needs, true))) =
-                (behind, rule.when.get(term))
-            {
-                if would == *needs {
-                    let text = words.unchanged(Some(&words.skipped(rule, term)));
-                    return text + &words.too_early(key);
-                }
-            }
-        }
-        let last = open.skipped.last();
-        words.unchanged(last.map(|&(r, term)| words.skipped(r, term)).as_deref())
-    }
-
-    fn decided(&mut self, at: Micros, device: DeviceId, decision: Decision) {
-        let Decision::Decided {
-            key,
-            outcome,
-            why,
-            after,
-            limit,
-            ..
-        } = decision
-        else {
-            return;
-        };
-        // Its card may be closed already: the release is handled first. Later
-        // presses of the same key are still waiting.
-        self.current = self.cards.iter().position(|o| {
-            o.key == key
-                && o.card.keyboard == device.0
-                && o.stage == Stage::Handled
-                && o.card.kind == Kind::Undecided
-        });
-        let text = self.words.decided(outcome, why, after, limit);
-        self.step(at, text.clone());
-        let kind = match outcome {
-            keyrx_engine::Outcome::Tap => Kind::Tap,
-            keyrx_engine::Outcome::Hold => Kind::Hold,
-            keyrx_engine::Outcome::Nothing => Kind::Nothing,
-        };
-        self.conclude(kind, text, None);
-        if let Some(open) = self.now() {
-            open.card.limit = Some(limit);
         }
     }
 }

@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use keyrx_engine::{DeviceId, Emit, Engine, Key, Keymap, Micros, Observer};
+use keyrx_engine::{DeviceId, Emit, Engine, Hand, Key, Keymap, Micros, Observer};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,6 +25,8 @@ pub enum What {
     },
     /// The computer's input method was switched.
     InputMethod(InputMethod),
+    /// Another application came to the front. Its names, none if unknown.
+    App(Vec<String>),
     /// The keyboard went away, with everything it held.
     Unplugged { keyboard: u16 },
 }
@@ -44,7 +46,7 @@ pub struct Recording {
     pub keyboards: Vec<Vec<String>>,
     pub start: Start,
     pub events: Vec<Event>,
-    /// Keys were replaced by numbers.
+    /// Keys were replaced by numbers, and names by patterns.
     pub masked: bool,
 }
 
@@ -54,6 +56,8 @@ pub struct Start {
     /// Layers that were switched on.
     pub layers: Vec<String>,
     pub input_method: InputMethod,
+    /// The names of the application in front.
+    pub app: Vec<String>,
     /// A key was down or waiting. What it did is unknown, so explanations can
     /// be wrong until it was released.
     pub in_the_middle: bool,
@@ -74,6 +78,11 @@ impl fmt::Display for BadRecording {
 
 impl std::error::Error for BadRecording {}
 
+#[derive(Deserialize)]
+struct Version {
+    keyrx_recording: u32,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Header {
     keyrx_recording: u32,
@@ -89,19 +98,34 @@ const LATEST: Micros = 1 << 53;
 
 const INPUT_METHOD: &str = "input method";
 const UNPLUGGED: &str = "unplugged";
+const APP: &str = "app";
+
+/// 2: the application in front.
+const VERSION: u32 = 2;
 
 fn key_name(key: Key) -> String {
     match key.name() {
         Some(name) => name.to_owned(),
-        None => format!("#{}", key.0.wrapping_sub(Key::FIRST_MASKED)),
+        None => {
+            let hand = match key.masked_hand() {
+                Some(Hand::Left) => "L",
+                Some(Hand::Right) => "R",
+                _ => "",
+            };
+            format!("#{hand}{}", key.masked_number())
+        }
     }
 }
 
 fn key_from(name: &str) -> Option<Key> {
     match name.strip_prefix('#') {
         Some(number) => {
-            let number: u16 = number.parse().ok()?;
-            Some(Key(Key::FIRST_MASKED.checked_add(number)?))
+            let hands = [("L", Hand::Left), ("R", Hand::Right), ("", Hand::Either)];
+            let (number, hand) = hands
+                .into_iter()
+                .find_map(|(letter, hand)| Some((number.strip_prefix(letter)?, hand)))?;
+            let key = Key::masked(number.parse().ok()?, hand);
+            (key.masked_number().to_string() == number).then_some(key)
         }
         None => Key::from_name(name),
     }
@@ -123,6 +147,7 @@ impl Event {
             What::InputMethod(InputMethod { on, language }) => {
                 engine.set_ime(self.at, *on, language, out, observer);
             }
+            What::App(names) => engine.set_app(self.at, names, out, observer),
             What::Unplugged { keyboard } => {
                 engine.detach(self.at, DeviceId(*keyboard), out, observer);
             }
@@ -132,12 +157,13 @@ impl Event {
     fn keyboard(&self) -> Option<u16> {
         match self.what {
             What::Key { keyboard, .. } | What::Unplugged { keyboard } => Some(keyboard),
-            What::InputMethod(_) => None,
+            What::InputMethod(_) | What::App(_) => None,
         }
     }
 
     /// - `[microseconds, keyboard, "Key", 1 = down]`
     /// - `[microseconds, "input method", "language", 1 = on]`
+    /// - `[microseconds, "app", ["name", ...]]`
     /// - `[microseconds, keyboard, "unplugged"]`
     fn to_line(&self) -> Value {
         let at = self.at;
@@ -150,6 +176,7 @@ impl Event {
             What::InputMethod(InputMethod { on, language }) => {
                 serde_json::json!([at, INPUT_METHOD, language, u8::from(*on)])
             }
+            What::App(names) => serde_json::json!([at, APP, names]),
             What::Unplugged { keyboard } => serde_json::json!([at, keyboard, UNPLUGGED]),
         }
     }
@@ -157,6 +184,11 @@ impl Event {
     fn from_line(line: &str) -> Result<Self, String> {
         let line: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
         let parts = line.as_array().map_or(0, Vec::len);
+        if line.get(1).and_then(Value::as_str) == Some(APP) {
+            let (at, _, names): (_, String, _) = read(line)?;
+            let what = What::App(names);
+            return Ok(Self { at, what });
+        }
         if line.get(1).is_some_and(Value::is_string) {
             let (at, word, language, on): (_, String, _, u8) = read(line)?;
             if word != INPUT_METHOD {
@@ -195,6 +227,7 @@ impl Recording {
         let InputMethod { on, language } = &self.start.input_method;
         let silent = &mut keyrx_engine::Silent;
         engine.set_ime(0, *on, language, &mut Vec::new(), silent);
+        engine.set_app(0, &self.start.app, &mut Vec::new(), silent);
         for (id, layer) in (0..).zip(&keymap.layers) {
             if self.start.layers.contains(layer) {
                 engine.begin_with(keyrx_engine::LayerId(id));
@@ -218,7 +251,7 @@ impl Recording {
     /// When the names cannot be written as JSON.
     pub fn to_text(&self) -> serde_json::Result<String> {
         let mut text = serde_json::to_string(&Header {
-            keyrx_recording: 1,
+            keyrx_recording: VERSION,
             masked: self.masked,
             keyboards: self.keyboards.clone(),
             start: self.start.clone(),
@@ -240,10 +273,23 @@ impl Recording {
         let bad = |line: usize, message: String| BadRecording { line, message };
         let mut lines = text.lines().enumerate();
         let (_, first) = lines.next().unwrap_or_default();
-        let header: Header = serde_json::from_str(first).map_err(|e| bad(1, e.to_string()))?;
-        if header.keyrx_recording != 1 {
-            return Err(bad(1, "made by a newer version".into()));
+        // The version first: the rest of the line can differ.
+        let Version {
+            keyrx_recording: version,
+        } = serde_json::from_str(first).map_err(|e| bad(1, e.to_string()))?;
+        if version != VERSION {
+            let than = if version < VERSION {
+                "an older"
+            } else {
+                "a newer"
+            };
+            let text = format!(
+                "made by {than} version of keyrx (format {version}, this one reads {VERSION}); \
+                 record it again"
+            );
+            return Err(bad(1, text));
         }
+        let header: Header = serde_json::from_str(first).map_err(|e| bad(1, e.to_string()))?;
         if header.keyboards.is_empty() {
             return Err(bad(1, "there is no keyboard in it".into()));
         }

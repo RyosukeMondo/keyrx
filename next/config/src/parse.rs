@@ -1,10 +1,10 @@
 //! Text to keymap.
 
-use keyrx_engine::{matches_pattern, Block, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{matches_pattern, Block, Hand, Key, Keymap, LayerId, Rule, Term};
 use toml_edit::{Document, InlineTable, Item, TableLike, Value};
 
 use crate::suggest::closest;
-use crate::{action, Problem};
+use crate::{action, check, Problem};
 
 /// Reads a configuration file.
 ///
@@ -24,10 +24,12 @@ pub fn parse(source: &str) -> Result<Keymap, Vec<Problem>> {
         problems: Vec::new(),
     };
     let blocks = reader.file(doc.as_table());
+    let layers = reader.layers.iter().map(|l| l.name.clone()).collect();
+    let keymap = Keymap { blocks, layers };
+    reader.problems.append(&mut check(&keymap));
     reader.check_layers();
     if reader.problems.is_empty() {
-        let layers = reader.layers.into_iter().map(|l| l.name).collect();
-        return Ok(Keymap { blocks, layers });
+        return Ok(keymap);
     }
     reader.problems.sort_by_key(|p| (p.line == 0, p.line));
     Err(reader.problems)
@@ -71,11 +73,15 @@ fn layer_id(index: usize) -> LayerId {
     LayerId(u16::try_from(index).unwrap_or(u16::MAX))
 }
 
-/// Whether both rules are for one key under the same conditions.
-fn same_case(a: &Rule, b: &Rule) -> bool {
-    let within = |a: &Rule, b: &Rule| a.when.iter().all(|t| b.when.iter().any(|u| t.same_as(u)));
-    a.key == b.key && within(a, b) && within(b, a)
-}
+/// The settings of `[keyboard.hands]`.
+pub const HANDS: [(&str, Hand); 3] = [
+    ("left", Hand::Left),
+    ("right", Hand::Right),
+    ("either", Hand::Either),
+];
+
+/// The conditions of `[[keyboard.when]]`.
+const ASKS: [&str; 5] = ["layer", "device", "ime", "language", "app"];
 
 /// `ja` or `en-US`: what the operating systems report, not `Japanese`.
 #[must_use]
@@ -153,7 +159,7 @@ impl Reader<'_> {
     }
 
     fn keyboard(&mut self, table: &toml_edit::Table) -> Block {
-        self.only(table, &["match", "keys", "when"]);
+        self.only(table, &["match", "chord_within", "hands", "keys", "when"]);
         let pattern = match table.get("match").map(Item::as_str) {
             None => "*",
             Some(Some(pattern)) if !pattern.is_empty() => pattern,
@@ -168,7 +174,7 @@ impl Reader<'_> {
         if let Some(when) = table.get("when") {
             if let Some(blocks) = when.as_array_of_tables() {
                 for block in blocks {
-                    self.only(block, &["layer", "device", "ime", "language", "keys"]);
+                    self.only(block, &[&ASKS[..], &["keys"]].concat());
                     let terms = self.terms(block);
                     if !block.contains_key("keys") {
                         let line = block.span().map_or(0, |s| line_at(self.source, s.start));
@@ -182,7 +188,46 @@ impl Reader<'_> {
                 self.problem(line, "write conditions as [[keyboard.when]]");
             }
         }
-        Block::new(pattern.to_owned(), rules)
+        let hands = self.hands(table);
+        let block = Block::new(pattern.to_owned(), rules).with_hands(hands);
+        match table.get("chord_within").map(Item::as_value) {
+            None => block,
+            Some(value) => match value.map_or(Err(()), |v| action::whole_millis(v).ok_or(())) {
+                Ok(time) => block.with_chord_time(time),
+                Err(()) => {
+                    let line = self.line_of(table, "chord_within");
+                    self.problem(line, action::takes_millis("chord_within"));
+                    block
+                }
+            },
+        }
+    }
+
+    /// `[keyboard.hands]`: keys that are not typed with the usual hand.
+    fn hands(&mut self, keyboard: &dyn TableLike) -> Vec<(Key, Hand)> {
+        let Some(item) = keyboard.get("hands") else {
+            return Vec::new();
+        };
+        let Some(table) = item.as_table_like() else {
+            let line = self.line_of(keyboard, "hands");
+            self.problem(line, "\"hands\" is a table: left = [\"B\"], right, either");
+            return Vec::new();
+        };
+        self.only(table, &HANDS.map(|(setting, _)| setting));
+        let mut hands: Vec<(Key, Hand)> = Vec::new();
+        for (setting, hand) in HANDS {
+            for name in self.names(table, setting) {
+                let line = self.line_of(table, setting);
+                match action::key(&name) {
+                    Ok(key) if hands.iter().any(|(k, _)| *k == key) => {
+                        self.problem(line, format!("{name} is given a hand twice"));
+                    }
+                    Ok(key) => hands.push((key, hand)),
+                    Err(message) => self.problem(line, message),
+                }
+            }
+        }
+        hands
     }
 
     fn keys(&mut self, parent: &dyn TableLike, when: &[Term], rules: &mut Vec<Rule>) {
@@ -204,25 +249,19 @@ impl Reader<'_> {
                 }
                 layer_id(at)
             };
-            let rule = action::key(name).and_then(|key| {
+            let rule = action::keys(name).and_then(|(key, with)| {
                 let form = || format!("write it in one line: {name} = {{ ... }}");
                 let value = item.as_value().filter(|v| !is_dotted(v)).ok_or_else(form)?;
                 Ok(Rule {
                     key,
+                    with,
                     when: when.to_vec(),
                     action: action::read(value, &mut switch)?,
                     line,
                 })
             });
             match rule {
-                Ok(rule) => {
-                    if let Some(first) = rules.iter().find(|r| same_case(r, &rule)) {
-                        let text =
-                            format!("line {} already says what {name} does then", first.line);
-                        self.problem(line, text);
-                    }
-                    rules.push(rule);
-                }
+                Ok(rule) => rules.push(rule),
                 Err(message) => self.problem(line, message),
             }
         }
@@ -273,8 +312,8 @@ impl Reader<'_> {
             self.problem(line, text);
         }
         terms.extend(devices.into_iter().map(Term::Device));
-        let asks = ["layer", "device", "ime", "language"];
-        if !asks.iter().any(|setting| block.contains_key(setting)) && block.contains_key("keys") {
+        self.apps(block, &mut terms);
+        if !ASKS.iter().any(|setting| block.contains_key(setting)) && block.contains_key("keys") {
             let line = self.line_of(block, "keys");
             self.problem(
                 line,
@@ -282,6 +321,27 @@ impl Reader<'_> {
             );
         }
         terms
+    }
+
+    /// `["firefox*", "!*private*"]`: one of those without `!`, and none of
+    /// those with it.
+    fn apps(&mut self, block: &dyn TableLike, terms: &mut Vec<Term>) {
+        let (mut wanted, mut others) = (Vec::new(), Vec::new());
+        for name in self.names(block, "app") {
+            match name.strip_prefix('!') {
+                None => wanted.push(name),
+                Some("") => {
+                    let line = self.line_of(block, "app");
+                    self.problem(line, "\"!\" needs the name of an application after it");
+                }
+                Some(name) => others.push(name.to_owned()),
+            }
+        }
+        for (names, is) in [(wanted, true), (others, false)] {
+            if !names.is_empty() {
+                terms.push(Term::App(names, is));
+            }
+        }
     }
 
     /// A name or a list of names.

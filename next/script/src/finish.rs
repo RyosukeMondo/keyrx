@@ -10,7 +10,7 @@ use keyrx_engine::{matches_pattern, Action, Block, Hold, Key, Keymap, LayerId, R
 
 use crate::names::{layer_in_script, layer_name};
 use crate::place::{At, Places};
-use crate::state::{Conditional, Device, Entry, Item, State};
+use crate::state::{sorted, Conditional, Device, Entry, Item, Settings, State};
 
 /// Layers in the order they are met.
 #[derive(Default)]
@@ -34,23 +34,17 @@ impl Layers {
         }
     }
 
-    fn action(&mut self, action: Action) -> Action {
-        match action {
-            Action::Layer(raw) => Action::Layer(self.number(raw)),
-            Action::Toggle(raw) => Action::Toggle(self.number(raw)),
-            Action::TapHold {
-                tap,
-                hold: Hold::Layer(raw),
-                limit,
-                typing,
-            } => Action::TapHold {
-                tap,
-                hold: Hold::Layer(self.number(raw)),
-                limit,
-                typing,
-            },
-            other => other,
+    fn action(&mut self, mut action: Action) -> Action {
+        if let Action::Layer(raw)
+        | Action::Toggle(raw)
+        | Action::TapHold {
+            hold: Hold::Layer(raw),
+            ..
+        } = &mut action
+        {
+            *raw = self.number(*raw);
         }
+        action
     }
 }
 
@@ -62,39 +56,64 @@ struct Found {
     asked: Option<Vec<Term>>,
 }
 
+/// A block for some keyboards on its way into the keymap.
+#[derive(Default)]
+struct Kept {
+    pattern: String,
+    at: At,
+    settings: Settings,
+    rules: Vec<Found>,
+}
+
 /// Turns the closed blocks of `state` into a keymap; rules that can never
 /// apply are left out and noted.
 pub fn finish(state: &mut State) -> (Keymap, Places) {
     let mut layers = Layers::default();
-    let mut kept: Vec<(String, At, Vec<Found>)> = Vec::new();
-    for device in std::mem::take(&mut state.devices) {
+    let mut kept: Vec<Kept> = Vec::new();
+    for mut device in std::mem::take(&mut state.devices) {
         let (pattern, at) = (device.pattern.clone(), device.at);
+        let settings = std::mem::take(&mut device.settings);
         let rules = rules(state, device, &mut layers);
-        let takes = |(p, _, _): &&(String, At, Vec<Found>)| matches_pattern(&pattern, p);
+        let takes = |k: &&Kept| matches_pattern(&pattern, &k.pattern);
         if pattern.is_empty() {
             let text = "no keyboard has an empty name, so this block is never used";
             state.note(at, text.into());
-        } else if let Some((_, first, _)) = kept.iter().find(takes) {
+        } else if let Some(first) = kept.iter().find(takes) {
             let text = format!(
                 "this block is never used: the one in {} takes the same keyboards; put the \
                  narrower name first",
-                state.seen_from(*first, at)
+                state.seen_from(first.at, at)
             );
             state.note(at, text);
         } else {
-            kept.push((pattern, at, rules));
+            kept.push(Kept {
+                pattern,
+                at,
+                settings,
+                rules,
+            });
         }
     }
     drop_unreachable(state, &layers, &mut kept);
     if kept.is_empty() {
-        kept.push(("*".into(), At::default(), Vec::new()));
+        kept.push(Kept {
+            pattern: "*".into(),
+            ..Kept::default()
+        });
     }
     let mut places = Vec::new();
     let mut blocks = Vec::new();
-    for (pattern, _, found) in kept {
+    for kept in kept {
+        let found = kept.rules;
         places.push(found.iter().map(|f| (f.at.file, f.at.line)).collect());
         let rules = found.into_iter().map(|f| f.rule).collect();
-        blocks.push(Block::new(pattern, rules));
+        let Settings { hands, chord_time } = kept.settings;
+        let hands = hands.into_iter().map(|(key, hand, _)| (key, hand));
+        let block = Block::new(kept.pattern, rules).with_hands(hands.collect());
+        blocks.push(match chord_time {
+            Some((time, _)) => block.with_chord_time(time),
+            None => block,
+        });
     }
     let layers = layers.0.into_iter().map(layer_name).collect();
     let places = Places::new(state.files.clone(), places);
@@ -124,6 +143,7 @@ fn rule(entry: Entry, asked: Option<Vec<Term>>, when: Vec<Term>, layers: &mut La
     Found {
         rule: Rule {
             key: entry.key,
+            with: entry.with,
             when,
             action,
             line: entry.at.line,
@@ -171,9 +191,9 @@ fn more_general(general: &[Term], specific: &[Term]) -> bool {
 /// for the same key always wins. The new engine would try the narrower one
 /// first, so keeping them would change what a profile does.
 fn drop_hidden(state: &mut State, found: Vec<Found>) -> Vec<Found> {
-    let mut by_key: BTreeMap<Key, Vec<usize>> = BTreeMap::new();
+    let mut by_key: BTreeMap<Vec<Key>, Vec<usize>> = BTreeMap::new();
     for (at, new) in found.iter().enumerate() {
-        let order = by_key.entry(new.rule.key).or_default();
+        let order = by_key.entry(sorted(new.rule.keys())).or_default();
         let general = |other: &usize| {
             let other = found.get(*other).and_then(|o| o.asked.as_ref());
             let asked = new.asked.as_ref();
@@ -227,12 +247,12 @@ fn drop_hidden(state: &mut State, found: Vec<Found>) -> Vec<Found> {
 }
 
 /// Leaves out rules for a layer that no key switches on.
-fn drop_unreachable(state: &mut State, layers: &Layers, kept: &mut [(String, At, Vec<Found>)]) {
+fn drop_unreachable(state: &mut State, layers: &Layers, kept: &mut [Kept]) {
     let mut noted: Vec<LayerId> = Vec::new();
     loop {
         let switched: Vec<LayerId> = kept
             .iter()
-            .flat_map(|(_, _, rules)| rules)
+            .flat_map(|k| &k.rules)
             .filter_map(|f| match f.rule.action {
                 Action::Layer(id)
                 | Action::Toggle(id)
@@ -252,8 +272,8 @@ fn drop_unreachable(state: &mut State, layers: &Layers, kept: &mut [(String, At,
             })
         };
         let mut dropped = false;
-        for (_, _, rules) in kept.iter_mut() {
-            rules.retain(|f| {
+        for kept in kept.iter_mut() {
+            kept.rules.retain(|f| {
                 let Some(id) = off(&f.rule) else {
                     return true;
                 };

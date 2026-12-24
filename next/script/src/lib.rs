@@ -13,7 +13,9 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod conditions;
 mod errors;
+mod extras;
 mod finish;
 pub mod limits;
 mod names;

@@ -5,7 +5,7 @@ use keyrx_core::config::{
 };
 use keyrx_core::runtime::KeyLookup;
 use keyrx_engine::{
-    matches_pattern, Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing,
+    matches_pattern, Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing, USUAL_LIMIT,
 };
 
 /// A translated configuration.
@@ -99,6 +99,7 @@ impl Layers {
                 hold: Hold::Layer(self.modifier(*hold_modifier)),
                 limit: micros(*threshold_ms),
                 typing: Typing::Decides,
+                pause: 0,
             },
             Old::HoldOnly {
                 hold_modifier,
@@ -109,6 +110,7 @@ impl Layers {
                 hold: Hold::Layer(self.modifier(*hold_modifier)),
                 limit: micros(*threshold_ms),
                 typing: Typing::Decides,
+                pause: 0,
             },
             Old::TapHoldKey {
                 tap,
@@ -130,6 +132,7 @@ impl Layers {
                 } else {
                     Typing::Ignored
                 },
+                pause: 0,
             },
             Old::ModifiedOutput {
                 to,
@@ -162,6 +165,7 @@ impl Layers {
             } => Action::Once {
                 modifier: key(*modifier),
                 timeout: micros(*timeout_ms),
+                limit: USUAL_LIMIT,
             },
         }
     }
@@ -223,6 +227,7 @@ fn rules(device: &DeviceConfig, layers: &mut Layers) -> (Vec<Rule>, Vec<Rule>) {
         for old in mappings {
             let rule = Rule {
                 key: key(old.source_key()),
+                with: Vec::new(),
                 when: when.clone().unwrap_or_default(),
                 action: layers.action(old),
                 line: 0,

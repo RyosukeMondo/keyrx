@@ -3,11 +3,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use keyrx_engine::{Action, Hold, Key, Term, Typing};
+use keyrx_engine::{Action, Hold, Key, Micros, Typing, USUAL_LIMIT};
 use rhai::{Array, Dynamic, Engine, EvalAltResult, ImmutableString, NativeCallContext};
 
+use crate::conditions;
 use crate::errors::Fatal;
-use crate::limits::CONDITIONS;
+use crate::extras::{self, Options};
 use crate::names::{self, Target};
 use crate::place::At;
 use crate::state::{Refused, State};
@@ -22,7 +23,7 @@ const MOST_TYPED: usize = 8;
 
 /// Keys pressed together, made by `with_shift` and its like.
 #[derive(Clone, Debug)]
-pub struct Together(Vec<Key>);
+pub struct Together(pub Vec<Key>);
 
 /// File and line of the call that is running.
 pub fn at(state: &Shared, ctx: &NativeCallContext) -> At {
@@ -53,7 +54,7 @@ pub fn refuse(state: &Shared, ctx: &NativeCallContext, refused: Refused) -> Box<
 }
 
 /// Runs `f` with what the script said so far and the place of this call.
-fn call(
+pub fn call(
     state: &Shared,
     ctx: &NativeCallContext,
     f: impl FnOnce(&mut State, At) -> Result<(), Refused>,
@@ -66,9 +67,10 @@ fn call(
 /// Every function except `load`.
 pub fn register(engine: &mut Engine, state: &Shared) {
     blocks(engine, state);
-    conditions(engine, state);
+    conditions::register(engine, state);
     simple_rules(engine, state);
     held_rules(engine, state);
+    extras::register(engine, state);
     together(engine);
     not_here(engine);
 }
@@ -85,66 +87,17 @@ fn blocks(engine: &mut Engine, state: &Shared) {
     engine.register_fn("device_end", move |ctx: NativeCallContext| {
         call(&s, &ctx, State::end_device)
     });
-    for name in ["when_end", "when_not_end", "when_device_end"] {
+    for name in [
+        "when_end",
+        "when_not_end",
+        "when_device_end",
+        "when_app_end",
+    ] {
         let s = Rc::clone(state);
         engine.register_fn(name, move |ctx: NativeCallContext| {
             call(&s, &ctx, |state, _| state.end_block(name))
         });
     }
-}
-
-fn conditions(engine: &mut Engine, state: &Shared) {
-    for (name, is) in [("when_start", true), ("when_not_start", false)] {
-        let s = Rc::clone(state);
-        engine.register_fn(name, move |ctx: NativeCallContext, text: &str| {
-            call(&s, &ctx, |state, at| {
-                state.start_block(name, vec![names::condition(text, is)?], at)
-            })
-        });
-    }
-    let s = Rc::clone(state);
-    engine.register_fn("when_start", move |ctx: NativeCallContext, all: Array| {
-        call(&s, &ctx, |state, at| {
-            state.start_block("when_start", several(&all)?, at)
-        })
-    });
-    let s = Rc::clone(state);
-    engine.register_fn(
-        "when_device_start",
-        move |ctx: NativeCallContext, pattern: &str| {
-            call(&s, &ctx, |state, at| {
-                if pattern.is_empty() {
-                    let text = "when_device_start() needs a name, such as \"*numpad*\"";
-                    return Err(Refused::Call(text.into()));
-                }
-                let term = Term::Device(names::name(pattern)?.to_owned());
-                state.start_block("when_device_start", vec![term], at)
-            })
-        },
-    );
-}
-
-fn several(all: &Array) -> Result<Vec<Term>, Refused> {
-    let mut terms = Vec::new();
-    for one in all {
-        let text = one.clone().into_immutable_string().map_err(|kind| {
-            format!(
-                "when_start([...]) takes conditions in quotes, not {}",
-                a(kind)
-            )
-        })?;
-        let term = names::condition(&text, true)?;
-        if !terms.contains(&term) {
-            terms.push(term);
-        }
-    }
-    if terms.len() > CONDITIONS {
-        return Err(Refused::Call(format!(
-            "a block may ask for up to {CONDITIONS} conditions, not {}",
-            terms.len()
-        )));
-    }
-    Ok(terms)
 }
 
 /// "a number" for Rhai's name of a type.
@@ -168,13 +121,7 @@ fn simple_rules(engine: &mut Engine, state: &Shared) {
     let s = Rc::clone(state);
     engine.register_fn("map", move |ctx: NativeCallContext, key: &str, to: &str| {
         call(&s, &ctx, |state, at| {
-            let key = names::pressed(key)?;
-            let action = match names::target(to)? {
-                Target::Key(to) => Action::Keys(vec![to]),
-                Target::Layer(id) => Action::Layer(id),
-                Target::Lock(id) => Action::Toggle(id),
-            };
-            state.rule("map", key, action, at)
+            state.rule("map", names::pressed(key)?, does(to)?, at)
         })
     });
     let s = Rc::clone(state);
@@ -200,16 +147,29 @@ fn simple_rules(engine: &mut Engine, state: &Shared) {
     engine.register_fn(
         "one_shot",
         move |ctx: NativeCallContext, k: &str, m: &str| {
-            call(&s, &ctx, |state, at| one_shot(state, at, k, m, 0))
+            call(&s, &ctx, |state, at| {
+                one_shot(state, at, k, m, 0, USUAL_LIMIT)
+            })
         },
     );
     let s = Rc::clone(state);
     engine.register_fn(
         "one_shot",
         move |ctx: NativeCallContext, k: &str, m: &str, ms: i64| {
-            call(&s, &ctx, |state, at| one_shot(state, at, k, m, ms))
+            call(&s, &ctx, |state, at| {
+                one_shot(state, at, k, m, ms, USUAL_LIMIT)
+            })
         },
     );
+}
+
+/// What `to` is for a key that is mapped to it.
+pub fn does(to: &str) -> Result<Action, String> {
+    Ok(match names::target(to)? {
+        Target::Key(to) => Action::Keys(vec![to]),
+        Target::Layer(id) => Action::Layer(id),
+        Target::Lock(id) => Action::Toggle(id),
+    })
 }
 
 fn typed(keys: &Array) -> Result<Vec<Key>, Refused> {
@@ -228,7 +188,15 @@ fn typed(keys: &Array) -> Result<Vec<Key>, Refused> {
     Ok(keys.iter().map(read).collect::<Result<_, String>>()?)
 }
 
-fn one_shot(state: &mut State, at: At, key: &str, modifier: &str, ms: i64) -> Result<(), Refused> {
+/// `limit`: held as long as this, it is an ordinary modifier.
+pub fn one_shot(
+    state: &mut State,
+    at: At,
+    key: &str,
+    modifier: &str,
+    ms: i64,
+    limit: Micros,
+) -> Result<(), Refused> {
     let key = names::pressed(key)?;
     let modifier = names::sent(modifier)?;
     if !modifier.is_modifier() {
@@ -241,11 +209,16 @@ fn one_shot(state: &mut State, at: At, key: &str, modifier: &str, ms: i64) -> Re
         0 => 0,
         ms => millis("one_shot", ms)?,
     };
-    state.rule("one_shot", key, Action::Once { modifier, timeout }, at)
+    let action = Action::Once {
+        modifier,
+        timeout,
+        limit,
+    };
+    state.rule("one_shot", key, action, at)
 }
 
 /// Milliseconds as the engine counts.
-fn millis(func: &str, ms: i64) -> Result<u64, Refused> {
+pub fn millis(func: &str, ms: i64) -> Result<u64, Refused> {
     match u16::try_from(ms) {
         Ok(ms) if ms > 0 => Ok(u64::from(ms) * 1000),
         _ => {
@@ -282,24 +255,8 @@ fn held_rules(engine: &mut Engine, state: &Shared) {
             name,
             move |ctx: NativeCallContext, key: &str, tap: &str, hold: &str, ms: i64| {
                 call(&s, &ctx, |state, at| {
-                    let key = names::pressed(key)?;
-                    let tap = Some(names::sent(tap)?);
-                    let layer = hold;
-                    let hold = held(name, hold)?;
-                    if typing == Typing::Ignored && matches!(hold, Hold::Layer(_)) {
-                        return Err(Refused::Call(format!(
-                            "{name}() can only hold a key such as \"VK_LCtrl\", not the layer \
-                             \"{layer}\"; use tap_hold() for a layer"
-                        )));
-                    }
-                    let limit = millis(name, ms)?;
-                    let action = Action::TapHold {
-                        tap,
-                        hold,
-                        limit,
-                        typing,
-                    };
-                    state.rule(name, key, action, at)
+                    let options = Options { typing, pause: 0 };
+                    tap_hold(state, at, name, [key, tap, hold], ms, options)
                 })
             },
         );
@@ -322,6 +279,34 @@ fn held_rules(engine: &mut Engine, state: &Shared) {
     );
 }
 
+/// `[key, tap, hold]` as in the script.
+pub fn tap_hold(
+    state: &mut State,
+    at: At,
+    name: &str,
+    [key, tap, layer]: [&str; 3],
+    ms: i64,
+    Options { typing, pause }: Options,
+) -> Result<(), Refused> {
+    let key = names::pressed(key)?;
+    let tap = Some(names::sent(tap)?);
+    let hold = held(name, layer)?;
+    if typing == Typing::Ignored && matches!(hold, Hold::Layer(_)) {
+        return Err(Refused::Call(format!(
+            "{name}() can only hold a key such as \"VK_LCtrl\", not the layer \"{layer}\"; use \
+             tap_hold() for a layer"
+        )));
+    }
+    let action = Action::TapHold {
+        tap,
+        hold,
+        limit: millis(name, ms)?,
+        typing,
+        pause,
+    };
+    state.rule(name, key, action, at)
+}
+
 fn hold_only(state: &mut State, at: At, key: &str, hold: &str, ms: i64) -> Result<(), Refused> {
     let key = names::pressed(key)?;
     let action = Action::TapHold {
@@ -329,6 +314,7 @@ fn hold_only(state: &mut State, at: At, key: &str, hold: &str, ms: i64) -> Resul
         hold: held("hold_only", hold)?,
         limit: millis("hold_only", ms)?,
         typing: Typing::Decides,
+        pause: 0,
     };
     state.rule("hold_only", key, action, at)
 }

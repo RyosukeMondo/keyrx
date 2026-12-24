@@ -209,6 +209,9 @@ pub fn condition(text: &str, is: bool) -> Result<Term, String> {
     if text == "IME" {
         return Ok(Term::Ime(is));
     }
+    if let Some(pattern) = text.strip_prefix("APP_") {
+        return Ok(Term::App(vec![app(pattern)?.to_owned()], is));
+    }
     match text.strip_prefix("LANG_") {
         Some(tag) if !tag.is_empty() => {
             name(tag)?;
@@ -216,10 +219,18 @@ pub fn condition(text: &str, is: bool) -> Result<Term, String> {
         }
         _ => Err(format!(
             "\"{}\" is not a condition; write a layer (\"MD_00\"), a lock (\"LK_00\"), \"IME\", \
-             or a language (\"LANG_ja\")",
+             a language (\"LANG_ja\"), or an application (\"APP_firefox*\")",
             short(text)
         )),
     }
+}
+
+/// The name of an application, without the `!` that some places allow.
+pub fn app(pattern: &str) -> Result<&str, String> {
+    if pattern.is_empty() || pattern.starts_with('!') {
+        return Err("an application needs a name here, such as \"firefox*\"".into());
+    }
+    name(pattern)
 }
 
 /// Names go into every rule, so they have a limit.

@@ -4,22 +4,30 @@
 //! - it is released before its limit: a **tap**;
 //! - a key pressed after it is released while it is still down: a **hold**
 //!   (not for keys with [`Typing::Ignored`](crate::Typing));
+//! - with [`Typing::OtherHand`](crate::Typing), a key of the same hand is typed: a **tap**;
 //! - its limit passes: a **hold**.
+//!
+//! With a `pause` it is a tap from the start if something was typed just before.
 //!
 //! Keys pressed meanwhile wait and are handled in order after the decision,
 //! so the layer this key switches on applies to them. A second tap-hold key
-//! among them is judged by when it was pressed.
+//! among them is judged by when it was pressed. Keys of every keyboard wait,
+//! since modifiers and layers are for the whole computer.
 //!
-//! Only presses and their releases wait. A key that was down before is released
-//! at once, and a one-shot modifier runs out at its time; both no longer apply
-//! to a waiting key even if they did when it was pressed. The old engine did the
-//! same. See "Not solved yet" in `docs/rebuild/10-design-core.md`.
+//! The release of a key that was down before waits as well if it would change
+//! modifiers or layers: they were on when the undecided key was pressed, so
+//! they still count for it. Any other key is released at once. In the same way
+//! a one-shot modifier that runs out meanwhile stays for the keys that were
+//! pressed in time.
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
-use crate::device::{Did, Down, KeyEvent, Latch};
-use crate::step::Step;
-use crate::{Action, Decision, Ended, Micros, Observer, Outcome, RuleId, Why};
+use crate::keys::{Did, Down, KeyEvent, Latch, Switch};
+use crate::step::{device_id, Step};
+use crate::{
+    Action, Decision, Ended, Key, Micros, NoChord, Observer, Outcome, RuleId, Typing, Why,
+};
 
 /// Most events that wait for one decision; then it is a hold.
 const MOST_WAITING: usize = 32;
@@ -40,7 +48,7 @@ impl<O: Observer> Step<'_, O> {
     fn work(&mut self, mut todo: VecDeque<KeyEvent>) {
         loop {
             let until = todo.front().map_or(self.now, |event| event.at);
-            let due = self.dev().next_deadline();
+            let due = self.keys().deadlines().map(|(at, _)| at).min();
             if let Some(due) = due.filter(|&due| due <= until) {
                 self.time_is_up(due, &mut todo);
             } else if let Some(event) = todo.pop_front() {
@@ -52,56 +60,105 @@ impl<O: Observer> Step<'_, O> {
     }
 
     fn take(&mut self, event: KeyEvent, todo: &mut VecDeque<KeyEvent>) {
-        let KeyEvent { at, key, press } = event;
-        let Some(behind) = self.dev().undecided().map(|d| d.key) else {
+        let KeyEvent { at, switch, press } = event;
+        let Some(behind) = self.keys().undecided().map(|d| d.switch) else {
             return self.run(event);
         };
-        let waits = self.dev().waiting.iter().rev().find(|w| w.key == key);
+        let keys = self.keys();
+        let waits = keys.waiting.iter().rev().find(|w| w.switch == switch);
         let waits = waits.map(|w| w.press);
-        let is_down = || self.dev().down.iter().any(|d| d.key == key);
 
-        if press && waits.unwrap_or_else(is_down) {
-            self.note(Decision::Repeat { key });
+        if press && waits.unwrap_or_else(|| keys.place(switch).is_some()) {
+            self.device = switch.device;
+            self.note(Decision::Repeat { key: switch.key });
+        } else if press && keys.gathering() {
+            self.gather(event, behind, todo);
         } else if press {
-            self.wait(event, behind);
-            if self.dev().waiting.len() > MOST_WAITING {
-                self.hold_undecided(Why::TooManyWaiting, at);
+            if self.ends_as_tap(switch, behind) {
+                self.wait(event, behind);
+                self.tap_undecided(Why::SameHand(switch.key), at);
                 self.resume(todo, None);
+            } else {
+                self.wait_or_decide(event, behind, todo);
             }
-        } else if key == behind {
+        } else if keys.gathering() && (switch == behind || waits == Some(true)) {
+            self.end_gathering(NoChord::Released(switch.key));
+            self.resume(todo, Some(event));
+        } else if switch == behind {
             self.run(event);
             self.resume(todo, None);
+        } else if waits != Some(true) && keys.colours_others(switch) {
+            self.wait_or_decide(event, behind, todo);
         } else if waits != Some(true) {
             self.run(event);
-        } else if self.dev().typing_decides() {
-            self.hold_undecided(Why::OtherKeyTyped(key), at);
-            self.resume(todo, Some(event));
         } else {
-            self.wait(event, behind);
+            match keys.typing() {
+                Some(Typing::Decides) => self.hold_undecided(Why::OtherKeyTyped(switch.key), at),
+                Some(Typing::OtherHand) if self.same_hand(switch, behind) => {
+                    self.tap_undecided(Why::SameHand(switch.key), at);
+                }
+                Some(Typing::OtherHand) => {
+                    self.hold_undecided(Why::OtherKeyTyped(switch.key), at);
+                }
+                Some(Typing::Ignored) | None => return self.wait(event, behind),
+            }
+            self.resume(todo, Some(event));
         }
     }
 
-    fn wait(&mut self, event: KeyEvent, behind: crate::Key) {
-        let KeyEvent { key, press, at } = event;
+    /// Whether pressing `switch` makes the undecided key a tap: it is of the
+    /// same hand and only types, so nobody holds the two together.
+    fn ends_as_tap(&mut self, switch: Switch, undecided: Switch) -> bool {
+        self.keys().typing() == Some(Typing::OtherHand)
+            && self.same_hand(switch, undecided)
+            && self.only_types(switch)
+    }
+
+    fn wait_or_decide(&mut self, event: KeyEvent, behind: Switch, todo: &mut VecDeque<KeyEvent>) {
+        self.wait(event, behind);
+        if self.keys().waiting.len() > MOST_WAITING {
+            if self.keys().gathering() {
+                self.end_gathering(NoChord::Released(event.switch.key));
+            } else {
+                self.hold_undecided(Why::TooManyWaiting, event.at);
+            }
+            self.resume(todo, None);
+        }
+    }
+
+    pub fn wait(&mut self, event: KeyEvent, behind: Switch) {
+        self.device = event.switch.device;
         self.note(Decision::Waits {
-            key,
-            press,
-            behind,
-            since: at,
+            key: event.switch.key,
+            press: event.press,
+            behind: behind.key,
+            on: device_id(behind.device),
+            since: event.at,
         });
-        self.dev().waiting.push_back(event);
+        self.keys().waiting.push_back(event);
     }
 
     /// Puts what waited, then `then`, in front of `todo`.
-    fn resume(&mut self, todo: &mut VecDeque<KeyEvent>, then: Option<KeyEvent>) {
+    pub fn resume(&mut self, todo: &mut VecDeque<KeyEvent>, then: Option<KeyEvent>) {
         if let Some(event) = then {
             todo.push_front(event);
         }
-        for event in core::mem::take(&mut self.dev().waiting).into_iter().rev() {
-            let KeyEvent { key, press, .. } = event;
-            self.note(Decision::Resumes { key, press });
+        for event in core::mem::take(&mut self.keys().waiting).into_iter().rev() {
+            let KeyEvent { switch, press, .. } = event;
+            self.device = switch.device;
+            self.note(Decision::Resumes {
+                key: switch.key,
+                press,
+            });
             todo.push_front(event);
         }
+    }
+
+    /// The undecided key went away: what waited for it goes on.
+    pub fn nothing_to_wait_for(&mut self) {
+        let mut todo = VecDeque::new();
+        self.resume(&mut todo, None);
+        self.work(todo);
     }
 
     /// An undecided key was released.
@@ -109,9 +166,10 @@ impl<O: Observer> Step<'_, O> {
         let Some(Action::TapHold { tap, limit, .. }) = self.action_of(rule) else {
             return;
         };
+        self.pressed = since;
         let after = event.at.saturating_sub(since);
         let decided = |outcome| Decision::Decided {
-            key: event.key,
+            key: event.switch.key,
             rule: rule.unwrap_or(RuleId(u32::MAX)),
             outcome,
             why: Why::ReleasedEarly,
@@ -120,50 +178,124 @@ impl<O: Observer> Step<'_, O> {
         };
         if let Some(tap) = tap {
             self.note(decided(Outcome::Tap));
-            self.send(tap, true);
-            self.send(tap, false);
+            self.type_key(tap);
         } else {
             self.note(decided(Outcome::Nothing));
         }
     }
 
-    /// The undecided key becomes a hold at `at`.
-    fn hold_undecided(&mut self, why: Why, at: Micros) {
-        let Some((place, Down { key, rule, did })) = self.dev().undecided_at() else {
+    /// The undecided key is a tap at `at` although it is still down. From then
+    /// on it is an ordinary key: the tap key is down for as long as it is.
+    fn tap_undecided(&mut self, why: Why, at: Micros) {
+        let Some(place) = self.keys().undecided_at() else {
             return;
         };
+        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+            return;
+        };
+        self.device = switch.device;
+        let (Did::Undecided { since, .. }, Some(rule)) = (did, rule) else {
+            return;
+        };
+        self.pressed = since;
+        let did = self.typing_by_itself(|step| {
+            step.tap_at_once(switch.key, rule, why, at.saturating_sub(since))
+        });
+        if let Some(down) = self.keys().down.get_mut(place) {
+            down.did = did;
+        }
+    }
+
+    /// Starts the tap side of a tap-hold key that stays down.
+    pub fn tap_at_once(&mut self, key: Key, rule: RuleId, why: Why, after: Micros) -> Did {
+        let Some(Action::TapHold { tap, limit, .. }) = self.action_of(Some(rule)) else {
+            return Did::Nothing;
+        };
+        let outcome = if tap.is_some() {
+            Outcome::Tap
+        } else {
+            Outcome::Nothing
+        };
+        self.note(Decision::Decided {
+            key,
+            rule,
+            outcome,
+            why,
+            after,
+            limit,
+        });
+        tap.map_or(Did::Nothing, |tap| self.hold_tap(tap))
+    }
+
+    /// The undecided key becomes a hold at `at`.
+    fn hold_undecided(&mut self, why: Why, at: Micros) {
+        let Some(place) = self.keys().undecided_at() else {
+            return;
+        };
+        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+            return;
+        };
+        self.device = switch.device;
         let (Did::Undecided { since, limit, .. }, Some(rule)) = (did, rule) else {
             return;
         };
         let Some(Action::TapHold { hold, .. }) = self.action_of(Some(rule)) else {
             return;
         };
+        self.pressed = since;
         let after = at.saturating_sub(since);
         self.note(Decision::Decided {
-            key,
+            key: switch.key,
             rule,
             outcome: Outcome::Hold,
             why,
             after,
             limit,
         });
-        let did = self.start_hold(hold);
-        if let Some(down) = self.dev().down.get_mut(place) {
+        let did = self.typing_by_itself(|step| step.start_hold(hold));
+        if let Some(down) = self.keys().down.get_mut(place) {
             down.did = did;
         }
     }
 
     /// Decides what runs out at `due`.
     fn time_is_up(&mut self, due: Micros, todo: &mut VecDeque<KeyEvent>) {
-        let holds = |did: &Did| did.due().is_some_and(|d| d <= due);
-        if self.dev().undecided().is_some_and(|d| holds(&d.did)) {
-            self.hold_undecided(Why::TimeUp, due);
-            self.resume(todo, None);
-        }
         let over = |l: &Latch| l.due().is_some_and(|d| d <= due);
-        while let Some(at) = self.dev().latches.iter().position(over) {
-            let latch = self.dev().latches.remove(at);
+        if let Some(Down { switch, did, .. }) = self.keys().undecided().cloned() {
+            self.outlast(switch, over);
+            if did.due().is_some_and(|d| d <= due) {
+                // What waited was typed before anything else that is due.
+                if let Did::Gathering { within, .. } = did {
+                    self.chord_time_is_up(within);
+                } else {
+                    self.hold_undecided(Why::TimeUp, due);
+                }
+                self.resume(todo, None);
+            }
+            return;
+        }
+        while let Some(at) = self.keys().latches.iter().position(over) {
+            let latch = self.keys().latches.remove(at);
             self.unlatch(latch, Ended::TimeUp);
+        }
+    }
+
+    /// One-shot modifiers that are `over` stay for `behind`.
+    fn outlast(&mut self, behind: Switch, over: impl Fn(&Latch) -> bool) {
+        let mut kept = Vec::new();
+        for latch in &mut self.keys().latches {
+            if over(latch) && !latch.outlasts {
+                latch.outlasts = true;
+                kept.push((latch.switch.device, latch.modifier));
+            }
+        }
+        for (device, modifier) in kept {
+            self.device = device;
+            self.note(Decision::Outlasts {
+                modifier,
+                behind: behind.key,
+                on: device_id(behind.device),
+            });
         }
     }
 }

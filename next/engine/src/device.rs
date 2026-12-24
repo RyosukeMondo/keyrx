@@ -1,78 +1,10 @@
-//! What the engine remembers about one keyboard.
+//! One keyboard: what it is called and which rules are for it.
 
-use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use crate::keymap::{Action, Block, Keymap, Term, Typing};
+use crate::keymap::{Action, Block, Keymap, Term};
 use crate::layers::Layers;
-use crate::{glob, Key, LayerId, Micros, RuleId};
-
-/// A key event of this keyboard.
-#[derive(Clone, Copy, Debug)]
-pub struct KeyEvent {
-    pub at: Micros,
-    pub key: Key,
-    pub press: bool,
-}
-
-/// What a key that is down has done so far, and so what its release undoes.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Did {
-    /// These outputs are down.
-    Keys(Vec<Key>),
-    /// This layer is on.
-    Layer(LayerId),
-    /// Nothing to undo.
-    Nothing,
-    /// A tap-hold key that is not decided yet.
-    Undecided {
-        since: Micros,
-        limit: Micros,
-        typing: Typing,
-    },
-    /// A one-shot modifier; `used` once something was typed with it.
-    /// `turn` counts such keys in the order they were pressed.
-    Once {
-        modifier: Key,
-        used: bool,
-        turn: u32,
-    },
-}
-
-impl Did {
-    /// When an undecided key becomes a hold.
-    pub fn due(&self) -> Option<Micros> {
-        match self {
-            Self::Undecided { since, limit, .. } => Some(since.saturating_add(*limit)),
-            _ => None,
-        }
-    }
-}
-
-/// A physical key that is down.
-#[derive(Clone, Debug)]
-pub struct Down {
-    pub key: Key,
-    pub rule: Option<RuleId>,
-    pub did: Did,
-}
-
-/// A one-shot modifier waiting for the next key.
-#[derive(Clone, Copy, Debug)]
-pub struct Latch {
-    pub key: Key,
-    pub modifier: Key,
-    pub since: Micros,
-    pub timeout: Micros,
-    pub turn: u32,
-}
-
-impl Latch {
-    /// When it ends by itself.
-    pub fn due(&self) -> Option<Micros> {
-        (self.timeout > 0).then(|| self.since.saturating_add(self.timeout))
-    }
-}
+use crate::{glob, Key, RuleId};
 
 /// One keyboard.
 #[derive(Clone, Debug, Default)]
@@ -81,14 +13,6 @@ pub struct Device {
     pub block: Option<usize>,
     /// Names, serial number, path: whatever patterns are matched against.
     pub names: Vec<alloc::string::String>,
-    /// Keys that are down, in the order they were pressed.
-    pub down: Vec<Down>,
-    /// Events held back until every tap-hold key is decided.
-    pub waiting: VecDeque<KeyEvent>,
-    /// In the order their keys were pressed.
-    pub latches: Vec<Latch>,
-    /// The next [`Did::Once`] turn.
-    pub turn: u32,
 }
 
 /// Input method state, used by conditions.
@@ -98,64 +22,38 @@ pub struct Ime {
     pub language: alloc::string::String,
 }
 
+/// What the host told about the computer, used by conditions.
+#[derive(Clone, Debug, Default)]
+pub struct Computer {
+    pub ime: Ime,
+    /// The names of the application in front; empty if unknown.
+    pub app: Vec<alloc::string::String>,
+}
+
+/// Whether one of `names` matches `pattern`.
+fn known_as(names: &[alloc::string::String], pattern: &str) -> bool {
+    names.iter().any(|n| glob::matches(n, pattern))
+}
+
 impl Device {
     pub fn new(keymap: &Keymap, names: Vec<alloc::string::String>) -> Self {
-        let block = keymap
-            .blocks
-            .iter()
-            .position(|b| b.pattern == "*" || names.iter().any(|n| glob::matches(n, &b.pattern)));
-        Self {
-            block,
-            names,
-            ..Self::default()
-        }
-    }
-
-    /// The tap-hold key that is not decided yet. There is at most one: a key
-    /// pressed while one is undecided waits.
-    pub fn undecided(&self) -> Option<&Down> {
-        self.down
-            .iter()
-            .find(|d| matches!(d.did, Did::Undecided { .. }))
-    }
-
-    /// [`Device::undecided`] with its place in `down`.
-    pub fn undecided_at(&self) -> Option<(usize, Down)> {
-        let mut down = self.down.iter().cloned().enumerate();
-        down.find(|(_, d)| matches!(d.did, Did::Undecided { .. }))
-    }
-
-    /// Whether typing may decide the undecided key.
-    pub fn typing_decides(&self) -> bool {
-        self.undecided().is_some_and(|d| {
-            matches!(
-                d.did,
-                Did::Undecided {
-                    typing: Typing::Decides,
-                    ..
-                }
-            )
-        })
-    }
-
-    /// When something happens by itself next.
-    pub fn next_deadline(&self) -> Option<Micros> {
-        let holds = self.down.iter().filter_map(|d| d.did.due());
-        let latches = self.latches.iter().filter_map(Latch::due);
-        holds.chain(latches).min()
-    }
-
-    pub fn at_rest(&self) -> bool {
-        self.down.is_empty() && self.waiting.is_empty() && self.latches.is_empty()
+        let block = keymap.blocks.iter().position(|b| b.is_for(&names));
+        Self { block, names }
     }
 
     /// The first term of a rule that does not hold.
-    pub fn failing_term(&self, when: &[Term], layers: &Layers, ime: &Ime) -> Option<usize> {
+    pub fn failing_term(
+        &self,
+        when: &[Term],
+        layers: &Layers,
+        computer: &Computer,
+    ) -> Option<usize> {
         when.iter().position(|term| !match term {
             Term::Layer(id, on) => layers.is_on(*id) == *on,
-            Term::Ime(on) => ime.on == *on,
-            Term::Language(tag, is) => same_language(&ime.language, tag) == *is,
-            Term::Device(pattern) => self.names.iter().any(|n| glob::matches(n, pattern)),
+            Term::Ime(on) => computer.ime.on == *on,
+            Term::Language(tag, is) => same_language(&computer.ime.language, tag) == *is,
+            Term::Device(pattern) => known_as(&self.names, pattern),
+            Term::App(patterns, is) => patterns.iter().any(|p| known_as(&computer.app, p)) == *is,
         })
     }
 
@@ -165,11 +63,11 @@ impl Device {
         block: &'k Block,
         key: Key,
         layers: &Layers,
-        ime: &Ime,
+        computer: &Computer,
         mut skipped: impl FnMut(RuleId, usize),
     ) -> Option<(RuleId, &'k Action)> {
         block.candidates(key).find_map(|(id, rule)| {
-            match self.failing_term(&rule.when, layers, ime) {
+            match self.failing_term(&rule.when, layers, computer) {
                 None => Some((id, &rule.action)),
                 Some(term) => {
                     skipped(id, term);

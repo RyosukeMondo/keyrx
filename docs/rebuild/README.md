@@ -6,9 +6,9 @@ First round: diagnosis, design, and one slice that works end to end. Branch
 ## まとめ（日本語）
 
 - 判断の中心（engine）は作り直し、外側は順に置き換えるのがお勧めです。新しい engine
-  は、自動で作った約2億9,200万回のキー操作で、今の物と違いが0件でした。
-  80万の試行のうち 97.6% を最後まで比べ、残りは、今の物の既知の不具合（8種類）に
-  当たった所で止めています。
+  は、自動で作った約2億9,400万回のキー操作で、今の物と違いが0件でした。
+  80万の試行をすべて最後まで比べています。今の物の既知の不具合（8種類）と、わざと
+  変えた規則（`22-changed-behaviour.md`）は避けて打っています。
 - 「なぜこのキーが出たか」は1画面で分かり、設定を書き替えると、同じ入力の結果がどう
   変わるかもその場で出ます。
 - 画面の見本は2案とも、本物の engine で動きます。
@@ -38,6 +38,7 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `24-windows-keyboards.md` | how Windows can tell keyboards apart; test for the Dell |
 | `20-roadmap.md` | stages, pass conditions, parallel work, 3 decisions |
 | `21-linux-host.md` | the Linux service: design, safety tests, numbers, socket for the app |
+| `22-changed-behaviour.md` | what the new engine does differently on purpose, its new features, how it was checked |
 | `research-os-and-shell.md` | sources |
 
 ## Checks

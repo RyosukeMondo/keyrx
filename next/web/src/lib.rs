@@ -164,11 +164,16 @@ impl Lab {
             key,
             press,
         };
-        let (event, mut sent) = (Event { at, what }, Vec::new());
-        event.apply(&mut self.engine, &mut sent, &mut Silent);
-        self.recording.events.push(event);
-        self.recording.masked = false;
-        Ok(json(&sent))
+        Ok(self.happens(Event { at, what }))
+    }
+
+    /// Another application is in front, called `name`; returns what was sent,
+    /// like [`Lab::key`]. An empty name: unknown.
+    pub fn app(&mut self, at: f64, name: &str) -> String {
+        let at = self.clock(at);
+        let names = (!name.is_empty()).then(|| name.to_owned());
+        let what = What::App(names.into_iter().collect());
+        self.happens(Event { at, what })
     }
 
     /// Lets time pass; returns what was sent, like [`Lab::key`].
@@ -260,6 +265,15 @@ impl Lab {
 }
 
 impl Lab {
+    /// Gives `event` to the engine and keeps it.
+    fn happens(&mut self, event: Event) -> String {
+        let mut sent = Vec::new();
+        event.apply(&mut self.engine, &mut sent, &mut Silent);
+        self.recording.events.push(event);
+        self.recording.masked = false;
+        json(&sent)
+    }
+
     fn with(keymap: Keymap, keyboard: &str, japanese: bool) -> Self {
         let keymap = Arc::new(keymap);
         let recording = Recording {
@@ -352,7 +366,7 @@ mod tests {
 
     #[test]
     fn a_recording_can_be_longer_than_the_page_is_open() {
-        let head = r#"{"keyrx_recording":1,"masked":true,"keyboards":[["k"]]}"#;
+        let head = r#"{"keyrx_recording":2,"masked":true,"keyboards":[["k"]]}"#;
         let old = format!("{head}\n[0,0,\"#0\",1]\n[60000000,0,\"#0\",0]\n");
         let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
         lab.load(&old, 5_000_000.0).unwrap();
@@ -364,12 +378,14 @@ mod tests {
         assert!(text.contains(r#""masked":false"#), "{text}");
     }
 
-    const EVERYTHING: &str = "version = 1\n[[keyboard]]\nmatch = \"HHKB*\"\n[keyboard.keys]\n\
+    const EVERYTHING: &str = "version = 1\n[[keyboard]]\nmatch = \"HHKB*\"\nchord_within = 70\n[keyboard.hands]\nleft = [\"Y\"]\neither = [\"B\"]\n[keyboard.keys]\n\
         A = \"LCtrl+C\"\nB = { type = [\"A\", \"A\"] }\nC = { layer = \"x\" }\n\
         D = { toggle = \"y\" }\nE = { hold = \"LCtrl\", after = 150, typing = \"ignored\" }\n\
-        F = { tap = \"F\", hold_layer = \"x\" }\nG = { once = \"LShift\", within = 900 }\n\
+        F = { tap = \"F\", hold_layer = \"x\" }\nG = { once = \"LShift\", within = 900, after = 300 }\n\
+        I = { tap = \"I\", hold = \"LAlt\", typing = \"other_hand\", pause = 120 }\n\
+        \"J+K\" = \"Escape\"\n\
         [[keyboard.when]]\nlayer = [\"x\", \"!y\"]\nime = true\nlanguage = [\"ja\", \"!en\"]\n\
-        device = \"*7\"\n[keyboard.when.keys]\nH = \"Left\"\n";
+        device = \"*7\"\napp = [\"code*\", \"!*private*\"]\n[keyboard.when.keys]\nH = \"Left\"\n";
 
     #[test]
     fn a_screen_gets_and_gives_back_every_kind_of_rule() {
@@ -383,7 +399,8 @@ mod tests {
             shape
         };
         assert_eq!(without_lines(&json), without_lines(&again));
-        assert_eq!(without_lines(&json).keyboards.len(), 1);
+        let block = without_lines(&json).keyboards.remove(0);
+        assert_eq!((block.chord_within, block.hands.len()), (70, 2));
         for kind in serde_json::from_str::<Vec<String>>(&action_kinds()).unwrap() {
             assert!(json.contains(&format!("\"do\":\"{kind}\"")), "{kind}");
         }

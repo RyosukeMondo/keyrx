@@ -9,8 +9,9 @@ use anyhow::{bail, Context, Result};
 use clap::Parser;
 use keyrx_core::config::ConfigRoot;
 use keyrx_engine::{Keymap, RuleId};
-use keyrx_migrate::check::{check, Report};
+use keyrx_migrate::check::check;
 use keyrx_migrate::random::{config, Random};
+use keyrx_migrate::report::Report;
 use keyrx_migrate::speed::{speed, Cost};
 use keyrx_migrate::{convert, load};
 
@@ -88,8 +89,12 @@ fn show(report: &Report) -> ExitCode {
         report.events, report.streams, report.sent, report.decided
     );
     eprintln!("  {} streams compared to their end", report.whole);
-    for (known, streams) in &report.known {
-        eprintln!("  {streams} streams ended early: the old engine has {known:?}");
+    eprintln!(
+        "  {} steps led away from a difference that chance ran into every time",
+        report.led
+    );
+    for (cause, streams) in &report.ended {
+        eprintln!("  {streams} streams ended early: {cause:?}");
     }
     eprintln!("  {} differences", report.differences.len());
     for difference in report.differences.iter().take(2) {

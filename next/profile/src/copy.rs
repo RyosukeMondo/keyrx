@@ -93,7 +93,8 @@ pub fn write_editable_copy(loaded: &Loaded, name: &str, to: &Path) -> Result<(),
 pub fn same_meaning(a: &Keymap, b: &Keymap) -> bool {
     let same_block = |(x, y): (&Block, &Block)| {
         let keys = |block: &Block| {
-            let keys = block.rules().iter().map(|r| r.key);
+            let rules = block.rules().iter().filter(|r| !r.is_chord());
+            let keys = rules.map(|r| r.key);
             keys.collect::<std::collections::BTreeSet<_>>()
         };
         let same_key = |&key| {
@@ -102,9 +103,34 @@ pub fn same_meaning(a: &Keymap, b: &Keymap) -> bool {
             let mut pairs = x.iter().zip(&y);
             x.len() == y.len() && pairs.all(|((_, x), (_, y))| same_rule((a, x), (b, y)))
         };
-        x.pattern == y.pattern && keys(x) == keys(y) && keys(x).iter().all(same_key)
+        x.pattern == y.pattern
+            && keys(x) == keys(y)
+            && keys(x).iter().all(same_key)
+            && same_settings(x, y)
+            && same_chords((a, x), (b, y))
     };
     a.blocks.len() == b.blocks.len() && a.blocks.iter().zip(&b.blocks).all(same_block)
+}
+
+/// Whether what is true for the whole keyboard is the same.
+fn same_settings(x: &Block, y: &Block) -> bool {
+    let told = x.hands().iter().chain(y.hands());
+    let mut keys = told.map(|&(key, _)| key);
+    x.chord_time() == y.chord_time() && keys.all(|k| x.hand(k) == y.hand(k))
+}
+
+/// Whether both have the same chords, and for each the same rules in the order
+/// they are tried. The order of different chords does not matter.
+fn same_chords((a, x): (&Keymap, &Block), (b, y): (&Keymap, &Block)) -> bool {
+    let like = |block: &Block, rule: &Rule| -> Vec<Rule> {
+        let same = block.chords().filter(|(_, r)| r.same_keys(rule));
+        same.map(|(_, r)| r.clone()).collect()
+    };
+    let same = |(_, rule): (_, &Rule)| {
+        let (x, y) = (like(x, rule), like(y, rule));
+        x.len() == y.len() && x.iter().zip(&y).all(|(x, y)| same_rule((a, x), (b, y)))
+    };
+    x.chords().count() == y.chords().count() && x.chords().all(same)
 }
 
 /// Whether two rules of two keymaps say the same. A new action that names a
@@ -135,7 +161,7 @@ pub(crate) fn same_rule((a, x): (&Keymap, &Rule), (b, y): (&Keymap, &Rule)) -> b
         ) => layer(*on, *too) && with_layer(&x.action, *too) == y.action,
         (x, y) => x == y,
     };
-    x.key == y.key && action && within(x, y, &term) && within(y, x, &|u, t| term(t, u))
+    x.same_keys(y) && action && within(x, y, &term) && within(y, x, &|u, t| term(t, u))
 }
 
 /// `action` holding the layer `id`.
@@ -154,4 +180,6 @@ pub(crate) fn with_lines(block: &Block, mut line: impl FnMut() -> u32) -> Block 
         ..rule.clone()
     });
     Block::new(block.pattern.clone(), rules.collect())
+        .with_hands(block.hands().to_vec())
+        .with_chord_time(block.chord_time())
 }

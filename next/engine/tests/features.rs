@@ -1,0 +1,65 @@
+//! What single features promise, for every keymap and every way of typing.
+#![allow(clippy::indexing_slicing)]
+
+mod common;
+
+use common::*;
+use keyrx_engine::*;
+use proptest::prelude::*;
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4000))]
+
+    /// Typing makes a hold only with a key that is not of the same hand, and a
+    /// tap only with one that is, for a rule that asks for the other hand.
+    #[test]
+    fn only_the_other_hand_makes_a_hold(keymap in keymap(), typed in typed()) {
+        let mut notes = Notes::default();
+        play(&keymap, &typed, &[], &mut notes);
+        let block = &keymap.blocks[0];
+        for (_, decision) in &notes.0 {
+            let Decision::Decided { key, rule, why, .. } = decision else { continue };
+            let Some(Action::TapHold { typing, .. }) = block.rule(*rule).map(|r| &r.action) else {
+                return Err(TestCaseError::fail("not a tap-hold rule"));
+            };
+            let same = |other: &Key| block.hand(*key).same(block.hand(*other));
+            match (typing, why) {
+                (Typing::OtherHand, Why::OtherKeyTyped(other)) => prop_assert!(!same(other)),
+                (Typing::OtherHand, Why::SameHand(other)) => prop_assert!(same(other)),
+                (_, Why::SameHand(_)) => return Err(TestCaseError::fail("nobody asked")),
+                _ => {}
+            }
+        }
+    }
+
+    /// A tap or a `type` action always makes its keys go down, also one that
+    /// is held, and leaves what is held as it was.
+    #[test]
+    fn whatever_is_typed_arrives(keymap in keymap(), typed in typed()) {
+        let mut notes = Notes::default();
+        play(&keymap, &typed, &[], &mut notes);
+        let notes = notes.0;
+        let rule = |id| keymap.blocks[0].rule(id).map(|r| &r.action);
+        for (at, (_, decision)) in notes.iter().enumerate() {
+            let expected = match decision {
+                Decision::Matched { rule: id } => match rule(*id) {
+                    Some(Action::Type(keys)) => keys.clone(),
+                    _ => continue,
+                },
+                Decision::Decided { rule: id, outcome: Outcome::Tap, .. } => match rule(*id) {
+                    Some(Action::TapHold { tap: Some(key), .. }) => vec![*key],
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            let ours = notes[at + 1..].iter().take_while(|(_, d)| matches!(d,
+                Decision::Sent { .. } | Decision::Shared { .. } | Decision::Again { .. }));
+            let arrived: Vec<Key> = ours.filter_map(|(_, d)| match d {
+                Decision::Sent { key, press: true } => Some(*key),
+                Decision::Shared { key, press: true } if key.is_modifier() => Some(*key),
+                _ => None,
+            }).collect();
+            prop_assert_eq!(arrived, expected);
+        }
+    }
+}

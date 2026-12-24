@@ -11,15 +11,18 @@ enum Kind {
     Number,
     List,
     Flag,
+    Map,
 }
 
-use Kind::{Flag, List, Number, Text};
+use Kind::{Flag, List, Map, Number, Text};
 
 type Parameters = &'static [(&'static str, &'static [Kind])];
 
 const KEY: (&str, &[Kind]) = ("key", &[Text]);
 const HOLD: (&str, &[Kind]) = ("hold", &[Text]);
 const TIME: (&str, &[Kind]) = ("milliseconds", &[Number]);
+const TAP: (&str, &[Kind]) = ("tap", &[Text]);
+const MORE: (&str, &[Kind]) = ("options", &[Map]);
 const NAME: (&str, &[Kind]) = ("name", &[Text]);
 
 /// Every function of a script: name, parameters, how many of them can be left
@@ -28,14 +31,13 @@ const FUNCTIONS: &[(&str, Parameters, usize)] = &[
     ("device_start", &[NAME], 0),
     ("device_end", &[], 0),
     ("map", &[KEY, ("to", &[Text])], 0),
-    ("tap_hold", &[KEY, ("tap", &[Text]), HOLD, TIME], 0),
-    (
-        "tap_hold_timeout_only",
-        &[KEY, ("tap", &[Text]), HOLD, TIME],
-        0,
-    ),
+    ("tap_hold", &[KEY, TAP, HOLD, TIME, MORE], 1),
+    ("tap_hold_timeout_only", &[KEY, TAP, HOLD, TIME, MORE], 1),
     ("hold_only", &[KEY, HOLD, TIME], 1),
-    ("one_shot", &[KEY, ("modifier", &[Text]), TIME], 1),
+    ("one_shot", &[KEY, ("modifier", &[Text]), TIME, MORE], 2),
+    ("chord", &[("keys", &[List]), ("to", &[Text])], 0),
+    ("chord_within", &[TIME], 0),
+    ("hands", &[("side", &[Text]), ("keys", &[List])], 0),
     ("sequence", &[KEY, ("keys", &[List])], 0),
     ("when_start", &[("condition", &[Text, List])], 0),
     ("when_end", &[], 0),
@@ -43,6 +45,8 @@ const FUNCTIONS: &[(&str, Parameters, usize)] = &[
     ("when_not_end", &[], 0),
     ("when_device_start", &[NAME], 0),
     ("when_device_end", &[], 0),
+    ("when_app_start", &[("name", &[Text, List])], 0),
+    ("when_app_end", &[], 0),
     ("with_shift", &[KEY], 0),
     ("with_ctrl", &[KEY], 0),
     ("with_alt", &[KEY], 0),
@@ -83,7 +87,8 @@ pub fn explain(signature: &str, own: &[String]) -> String {
             (_, 0) => "nothing".to_owned(),
             (1, 1) => "1 value".to_owned(),
             (l, m) if l == m => format!("{m} values"),
-            (l, m) => format!("{l} or {m} values"),
+            (l, m) if l + 1 == m => format!("{l} or {m} values"),
+            (l, m) => format!("{l} to {m} values"),
         };
         return format!("{usage} takes {wanted} in its brackets, not {}", got.len());
     }
@@ -93,6 +98,7 @@ pub fn explain(signature: &str, own: &[String]) -> String {
             Number => **got == "i64",
             List => **got == "array",
             Flag => **got == "bool",
+            Map => **got == "map",
         };
         !kinds.iter().any(fits)
     });
@@ -102,6 +108,7 @@ pub fn explain(signature: &str, own: &[String]) -> String {
                 Some(Number) => "a whole number",
                 Some(List) => "a list such as [\"VK_A\", \"VK_B\"]",
                 Some(Flag) => "true or false",
+                Some(Map) => "an object map such as #{ pause: 150 }",
                 _ => "a text in quotes",
             };
             format!("in {usage}, \"{parameter}\" is {wanted}, not {}", a(got))

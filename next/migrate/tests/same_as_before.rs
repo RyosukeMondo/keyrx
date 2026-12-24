@@ -42,7 +42,10 @@ fn made_up_layouts() {
         streams += report.streams;
         whole += report.whole;
     }
-    assert!(whole * 10 > streams * 9, "{whole} of {streams} to the end");
+    assert!(
+        whole * 1000 > streams * 999,
+        "{whole} of {streams} to the end"
+    );
 }
 
 #[test]

@@ -78,7 +78,7 @@ try {
   await app.evaluate(() => {
     window.keyrxSession = () => ({
       config: 'version = 1\n[[keyboard]]\nmatch = "*"\n[keyboard.keys]\nA = "B"\n',
-      recording: '{"keyrx_recording":1,"masked":false,"keyboards":[["x"]]}\n[0,0,"A",1]\n[90000,0,"A",0]\n',
+      recording: '{"keyrx_recording":2,"masked":false,"keyboards":[["x"]]}\n[0,0,"A",1]\n[90000,0,"A",0]\n',
     });
   });
   const [detail] = await Promise.all([app.waitForEvent('popup'), app.evaluate(() => { window.open('/explain/'); })]);

@@ -125,6 +125,12 @@ fn scripts() -> Vec<PathBuf> {
         when_end();\nwhen_not_start(\"LANG_ja\"); sequence(\"J\", [\"VK_A\", \"VK_A\"]);\n\
         when_not_end();\nwhen_device_start(\"*num*\"); one_shot(\"J\", \"VK_LShift\", 9);\n\
         when_device_end();\ntap_hold(\"X\", \"VK_X\", \"MD_02\", 180);\n\
+        hands(\"left\", [\"6\", \"N\"]); chord_within(70);\n\
+        chord([\"J\", \"K\"], \"MD_02\"); chord([\"K\", \"L\", \"J\"], with_ctrl(\"VK_C\"));\n\
+        when_start([\"MD_02\", \"APP_code*\"]); chord([\"K\", \"J\"], \"VK_1\"); when_end();\n\
+        when_app_start([\"mail\", \"Chat\", \"!*work*\"]); map(\"J\", \"VK_2\"); when_app_end();\n\
+        tap_hold(\"V\", \"VK_V\", \"MD_01\", 180, #{ other_hand: true, pause: 90 });\n\
+        one_shot(\"W\", \"VK_LAlt\", 0, #{ after: 300 });\n\
         tap_hold_timeout_only(\"Y\", \"VK_Y\", \"VK_LCtrl\", 200);\nhold_only(\"Z\", \"MD_01\");\n\
         map(\"J\", \"MD_00\");\ndevice_end();";
     scripts.push(file(&folder, "main.rhai", text));
@@ -163,6 +169,9 @@ fn same_meaning_notices_what_matters() {
         format!("{layers}{one}{}", when("[\"MD_02\", \"MD_01\"]", "VK_2")),
         format!("map(\"X\", \"MD_02\"); map(\"Y\", \"MD_01\");{one}{two}"),
         format!("{layers}tap_hold(\"Z\", \"VK_Z\", \"MD_01\", 9);{one}{two}"),
+        format!("chord_within(9);{layers}{one}{two}"),
+        format!("hands(\"left\", [\"P\"]);{layers}{one}{two}"),
+        format!("{layers}chord([\"A\", \"B\"], \"VK_1\");{one}{two}"),
     ] {
         assert!(!same_meaning(&first, &keymap(&other)), "{other}");
     }
@@ -171,6 +180,11 @@ fn same_meaning_notices_what_matters() {
         keymap(&format!("{layers}{one}{two}{hold}"))
     };
     assert!(!same_meaning(&held("MD_01"), &held("MD_02")));
+    let chord = |keys, layer| keymap(&format!("{layers}{one}{two}chord({keys}, \"{layer}\");"));
+    let ab = chord("[\"A\", \"B\"]", "MD_01");
+    assert!(same_meaning(&ab, &chord("[\"B\", \"A\"]", "MD_01")));
+    assert!(!same_meaning(&ab, &chord("[\"A\", \"B\"]", "MD_02")));
+    assert!(!same_meaning(&ab, &chord("[\"A\", \"C\"]", "MD_01")));
 }
 
 #[test]

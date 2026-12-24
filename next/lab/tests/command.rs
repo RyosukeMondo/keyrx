@@ -7,7 +7,7 @@ use std::process::{Command, Output};
 const CONFIG: &str = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n\
     Space = { tap = \"Space\", hold_layer = \"nav\" }\n\
     [[keyboard.when]]\nlayer = \"nav\"\n[keyboard.when.keys]\nH = \"Left\"\n";
-const RECORDING: &str = "{\"keyrx_recording\":1,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
+const RECORDING: &str = "{\"keyrx_recording\":2,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
     [0,0,\"Space\",1]\n[90000,0,\"H\",1]\n[162000,0,\"Space\",0]\n[200000,0,\"H\",0]\n";
 
 fn file(name: &str, text: &str) -> PathBuf {
@@ -58,7 +58,7 @@ fn a_changed_order_of_releases_is_a_difference() {
         "order-b.toml",
         &with(&format!("{nav}{{ type = [\"LCtrl\", \"B\"] }}")),
     );
-    let typed = "{\"keyrx_recording\":1,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
+    let typed = "{\"keyrx_recording\":2,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
         [0,0,\"A\",1]\n[90000,0,\"A\",0]\n";
     let typed = file("order.jsonl", typed);
     let [typed, one, other] = [&typed, &one, &other].map(|p| p.to_str().unwrap());
@@ -98,7 +98,7 @@ fn a_hold_that_starts_later_is_a_difference_and_a_missing_file_an_error() {
         file("time-a.toml", &with("100")),
         file("time-b.toml", &with("550")),
     );
-    let typed = "{\"keyrx_recording\":1,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
+    let typed = "{\"keyrx_recording\":2,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
         [0,0,\"Space\",1]\n[600000,0,\"Space\",0]\n";
     let typed = file("time.jsonl", typed);
     let [typed, one, other] = [&typed, &one, &other].map(|p| p.to_str().unwrap());

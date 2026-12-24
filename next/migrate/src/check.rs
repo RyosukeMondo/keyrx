@@ -5,73 +5,30 @@
 //! events; the old one also gets timer ticks at every moment the new one says
 //! something is due, which is what an ideal host would do.
 //!
-//! The old engine has [`Known`] defects. A stream looks ahead with a copy of
-//! the new engine and types something else when the old one would go wrong, so
-//! that nearly all streams are compared to their end. Not typed: auto-repeat,
+//! The old engine has [`Known`] defects, and some rules
+//! [changed](crate::changed::Changed) on purpose. A stream looks ahead with a
+//! copy of the new engine and types something else when the engines would
+//! differ, so that nearly all streams are compared to their end. Not typed: auto-repeat,
 //! which the old Linux daemon drops before its engine.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use keyrx_core::config::{ConfigRoot, ImeState, KeyCode};
 use keyrx_core::runtime::{KeyEvent, Remapper};
-use keyrx_engine::{Decision, DeviceId, Emit, Engine, Key, Keymap, Micros, RuleId, KEY_NAMES};
+use keyrx_engine::{Decision, DeviceId, Emit, Engine, Key, Keymap, Micros, KEY_NAMES};
 
-use crate::ahead::{device_id, on_grid, watch, Ahead, Log, Typed};
+use crate::ahead::{device_id, on_grid, Ahead, Log, Typed, WayOut, BETWEEN, LONG};
+use crate::changed::{Cause, Watching};
 use crate::keyboards::{keyboards, languages, GRIDS};
-use crate::known::{old_key, Known, Watch, World};
+use crate::known::{old_key, Known, Watch};
 use crate::random::Random;
+use crate::report::{Difference, Report};
 
 /// Events in one stream; every stream starts with fresh engines.
 const STREAM_EVENTS: u64 = 400;
 
-/// Tries to type something that does not lead into a known defect.
+/// Tries to type something after which the engines still agree.
 const TRIES: usize = 12;
-
-/// What a comparison found.
-#[derive(Clone, Debug, Default)]
-pub struct Report {
-    pub streams: u64,
-    /// Streams compared from the first event to the last.
-    pub whole: u64,
-    /// Key events both engines were compared on.
-    pub events: u64,
-    /// Keys the new engine sent in them.
-    pub sent: u64,
-    /// Tap-hold decisions the new engine made in them.
-    pub decided: u64,
-    /// Streams that ended early because the old engine went wrong.
-    pub known: BTreeMap<Known, u64>,
-    pub differences: Vec<Difference>,
-    /// Rules that were used, by block.
-    pub used: BTreeSet<(usize, RuleId)>,
-}
-
-/// The first place where a stream differs.
-#[derive(Clone, Debug)]
-pub struct Difference {
-    pub seed: u64,
-    pub event: u64,
-    pub old: Vec<Emit>,
-    pub new: Vec<Emit>,
-    /// The latest events, for a person to read.
-    pub before: Vec<String>,
-}
-
-impl Report {
-    pub fn add(&mut self, other: Self) {
-        self.streams += other.streams;
-        self.whole += other.whole;
-        self.events += other.events;
-        self.sent += other.sent;
-        self.decided += other.decided;
-        for (known, count) in other.known {
-            *self.known.entry(known).or_default() += count;
-        }
-        self.differences.extend(other.differences);
-        self.used.extend(other.used);
-    }
-}
 
 /// Compares `old` and `new` on at least `events` key events.
 #[must_use]
@@ -93,8 +50,7 @@ struct Stream {
     old: Remapper,
     new: Engine,
     names: Vec<Vec<String>>,
-    watches: Vec<Watch>,
-    world: World,
+    watching: Watching,
     /// Keys worth pressing, and the keys that are down per keyboard.
     keys: Vec<Key>,
     down: Vec<(usize, Key)>,
@@ -106,7 +62,9 @@ struct Stream {
     /// Waiting times are divided by this: some streams are very fast.
     speed: u64,
     trail: Vec<String>,
-    went_wrong: Option<Known>,
+    /// How it can end from here without a difference.
+    way: WayOut,
+    may_differ: Option<Cause>,
     report: Report,
 }
 
@@ -138,11 +96,7 @@ impl Stream {
             old,
             new,
             names,
-            watches,
-            world: World {
-                layers: vec![false; keymap.layers.len()],
-                ..World::default()
-            },
+            watching: Watching::new(watches, keymap.layers.len()),
             keys,
             down: Vec::new(),
             languages: languages(keymap),
@@ -151,7 +105,8 @@ impl Stream {
             now: 1_000_000,
             speed,
             trail: Vec::new(),
-            went_wrong: None,
+            way: WayOut::AtOnce,
+            may_differ: None,
             report: Report {
                 streams: 1,
                 ..Report::default()
@@ -177,13 +132,19 @@ impl Stream {
                 return;
             }
         }
+        if self.way == WayOut::AfterWaiting {
+            self.now += LONG;
+            if !self.compare(STREAM_EVENTS, self.now, None) {
+                return;
+            }
+        }
         while let Some((device, key)) = self.down.pop() {
-            self.now = on_grid(self.now + 1_000, device, self.grid);
+            self.now = on_grid(self.now + BETWEEN, device, self.grid);
             if !self.compare(STREAM_EVENTS, self.now, Some((device, key, false))) {
                 return;
             }
         }
-        self.now += 100_000_000;
+        self.now += LONG;
         if !self.compare(STREAM_EVENTS, self.now, None) {
             return;
         }
@@ -196,26 +157,37 @@ impl Stream {
         }
     }
 
-    /// What to type next and when: something that keeps the old engine right,
-    /// if there is such a thing.
+    /// What to type next and when: something the engines agree on, now and
+    /// however the stream ends after it. If nothing is found by chance, it is a
+    /// step on the way out that was found for the last one.
     fn choose(&mut self) -> (Micros, Option<Typed>) {
-        let mut choice = (self.now, None);
         for _ in 0..TRIES {
             let typed = self.pick();
             let device = typed.map_or(0, |(device, ..)| device);
-            choice = (self.pass_time(device), typed);
-            if !self.would_go_wrong(choice.0, typed) {
-                break;
+            let now = self.pass_time(device);
+            if let Some(way) = self.way_out(now, typed) {
+                self.way = way;
+                return (now, typed);
             }
         }
-        choice
+        self.report.led += 1;
+        match self.down.last() {
+            Some(&(device, key)) if self.way == WayOut::AtOnce => {
+                let now = on_grid(self.now + BETWEEN, device, self.grid);
+                (now, Some((device, key, false)))
+            }
+            _ => {
+                self.way = WayOut::AtOnce;
+                (self.now + LONG, None)
+            }
+        }
     }
 
-    /// Whether the old engine would go wrong, now or when nothing else is typed
-    /// after it: tried on a copy of the new one.
-    fn would_go_wrong(&self, now: Micros, typed: Option<Typed>) -> bool {
-        let ahead = Ahead::new(&self.new, &self.watches, &self.world);
-        ahead.goes_wrong(now, typed, self.down.clone(), self.grid)
+    /// How the stream could end after `typed`, tried on a copy of the new
+    /// engine.
+    fn way_out(&self, now: Micros, typed: Option<Typed>) -> Option<WayOut> {
+        let ahead = Ahead::new(&self.new, &self.watching);
+        ahead.way_out(now, typed, self.down.clone(), self.grid)
     }
 
     fn pass_time(&mut self, device: usize) -> Micros {
@@ -231,21 +203,31 @@ impl Stream {
         on_grid(now.max(self.now), device, self.grid)
     }
 
+    /// Another state of the input method, unless a key that is down would then
+    /// be released as something else by the old engine.
     fn switch_ime(&mut self) {
-        self.world.ime = self.random.chance(50);
+        let on = self.random.chance(50);
         let at = self.random.below(self.languages.len() as u64);
         let language = self.languages.get(usize::try_from(at).unwrap_or(0));
-        self.world.language = language.cloned().unwrap_or_default();
-        let World { ime, language, .. } = &self.world;
+        let language = language.cloned().unwrap_or_default();
+        let before = (self.new.clone(), self.watching.clone());
         // Everything due by now has happened.
         let (sent, silent) = (&mut Vec::new(), &mut keyrx_engine::Silent);
-        self.new.set_ime(self.now, *ime, language, sent, silent);
-        let ime = ImeState {
-            active: self.world.ime,
-            language: self.world.language.clone(),
-        };
+        self.new.set_ime(self.now, on, &language, sent, silent);
+        self.watching.world.ime = on;
+        self.watching.world.language.clone_from(&language);
+        match self.way_out(self.now, None) {
+            Some(way) => self.way = way,
+            None => {
+                (self.new, self.watching) = before;
+                return;
+            }
+        }
         for state in self.old.states_mut() {
-            state.set_ime_state(ime.clone());
+            state.set_ime_state(ImeState {
+                active: on,
+                language: language.clone(),
+            });
         }
     }
 
@@ -282,7 +264,8 @@ impl Stream {
             let ids = (0..).map(DeviceId).take(self.names.len());
             let due_now = ids.filter_map(|id| self.new.next_deadline_of(id));
             if due_now.filter(|&other| other <= due).count() > 1 {
-                self.went_wrong = self.went_wrong.or(Some(Known::KeyboardsInHashOrder));
+                let cause = Cause::OldDefect(Known::KeyboardsInHashOrder);
+                self.may_differ = self.may_differ.or(Some(cause));
             }
             let old = self.tick(due);
             let mut new = Vec::new();
@@ -333,36 +316,34 @@ impl Stream {
             .with_timestamp(now)
             .with_device_id(names.first()?.clone());
         let ime = ImeState {
-            active: self.world.ime,
-            language: self.world.language.clone(),
+            active: self.watching.world.ime,
+            language: self.watching.world.language.clone(),
         };
         let done = self.old.process(event, |_| names.clone(), Some(ime));
         Some(done.outputs)
     }
 
-    /// Runs the new engine and looks for known defects of the old one in what
-    /// it decided.
+    /// Runs the new engine and looks for reasons to differ in what it decided.
     fn watched(&mut self, run: impl FnOnce(&mut Engine, &mut Log)) {
         let mut decisions = Log::default();
         run(&mut self.new, &mut decisions);
-        self.watches.iter_mut().for_each(Watch::next_call);
+        self.watching.next_call();
         for (at, device, decision) in decisions.0 {
             self.report.decided += u64::from(matches!(decision, Decision::Decided { .. }));
-            let (watches, world) = (&mut self.watches, &mut self.world);
-            let known = watch(watches, self.new.keymap(), world, device, decision);
+            let cause = self.watching.see(self.new.keymap(), device, decision);
             if let (Decision::Matched { rule }, Some(block)) = (decision, self.new.block_of(device))
             {
                 self.report.used.insert((block, rule));
             }
-            self.went_wrong = self.went_wrong.or(known);
+            self.may_differ = self.may_differ.or(cause);
             self.trail.push(format!("    {at} {decision:?}"));
         }
     }
 
     fn same(&mut self, at: u64, old: &[KeyEvent], new: Vec<Emit>, what: &str) -> bool {
         self.report.sent += new.len() as u64;
-        if let Some(known) = self.went_wrong {
-            *self.report.known.entry(known).or_default() += 1;
+        if let Some(cause) = self.may_differ {
+            *self.report.ended.entry(cause).or_default() += 1;
             return false;
         }
         let old: Vec<Emit> = old

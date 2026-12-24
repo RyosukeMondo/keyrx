@@ -72,8 +72,8 @@ const WRONG: &[(&str, &str)] = &[
     ),
     (
         "device_start(\"*\");\ntap_hold(\"A\", \"VK_A\", \"MD_00\");",
-        "main.rhai:2: tap_hold(key, tap, hold, milliseconds) takes 4 values in its brackets, \
-         not 3",
+        "main.rhai:2: tap_hold(key, tap, hold, milliseconds, options) takes 4 or 5 values in \
+         its brackets, not 3",
     ),
     (
         "device_start(\"*\");\nhold_only(\"A\");",
@@ -82,7 +82,7 @@ const WRONG: &[(&str, &str)] = &[
     ),
     (
         "device_start(\"*\");\ntap_hold(\"A\", \"VK_A\", \"MD_00\", \"200\");",
-        "main.rhai:2: in tap_hold(key, tap, hold, milliseconds), \"milliseconds\" is a whole \
+        "main.rhai:2: in tap_hold(key, tap, hold, milliseconds, options), \"milliseconds\" is a whole \
          number, not a text",
     ),
     (
@@ -161,7 +161,7 @@ const WRONG: &[(&str, &str)] = &[
     (
         "device_start(\"*\");\nwhen_start(\"nav\");",
         "main.rhai:2: \"nav\" is not a condition; write a layer (\"MD_00\"), a lock (\"LK_00\"), \
-         \"IME\", or a language (\"LANG_ja\")",
+         \"IME\", a language (\"LANG_ja\"), or an application (\"APP_firefox*\")",
     ),
     // The language.
     (

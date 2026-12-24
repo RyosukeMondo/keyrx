@@ -4,8 +4,9 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::device::{Device, Ime, KeyEvent};
-use crate::keymap::Keymap;
+use crate::device::{Computer, Device};
+use crate::keymap::{Block, Keymap, Term};
+use crate::keys::{KeyEvent, Keys, Switch};
 use crate::layers::Layers;
 use crate::output::Held;
 use crate::step::Step;
@@ -27,10 +28,13 @@ pub struct Emit {
 pub struct Engine {
     pub(crate) keymap: Arc<Keymap>,
     pub(crate) devices: Vec<Device>,
+    pub(crate) keys: Keys,
     pub(crate) layers: Layers,
-    pub(crate) ime: Ime,
+    pub(crate) computer: Computer,
     pub(crate) held: Held,
     clock: Micros,
+    /// The longest pause a rule of the keymap asks for.
+    pause: Micros,
 }
 
 impl Engine {
@@ -38,9 +42,11 @@ impl Engine {
     pub fn new(keymap: Arc<Keymap>) -> Self {
         Self {
             layers: Layers::new(keymap.layers.len()),
+            pause: keymap.longest_pause(),
             keymap,
             devices: Vec::new(),
-            ime: Ime::default(),
+            keys: Keys::default(),
+            computer: Computer::default(),
             held: Held::default(),
             clock: 0,
         }
@@ -69,15 +75,39 @@ impl Engine {
         observer: &mut O,
     ) {
         self.advance(at, out, observer);
-        self.ime.on = on;
-        self.ime.language.clear();
-        self.ime.language.push_str(language);
+        let ime = &mut self.computer.ime;
+        ime.on = on;
+        ime.language.clear();
+        ime.language.push_str(language);
     }
 
     /// What [`Engine::set_ime`] said last.
     #[must_use]
     pub fn ime(&self) -> (bool, &str) {
-        (self.ime.on, &self.ime.language)
+        (self.computer.ime.on, &self.computer.ime.language)
+    }
+
+    /// Another application is in front since `at`, known by `names` (the name
+    /// of its program, say, and the title of its window); none if the host
+    /// cannot tell. Everything due before that happens first. A key that is
+    /// down keeps doing what it does; one that still waits gets the rules of
+    /// the application its output will arrive in.
+    pub fn set_app<O: Observer>(
+        &mut self,
+        at: Micros,
+        names: &[String],
+        out: &mut Vec<Emit>,
+        observer: &mut O,
+    ) {
+        self.advance(at, out, observer);
+        self.computer.app.clear();
+        self.computer.app.extend_from_slice(names);
+    }
+
+    /// What [`Engine::set_app`] said last.
+    #[must_use]
+    pub fn app(&self) -> &[String] {
+        &self.computer.app
     }
 
     /// Switches a layer on as if a toggle key had been pressed before: where a
@@ -113,7 +143,8 @@ impl Engine {
         let at = self.clock;
         let device = usize::from(device.0);
         if device < self.devices.len() {
-            let event = KeyEvent { at, key, press };
+            let switch = Switch { device, key };
+            let event = KeyEvent { at, switch, press };
             self.step(device, out, observer).input(event);
         }
     }
@@ -124,15 +155,13 @@ impl Engine {
     pub fn advance<O: Observer>(&mut self, now: Micros, out: &mut Vec<Emit>, observer: &mut O) {
         while let Some(due) = self.next_deadline().filter(|&due| due <= now) {
             self.clock = self.clock.max(due);
-            for device in 0..self.devices.len() {
-                self.step(device, out, observer).time_passed();
-            }
+            self.step(0, out, observer).time_passed();
         }
         self.clock = self.clock.max(now);
     }
 
-    /// The keyboard was unplugged: lets go of everything it held. Its id is
-    /// not used again.
+    /// The keyboard was unplugged: lets go of everything it held. If other
+    /// keyboards waited for a key of it, they go on. Its id is not used again.
     pub fn detach<O: Observer>(
         &mut self,
         at: Micros,
@@ -143,7 +172,7 @@ impl Engine {
         self.advance(at, out, observer);
         let device = usize::from(device.0);
         if device < self.devices.len() {
-            self.step(device, out, observer).let_go_of_all();
+            self.step(device, out, observer).unplug();
         }
     }
 
@@ -153,24 +182,27 @@ impl Engine {
         self.clock
     }
 
-    /// No key is down and nothing is waiting: only toggled layers and the
-    /// input method influence what comes next.
+    /// No key is down, nothing is waiting, and the last key was typed long
+    /// enough ago: only toggled layers, the input method and the
+    /// application in front influence what comes next.
     #[must_use]
     pub fn at_rest(&self) -> bool {
-        self.devices.iter().all(Device::at_rest)
+        let over = |at: Micros| self.clock.saturating_sub(at) >= self.pause;
+        self.keys.at_rest() && self.keys.typed_at.is_none_or(over)
     }
 
     /// When [`Engine::advance`] has something to do next. The host sleeps
     /// until then; there is no need to poll.
     #[must_use]
     pub fn next_deadline(&self) -> Option<Micros> {
-        self.devices.iter().filter_map(Device::next_deadline).min()
+        self.keys.deadlines().map(|(at, _)| at).min()
     }
 
     /// [`Engine::next_deadline`] of one keyboard.
     #[must_use]
     pub fn next_deadline_of(&self, device: DeviceId) -> Option<Micros> {
-        self.devices.get(usize::from(device.0))?.next_deadline()
+        let of = |&(_, of): &(Micros, usize)| of == usize::from(device.0);
+        self.keys.deadlines().filter(of).map(|(at, _)| at).min()
     }
 
     /// Output keys that are down now. A host that stops releases these.
@@ -193,19 +225,29 @@ impl Engine {
         &self.keymap
     }
 
+    pub(crate) fn block(&self, device: usize) -> Option<&Block> {
+        self.keymap.blocks.get(self.devices.get(device)?.block?)
+    }
+
+    /// Whether all of `when` holds for this keyboard now.
+    pub(crate) fn holds(&self, device: usize, when: &[Term]) -> bool {
+        let device = self.devices.get(device);
+        device.is_some_and(|d| d.failing_term(when, &self.layers, &self.computer).is_none())
+    }
+
     /// The block of the keymap that applies to `device`.
     #[must_use]
     pub fn block_of(&self, device: DeviceId) -> Option<usize> {
         self.devices.get(usize::from(device.0))?.block
     }
 
-    /// The rule `key` would use if it were pressed now.
+    /// The rule `key` would use if it were pressed now, by itself.
     #[must_use]
     pub fn rule_for(&self, device: DeviceId, key: Key) -> Option<RuleId> {
         let device = self.devices.get(usize::from(device.0))?;
         let block = self.keymap.blocks.get(device.block?)?;
         device
-            .rule_for(block, key, &self.layers, &self.ime, |_, _| {})
+            .rule_for(block, key, &self.layers, &self.computer, |_, _| {})
             .map(|(id, _)| id)
     }
 }

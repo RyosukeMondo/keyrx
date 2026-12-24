@@ -136,9 +136,58 @@ device = "*numpad*"
 Numpad0 = "Space"
 ```
 
+### when_app_start
+### when_app_end
+
+`when_app_start(name)`, `when_app_end()`: only while this application is in front. A list
+means one of them; a name with `!` in front, none of those. Together with a layer or a
+lock, write one application as `"APP_..."` in the list of `when_start`. It needs a host that
+tells the application; until then no application is known.
+
+```rhai
+map("CapsLock", "MD_00");
+when_app_start(["code*", "chromium", "!*private*"]);
+map("F1", "VK_Escape");
+when_app_end();
+when_start(["MD_00", "APP_firefox*"]);
+map("H", "VK_Left");
+when_end();
+```
+```toml
+[keyboard.keys]
+CapsLock = { layer = "md_00" }
+[[keyboard.when]]
+app = ["code*", "chromium", "!*private*"]
+[keyboard.when.keys]
+F1 = "Escape"
+[[keyboard.when]]
+layer = "md_00"
+app = "firefox*"
+[keyboard.when.keys]
+H = "Left"
+```
+
+### hands
+
+`hands(side, keys)`: keys that you do not type with the usual hand; `side` is `"left"`,
+`"right"` or `"either"`. For the whole keyboard, and used by `other_hand` of `tap_hold`.
+
+```rhai
+hands("left", ["6", "Y"]);
+hands("right", ["B"]);
+tap_hold("F", "VK_F", "VK_LShift", 200, #{ other_hand: true });
+```
+```toml
+[keyboard.hands]
+left = ["Num6", "Y"]
+right = ["B"]
+[keyboard.keys]
+F = { tap = "F", hold = "LShift", typing = "other_hand" }
+```
+
 ## Rules
 
-One key can have one rule in a block.
+One key, or one chord, can have one rule in a block.
 
 ### map
 
@@ -208,17 +257,31 @@ Space = { tap = "Space", hold_layer = "md_00", after = 180 }
 CapsLock = { tap = "Escape", hold = "LCtrl" }
 ```
 
+A fifth value holds options, together or alone: `other_hand: true` (only a key of the other hand
+makes it a hold) and `pause: milliseconds` (a tap at once if something was typed less than this
+before). They are explained in `22-changed-behaviour.md`, A and B.
+
+```rhai
+tap_hold("F", "VK_F", "VK_LShift", 200, #{ other_hand: true, pause: 150 });
+```
+```toml
+[keyboard.keys]
+F = { tap = "F", hold = "LShift", typing = "other_hand", pause = 150 }
+```
+
 ### tap_hold_timeout_only
 
 `tap_hold_timeout_only(key, tap, hold, milliseconds)`: only the time decides, for modifiers on
-the home row. `hold` is a key; a layer needs `tap_hold`.
+the home row. `hold` is a key; a layer needs `tap_hold`. It has the option `pause`, too.
 
 ```rhai
 tap_hold_timeout_only("F", "VK_F", "VK_LShift", 250);
+tap_hold_timeout_only("D", "VK_D", "VK_LCtrl", 250, #{ pause: 150 });
 ```
 ```toml
 [keyboard.keys]
 F = { tap = "F", hold = "LShift", after = 250, typing = "ignored" }
+D = { tap = "D", hold = "LCtrl", after = 250, typing = "ignored", pause = 150 }
 ```
 
 ### hold_only
@@ -240,16 +303,19 @@ Tab = { hold = "LAlt", after = 300 }
 
 `one_shot(key, modifier)` or `one_shot(key, modifier, milliseconds)`: tap it, and the modifier
 applies to the next key only. With a time (up to 65535) it is forgotten after that; 0
-is the same as no time.
+is the same as no time. Held for 200 ms or longer it is an ordinary modifier; the option `after`
+says another time.
 
 ```rhai
 one_shot("LShift", "VK_LShift");
 one_shot("RCtrl", "VK_RCtrl", 1000);
+one_shot("RShift", "VK_RShift", 0, #{ after: 400 });
 ```
 ```toml
 [keyboard.keys]
 LShift = { once = "LShift" }
 RCtrl = { once = "RCtrl", within = 1000 }
+RShift = { once = "RShift", after = 400 }
 ```
 
 ### sequence
@@ -262,6 +328,37 @@ sequence("F9", ["VK_H", "VK_I"]);
 ```toml
 [keyboard.keys]
 F9 = { type = ["H", "I"] }
+```
+
+### chord
+
+`chord(keys, to)`: 2 to 10 keys pressed together; `to` like in `map`. Details are in
+`22-changed-behaviour.md`, C.
+
+```rhai
+chord(["J", "K"], "VK_Escape");
+chord(["S", "D", "F"], with_ctrl("VK_C"));
+```
+```toml
+[keyboard.keys]
+"J+K" = "Escape"
+"S+D+F" = "LCtrl+C"
+```
+
+### chord_within
+
+`chord_within(milliseconds)`: how soon the last key of a chord has to follow the first, for all
+chords of the keyboard. 50 ms if you do not say.
+
+```rhai
+chord_within(40);
+chord(["J", "K"], "VK_Escape");
+```
+```toml
+[[keyboard]]
+chord_within = 40
+[keyboard.keys]
+"J+K" = "Escape"
 ```
 
 ## Loops, functions, variables
@@ -481,23 +578,22 @@ a missing test (calls over loaded files), the other a check that was there twice
   except through layers.
 - Names for layers: `MD_00` is called `md_00` in explanations.
 
-## Proposal: new features in scripts (not built)
+## Proposed, not built
 
-In the style of the functions above, one form per feature, nothing existing changes:
+- `on_press` as an option of `tap_hold` (the next *press* makes it a hold): the engine cannot do it.
+- `layer("nav")` gives a free `MD_xx` whose name is `nav`, which makes *why* readable.
 
-| Feature | Proposed | Notes |
-|---|---|---|
-| opposite-hand hold, prior idle, hold on press | `tap_hold("F", "VK_F", "VK_LShift", 200, #{ opposite_hand: true, idle: 150, on_press: false })` | a fifth value, an object map: the three can be combined, and a new one needs no new function; an unknown name in it is an error with a suggestion |
-| chords | `chord(["J", "K"], "VK_Escape")`, `chord(["J", "K"], "VK_Escape", 40)` | `to` like in `map` |
-| app rules | `when_app_start("firefox*")`, `when_app_end()`; in a list: `when_start(["MD_00", "APP_firefox*"])` | like `when_device_start`; the list form because blocks cannot be nested |
-| names for layers | `layer("nav")` gives a free `MD_xx` whose name is `nav` | makes *why* readable |
+New functions use the words of the settings file (`other_hand`, `pause`, `after`,
+`chord_within`, `hands`). A chord has no time of its own, because the engine has one per keyboard.
+What a settings file cannot say is refused, because the rules travel as one from the
+process that runs the script (`apart.rs`).
 
-Where: one function in `next/script/src/api.rs`, one line in `usage.rs` (messages) and a section
+Where: one function in `next/script/src/extras.rs`, one line in `usage.rs` (messages) and a section
 here; the test of this document fails for a function without a section.
 
 ## For the next person
 
-- `next/script/src`: `run.rs` files and limits, `api.rs` the functions, `state.rs` open blocks and
+- `next/script/src`: `run.rs` files and limits, `api.rs` the functions, `extras.rs` those for new features, `conditions.rs` the `when_...` blocks, `state.rs` open blocks and
   rules so far, `finish.rs` the keymap in the order of the old compiler, `errors.rs` and
   `usage.rs` the messages, `names.rs` keys and layers.
 - `next/profile/src`: `lib.rs` both forms, `files.rs` disk, clock and memory, `copy.rs` the editable

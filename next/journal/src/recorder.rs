@@ -12,8 +12,8 @@ use crate::recording::{Event, InputMethod, Recording, Start, What};
 ///
 /// What is forgotten still matters for what comes after it: a layer switched
 /// on an hour ago is on. So the recorder keeps an engine that has handled
-/// everything it forgot, and a recording begins with the layers and the input
-/// method of that engine, at a moment when no key was down.
+/// everything it forgot, and a recording begins with the layers, the input
+/// method and the application of that engine, at a moment when no key was down.
 #[derive(Debug, Default)]
 pub struct Recorder(Option<Running>);
 
@@ -21,7 +21,6 @@ pub struct Recorder(Option<Running>);
 struct Running {
     /// The state just before the first of `events`.
     before: Engine,
-    input_method: InputMethod,
     events: VecDeque<Event>,
     most: usize,
     age: Micros,
@@ -34,13 +33,8 @@ impl Recorder {
     /// the one that handles the keyboards, as it is now. After a change of
     /// configuration the host starts it again with the new engine.
     pub fn start(&mut self, engine: &Engine, most: usize, age: Micros) {
-        let (on, language) = engine.ime();
         self.0 = Some(Running {
             before: engine.clone(),
-            input_method: InputMethod {
-                on,
-                language: language.to_owned(),
-            },
             events: VecDeque::new(),
             most,
             age,
@@ -107,9 +101,6 @@ impl Running {
             return false;
         };
         event.apply(&mut self.before, &mut Vec::new(), &mut Silent);
-        if let What::InputMethod(input_method) = event.what {
-            self.input_method = input_method;
-        }
         true
     }
 
@@ -129,7 +120,6 @@ impl Running {
     fn recording(&self) -> Recording {
         let mut first = Self {
             before: self.before.clone(),
-            input_method: self.input_method.clone(),
             events: self.events.clone(),
             ..*self
         };
@@ -162,6 +152,7 @@ impl Running {
         let names = &self.before.keymap().layers;
         // A layer held by a key ends with a release nobody would recognize.
         let on = self.before.layers_toggled();
+        let (ime, language) = self.before.ime();
         let layers = on.filter_map(|id| names.get(usize::from(id.0)).cloned());
         let events = self.events.iter().map(|e| Event {
             at: e.at - start,
@@ -171,7 +162,11 @@ impl Running {
             keyboards: self.before.keyboards().map(<[String]>::to_vec).collect(),
             start: Start {
                 layers: layers.collect(),
-                input_method: self.input_method.clone(),
+                input_method: InputMethod {
+                    on: ime,
+                    language: language.to_owned(),
+                },
+                app: self.before.app().to_vec(),
                 in_the_middle,
             },
             events: events.collect(),

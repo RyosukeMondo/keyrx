@@ -172,3 +172,24 @@ fn a_layer_held_at_the_start_does_not_stay_on() {
     assert!(recording.start.in_the_middle);
     assert!(cards(&recording, &layout()).iter().all(|c| c.sent == ["H"]));
 }
+
+#[test]
+fn a_recording_does_not_begin_in_the_middle_of_a_word() {
+    let text = LAYOUT.replace("typing = \"ignored\"", "pause = 150");
+    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
+    let mut engine = Engine::new(Arc::clone(&keymap));
+    engine.attach(vec!["USB Keyboard".into()]);
+    let mut recorder = Recorder::default();
+    recorder.start(&engine, 4, 1_000_000);
+    for (ms, name) in [(0, "A"), (100, "F"), (1000, "F")] {
+        recorder.see(event(ms * 1000, key(name), true));
+        recorder.see(event((ms + 20) * 1000, key(name), false));
+    }
+    // A is forgotten, so nobody could say why the first F was a tap at once.
+    let recording = recorder.take(Reveals::AllKeys);
+    assert_eq!(recording.events.len(), 2);
+    assert!(!recording.start.in_the_middle);
+    assert!(cards(&recording, &keymap)[0]
+        .because
+        .starts_with("Tap: released"));
+}

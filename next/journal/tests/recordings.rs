@@ -4,7 +4,6 @@
 mod common;
 
 use common::*;
-use keyrx_engine::Decision;
 use keyrx_journal::{explain, mask, replay, telling_keys, Kind, Language, Recording, What};
 use proptest::prelude::*;
 
@@ -30,6 +29,17 @@ fn a_masked_file_does_not_name_what_was_typed() {
     let mut found = telling_keys(&layout());
     found.sort_by_key(|k| telling.iter().position(|t| t == k));
     assert_eq!(found, telling);
+}
+
+#[test]
+fn the_keys_of_a_chord_stay_readable_and_are_told() {
+    let text = LAYOUT.replace("Q = \"Quote\"\n", "\"J+Num1\" = \"Escape\"\n");
+    let keymap = keyrx_config::parse(&text).unwrap();
+    for name in ["J", "Num1"] {
+        assert!(telling_keys(&keymap).contains(&key(name)), "{name}");
+        let masked = mask(&typed(&[(0, name, true)]), &keymap);
+        assert!(masked.to_text().unwrap().contains(&format!("\"{name}\"")));
+    }
 }
 
 #[test]
@@ -99,39 +109,30 @@ fn a_broken_file_says_where() {
     assert_eq!(line(&good.replace("[5000,0,", "[5000,\"x\",")), 3);
 }
 
-/// When which tap-hold key became what: the part a masked recording must keep.
-fn decisions(recording: &Recording) -> Vec<(u64, Decision)> {
-    let handled = replay(recording, &layout());
-    let all = handled.into_iter().flat_map(|h| h.decisions);
-    let kept = all.filter_map(|(at, _, decision)| match decision {
-        Decision::Decided {
-            key,
-            rule,
-            outcome,
-            after,
-            limit,
-            ..
-        } => {
-            // The key that was typed meanwhile is masked: compare without it.
-            let why = keyrx_engine::Why::TimeUp;
-            Some((
-                at,
-                Decision::Decided {
-                    key,
-                    rule,
-                    outcome,
-                    why,
-                    after,
-                    limit,
-                },
-            ))
-        }
-        Decision::Layer { .. } | Decision::Latched { .. } | Decision::Unlatched { .. } => {
-            Some((at, decision))
-        }
-        _ => None,
-    });
-    kept.collect()
+/// A layout whose decisions need the hand of hidden keys, and with a chord.
+fn hands() -> std::sync::Arc<keyrx_engine::Keymap> {
+    let text = LAYOUT.replace("typing = \"ignored\"", "typing = \"other_hand\"");
+    let text = text.replace("Q = \"Quote\"\n", "Q = \"Quote\"\n\"J+K\" = \"Escape\"\n");
+    let hands = "match = \"*\"\n[keyboard.hands]\nleft = [\"H\"]\nright = [\"D\"]\n";
+    let text = text.replace("match = \"*\"\n", hands);
+    std::sync::Arc::new(keyrx_config::parse(&text).unwrap())
+}
+
+#[test]
+fn a_masked_file_tells_the_hand_only_if_a_rule_asks() {
+    let recording = typed(&[
+        (0, "D", true),
+        (9, "G", true),
+        (20, "L", true),
+        (30, "Mute", true),
+    ]);
+    let keys = |keymap: &keyrx_engine::Keymap| {
+        let text = mask(&recording, keymap).to_text().unwrap();
+        let keys = text.lines().skip(1).filter_map(|l| l.split('"').nth(1));
+        keys.map(str::to_owned).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(keys(&layout()), "#0 #1 #2 #3");
+    assert_eq!(keys(&hands()), "#R0 #L1 #R2 #3");
 }
 
 proptest! {
@@ -145,21 +146,24 @@ proptest! {
 
     #[test]
     fn masking_changes_no_decision(recording in recording(99)) {
-        let masked = mask(&recording, &layout());
-        let text = masked.to_text().unwrap();
-        prop_assert_eq!(decisions(&Recording::from_text(&text).unwrap()), decisions(&recording));
+        for keymap in [layout(), hands()] {
+            let masked = mask(&recording, &keymap).to_text().unwrap();
+            let masked = Recording::from_text(&masked).unwrap();
+            prop_assert_eq!(decisions(&masked, &keymap), decisions(&recording, &keymap));
+        }
     }
 
     #[test]
     fn every_key_gets_a_finished_explanation(recording in recording(99)) {
-        let keymap = layout();
-        let cards = explain(&recording, &replay(&recording, &keymap), &keymap, Language::English);
-        let presses = recording.events.iter().filter(|e| matches!(e.what, What::Key { press: true, .. })).count();
-        prop_assert_eq!(cards.len(), presses);
-        for card in cards {
-            prop_assert!(!card.because.is_empty(), "{:?}", card);
-            if card.released.is_some() {
-                prop_assert_ne!(card.kind, Kind::Undecided, "{:?}", card);
+        for keymap in [layout(), hands()] {
+            let cards = explain(&recording, &replay(&recording, &keymap), &keymap, Language::English);
+            let presses = recording.events.iter().filter(|e| matches!(e.what, What::Key { press: true, .. })).count();
+            prop_assert_eq!(cards.len(), presses);
+            for card in cards {
+                prop_assert!(!card.because.is_empty(), "{:?}", card);
+                if card.released.is_some() {
+                    prop_assert_ne!(card.kind, Kind::Undecided, "{:?}", card);
+                }
             }
         }
     }

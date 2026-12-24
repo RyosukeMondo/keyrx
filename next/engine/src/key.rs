@@ -1,5 +1,7 @@
 //! Physical and output keys.
 
+use crate::Hand;
+
 /// One key, independent of the operating system.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Key(pub u16);
@@ -7,6 +9,40 @@ pub struct Key(pub u16);
 impl Key {
     /// Ids from here up never name a real key; masked recordings use them.
     pub const FIRST_MASKED: u16 = 0xF000;
+
+    /// Bits of a masked id that tell the hand, and the bits for the number.
+    const HAND: u16 = 0x0C00;
+    const NUMBER: u16 = 0x03FF;
+
+    /// A key that is only known by a number, and by its hand if that matters.
+    #[must_use]
+    pub const fn masked(number: u16, hand: Hand) -> Self {
+        let hand = match hand {
+            Hand::Either => 0,
+            Hand::Left => 0x0400,
+            Hand::Right => 0x0800,
+        };
+        Self(Self::FIRST_MASKED | hand | (number & Self::NUMBER))
+    }
+
+    /// The hand of a masked key.
+    #[must_use]
+    pub const fn masked_hand(self) -> Option<Hand> {
+        if self.0 < Self::FIRST_MASKED {
+            return None;
+        }
+        Some(match self.0 & Self::HAND {
+            0x0400 => Hand::Left,
+            0x0800 => Hand::Right,
+            _ => Hand::Either,
+        })
+    }
+
+    /// The number of a masked key.
+    #[must_use]
+    pub const fn masked_number(self) -> u16 {
+        self.0 & Self::NUMBER
+    }
 
     /// The key called `name` in configuration files.
     #[must_use]

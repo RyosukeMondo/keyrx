@@ -1,7 +1,10 @@
 //! What is allowed in a file but probably not meant.
 
-use keyrx_engine::{same_language, Action, Hold, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{
+    matches_pattern, same_language, Action, Hand, Hold, Keymap, LayerId, Rule, Term, Typing,
+};
 
+use crate::check::names;
 use crate::Problem;
 
 /// Layers that a key switches but no rule asks for, rules for "layer off"
@@ -47,27 +50,89 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
             notes.push(Problem { line, message });
         }
         last = Some(rule);
-        if let Action::TapHold {
-            tap: Some(_),
-            limit: 0,
-            ..
-        } = rule.action
-        {
-            let message = "after = 0 is a hold at once, so it can never be tapped".into();
-            let line = rule.line;
-            notes.push(Problem { line, message });
+        let message = match rule.action {
+            Action::TapHold {
+                typing: Typing::OtherHand,
+                ..
+            } if either(keymap, rule) => {
+                "this key belongs to neither hand, so typing = \"other_hand\" is the same as \"decides\""
+            }
+            Action::TapHold {
+                tap: Some(_),
+                limit: 0,
+                ..
+            } => "after = 0 is a hold at once, so it can never be tapped",
+            Action::TapHold {
+                tap: None,
+                pause: 1..,
+                ..
+            } => "without a tap key, pause means that nothing happens in the middle of typing",
+            Action::Once { limit: 0, .. } => {
+                "after = 0 is never a tap, so the modifier never waits for the next key"
+            }
+            _ => continue,
+        };
+        notes.push(Problem {
+            line: rule.line,
+            message: message.into(),
+        });
+    }
+    let asks = |r: &Rule| {
+        let Action::TapHold { typing, .. } = r.action else {
+            return false;
+        };
+        typing == Typing::OtherHand
+    };
+    let told = keymap.blocks.iter().any(|b| !b.hands().is_empty());
+    if told && !rules().any(asks) {
+        let message =
+            "no key has typing = \"other_hand\", so saying which hand types a key does nothing";
+        notes.push(Problem {
+            line: 0,
+            message: message.into(),
+        });
+    }
+    for block in &keymap.blocks {
+        for (_, short) in block.chords() {
+            let inside = |long: &Rule| short.keys().all(|k| long.keys().any(|l| l == k));
+            let mut others = block.chords().map(|(_, r)| r);
+            let longer = others.find(|r| r.keys().count() > short.keys().count() && inside(r));
+            if let Some(longer) = longer {
+                let (short_keys, long_keys) = (names(short), names(longer));
+                let ms = block.chord_time() / 1000;
+                notes.push(Problem {
+                    line: short.line,
+                    message: format!(
+                        "{short_keys} is also the beginning of {long_keys} (line {}), so it \
+                         comes up to {ms} ms after the first key",
+                        longer.line
+                    ),
+                });
+            }
         }
     }
     notes.sort_by_key(|n| n.line);
     notes
 }
 
-/// A layer both on and off, or two different languages.
+/// Whether the key of `rule` belongs to neither hand on its keyboard.
+fn either(keymap: &Keymap, rule: &Rule) -> bool {
+    let mut blocks = keymap.blocks.iter();
+    let own = blocks.find(|b| b.rules().iter().any(|r| core::ptr::eq(r, rule)));
+    own.is_some_and(|b| b.hand(rule.key) == Hand::Either)
+}
+
+/// A layer both on and off, two different languages, or an application that is
+/// also excluded.
 fn contradicts(when: &[Term]) -> bool {
     when.iter().any(|a| {
         when.iter().any(|b| match (a, b) {
             (Term::Layer(a, true), Term::Layer(b, false)) => a == b,
             (Term::Language(a, true), Term::Language(b, is)) => same_language(a, b) != *is,
+            (Term::App(these, true), Term::App(not, false)) => {
+                let excluded = |app: &String| not.iter().any(|n| matches_pattern(app, n));
+                these.iter().all(excluded)
+            }
             _ => false,
         })
     })

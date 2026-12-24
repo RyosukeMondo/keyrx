@@ -1,6 +1,6 @@
 # Core: one state machine, time as an input
 
-Status: built and running (`next/engine`, about 1,600 lines, no dependencies).
+Status: built and running (`next/engine`, about 2,600 lines, no dependencies).
 
 ## The problem today
 
@@ -19,7 +19,7 @@ in 3,932 lines, with the old behaviour as the only specification.
 
 **B. One pure state machine with time as input (recommended).**
 `engine.key(at, device, key, press)` and `engine.advance(now)` are the ways in
-(and `set_ime` and `detach`, which take the time as well); `next_deadline()` tells the host when to wake up. Out come the keys to
+(and `set_ime`, `set_app` and `detach`, which take the time as well); `next_deadline()` tells the host when to wake up. Out come the keys to
 send and, for an observer, every decision with its reason.
 
 **C. Event sourcing with a general rule engine** (every state derived from the
@@ -44,21 +44,24 @@ No code of theirs was read for this design.
 | Same behaviour as today | differential test against the old engine, below |
 | One decision, one reason | both places in `taphold.rs` that settle a tap-hold key report `Decided { outcome, why, after, limit }`; the property test "every key gets a finished explanation" fails if one is missing |
 
-**Differential test.** Two runs with different seeds, 40,000 made-up
-configurations each: 291,895,541 key events, 229,815,900 keys sent, 37,429,482
-tap-or-hold decisions, **0 differences**. 780,921 of 800,000 streams (97.6%) were
-compared from their first event to their last. Before each key it runs a copy of the new
+**Differential test.** Two runs with different seeds (101 and 202), 40,000 made-up
+configurations each: 294,017,160 key events, 228,963,516 keys sent, 39,933,037
+tap-or-hold decisions, **0 differences**. All 800,000 streams were
+compared from their first event to their last (97.6% before stage 2). Before each key it runs a copy of the new
 engine ahead and types something else if the old engine would reach one of its
-eight known defects, so that most streams run to their end. Where no way around is
-found the stream stops there and is counted, because from then on the two are *meant* to
-differ. Not compared: auto-repeat (the old Linux daemon drops it before the
+eight known defects or one of the rules that were changed on purpose
+(`22-changed-behaviour.md`), because from then on the two are *meant* to differ. Where
+chance finds no such key, the run lets go of what is down or waits: 309,396 steps,
+0.1% of the events. So the changed rules themselves are *not* covered by this comparison; the property
+tests and models of `next/engine/tests` cover them. Not compared: auto-repeat (the old Linux daemon drops it before the
 engine) and releases of ruled keys that were never pressed; for these
 `next/config/tests/typing.rs` says what is right.
 
-Does the comparison notice a mistake? 30 mistakes were put into the new code one
+Does the comparison notice a mistake? In stage 0, 30 mistakes were put into the new code one
 at a time (defects of the old engine put back, a wrong order, a lost key, a
 recording without its start, ...). The tests missed five at first;
-after new tests for those they catch all 30.
+after new tests for those they caught all 30. The mistakes put into the rules of
+stage 2 are counted in `22-changed-behaviour.md`.
 
 **Speed.** One key event, one thread of um690-01 with other work running, the
 owner's profile; reading the clock costs 20 ns of every figure:
@@ -73,7 +76,9 @@ new engine, reasons kept   56 ns  ██████
 tick, finding the keyboard and its text name on every event. The function inside
 it, `process_event`, takes 51 ns in the project's own benchmark, so the gain comes
 from the shape around it, not from faster rules. Nobody will feel either: it
-is headroom for keeping reasons, not a selling point.
+is headroom for keeping reasons, not a selling point. After stage 2 the machine was
+busier; in five runs of both in turn the median was 60 to 101 ns before stage 2 and 70 ns after it
+(the clock's 20 included), so it did not get slower.
 
 This is the core only. The delay a person feels is dominated by the OS path,
 which was not measured (`?`).
@@ -87,34 +92,36 @@ which was not measured (`?`).
   `convert` leaves such rules out, so nothing changes for the user.
 - **Keys typed during an undecided tap-hold wait** and are handled afterwards
   with the time they were really pressed.
-- **An output that is already down is not sent again.** So a `tap` or `type`
-  action does not type a letter that another key holds at that moment.
+- **A key means what it meant when it was pressed.** Everything that changes modifiers
+  or layers takes its turn behind an undecided key: presses, the release of a
+  modifier or layer key, and the end of a one-shot modifier. `next/engine/tests/meaning.rs`
+  checks it against a model that knows only the order of the events.
+- **One queue for all keyboards**, since modifiers and layers are for the whole
+  computer. Which rules a key has is a matter of its keyboard.
+- **A tap always types.** An output that is held is sent again by `tap` and `type` (up,
+  then down); two keys that *hold* one output are one.
 - **A release undoes what its press did**, whatever the layers are by then.
   This is the rule whose absence made layers stay on in the old engine.
-- **`typing = "decides" | "ignored"`** says whether another key makes a hold.
-  Not yet built, and expected by users of other tools: "decides on press",
-  opposite-hand, prior-idle, chords. Each is one more `Typing` variant or
-  `Action`, and one more branch in `taphold.rs`.
+- **`typing = "decides" | "ignored" | "other_hand"`** says whether another key makes a
+  hold, and `pause` that nothing does in the middle of a word.
+- **A chord is one more kind of undecided key** (`chord.rs`): its first key waits in the same queue, so
+  chords, tap-hold keys and one-shot modifiers need no rules about each other.
+- **The host tells, the engine never asks:** input method and application in front
+  are inputs with a time, so a recording holds them and gives the same result again.
+- Not built, and expected by some users of other tools: "decides on press".
 
 ## Not solved yet
 
-The new engine behaves like the old one here, and a test in
-`next/config/tests/typing.rs` or the comparison holds it to that. Each is a
-change of behaviour to decide in stage 2 of `20-roadmap.md`, not a slip:
+What was here until stage 2 is solved; `22-changed-behaviour.md` says how, and
+who notices. Left, each known and accepted for now:
 
-- **Rolling from Shift onto a tap-hold key.** Shift down, F (tap-hold) down, Shift
-  up, F up types a small f: F waits, the release of Shift does not. The same
-  happens with a layer key. Better: such releases wait, too.
-- **A one-shot modifier runs out while the next key waits.** Pressed in time, but
-  decided too late, that key comes out without the modifier.
-- **One-shot modifiers belong to one keyboard.** Shift tapped on one keyboard is
-  held for the computer, so a key typed on another gets it but does not end it.
-- **Two keyboards used together.** Only keys of the same keyboard wait for an
-  undecided key: Space held on one and H tapped on the other within the limit
-  types H, not Left.
-- **A one-shot key pressed a second time does nothing but cancel**, even if it is
-  then held like an ordinary Shift. And a one-shot key held for long without
-  typing (Shift and a mouse click) still applies to the next key when released.
+- **The engine does not see the mouse.** A one-shot Shift tapped shortly and used for a click still
+  applies to the next key. Only the host could tell it.
+- **The input method and the application count when a key is handled, not when it was pressed.** A
+  key that waited while they changed follows the new ones: that is where it arrives.
+- **Two keys that hold one output are one**, so rolling from one to the other types one letter.
+- **A combination** such as `LCtrl+C` is released up to one limit late if it is let go while
+  another key is undecided, because its release changes Ctrl.
 
 One difference is meant and not reported: the old engine let the parts of a
 keyboard pattern overlap, so that `ab*b` matched "ab". The new one does not.

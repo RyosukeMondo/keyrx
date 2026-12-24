@@ -1,12 +1,12 @@
 //! The right-hand side of `Key = ...`.
 
-use keyrx_engine::{Action, Hold, Key, Typing, KEY_NAMES};
+use keyrx_engine::{Action, Hold, Key, Typing, KEY_NAMES, USUAL_LIMIT};
 use toml_edit::{InlineTable, Value};
 
 use crate::suggest::closest;
 
 /// Milliseconds a key must be held when the file does not say.
-pub const DEFAULT_AFTER_MS: u64 = 200;
+pub const DEFAULT_AFTER_MS: u64 = USUAL_LIMIT / 1000;
 
 const FORMS: &str = "a key (\"Escape\"), a combination (\"LCtrl+C\"), or one of \
 { tap, hold | hold_layer }, { layer }, { toggle }, { once }, { type }";
@@ -51,6 +51,13 @@ pub fn key(name: &str) -> Result<Key, String> {
             None => format!("there is no key \"{name}\""),
         }
     })
+}
+
+/// Left of the `=`: a key, or the keys of a chord, `"J+K"`.
+pub fn keys(name: &str) -> Result<(Key, Vec<Key>), String> {
+    let mut keys = name.split('+').map(key);
+    let first = keys.next().ok_or("there is no key")??;
+    Ok((first, keys.collect::<Result<_, _>>()?))
 }
 
 /// Reads an action; `layer` turns a layer name into its id.
@@ -107,8 +114,8 @@ fn read_table(
         return Err(format!("expected {FORMS}"));
     };
     let allowed: &[&str] = match kind {
-        "hold" | "hold_layer" => &["tap", "after", "typing"],
-        "once" => &["within"],
+        "hold" | "hold_layer" => &["tap", "after", "typing", "pause"],
+        "once" => &["within", "after"],
         _ => &[],
     };
     if let Some((other, _)) = table
@@ -123,6 +130,7 @@ fn read_table(
         "once" => Action::Once {
             modifier: modifier(text(table, kind)?)?,
             timeout: millis(table, "within", 0)?,
+            limit: millis(table, "after", DEFAULT_AFTER_MS)?,
         },
         "type" => {
             let keys = table.get(kind).and_then(Value::as_array);
@@ -138,10 +146,15 @@ fn read_table(
                 Hold::Layer(layer(layer_name(text(table, kind)?)?))
             },
             limit: millis(table, "after", DEFAULT_AFTER_MS)?,
+            pause: millis(table, "pause", 0)?,
             typing: match table.get("typing").map(Value::as_str) {
                 None | Some(Some("decides")) => Typing::Decides,
                 Some(Some("ignored")) => Typing::Ignored,
-                Some(_) => return Err("\"typing\" is \"decides\" or \"ignored\"".into()),
+                Some(Some("other_hand")) => Typing::OtherHand,
+                Some(_) => {
+                    let forms = "\"decides\", \"ignored\" or \"other_hand\"";
+                    return Err(format!("\"typing\" is {forms}"));
+                }
             },
         },
     })
@@ -169,10 +182,15 @@ fn millis(table: &InlineTable, name: &str, default: u64) -> Result<u64, String> 
     let Some(value) = table.get(name) else {
         return Ok(default * 1000);
     };
-    value
-        .as_integer()
-        .and_then(|ms| u64::try_from(ms).ok())
-        .filter(|ms| *ms <= 65_535)
-        .map(|ms| ms * 1000)
-        .ok_or_else(|| format!("\"{name}\" takes milliseconds, 0 to 65535"))
+    whole_millis(value).ok_or_else(|| takes_millis(name))
+}
+
+pub fn takes_millis(name: &str) -> String {
+    format!("\"{name}\" takes milliseconds, 0 to 65535")
+}
+
+/// Whole milliseconds as microseconds.
+pub fn whole_millis(value: &Value) -> Option<u64> {
+    let ms = u64::try_from(value.as_integer()?).ok()?;
+    (ms <= 65_535).then_some(ms * 1000)
 }

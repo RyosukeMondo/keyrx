@@ -1,8 +1,9 @@
-//! Looks ahead on a copy of the new engine: would the old one go wrong?
+//! Looks ahead on a copy of the new engine: would the engines differ, because
+//! the old one goes wrong or a rule changed?
 
-use keyrx_engine::{Decision, DeviceId, Engine, Key, Keymap, Micros, Observer};
+use keyrx_engine::{Decision, DeviceId, Engine, Key, Micros, Observer};
 
-use crate::known::{Known, Watch, World};
+use crate::changed::Watching;
 
 /// Keyboard, key, and whether it goes down.
 pub type Typed = (usize, Key, bool);
@@ -17,33 +18,46 @@ impl Observer for Log {
     }
 }
 
+/// Longer than anything that ends by itself.
+pub const LONG: Micros = 100_000_000;
+
+/// Between two releases on a [`WayOut`].
+pub const BETWEEN: Micros = 1_000;
+
+/// A way to end a stream: every key goes up, the last one pressed first.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WayOut {
+    AtOnce,
+    /// After everything that is due has happened.
+    AfterWaiting,
+}
+
 /// A copy of a stream's new engine that runs ahead of it.
+#[derive(Clone)]
 pub struct Ahead {
     new: Engine,
-    watches: Vec<Watch>,
-    world: World,
+    watching: Watching,
     wrong: bool,
 }
 
 impl Ahead {
-    pub fn new(new: &Engine, watches: &[Watch], world: &World) -> Self {
+    pub fn new(new: &Engine, watching: &Watching) -> Self {
         Self {
             new: new.clone(),
-            watches: watches.to_vec(),
-            world: world.clone(),
+            watching: watching.clone(),
             wrong: false,
         }
     }
 
-    /// Types `typed` at `now` while `down` is down, waits for everything that
-    /// is still due, then lets go of every key.
-    pub fn goes_wrong(
+    /// Types `typed` at `now` while `down` is down; how to let go of every key
+    /// after that without a difference, if there is a way.
+    pub fn way_out(
         mut self,
         now: Micros,
         typed: Option<Typed>,
         mut down: Vec<(usize, Key)>,
         grid: Micros,
-    ) -> bool {
+    ) -> Option<WayOut> {
         self.advance(now);
         if let Some((device, key, press)) = typed {
             self.key(now, device, key, press);
@@ -53,14 +67,25 @@ impl Ahead {
                 down.retain(|d| *d != (device, key));
             }
         }
-        let mut later = now + 100_000_000;
-        self.advance(later);
-        for (device, key) in down.into_iter().rev() {
-            later = on_grid(later + 1_000, device, grid);
-            self.advance(later);
-            self.key(later, device, key, false);
+        if self.wrong {
+            return None;
         }
-        self.wrong
+        let ways = [WayOut::AtOnce, WayOut::AfterWaiting];
+        ways.into_iter().find(|way| {
+            let mut ahead = self.clone();
+            let mut at = now;
+            if *way == WayOut::AfterWaiting {
+                at += LONG;
+                ahead.advance(at);
+            }
+            for &(device, key) in down.iter().rev() {
+                at = on_grid(at + BETWEEN, device, grid);
+                ahead.advance(at);
+                ahead.key(at, device, key, false);
+            }
+            ahead.advance(at + LONG);
+            !ahead.wrong
+        })
     }
 
     fn key(&mut self, at: Micros, device: usize, key: Key, press: bool) {
@@ -78,11 +103,10 @@ impl Ahead {
     fn call(&mut self, run: impl FnOnce(&mut Engine, &mut Log)) {
         let mut log = Log::default();
         run(&mut self.new, &mut log);
-        self.watches.iter_mut().for_each(Watch::next_call);
+        self.watching.next_call();
         for (_, device, decision) in log.0 {
-            let (watches, world) = (&mut self.watches, &mut self.world);
-            let known = watch(watches, self.new.keymap(), world, device, decision);
-            self.wrong |= known.is_some();
+            let cause = self.watching.see(self.new.keymap(), device, decision);
+            self.wrong |= cause.is_some();
         }
     }
 }
@@ -92,21 +116,6 @@ impl Ahead {
 /// `grid`, at least the number of keyboards, divides 1000.
 pub fn on_grid(now: Micros, device: usize, grid: Micros) -> Micros {
     now.next_multiple_of(grid) + device as Micros
-}
-
-/// Follows one decision; whether the old engine goes wrong at it.
-pub fn watch(
-    watches: &mut [Watch],
-    keymap: &Keymap,
-    world: &mut World,
-    device: DeviceId,
-    decision: Decision,
-) -> Option<Known> {
-    if let Decision::Layer { layer, on } = decision {
-        world.layer(layer, on);
-    }
-    let watch = watches.get_mut(usize::from(device.0))?;
-    watch.see(keymap, world, decision)
 }
 
 pub fn device_id(index: usize) -> DeviceId {

@@ -19,13 +19,13 @@ fn it_says_how_a_modifier_for_one_key_ended() {
     };
     assert!(end(&[]).contains("its time ran out"));
     let again = end(&[(100, "RShift", true), (110, "RShift", false)]);
-    assert!(again.contains("is taken back"), "{again}");
+    assert!(again.contains("its key was pressed again"), "{again}");
     assert!(end(&[(100, "H", true)]).contains("was for one key only"));
 }
 
 #[test]
-fn the_end_of_a_modifier_belongs_to_its_own_keyboard() {
-    // Both keyboards tap RShift; the first one's is used by H.
+fn the_end_of_a_modifier_is_told_on_each_keyboard() {
+    // Both keyboards tap RShift; the first one types H, which uses up both.
     let mut recording = typed(&[
         (0, "RShift", true),
         (10, "RShift", false),
@@ -45,7 +45,7 @@ fn the_end_of_a_modifier_belongs_to_its_own_keyboard() {
         card.steps.iter().find(end).map(|s| s.at)
     };
     assert_eq!(ended(&cards[0]), Some(100_000));
-    assert_eq!(ended(&cards[1]), None);
+    assert_eq!(ended(&cards[1]), Some(100_000));
 }
 
 #[test]
@@ -118,6 +118,7 @@ fn a_one_shot_that_is_taken_back_says_so() {
         (110, "RShift", false),
     ]);
     let cards = cards(&recording, &layout());
+    assert_eq!(cards[0].sent, ["RShift"]);
     assert!(cards[1].because.contains("Pressed again"), "{cards:?}");
     assert!(cards[1].sent.is_empty());
 }
@@ -275,4 +276,125 @@ fn a_key_that_sends_nothing_new_says_why() {
     assert!(cards[2]
         .because
         .ends_with("LCtrl is already down; nothing sent."));
+}
+
+#[test]
+fn a_capital_after_shift_was_released_is_explained() {
+    let recording = typed(&[
+        (0, "LShift", true),
+        (50, "F", true),
+        (80, "LShift", false),
+        (100, "F", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    let because = &cards[1].because;
+    assert!(because.starts_with("Tap"), "{because}");
+    assert!(because.contains("LShift was released first"), "{because}");
+    assert_eq!(cards[0].released, Some(80_000));
+    let waited = |s: &keyrx_journal::Step| s.text.contains("F was pressed before that");
+    assert!(cards[0].steps.iter().any(waited), "{:?}", cards[0]);
+}
+
+#[test]
+fn a_one_shot_that_outlasts_its_time_says_for_which_key() {
+    let recording = typed(&[
+        (0, "RShift", true),
+        (10, "RShift", false),
+        (900, "CapsLock", true),
+        (1000, "CapsLock", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    let says = |card: usize, text: &str| {
+        let steps = &cards[card].steps;
+        assert!(steps.iter().any(|s| s.text.contains(text)), "{steps:?}");
+    };
+    says(0, "CapsLock was pressed in time");
+    says(0, "was for one key only");
+    says(1, "RShift was waiting for a key");
+}
+
+#[test]
+fn a_one_shot_used_while_down_says_that_nothing_waits() {
+    let mut recording = typed(&[(0, "RShift", true), (50, "H", true), (100, "RShift", false)]);
+    let last = |recording: &Recording| {
+        let card = cards(recording, &layout()).remove(0);
+        let steps = card.steps.into_iter().map(|s| s.text);
+        steps.collect::<Vec<_>>().join(" ")
+    };
+    assert!(last(&recording).contains("Another key was typed while it was down"));
+    recording.keyboards.push(vec!["second".into()]);
+    if let What::Key { keyboard, .. } = &mut recording.events[1].what {
+        *keyboard = 1;
+    }
+    assert!(last(&recording).contains("on another keyboard while it was down"));
+}
+
+#[test]
+fn a_key_that_waited_for_another_keyboard_says_so() {
+    let mut recording = typed(&[(0, "Space", true), (50, "H", true), (90, "H", false)]);
+    recording.keyboards.push(vec!["second".into()]);
+    for event in &mut recording.events[1..] {
+        if let What::Key { keyboard, .. } = &mut event.what {
+            *keyboard = 1;
+        }
+    }
+    let cards = cards(&recording, &layout());
+    let step = &cards[1].steps[0].text;
+    assert!(step.contains("Space on another keyboard"), "{step}");
+    assert_eq!(
+        (cards[1].waited, &*cards[1].sent),
+        (40_000, &["Left".to_owned()][..])
+    );
+}
+
+#[test]
+fn a_one_shot_held_for_long_says_why_nothing_waits() {
+    let keys = [
+        (0, "RShift", true),
+        (620, "RShift", false),
+        (700, "H", true),
+    ];
+    let cards = cards(&typed(&keys), &layout());
+    let because = &cards[0].because;
+    assert!(because.starts_with("Held for 620 ms"), "{because}");
+    assert!(because.contains("shorter than 200 ms"), "{because}");
+}
+
+#[test]
+fn a_key_typed_while_another_holds_it_says_so() {
+    let recording = typed(&[
+        (0, "Escape", true),
+        (10, "CapsLock", true),
+        (50, "CapsLock", false),
+    ]);
+    let card = cards(&recording, &layout()).remove(1);
+    assert_eq!(card.sent, ["Escape"]);
+    let again = |s: &keyrx_journal::Step| s.text.starts_with("Something else holds Escape");
+    assert!(card.steps.iter().any(again), "{card:?}");
+}
+
+#[test]
+fn a_tap_because_of_the_same_hand_names_the_key() {
+    let text = LAYOUT.replace("typing = \"ignored\"", "typing = \"other_hand\"");
+    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
+    let recording = typed(&[(0, "F", true), (150, "D", true), (260, "F", false)]);
+    let card = cards(&recording, &keymap).remove(0);
+    assert_eq!((card.kind, &*card.sent), (Kind::Tap, &["F".to_owned()][..]));
+    assert!(
+        card.because.contains("D of the same hand"),
+        "{}",
+        card.because
+    );
+    assert_eq!(card.released, Some(260_000));
+}
+
+#[test]
+fn a_tap_in_the_middle_of_a_word_says_so() {
+    let text = LAYOUT.replace("typing = \"ignored\"", "pause = 150");
+    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
+    let recording = typed(&[(0, "D", true), (80, "F", true), (500, "F", false)]);
+    let card = cards(&recording, &keymap).remove(1);
+    assert_eq!(card.kind, Kind::Tap);
+    let says = "Tap at once: a key was typed only 80 ms before (a hold needs a pause of 150 ms).";
+    assert_eq!(card.because, says);
 }
