@@ -1,21 +1,39 @@
 //! What is kept of what was typed.
 
-use std::collections::VecDeque;
 use std::fmt;
+use std::sync::Arc;
 
-use keyrx_engine::{Key, Keymap, Micros};
+use keyrx_engine::{DeviceId, Emit, Engine, Key, Keymap, Micros, Observer};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::mask::{mask, Reveals};
-
-/// One key event.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Something that went into the engine.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Event {
     pub at: Micros,
-    /// Index into [`Recording::keyboards`].
-    pub keyboard: u16,
-    pub key: Key,
-    pub press: bool,
+    pub what: What,
+}
+
+/// What happened. `keyboard` is an index into [`Recording::keyboards`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum What {
+    Key {
+        keyboard: u16,
+        key: Key,
+        press: bool,
+    },
+    /// The computer's input method was switched.
+    InputMethod(InputMethod),
+    /// The keyboard went away, with everything it held.
+    Unplugged { keyboard: u16 },
+}
+
+/// The state of the computer's input method, which rules can ask for.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct InputMethod {
+    pub on: bool,
+    pub language: String,
 }
 
 /// Typing that can be replayed. Times count from the first event; there is no
@@ -24,9 +42,21 @@ pub struct Event {
 pub struct Recording {
     /// The names each keyboard is known by.
     pub keyboards: Vec<Vec<String>>,
+    pub start: Start,
     pub events: Vec<Event>,
     /// Keys were replaced by numbers.
     pub masked: bool,
+}
+
+/// How things were when a recording begins.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Start {
+    /// Layers that were switched on.
+    pub layers: Vec<String>,
+    pub input_method: InputMethod,
+    /// A key was down or waiting. What it did is unknown, so the first
+    /// explanations can be wrong.
+    pub in_the_middle: bool,
 }
 
 /// Why a file is not a recording.
@@ -49,11 +79,16 @@ struct Header {
     keyrx_recording: u32,
     masked: bool,
     keyboards: Vec<Vec<String>>,
+    #[serde(default)]
+    start: Start,
 }
 
-/// `[microseconds, keyboard, "Key", 1 = down]`
-#[derive(Serialize, Deserialize)]
-struct Line(Micros, u16, String, u8);
+/// Later times cannot be counted exactly by a web page; nobody types for 285
+/// years.
+const LATEST: Micros = 1 << 53;
+
+const INPUT_METHOD: &str = "input method";
+const UNPLUGGED: &str = "unplugged";
 
 fn key_name(key: Key) -> String {
     match key.name() {
@@ -72,7 +107,102 @@ fn key_from(name: &str) -> Option<Key> {
     }
 }
 
+fn read<T: DeserializeOwned>(line: Value) -> Result<T, String> {
+    serde_json::from_value(line).map_err(|e| e.to_string())
+}
+
+impl Event {
+    /// Gives it to `engine`, like the host did.
+    pub fn apply<O: Observer>(&self, engine: &mut Engine, out: &mut Vec<Emit>, observer: &mut O) {
+        match &self.what {
+            What::Key {
+                keyboard,
+                key,
+                press,
+            } => engine.key(self.at, DeviceId(*keyboard), *key, *press, out, observer),
+            What::InputMethod(InputMethod { on, language }) => {
+                engine.set_ime(self.at, *on, language, out, observer);
+            }
+            What::Unplugged { keyboard } => {
+                engine.detach(self.at, DeviceId(*keyboard), out, observer);
+            }
+        }
+    }
+
+    fn keyboard(&self) -> Option<u16> {
+        match self.what {
+            What::Key { keyboard, .. } | What::Unplugged { keyboard } => Some(keyboard),
+            What::InputMethod(_) => None,
+        }
+    }
+
+    /// - `[microseconds, keyboard, "Key", 1 = down]`
+    /// - `[microseconds, "input method", "language", 1 = on]`
+    /// - `[microseconds, keyboard, "unplugged"]`
+    fn to_line(&self) -> Value {
+        let at = self.at;
+        match &self.what {
+            What::Key {
+                keyboard,
+                key,
+                press,
+            } => serde_json::json!([at, keyboard, key_name(*key), u8::from(*press)]),
+            What::InputMethod(InputMethod { on, language }) => {
+                serde_json::json!([at, INPUT_METHOD, language, u8::from(*on)])
+            }
+            What::Unplugged { keyboard } => serde_json::json!([at, keyboard, UNPLUGGED]),
+        }
+    }
+
+    fn from_line(line: &str) -> Result<Self, String> {
+        let line: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let parts = line.as_array().map_or(0, Vec::len);
+        if line.get(1).is_some_and(Value::is_string) {
+            let (at, word, language, on): (_, String, _, u8) = read(line)?;
+            if word != INPUT_METHOD {
+                return Err(format!("expected a keyboard number, not \"{word}\""));
+            }
+            let on = on != 0;
+            let what = What::InputMethod(InputMethod { on, language });
+            return Ok(Self { at, what });
+        }
+        if parts == 3 {
+            let (at, keyboard, word): (_, _, String) = read(line)?;
+            if word != UNPLUGGED {
+                return Err(format!("\"{word}\" needs 1 for down or 0 for up"));
+            }
+            let what = What::Unplugged { keyboard };
+            return Ok(Self { at, what });
+        }
+        let (at, keyboard, key, press): (_, _, String, u8) = read(line)?;
+        let what = What::Key {
+            keyboard,
+            key: key_from(&key).ok_or_else(|| format!("there is no key \"{key}\""))?,
+            press: press != 0,
+        };
+        Ok(Self { at, what })
+    }
+}
+
 impl Recording {
+    /// An engine in the state the recording begins with.
+    #[must_use]
+    pub fn engine(&self, keymap: &Arc<Keymap>) -> Engine {
+        let mut engine = Engine::new(Arc::clone(keymap));
+        for names in &self.keyboards {
+            engine.attach(names.clone());
+        }
+        let InputMethod { on, language } = &self.start.input_method;
+        let silent = &mut keyrx_engine::Silent;
+        engine.set_ime(0, *on, language, &mut Vec::new(), silent);
+        for (id, layer) in (0..).zip(&keymap.layers) {
+            if self.start.layers.contains(layer) {
+                engine.begin_with(keyrx_engine::LayerId(id));
+            }
+        }
+        engine
+    }
+
     /// The file form: a header line, then one line per event.
     ///
     /// # Errors
@@ -83,11 +213,11 @@ impl Recording {
             keyrx_recording: 1,
             masked: self.masked,
             keyboards: self.keyboards.clone(),
+            start: self.start.clone(),
         })?;
-        for e in &self.events {
-            let line = Line(e.at, e.keyboard, key_name(e.key), u8::from(e.press));
+        for event in &self.events {
             text.push('\n');
-            text.push_str(&serde_json::to_string(&line)?);
+            text.push_str(&serde_json::to_string(&event.to_line())?);
         }
         text.push('\n');
         Ok(text)
@@ -109,105 +239,24 @@ impl Recording {
         let mut events: Vec<Event> = Vec::new();
         for (index, line) in lines.filter(|(_, l)| !l.trim().is_empty()) {
             let bad = |message: String| bad(index + 1, message);
-            let Line(at, keyboard, key, press) =
-                serde_json::from_str(line).map_err(|e| bad(e.to_string()))?;
-            if usize::from(keyboard) >= header.keyboards.len() {
-                return Err(bad(format!("there is no keyboard {keyboard}")));
+            let event = Event::from_line(line).map_err(bad)?;
+            let keyboards = header.keyboards.len();
+            if let Some(k) = event.keyboard().filter(|&k| usize::from(k) >= keyboards) {
+                return Err(bad(format!("there is no keyboard {k}")));
             }
-            if events.last().is_some_and(|last| last.at > at) {
+            if events.last().is_some_and(|last| last.at > event.at) {
                 return Err(bad("earlier than the line before".into()));
             }
-            let key = key_from(&key).ok_or_else(|| bad(format!("there is no key \"{key}\"")))?;
-            events.push(Event {
-                at,
-                keyboard,
-                key,
-                press: press != 0,
-            });
+            if event.at > LATEST {
+                return Err(bad("the time is too large".into()));
+            }
+            events.push(event);
         }
         Ok(Self {
             keyboards: header.keyboards,
+            start: header.start,
             events,
             masked: header.masked,
         })
-    }
-}
-
-/// Keeps the latest typing in memory. It is off until [`Recorder::start`], and
-/// it has no way to write a file: a caller gets a [`Recording`] by asking.
-#[derive(Debug, Default)]
-pub struct Recorder {
-    running: Option<Limits>,
-    keyboards: Vec<Vec<String>>,
-    events: VecDeque<Event>,
-}
-
-/// How much a [`Recorder`] keeps.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct Limits {
-    events: usize,
-    age: Micros,
-}
-
-impl Recorder {
-    /// Starts to keep at most `events` events no older than `age`.
-    pub fn start(&mut self, events: usize, age: Micros) {
-        self.running = Some(Limits { events, age });
-    }
-
-    /// Stops and forgets everything.
-    pub fn stop(&mut self) {
-        self.running = None;
-        self.events.clear();
-    }
-
-    /// Forgets what was typed and goes on: for a password field, a locked
-    /// screen, or a user who asks.
-    pub fn forget(&mut self) {
-        self.events.clear();
-    }
-
-    /// Adds a keyboard, in the order they are attached to the engine.
-    pub fn attach(&mut self, names: Vec<String>) {
-        self.keyboards.push(names);
-    }
-
-    pub fn see(&mut self, event: Event) {
-        let Some(limits) = self.running else { return };
-        self.events.push_back(event);
-        self.expire(event.at, limits);
-    }
-
-    /// Drops what is too old. The host calls this when nothing is typed, too.
-    pub fn passes(&mut self, now: Micros) {
-        if let Some(limits) = self.running {
-            self.expire(now, limits);
-        }
-    }
-
-    fn expire(&mut self, now: Micros, limits: Limits) {
-        let old = |e: &Event| e.at.saturating_add(limits.age) < now;
-        while self.events.len() > limits.events || self.events.front().is_some_and(old) {
-            self.events.pop_front();
-        }
-    }
-
-    /// What was just typed, masked for `keymap` unless `reveals` says not to.
-    #[must_use]
-    pub fn take(&self, keymap: &Keymap, reveals: Reveals) -> Recording {
-        let first = self.events.front().map_or(0, |e| e.at);
-        let events = self.events.iter().map(|e| Event {
-            at: e.at - first,
-            ..*e
-        });
-        let recording = Recording {
-            keyboards: self.keyboards.clone(),
-            events: events.collect(),
-            masked: false,
-        };
-        match reveals {
-            Reveals::AllKeys => recording,
-            Reveals::DecidingKeys => mask(&recording, keymap),
-        }
     }
 }

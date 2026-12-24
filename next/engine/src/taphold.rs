@@ -7,13 +7,16 @@
 //! - its limit passes: a **hold**.
 //!
 //! Keys pressed meanwhile wait and are handled in order after the decision,
-//! so they use the right layer. A key that was already down does not wait.
+//! so they use the right layer. What would have happened between them had they
+//! not waited (a second tap-hold key reaching its limit, a one-shot modifier
+//! running out) happens between them now, too. A key that was already down
+//! does not wait.
 
 use alloc::collections::VecDeque;
 
-use crate::device::{Did, Down, KeyEvent};
-use crate::engine::Step;
-use crate::{Action, Decision, Micros, Observer, Outcome, RuleId, Why};
+use crate::device::{Did, Down, KeyEvent, Latch};
+use crate::step::Step;
+use crate::{Action, Decision, Ended, Micros, Observer, Outcome, RuleId, Why};
 
 /// Most events that wait for one decision; then it is a hold.
 const MOST_WAITING: usize = 32;
@@ -21,39 +24,54 @@ const MOST_WAITING: usize = 32;
 impl<O: Observer> Step<'_, O> {
     /// Handles one event, or lets it wait behind an undecided key.
     pub fn input(&mut self, event: KeyEvent) {
-        let mut todo = VecDeque::from([event]);
-        self.work(&mut todo);
+        self.work(VecDeque::from([event]));
     }
 
-    fn work(&mut self, todo: &mut VecDeque<KeyEvent>) {
-        while let Some(event) = todo.pop_front() {
-            self.take(event, todo);
+    /// Does what is due by now without a key event.
+    pub fn time_passed(&mut self) {
+        self.work(VecDeque::new());
+    }
+
+    /// Handles `todo` in order, and whatever falls due before each event at
+    /// the time it was typed.
+    fn work(&mut self, mut todo: VecDeque<KeyEvent>) {
+        loop {
+            let until = todo.front().map_or(self.now, |event| event.at);
+            let due = self.dev().next_deadline();
+            if let Some(due) = due.filter(|&due| due <= until) {
+                self.time_is_up(due, &mut todo);
+            } else if let Some(event) = todo.pop_front() {
+                self.take(event, &mut todo);
+            } else {
+                return;
+            }
         }
     }
 
     fn take(&mut self, event: KeyEvent, todo: &mut VecDeque<KeyEvent>) {
-        let KeyEvent { key, press, .. } = event;
+        let KeyEvent { at, key, press } = event;
         let Some(behind) = self.dev().undecided().map(|d| d.key) else {
             return self.run(event);
         };
         let waits = self.dev().waiting.iter().rev().find(|w| w.key == key);
-        let its_press_waits = waits.is_some_and(|w| w.press);
+        let waits = waits.map(|w| w.press);
+        let is_down = || self.dev().down.iter().any(|d| d.key == key);
 
-        if press && its_press_waits {
+        if press && waits.unwrap_or_else(is_down) {
             self.note(Decision::Repeat { key });
         } else if press {
             self.wait(event, behind);
             if self.dev().waiting.len() > MOST_WAITING {
-                self.hold_undecided(Why::TooManyWaiting);
+                self.hold_undecided(Why::TooManyWaiting, at);
                 self.resume(todo, None);
             }
         } else if key == behind {
             self.run(event);
             self.resume(todo, None);
-        } else if !its_press_waits {
+        } else if waits != Some(true) {
             self.run(event);
         } else if self.dev().typing_decides() {
-            self.hold_undecided(Why::OtherKeyTyped(key));
+            self.hold_undecided(Why::OtherKeyTyped(key), at);
             self.resume(todo, Some(event));
         } else {
             self.wait(event, behind);
@@ -80,38 +98,30 @@ impl<O: Observer> Step<'_, O> {
 
     /// An undecided key was released.
     pub fn released_undecided(&mut self, event: KeyEvent, rule: Option<RuleId>, since: Micros) {
-        let Some(Action::TapHold {
-            tap, hold, limit, ..
-        }) = self.action_of(rule)
-        else {
+        let Some(Action::TapHold { tap, limit, .. }) = self.action_of(rule) else {
             return;
         };
         let after = event.at.saturating_sub(since);
-        let decided = |outcome, why| Decision::Decided {
+        let decided = |outcome| Decision::Decided {
             key: event.key,
             rule: rule.unwrap_or(RuleId(u32::MAX)),
             outcome,
-            why,
+            why: Why::ReleasedEarly,
             after,
             limit,
         };
-        if after >= limit {
-            // Both events waited behind another key and were that far apart.
-            self.note(decided(Outcome::Hold, Why::TimeUp));
-            let did = self.start_hold(hold);
-            self.undo(did);
-        } else if let Some(tap) = tap {
-            self.note(decided(Outcome::Tap, Why::ReleasedEarly));
+        if let Some(tap) = tap {
+            self.note(decided(Outcome::Tap));
             self.send(tap, true);
             self.send(tap, false);
         } else {
-            self.note(decided(Outcome::Nothing, Why::ReleasedEarly));
+            self.note(decided(Outcome::Nothing));
         }
     }
 
-    /// The undecided key becomes a hold.
-    fn hold_undecided(&mut self, why: Why) {
-        let Some((at, Down { key, rule, did })) = self.dev().undecided_at() else {
+    /// The undecided key becomes a hold at `at`.
+    fn hold_undecided(&mut self, why: Why, at: Micros) {
+        let Some((place, Down { key, rule, did })) = self.dev().undecided_at() else {
             return;
         };
         let (Did::Undecided { since, limit, .. }, Some(rule)) = (did, rule) else {
@@ -120,7 +130,7 @@ impl<O: Observer> Step<'_, O> {
         let Some(Action::TapHold { hold, .. }) = self.action_of(Some(rule)) else {
             return;
         };
-        let after = self.now.saturating_sub(since);
+        let after = at.saturating_sub(since);
         self.note(Decision::Decided {
             key,
             rule,
@@ -130,34 +140,22 @@ impl<O: Observer> Step<'_, O> {
             limit,
         });
         let did = self.start_hold(hold);
-        if let Some(down) = self.dev().down.get_mut(at) {
+        if let Some(down) = self.dev().down.get_mut(place) {
             down.did = did;
         }
     }
 
-    /// Decides what ran out of time by `now` on this keyboard.
-    pub fn time_is_up(&mut self) {
-        let now = self.now;
-        let due = self.dev().undecided().is_some_and(|d| {
-            matches!(d.did, Did::Undecided { since, limit, .. }
-                if now.saturating_sub(since) >= limit)
-        });
-        if due {
-            self.hold_undecided(Why::TimeUp);
+    /// Decides what runs out at `due`.
+    fn time_is_up(&mut self, due: Micros, todo: &mut VecDeque<KeyEvent>) {
+        let holds = |did: &Did| did.due().is_some_and(|d| d <= due);
+        if self.dev().undecided().is_some_and(|d| holds(&d.did)) {
+            self.hold_undecided(Why::TimeUp, due);
+            self.resume(todo, None);
         }
-        while let Some(at) = self
-            .dev()
-            .latches
-            .iter()
-            .position(|l| l.timeout > 0 && now.saturating_sub(l.since) >= l.timeout)
-        {
+        let over = |l: &Latch| l.due().is_some_and(|d| d <= due);
+        while let Some(at) = self.dev().latches.iter().position(over) {
             let latch = self.dev().latches.remove(at);
-            self.unlatch(latch);
-        }
-        if !self.dev().waiting.is_empty() && self.dev().undecided().is_none() {
-            let mut todo = VecDeque::new();
-            self.resume(&mut todo, None);
-            self.work(&mut todo);
+            self.unlatch(latch, Ended::TimeUp);
         }
     }
 }

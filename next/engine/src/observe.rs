@@ -24,25 +24,58 @@ pub enum Why {
     TooManyWaiting,
 }
 
+/// How a latched modifier ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ended {
+    /// The next key was typed with it.
+    Used,
+    /// Its key was tapped again or the keyboard was unplugged.
+    Cancelled,
+    /// Its time ran out.
+    TimeUp,
+}
+
 /// One step of reasoning, in the order it happened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Decision {
     /// A key event starts being handled.
-    Input { key: Key, press: bool },
+    Input {
+        key: Key,
+        press: bool,
+    },
     /// The key is already down (auto-repeat); nothing to decide.
-    Repeat { key: Key },
+    Repeat {
+        key: Key,
+    },
     /// It waits until `behind` is known to be a tap or a hold.
-    Waits { key: Key, press: bool, behind: Key },
+    Waits {
+        key: Key,
+        press: bool,
+        behind: Key,
+    },
     /// It waited and is handled now.
-    Resumes { key: Key, press: bool },
+    Resumes {
+        key: Key,
+        press: bool,
+    },
     /// This rule is for the key but term number `term` does not hold.
-    Skipped { rule: RuleId, term: u16 },
+    Skipped {
+        rule: RuleId,
+        term: u16,
+    },
     /// This rule applies.
-    Matched { rule: RuleId },
+    Matched {
+        rule: RuleId,
+    },
     /// No rule applies: the key is sent as it is.
-    PassedThrough { key: Key },
+    PassedThrough {
+        key: Key,
+    },
     /// Released the way it was pressed, whatever the layers are now.
-    ReleasedAsPressed { key: Key, rule: Option<RuleId> },
+    ReleasedAsPressed {
+        key: Key,
+        rule: Option<RuleId>,
+    },
     /// A tap-hold key was decided.
     Decided {
         key: Key,
@@ -53,15 +86,32 @@ pub enum Decision {
         limit: Micros,
     },
     /// A layer was switched.
-    Layer { layer: LayerId, on: bool },
+    Layer {
+        layer: LayerId,
+        on: bool,
+    },
+    /// A key took or let go of a layer that stays on because of another key.
+    LayerShared {
+        layer: LayerId,
+    },
     /// The modifier stays down for the next key.
-    Latched { modifier: Key },
-    /// The next key came, it was cancelled, or its time ran out.
-    Unlatched { modifier: Key },
+    Latched {
+        modifier: Key,
+    },
+    Unlatched {
+        modifier: Key,
+        ended: Ended,
+    },
     /// Sent to the computer.
-    Sent { key: Key, press: bool },
+    Sent {
+        key: Key,
+        press: bool,
+    },
     /// Not sent: another key still holds (or already held) the same output.
-    Shared { key: Key, press: bool },
+    Shared {
+        key: Key,
+        press: bool,
+    },
 }
 
 /// Receives decisions.

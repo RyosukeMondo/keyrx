@@ -47,3 +47,40 @@ fn a_masked_recording_still_notices_a_changed_limit() {
         assert!(text.contains(changed), "{text}");
     }
 }
+
+#[test]
+fn a_changed_order_of_releases_is_a_difference() {
+    let with =
+        |keys: &str| CONFIG.replace("Space = { tap = \"Space\", hold_layer = \"nav\" }", keys);
+    let nav = "Tab = { layer = \"nav\" }\nA = ";
+    let one = file("order-a.toml", &with(&format!("{nav}\"LCtrl+B\"")));
+    let other = file(
+        "order-b.toml",
+        &with(&format!("{nav}{{ type = [\"LCtrl\", \"B\"] }}")),
+    );
+    let typed = "{\"keyrx_recording\":1,\"masked\":false,\"keyboards\":[[\"k\"]]}\n\
+        [0,0,\"A\",1]\n[90000,0,\"A\",0]\n";
+    let typed = file("order.jsonl", typed);
+    let [typed, one, other] = [&typed, &one, &other].map(|p| p.to_str().unwrap());
+    let found = lab(&["diff", typed, "--config", one, "--new", other]);
+    let text = String::from_utf8(found.stdout).unwrap();
+    assert_eq!(found.status.code(), Some(1), "{text}");
+    assert!(text.contains("after   LCtrl up"), "{text}");
+}
+
+#[test]
+fn a_layer_without_rules_is_mentioned() {
+    let text = CONFIG.replace("\nlayer = \"nav\"", "\nlayer = [\"!game\"]");
+    let config = file("notes.toml", &text);
+    let found = lab(&["check", config.to_str().unwrap()]);
+    let text = String::from_utf8(found.stdout).unwrap();
+    assert!(
+        text.contains("line 5: no rule is for layer \"nav\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("line 9: no key switches on layer \"game\""),
+        "{text}"
+    );
+    assert_eq!(found.status.code(), Some(0));
+}

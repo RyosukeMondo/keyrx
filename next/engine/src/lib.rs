@@ -18,14 +18,18 @@ mod engine;
 mod glob;
 mod key;
 mod keymap;
+mod layers;
 mod observe;
 mod output;
+mod step;
 mod taphold;
 
+pub use device::same_language;
 pub use engine::{DeviceId, Emit, Engine};
+pub use glob::matches as matches_pattern;
 pub use key::{Key, KEY_NAMES};
 pub use keymap::{Action, Block, Hold, Keymap, LayerId, Rule, RuleId, Term, Typing};
-pub use observe::{Decision, Observer, Outcome, Silent, Why};
+pub use observe::{Decision, Ended, Observer, Outcome, Silent, Why};
 
 /// Time in microseconds on the host's monotonic clock.
 pub type Micros = u64;

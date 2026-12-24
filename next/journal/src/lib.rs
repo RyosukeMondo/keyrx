@@ -11,12 +11,14 @@
 
 mod explain;
 mod mask;
+mod recorder;
 mod recording;
 mod replay;
 mod words;
 
 pub use explain::{explain, Card, Kind, Step};
 pub use mask::{mask, telling_keys, Reveals};
-pub use recording::{BadRecording, Event, Recorder, Recording};
+pub use recorder::Recorder;
+pub use recording::{BadRecording, Event, InputMethod, Recording, Start, What};
 pub use replay::{replay, replay_until, Handled};
 pub use words::Language;

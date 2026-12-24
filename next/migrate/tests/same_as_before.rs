@@ -29,11 +29,15 @@ fn shipped_layouts() {
 
 #[test]
 fn made_up_layouts() {
+    let (mut streams, mut whole) = (0, 0);
     for seed in 0..300 {
         let old = config(&mut Random(seed));
         let text = keyrx_config::write(&convert(&old).keymap).unwrap();
         let new = Arc::new(keyrx_config::parse(&text).unwrap());
         let report = check(&old, &new, seed << 16, 4_000);
         assert!(report.differences.is_empty(), "seed {seed} {report:?}");
+        streams += report.streams;
+        whole += report.whole;
     }
+    assert!(whole * 10 > streams * 9, "{whole} of {streams} to the end");
 }

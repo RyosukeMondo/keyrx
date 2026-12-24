@@ -87,6 +87,7 @@ fn show(report: &Report) -> ExitCode {
         "{} key events in {} streams: {} keys sent, {} tap-or-hold decisions",
         report.events, report.streams, report.sent, report.decided
     );
+    eprintln!("  {} streams compared to their end", report.whole);
     for (known, streams) in &report.known {
         eprintln!("  {streams} streams ended early: the old engine has {known:?}");
     }
@@ -111,7 +112,7 @@ fn main() -> Result<ExitCode> {
             let old = load(&profile)?;
             let (text, keymap, dead) = through_text(&old)?;
             let keymap = Arc::new(keymap);
-            let each = events / workers();
+            let each = events.max(1_000).div_ceil(workers());
             let report = parallel(|w| Ok(check(&old, &keymap, (w + 1) << 40, each)))?;
             if dead > 0 {
                 eprintln!("{dead} rules never did anything and were left out");
@@ -137,8 +138,12 @@ fn main() -> Result<ExitCode> {
                 for at in (worker..configs).step_by(usize::try_from(workers)?) {
                     let seed = (seed << 32) + at;
                     let old = config(&mut Random(seed));
-                    let (_, keymap, _) = through_text(&old)?;
-                    total.add(check(&old, &Arc::new(keymap), seed << 8, events));
+                    let (text, keymap, _) = through_text(&old)?;
+                    let report = check(&old, &Arc::new(keymap), seed << 8, events);
+                    if !report.differences.is_empty() {
+                        eprintln!("---\n{text}---");
+                    }
+                    total.add(report);
                 }
                 Ok(total)
             })?;

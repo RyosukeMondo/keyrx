@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use keyrx_engine::Keymap;
+use keyrx_engine::{Emit, Keymap};
 use keyrx_journal::{explain, mask, replay, Card, Language, Recording};
 
 /// Explains recordings and shows what another configuration would do.
@@ -66,13 +66,55 @@ fn recording(path: &Path) -> Result<Recording> {
     Recording::from_text(&read(path)?).with_context(|| path.display().to_string())
 }
 
-fn cards(recording: &Recording, keymap: &Arc<Keymap>, ja: bool) -> Vec<Card> {
+/// The cards, and every key press and release sent to the computer.
+fn cards(recording: &Recording, keymap: &Arc<Keymap>, ja: bool) -> (Vec<Card>, Vec<Emit>) {
     let language = if ja {
         Language::Japanese
     } else {
         Language::English
     };
-    explain(recording, &replay(recording, keymap), keymap, language)
+    let handled = replay(recording, keymap);
+    let cards = explain(recording, &handled, keymap, language);
+    (cards, handled.into_iter().flat_map(|h| h.sent).collect())
+}
+
+fn warn(recording: &Recording) {
+    if recording.start.in_the_middle {
+        eprintln!("The recording begins while a key was down: the first answers can be wrong.");
+    }
+}
+
+/// Shows the keys that come out differently; whether anything does.
+fn diff(recording: &Recording, before: &Arc<Keymap>, new: &Arc<Keymap>, ja: bool) -> bool {
+    let (before, sent_before) = cards(recording, before, ja);
+    let (after, sent_after) = cards(recording, new, ja);
+    let pairs = before.iter().zip(&after);
+    let changed: Vec<_> = pairs
+        .filter(|(a, b)| a.sent != b.sent || a.kind != b.kind)
+        .collect();
+    let (some, all) = (changed.len(), before.len());
+    println!("{some} of {all} keys come out differently");
+    for (before, after) in &changed {
+        println!();
+        show(before, false);
+        show(after, false);
+    }
+    if changed.is_empty() && sent_before != sent_after {
+        let pairs = sent_before.iter().zip(&sent_after);
+        let at = pairs.take_while(|(a, b)| a == b).count();
+        println!("But they are pressed and released in another order:");
+        for (name, sent) in [("before", &sent_before), ("after", &sent_after)] {
+            let from = sent.iter().skip(at).take(6);
+            let from: Vec<String> = from
+                .map(|e| {
+                    let arrow = if e.press { "down" } else { "up" };
+                    format!("{} {arrow}", e.key.name().unwrap_or("•"))
+                })
+                .collect();
+            println!("  {name:<7} {}", from.join(", "));
+        }
+    }
+    !changed.is_empty() || sent_before != sent_after
 }
 
 fn show(card: &Card, steps: bool) {
@@ -98,7 +140,9 @@ fn main() -> Result<ExitCode> {
             json,
             ja,
         } => {
-            let cards = cards(&recording(&path)?, &config(&keymap)?, ja);
+            let recording = recording(&path)?;
+            warn(&recording);
+            let (cards, _) = cards(&recording, &config(&keymap)?, ja);
             if json {
                 println!("{}", serde_json::to_string_pretty(&cards)?);
             } else {
@@ -113,25 +157,13 @@ fn main() -> Result<ExitCode> {
         } => {
             let recording = recording(&path)?;
             if recording.masked {
-                println!("The recording is masked: only taps and holds are compared.");
+                println!(
+                    "The recording is masked: hidden keys are compared as if no rule was for them."
+                );
             }
-            let before = cards(&recording, &config(&before)?, ja);
-            let after = cards(&recording, &config(&new)?, ja);
-            let pairs = before.iter().zip(&after);
-            let changed: Vec<_> = pairs
-                .filter(|(a, b)| a.sent != b.sent || a.kind != b.kind)
-                .collect();
-            println!(
-                "{} of {} keys come out differently",
-                changed.len(),
-                before.len()
-            );
-            for (before, after) in &changed {
-                println!();
-                show(before, false);
-                show(after, false);
-            }
-            return Ok(ExitCode::from(u8::from(!changed.is_empty())));
+            warn(&recording);
+            let differs = diff(&recording, &config(&before)?, &config(&new)?, ja);
+            return Ok(ExitCode::from(u8::from(differs)));
         }
         Command::Mask {
             recording: path,
@@ -144,6 +176,9 @@ fn main() -> Result<ExitCode> {
             let keymap = config(&path)?;
             let rules: usize = keymap.blocks.iter().map(|b| b.rules().len()).sum();
             println!("{rules} rules, {} layers", keymap.layers.len());
+            for note in keyrx_config::notes(&keymap) {
+                println!("note: {note}");
+            }
         }
     }
     Ok(ExitCode::SUCCESS)

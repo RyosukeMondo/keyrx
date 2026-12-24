@@ -38,7 +38,8 @@ impl Random {
     }
 
     fn millis(&mut self) -> u16 {
-        self.pick(&[0, 1, 50, 120, 200, 200, 350]).unwrap_or(200)
+        self.pick(&[0, 1, 50, 120, 200, 200, 350, 1500])
+            .unwrap_or(200)
     }
 }
 
@@ -133,8 +134,14 @@ fn item(r: &mut Random) -> ConditionItem {
         0..=5 => ConditionItem::ModifierActive(r.small(3)),
         6 | 7 => ConditionItem::LockActive(r.small(2)),
         8 => ConditionItem::ImeActive,
-        _ => ConditionItem::InputLanguage("ja".into()),
+        _ => ConditionItem::InputLanguage(tag(r)),
     }
+}
+
+fn tag(r: &mut Random) -> String {
+    r.pick(&["ja", "ja", "JA", "ja-JP", "en"])
+        .unwrap_or("ja")
+        .into()
 }
 
 fn condition(r: &mut Random) -> Condition {
@@ -142,7 +149,7 @@ fn condition(r: &mut Random) -> Condition {
         0..=3 => Condition::ModifierActive(r.small(3)),
         4 => Condition::LockActive(r.small(2)),
         5 | 6 => Condition::AllActive(vec![item(r), item(r)]),
-        7 | 8 => Condition::NotActive(vec![item(r)]),
+        7 | 8 => Condition::NotActive((0..=r.below(3)).map(|_| item(r)).collect()),
         _ => Condition::DeviceMatches("*b".into()),
     }
 }
@@ -151,7 +158,12 @@ fn condition(r: &mut Random) -> Condition {
 /// kinds of keyboard.
 #[must_use]
 pub fn config(r: &mut Random) -> ConfigRoot {
-    let patterns: &[&str] = if r.chance(70) { &["*"] } else { &["*a", "*"] };
+    let patterns: &[&str] = match r.below(10) {
+        0..=6 => &["*"],
+        7 => &["*a", "*"],
+        8 => &["K*b*", "*"],
+        _ => &["usb*BOARD*", "*b"],
+    };
     let devices = patterns.iter().map(|pattern| {
         let mut mappings = Vec::new();
         for &from in INPUTS {

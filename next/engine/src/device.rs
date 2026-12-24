@@ -4,6 +4,7 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 use crate::keymap::{Action, Block, Keymap, Term, Typing};
+use crate::layers::Layers;
 use crate::{glob, Key, LayerId, Micros, RuleId};
 
 /// A key event of this keyboard.
@@ -38,6 +39,16 @@ pub enum Did {
     },
 }
 
+impl Did {
+    /// When an undecided key becomes a hold.
+    pub fn due(&self) -> Option<Micros> {
+        match self {
+            Self::Undecided { since, limit, .. } => Some(since.saturating_add(*limit)),
+            _ => None,
+        }
+    }
+}
+
 /// A physical key that is down.
 #[derive(Clone, Debug)]
 pub struct Down {
@@ -54,6 +65,13 @@ pub struct Latch {
     pub since: Micros,
     pub timeout: Micros,
     pub turn: u32,
+}
+
+impl Latch {
+    /// When it ends by itself.
+    pub fn due(&self) -> Option<Micros> {
+        (self.timeout > 0).then(|| self.since.saturating_add(self.timeout))
+    }
 }
 
 /// One keyboard.
@@ -122,22 +140,19 @@ impl Device {
 
     /// When something happens by itself next.
     pub fn next_deadline(&self) -> Option<Micros> {
-        let holds = self.down.iter().filter_map(|d| match d.did {
-            Did::Undecided { since, limit, .. } => Some(since.saturating_add(limit)),
-            _ => None,
-        });
-        let latches = self
-            .latches
-            .iter()
-            .filter(|l| l.timeout > 0)
-            .map(|l| l.since.saturating_add(l.timeout));
+        let holds = self.down.iter().filter_map(|d| d.did.due());
+        let latches = self.latches.iter().filter_map(Latch::due);
         holds.chain(latches).min()
     }
 
+    pub fn at_rest(&self) -> bool {
+        self.down.is_empty() && self.waiting.is_empty() && self.latches.is_empty()
+    }
+
     /// The first term of a rule that does not hold.
-    pub fn failing_term(&self, when: &[Term], layers: &[bool], ime: &Ime) -> Option<usize> {
+    pub fn failing_term(&self, when: &[Term], layers: &Layers, ime: &Ime) -> Option<usize> {
         when.iter().position(|term| !match term {
-            Term::Layer(id, on) => layers.get(usize::from(id.0)).copied() == Some(*on),
+            Term::Layer(id, on) => layers.is_on(*id) == *on,
             Term::Ime(on) => ime.on == *on,
             Term::Language(tag, is) => same_language(&ime.language, tag) == *is,
             Term::Device(pattern) => self.names.iter().any(|n| glob::matches(n, pattern)),
@@ -149,7 +164,7 @@ impl Device {
         &self,
         block: &'k Block,
         key: Key,
-        layers: &[bool],
+        layers: &Layers,
         ime: &Ime,
         mut skipped: impl FnMut(RuleId, usize),
     ) -> Option<(RuleId, &'k Action)> {
@@ -166,7 +181,7 @@ impl Device {
 }
 
 /// `ja` and `ja-JP` are the same language; an unknown one matches nothing.
-fn same_language(a: &str, b: &str) -> bool {
+pub fn same_language(a: &str, b: &str) -> bool {
     let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     !short.is_empty()
         && long

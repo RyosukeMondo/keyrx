@@ -1,9 +1,12 @@
 //! Old configuration types to a [`Keymap`].
 
 use keyrx_core::config::{
-    BaseKeyMapping as Old, Condition, ConditionItem, ConfigRoot, KeyCode, KeyMapping,
+    BaseKeyMapping as Old, Condition, ConditionItem, ConfigRoot, DeviceConfig, KeyCode, KeyMapping,
 };
-use keyrx_engine::{Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing};
+use keyrx_core::runtime::KeyLookup;
+use keyrx_engine::{
+    matches_pattern, Action, Block, Hold, Key, Keymap, LayerId, Rule, Term, Typing,
+};
 
 /// A translated configuration.
 #[derive(Clone, Debug)]
@@ -49,7 +52,18 @@ impl Layers {
         }
     }
 
+    /// What `condition` asks for, without repetitions.
     fn terms(&mut self, condition: &Condition) -> Vec<Term> {
+        let mut terms: Vec<Term> = Vec::new();
+        for term in self.all_terms(condition) {
+            if !terms.contains(&term) {
+                terms.push(term);
+            }
+        }
+        terms
+    }
+
+    fn all_terms(&mut self, condition: &Condition) -> Vec<Term> {
         match condition {
             Condition::ModifierActive(id) => vec![Term::Layer(self.modifier(*id), true)],
             Condition::LockActive(id) => vec![Term::Layer(self.lock(*id), true)],
@@ -124,8 +138,13 @@ impl Layers {
                     (*win, KeyCode::LMeta),
                 ];
                 let wanted = modifiers.into_iter().filter(|(on, _)| *on);
-                let keys = wanted.map(|(_, k)| k).chain([*to]).map(key);
-                Action::Keys(keys.collect())
+                let mut keys: Vec<Key> = Vec::new();
+                for k in wanted.map(|(_, k)| k).chain([*to]).map(key) {
+                    if !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+                Action::Keys(keys)
             }
             Old::Sequence { keys, .. } => Action::Type(keys.iter().copied().map(key).collect()),
             Old::OneShot {
@@ -146,41 +165,15 @@ impl Layers {
 pub fn convert(old: &ConfigRoot) -> Converted {
     let mut layers = Layers::default();
     let mut dead = Vec::new();
-    let mut devices = Vec::new();
+    let mut devices: Vec<(String, Vec<Rule>)> = Vec::new();
     for device in &old.devices {
-        let mut rules: Vec<Rule> = Vec::new();
-        let mut add = |when: &[Term], old: &Old, layers: &mut Layers| {
-            let rule = Rule {
-                key: key(old.source_key()),
-                when: when.to_vec(),
-                action: layers.action(old),
-                line: 0,
-            };
-            let same = |r: &Rule| r.key == rule.key && r.when == rule.when;
-            if rules.iter().any(same) {
-                dead.push(rule);
-            } else {
-                rules.push(rule);
-            }
-        };
-        for mapping in &device.mappings {
-            match mapping {
-                KeyMapping::Base(base) => add(&[], base, &mut layers),
-                KeyMapping::Conditional {
-                    condition,
-                    mappings,
-                } => {
-                    let mut when: Vec<Term> = Vec::new();
-                    for term in layers.terms(condition) {
-                        if !when.contains(&term) {
-                            when.push(term);
-                        }
-                    }
-                    for base in mappings {
-                        add(&when, base, &mut layers);
-                    }
-                }
-            }
+        let pattern = &device.identifier.pattern;
+        let (rules, never) = rules(device, &mut layers);
+        dead.extend(never);
+        if devices.iter().any(|(p, _)| matches_pattern(pattern, p)) {
+            // An earlier block takes all these keyboards.
+            dead.extend(rules);
+            continue;
         }
         devices.push((device.identifier.pattern.clone(), rules));
     }
@@ -198,6 +191,54 @@ pub fn convert(old: &ConfigRoot) -> Converted {
         },
         dead,
     }
+}
+
+/// The rules for one kind of keyboard, and those that never did anything.
+fn rules(device: &DeviceConfig, layers: &mut Layers) -> (Vec<Rule>, Vec<Rule>) {
+    let mut found: Vec<Rule> = Vec::new();
+    for mapping in &device.mappings {
+        let (when, mappings) = match mapping {
+            KeyMapping::Base(base) => (Vec::new(), std::slice::from_ref(base)),
+            KeyMapping::Conditional {
+                condition,
+                mappings,
+            } => (layers.terms(condition), mappings.as_slice()),
+        };
+        for old in mappings {
+            found.push(Rule {
+                key: key(old.source_key()),
+                when: when.clone(),
+                action: layers.action(old),
+                line: 0,
+            });
+        }
+    }
+    let mut reached = reached(device, layers);
+    found.into_iter().partition(|rule| {
+        let at = reached
+            .iter()
+            .position(|(key, when)| (*key, when) == (rule.key, &rule.when));
+        at.map(|at| reached.swap_remove(at)).is_some()
+    })
+}
+
+/// Key and conditions of every rule the old engine could get to. It tries a
+/// rule for "neither A nor B" after an earlier one for "not A", which then
+/// always wins; the new engine would try the narrower one first.
+fn reached(device: &DeviceConfig, layers: &mut Layers) -> Vec<(Key, Vec<Term>)> {
+    let mut reached: Vec<(Key, Vec<Term>)> = Vec::new();
+    for (code, conditions) in KeyLookup::from_device_config(device).conditions_in_lookup_order() {
+        let mut earlier: Vec<Vec<Term>> = Vec::new();
+        for condition in conditions {
+            let when = condition.map_or_else(Vec::new, |c| layers.terms(c));
+            let hidden = |e: &Vec<Term>| e.iter().all(|term| when.contains(term));
+            if !earlier.iter().any(hidden) {
+                earlier.push(when);
+            }
+        }
+        reached.extend(earlier.into_iter().map(|when| (key(code), when)));
+    }
+    reached
 }
 
 /// Removes one rule that needs a layer no other rule switches on.

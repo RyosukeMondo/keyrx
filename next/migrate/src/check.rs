@@ -1,27 +1,38 @@
 //! Runs the old and the new engine on the same typing.
 //!
 //! The typing is made up but aimed: mostly keys that have rules, and often a
-//! microsecond before, at, or after a tap-hold limit. Both engines get the
-//! same events; the old one also gets a timer tick at every moment the new one
-//! says something is due, which is what an ideal host would do.
+//! moment before, at, or after a tap-hold limit. Both engines get the same
+//! events; the old one also gets timer ticks at every moment the new one says
+//! something is due, which is what an ideal host would do.
+//!
+//! The old engine has [`Known`] defects. A stream looks ahead with a copy of
+//! the new engine and types something else when the old one would go wrong, so
+//! that nearly all streams are compared to their end. Not typed: auto-repeat,
+//! which the old Linux daemon drops before its engine.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use keyrx_core::config::{ConfigRoot, ImeState, KeyCode};
 use keyrx_core::runtime::{KeyEvent, Remapper};
-use keyrx_engine::{Decision, DeviceId, Emit, Engine, Key, Keymap, Micros, Observer, KEY_NAMES};
+use keyrx_engine::{Decision, DeviceId, Emit, Engine, Key, Keymap, Micros, KEY_NAMES};
 
+use crate::ahead::{device_id, on_grid, watch, Ahead, Log, Typed};
 use crate::known::{old_key, Known, Watch, World};
 use crate::random::Random;
 
 /// Events in one stream; every stream starts with fresh engines.
 const STREAM_EVENTS: u64 = 400;
 
+/// Tries to type something that does not lead into a known defect.
+const TRIES: usize = 12;
+
 /// What a comparison found.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
     pub streams: u64,
+    /// Streams compared from the first event to the last.
+    pub whole: u64,
     /// Key events both engines were compared on.
     pub events: u64,
     /// Keys the new engine sent in them.
@@ -47,6 +58,7 @@ pub struct Difference {
 impl Report {
     pub fn add(&mut self, other: Self) {
         self.streams += other.streams;
+        self.whole += other.whole;
         self.events += other.events;
         self.sent += other.sent;
         self.decided += other.decided;
@@ -71,16 +83,6 @@ pub fn check(old: &ConfigRoot, new: &Arc<Keymap>, seed: u64, events: u64) -> Rep
     report
 }
 
-#[derive(Default)]
-struct Log(Vec<(Micros, DeviceId, Decision)>);
-
-impl Observer for Log {
-    const ON: bool = true;
-    fn note(&mut self, at: Micros, device: DeviceId, decision: Decision) {
-        self.0.push((at, device, decision));
-    }
-}
-
 struct Stream {
     seed: u64,
     random: Random,
@@ -94,8 +96,8 @@ struct Stream {
     down: Vec<(usize, Key)>,
     most_down: usize,
     now: Micros,
-    /// When the engines were last called.
-    last: Micros,
+    /// Waiting times are divided by this: some streams are very fast.
+    speed: u64,
     trail: Vec<String>,
     went_wrong: Option<Known>,
     report: Report,
@@ -132,6 +134,7 @@ impl Stream {
             keys.extend(random.pick(KEY_NAMES).map(|(id, _)| Key(id)));
         }
         keys.retain(|&k| old_key(k).is_some());
+        let speed = random.pick(&[1, 1, 1, 20]).unwrap_or(1);
         let most_down = random.pick(&[2, 3, 4, 4, 6, 40]).unwrap_or(4);
         Self {
             seed,
@@ -148,7 +151,7 @@ impl Stream {
             down: Vec::new(),
             most_down,
             now: 1_000_000,
-            last: 0,
+            speed,
             trail: Vec::new(),
             went_wrong: None,
             report: Report {
@@ -160,25 +163,33 @@ impl Stream {
 
     fn run(&mut self) {
         for event in 0..STREAM_EVENTS {
-            self.pass_time();
             if self.random.chance(1) {
                 self.switch_ime();
             }
-            let Some((device, key, press)) = self.choose() else {
-                continue;
-            };
-            if !self.compare(event, self.now, Some((device, key, press))) {
+            let (now, typed) = self.choose();
+            self.now = now;
+            if let Some((device, key, press)) = typed {
+                if press {
+                    self.down.push((device, key));
+                } else {
+                    self.down.retain(|d| *d != (device, key));
+                }
+            }
+            if !self.compare(event, now, typed) {
                 return;
             }
         }
         while let Some((device, key)) = self.down.pop() {
-            self.now += 1_000;
+            self.now = on_grid(self.now + 1_000, device);
             if !self.compare(STREAM_EVENTS, self.now, Some((device, key, false))) {
                 return;
             }
         }
         self.now += 100_000_000;
-        self.compare(STREAM_EVENTS, self.now, None);
+        if !self.compare(STREAM_EVENTS, self.now, None) {
+            return;
+        }
+        self.report.whole += 1;
         let stuck: Vec<Key> = self.new.held().collect();
         // An endless one-shot may still wait for its key.
         let waits = self.trail.iter().any(|t| t.contains("Latched"));
@@ -187,23 +198,48 @@ impl Stream {
         }
     }
 
-    fn pass_time(&mut self) {
+    /// What to type next and when: something that keeps the old engine right,
+    /// if there is such a thing.
+    fn choose(&mut self) -> (Micros, Option<Typed>) {
+        let mut choice = (self.now, None);
+        for _ in 0..TRIES {
+            let typed = self.pick();
+            let device = typed.map_or(0, |(device, ..)| device);
+            choice = (self.pass_time(device), typed);
+            if !self.would_go_wrong(choice.0, typed) {
+                break;
+            }
+        }
+        choice
+    }
+
+    /// Whether the old engine would go wrong, now or when nothing else is typed
+    /// after it: tried on a copy of the new one.
+    fn would_go_wrong(&self, now: Micros, typed: Option<Typed>) -> bool {
+        let ahead = Ahead::new(&self.new, &self.watches, &self.world);
+        ahead.goes_wrong(now, typed, self.down.clone())
+    }
+
+    fn pass_time(&mut self, device: usize) -> Micros {
         let due = self.new.next_deadline();
         let r = &mut self.random;
-        self.now = match (r.below(10), due) {
-            (0..=2, Some(due)) => due.saturating_add(r.below(3)).saturating_sub(1),
-            (0..=5, _) => self.now + r.below(30_000),
-            (6 | 7, _) => self.now + r.below(150_000),
-            (8, _) => self.now + r.below(700_000),
+        let now = match (r.below(10), due) {
+            (0..=2, Some(due)) => (due + 4 * r.below(3)).saturating_sub(4),
+            (0..=5, _) => self.now + r.below(30_000) / self.speed,
+            (6 | 7, _) => self.now + r.below(150_000) / self.speed,
+            (8, _) => self.now + r.below(700_000) / self.speed,
             _ => self.now,
-        }
-        .max(self.now);
+        };
+        on_grid(now.max(self.now), device)
     }
 
     fn switch_ime(&mut self) {
         self.world.ime = self.random.chance(50);
         self.world.language = if self.random.chance(50) { "ja" } else { "en" }.into();
-        self.new.set_ime(self.world.ime, &self.world.language);
+        let World { ime, language, .. } = &self.world;
+        // Everything due by now has happened.
+        let (sent, silent) = (&mut Vec::new(), &mut keyrx_engine::Silent);
+        self.new.set_ime(self.now, *ime, language, sent, silent);
         let ime = ImeState {
             active: self.world.ime,
             language: self.world.language.clone(),
@@ -213,11 +249,11 @@ impl Stream {
         }
     }
 
-    fn choose(&mut self) -> Option<(usize, Key, bool)> {
+    /// A key to press or release.
+    fn pick(&mut self) -> Option<Typed> {
         let full = self.down.len() >= self.most_down;
         if !self.down.is_empty() && (full || self.random.chance(45)) {
-            let at = self.random.below(self.down.len() as u64);
-            let (device, key) = self.down.swap_remove(usize::try_from(at).ok()?);
+            let (device, key) = self.random.pick(&self.down)?;
             return Some((device, key, false));
         }
         let device = if self.random.chance(80) {
@@ -226,30 +262,29 @@ impl Stream {
             usize::try_from(self.random.below(self.names.len() as u64)).ok()?
         };
         let key = self.random.pick(&self.keys)?;
-        if self.down.contains(&(device, key)) {
+        let is_down = self.down.contains(&(device, key));
+        let press = !self.random.chance(2);
+        if !press && !is_down && (self.has_rule(key) || self.new.held().any(|held| held == key)) {
+            // The engines differ on purpose for these: see `tests/typing.rs`.
             return None;
         }
-        self.down.push((device, key));
-        Some((device, key, true))
+        (press != is_down).then_some((device, key, press))
+    }
+
+    fn has_rule(&self, key: Key) -> bool {
+        let mut blocks = self.new.keymap().blocks.iter();
+        blocks.any(|b| b.candidates(key).next().is_some())
     }
 
     /// Lets time pass until `now`, then sends `event`. `false` ends the stream.
-    fn compare(&mut self, at: u64, now: Micros, event: Option<(usize, Key, bool)>) -> bool {
+    fn compare(&mut self, at: u64, now: Micros, event: Option<Typed>) -> bool {
         while let Some(due) = self.new.next_deadline().filter(|&due| due <= now) {
-            // A key that waited can be overdue already.
-            let due = due.max(self.last);
-            self.last = due;
             let ids = (0..).map(DeviceId).take(self.names.len());
             let due_now = ids.filter_map(|id| self.new.next_deadline_of(id));
             if due_now.filter(|&other| other <= due).count() > 1 {
                 self.went_wrong = self.went_wrong.or(Some(Known::KeyboardsInHashOrder));
             }
-            // A key that waited can itself be overdue once it is handled. The
-            // old engine notices that at its next tick, a moment later.
-            let mut old = self.old.tick(due);
-            for _ in 0..32 {
-                old.extend(self.old.tick(due));
-            }
+            let old = self.tick(due);
             let mut new = Vec::new();
             self.watched(|engine, note| engine.advance(due, &mut new, note));
             if !self.same(at, &old, new, "time") {
@@ -259,12 +294,12 @@ impl Stream {
         let Some((device, key, press)) = event else {
             return true;
         };
-        self.last = now;
-        let Some(old) = self.old_event(device, key, press, now) else {
+        let Some(mut old) = self.old_event(device, key, press, now) else {
             return true;
         };
+        old.extend(self.tick(now));
         let mut new = Vec::new();
-        let id = DeviceId(u16::try_from(device).unwrap_or(u16::MAX));
+        let id = device_id(device);
         self.watched(|engine, note| engine.key(now, id, key, press, &mut new, note));
         self.report.events += 1;
         let arrow = if press { "down" } else { "up" };
@@ -273,6 +308,11 @@ impl Stream {
             "{now} keyboard {device}: {name} {arrow} -> {new:?}"
         ));
         self.same(at, &old, new, "event")
+    }
+
+    /// The timer of an ideal host. The old engine does one thing per tick.
+    fn tick(&mut self, now: Micros) -> Vec<KeyEvent> {
+        (0..33).flat_map(|_| self.old.tick(now)).collect()
     }
 
     fn old_event(
@@ -305,16 +345,12 @@ impl Stream {
     fn watched(&mut self, run: impl FnOnce(&mut Engine, &mut Log)) {
         let mut decisions = Log::default();
         run(&mut self.new, &mut decisions);
-        let keymap = self.new.keymap();
+        self.watches.iter_mut().for_each(Watch::next_call);
         for (at, device, decision) in decisions.0 {
             self.report.decided += u64::from(matches!(decision, Decision::Decided { .. }));
-            if let Decision::Layer { layer, on } = decision {
-                self.world.layer(layer, on);
-            }
-            if let Some(watch) = self.watches.get_mut(usize::from(device.0)) {
-                let known = watch.see(keymap, &self.world, decision);
-                self.went_wrong = self.went_wrong.or(known);
-            }
+            let (watches, world) = (&mut self.watches, &mut self.world);
+            let known = watch(watches, self.new.keymap(), world, device, decision);
+            self.went_wrong = self.went_wrong.or(known);
             self.trail.push(format!("    {at} {decision:?}"));
         }
     }

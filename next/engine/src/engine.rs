@@ -2,13 +2,14 @@
 
 use alloc::string::String;
 use alloc::sync::Arc;
-use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::device::{Device, Did, Down, Ime, KeyEvent, Latch};
-use crate::keymap::{Action, Hold, Keymap};
+use crate::device::{Device, Ime, KeyEvent};
+use crate::keymap::Keymap;
+use crate::layers::Layers;
 use crate::output::Held;
-use crate::{Decision, Key, LayerId, Micros, Observer, RuleId};
+use crate::step::Step;
+use crate::{Key, LayerId, Micros, Observer, RuleId};
 
 /// A keyboard given to [`Engine::attach`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -24,30 +25,19 @@ pub struct Emit {
 /// All keyboards, the layers they share, and the output they share.
 #[derive(Clone, Debug)]
 pub struct Engine {
-    keymap: Arc<Keymap>,
-    devices: Vec<Device>,
-    layers: Vec<bool>,
-    ime: Ime,
-    held: Held,
+    pub(crate) keymap: Arc<Keymap>,
+    pub(crate) devices: Vec<Device>,
+    pub(crate) layers: Layers,
+    pub(crate) ime: Ime,
+    pub(crate) held: Held,
     clock: Micros,
-}
-
-/// One call into the engine: the state it changes and where results go.
-pub(crate) struct Step<'e, O> {
-    pub engine: &'e mut Engine,
-    pub device: usize,
-    pub now: Micros,
-    pub out: &'e mut Vec<Emit>,
-    pub observer: &'e mut O,
-    /// Something other than a modifier was typed by the current event.
-    typed: bool,
 }
 
 impl Engine {
     #[must_use]
     pub fn new(keymap: Arc<Keymap>) -> Self {
         Self {
-            layers: vec![false; keymap.layers.len()],
+            layers: Layers::new(keymap.layers.len()),
             keymap,
             devices: Vec::new(),
             ime: Ime::default(),
@@ -63,11 +53,49 @@ impl Engine {
         DeviceId(u16::try_from(self.devices.len() - 1).unwrap_or(u16::MAX))
     }
 
-    /// Tells the engine about the input method, for rules that ask.
-    pub fn set_ime(&mut self, on: bool, language: &str) {
+    /// The names of every keyboard, in the order of their ids.
+    pub fn keyboards(&self) -> impl Iterator<Item = &[String]> {
+        self.devices.iter().map(|d| d.names.as_slice())
+    }
+
+    /// The input method changed at `at`, for rules that ask. Everything due
+    /// before that happens first.
+    pub fn set_ime<O: Observer>(
+        &mut self,
+        at: Micros,
+        on: bool,
+        language: &str,
+        out: &mut Vec<Emit>,
+        observer: &mut O,
+    ) {
+        self.advance(at, out, observer);
         self.ime.on = on;
         self.ime.language.clear();
         self.ime.language.push_str(language);
+    }
+
+    /// What [`Engine::set_ime`] said last.
+    #[must_use]
+    pub fn ime(&self) -> (bool, &str) {
+        (self.ime.on, &self.ime.language)
+    }
+
+    /// Switches a layer on as if a toggle key had been pressed before: where a
+    /// recording begins.
+    pub fn begin_with(&mut self, layer: LayerId) {
+        if !self.layers.is_on(layer) {
+            self.layers.toggle(layer);
+        }
+    }
+
+    fn step<'e, O: Observer>(
+        &'e mut self,
+        device: usize,
+        out: &'e mut Vec<Emit>,
+        observer: &'e mut O,
+    ) -> Step<'e, O> {
+        let now = self.clock;
+        Step::new(self, device, now, out, observer)
     }
 
     /// Handles one key event. Everything due before `at` happens first, so a
@@ -82,40 +110,48 @@ impl Engine {
         observer: &mut O,
     ) {
         self.advance(at, out, observer);
-        let at = self.clock.max(at);
-        self.clock = at;
+        let at = self.clock;
         let device = usize::from(device.0);
         if device < self.devices.len() {
-            Step {
-                engine: self,
-                device,
-                now: at,
-                out,
-                observer,
-                typed: false,
-            }
-            .input(KeyEvent { at, key, press });
+            let event = KeyEvent { at, key, press };
+            self.step(device, out, observer).input(event);
         }
     }
 
     /// Lets time pass: decides every tap-hold key and one-shot modifier whose
-    /// time ran out by `now`, each at the moment it ran out.
+    /// time ran out by `now`, each at the moment it ran out. A `now` before
+    /// the last call counts as that call's time.
     pub fn advance<O: Observer>(&mut self, now: Micros, out: &mut Vec<Emit>, observer: &mut O) {
         while let Some(due) = self.next_deadline().filter(|&due| due <= now) {
-            let due = due.max(self.clock);
-            self.clock = due;
+            self.clock = self.clock.max(due);
             for device in 0..self.devices.len() {
-                Step {
-                    engine: self,
-                    device,
-                    now: due,
-                    out,
-                    observer,
-                    typed: false,
-                }
-                .time_is_up();
+                self.step(device, out, observer).time_passed();
             }
         }
+        self.clock = self.clock.max(now);
+    }
+
+    /// The keyboard was unplugged: lets go of everything it held. Its id is
+    /// not used again.
+    pub fn detach<O: Observer>(
+        &mut self,
+        at: Micros,
+        device: DeviceId,
+        out: &mut Vec<Emit>,
+        observer: &mut O,
+    ) {
+        self.advance(at, out, observer);
+        let device = usize::from(device.0);
+        if device < self.devices.len() {
+            self.step(device, out, observer).let_go_of_all();
+        }
+    }
+
+    /// No key is down and nothing is waiting: only toggled layers and the
+    /// input method influence what comes next.
+    #[must_use]
+    pub fn at_rest(&self) -> bool {
+        self.devices.iter().all(Device::at_rest)
     }
 
     /// When [`Engine::advance`] has something to do next. The host sleeps
@@ -138,9 +174,7 @@ impl Engine {
 
     /// The layers that are on.
     pub fn layers_on(&self) -> impl Iterator<Item = LayerId> + '_ {
-        (0..)
-            .zip(&self.layers)
-            .filter_map(|(id, &on)| on.then_some(LayerId(id)))
+        self.layers.on()
     }
 
     #[must_use]
@@ -162,254 +196,5 @@ impl Engine {
         device
             .rule_for(block, key, &self.layers, &self.ime, |_, _| {})
             .map(|(id, _)| id)
-    }
-}
-
-impl<O: Observer> Step<'_, O> {
-    pub fn note(&mut self, decision: Decision) {
-        if O::ON {
-            self.observer.note(self.now, self.id(), decision);
-        }
-    }
-
-    fn id(&self) -> DeviceId {
-        DeviceId(u16::try_from(self.device).unwrap_or(u16::MAX))
-    }
-
-    pub fn dev(&mut self) -> &mut Device {
-        // `device` is an index checked by `Engine::key` / `Engine::advance`.
-        #[allow(clippy::indexing_slicing)]
-        &mut self.engine.devices[self.device]
-    }
-
-    /// Runs one event through the rules now.
-    pub fn run(&mut self, event: KeyEvent) {
-        self.typed = false;
-        let KeyEvent { key, press, .. } = event;
-        self.note(Decision::Input { key, press });
-        if press {
-            self.press(event);
-        } else {
-            self.release(event);
-        }
-        if self.typed {
-            self.use_one_shots();
-        }
-    }
-
-    fn press(&mut self, event: KeyEvent) {
-        let key = event.key;
-        if self.dev().down.iter().any(|d| d.key == key) {
-            self.note(Decision::Repeat { key });
-            return;
-        }
-        let latched = self.take_latch(key);
-        let keymap = Arc::clone(&self.engine.keymap);
-        let found = self.find_rule(&keymap, key);
-        let (rule, did) = match found {
-            None => {
-                self.note(Decision::PassedThrough { key });
-                self.send(key, true);
-                (None, Did::Keys(vec![key]))
-            }
-            Some((rule, action)) => {
-                self.note(Decision::Matched { rule });
-                (Some(rule), self.act(event, action, latched))
-            }
-        };
-        self.dev().down.push(Down { key, rule, did });
-    }
-
-    fn find_rule<'k>(&mut self, keymap: &'k Keymap, key: Key) -> Option<(RuleId, &'k Action)> {
-        let (now, id) = (self.now, self.id());
-        let device = self.engine.devices.get(self.device)?;
-        let block = keymap.blocks.get(device.block?)?;
-        let (layers, ime) = (&self.engine.layers, &self.engine.ime);
-        let observer = &mut *self.observer;
-        device.rule_for(block, key, layers, ime, |rule, term| {
-            if O::ON {
-                let term = u16::try_from(term).unwrap_or(u16::MAX);
-                observer.note(now, id, Decision::Skipped { rule, term });
-            }
-        })
-    }
-
-    /// Starts `action`; returns what the release has to undo.
-    fn act(&mut self, event: KeyEvent, action: &Action, latched: bool) -> Did {
-        match action {
-            Action::Keys(keys) => {
-                for &key in keys {
-                    self.send(key, true);
-                }
-                Did::Keys(keys.clone())
-            }
-            Action::Type(keys) => {
-                for &key in keys {
-                    self.send(key, true);
-                    self.send(key, false);
-                }
-                Did::Nothing
-            }
-            Action::Layer(layer) => {
-                self.switch(*layer, true);
-                Did::Layer(*layer)
-            }
-            Action::Toggle(layer) => {
-                let on = self.engine.layers.get(usize::from(layer.0)) == Some(&true);
-                self.switch(*layer, !on);
-                Did::Nothing
-            }
-            Action::TapHold { limit, typing, .. } => Did::Undecided {
-                since: event.at,
-                limit: *limit,
-                typing: *typing,
-            },
-            // A second tap takes the latch back.
-            Action::Once { .. } if latched => Did::Nothing,
-            Action::Once { modifier, .. } => {
-                self.send(*modifier, true);
-                let dev = self.dev();
-                dev.turn = dev.turn.wrapping_add(1);
-                Did::Once {
-                    modifier: *modifier,
-                    used: false,
-                    turn: dev.turn,
-                }
-            }
-        }
-    }
-
-    fn release(&mut self, event: KeyEvent) {
-        let key = event.key;
-        let Some(at) = self.dev().down.iter().position(|d| d.key == key) else {
-            // It was down before the engine started.
-            self.note(Decision::PassedThrough { key });
-            self.send(key, false);
-            return;
-        };
-        let down = self.dev().down.remove(at);
-        if !matches!(down.did, Did::Undecided { .. }) {
-            self.note(Decision::ReleasedAsPressed {
-                key,
-                rule: down.rule,
-            });
-        }
-        match down.did {
-            Did::Undecided { since, .. } => self.released_undecided(event, down.rule, since),
-            Did::Once {
-                modifier,
-                used: false,
-                turn,
-            } => self.latch(event, down.rule, modifier, turn),
-            did => self.undo(did),
-        }
-    }
-
-    /// Ends what a held key was doing.
-    pub fn undo(&mut self, did: Did) {
-        match did {
-            Did::Keys(keys) => {
-                for &key in keys.iter().rev() {
-                    self.send(key, false);
-                }
-            }
-            Did::Layer(layer) => self.switch(layer, false),
-            Did::Once { modifier, .. } => self.send(modifier, false),
-            Did::Nothing | Did::Undecided { .. } => {}
-        }
-    }
-
-    /// Starts the hold side of a tap-hold key.
-    pub fn start_hold(&mut self, hold: Hold) -> Did {
-        match hold {
-            Hold::Layer(layer) => {
-                self.switch(layer, true);
-                Did::Layer(layer)
-            }
-            Hold::Key(key) => {
-                self.send(key, true);
-                Did::Keys(vec![key])
-            }
-        }
-    }
-
-    pub fn send(&mut self, key: Key, press: bool) {
-        self.typed |= press && !key.is_modifier();
-        let changes = if press {
-            self.engine.held.press(key)
-        } else {
-            self.engine.held.release(key)
-        };
-        if changes {
-            self.out.push(Emit { key, press });
-            self.note(Decision::Sent { key, press });
-        } else {
-            self.note(Decision::Shared { key, press });
-        }
-    }
-
-    fn switch(&mut self, layer: LayerId, on: bool) {
-        if let Some(state) = self.engine.layers.get_mut(usize::from(layer.0)) {
-            if *state != on {
-                *state = on;
-                self.note(Decision::Layer { layer, on });
-            }
-        }
-    }
-
-    fn latch(&mut self, event: KeyEvent, rule: Option<RuleId>, modifier: Key, turn: u32) {
-        let timeout = match self.action_of(rule) {
-            Some(Action::Once { timeout, .. }) => timeout,
-            _ => 0,
-        };
-        let latches = &mut self.dev().latches;
-        let at = latches.partition_point(|l| l.turn < turn);
-        latches.insert(
-            at,
-            Latch {
-                key: event.key,
-                modifier,
-                since: event.at,
-                timeout,
-                turn,
-            },
-        );
-        self.note(Decision::Latched { modifier });
-    }
-
-    /// Cancels the latch `key` made, if any.
-    fn take_latch(&mut self, key: Key) -> bool {
-        let Some(at) = self.dev().latches.iter().position(|l| l.key == key) else {
-            return false;
-        };
-        let latch = self.dev().latches.remove(at);
-        self.unlatch(latch);
-        true
-    }
-
-    pub fn unlatch(&mut self, latch: Latch) {
-        self.note(Decision::Unlatched {
-            modifier: latch.modifier,
-        });
-        self.send(latch.modifier, false);
-    }
-
-    /// Something was typed: latched modifiers have done their job, held ones
-    /// are ordinary modifiers from now on.
-    fn use_one_shots(&mut self) {
-        for down in &mut self.dev().down {
-            if let Did::Once { used, .. } = &mut down.did {
-                *used = true;
-            }
-        }
-        for latch in core::mem::take(&mut self.dev().latches) {
-            self.unlatch(latch);
-        }
-    }
-
-    pub fn action_of(&self, rule: Option<RuleId>) -> Option<Action> {
-        let device = self.engine.devices.get(self.device)?;
-        let block = self.engine.keymap.blocks.get(device.block?)?;
-        Some(block.rule(rule?)?.action.clone())
     }
 }

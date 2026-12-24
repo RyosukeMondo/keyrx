@@ -9,7 +9,7 @@ use crate::recording::{Event, Recording};
 /// One call into the engine and what it did.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Handled {
-    /// The key event, or `None` when only time passed.
+    /// The event, or `None` when only time passed.
     pub event: Option<Event>,
     pub sent: Vec<Emit>,
     pub decisions: Vec<(Micros, DeviceId, Decision)>,
@@ -36,25 +36,14 @@ pub fn replay(recording: &Recording, keymap: &Arc<Keymap>) -> Vec<Handled> {
 /// undecided. For a recording that is still being made.
 #[must_use]
 pub fn replay_until(recording: &Recording, keymap: &Arc<Keymap>, now: Micros) -> Vec<Handled> {
-    let mut engine = Engine::new(Arc::clone(keymap));
-    for names in &recording.keyboards {
-        engine.attach(names.clone());
-    }
+    let mut engine = recording.engine(keymap);
     let mut handled = Vec::new();
     for event in &recording.events {
         advance(&mut engine, event.at, &mut handled);
         let (mut sent, mut log) = (Vec::new(), Log::default());
-        let device = DeviceId(event.keyboard);
-        engine.key(
-            event.at,
-            device,
-            event.key,
-            event.press,
-            &mut sent,
-            &mut log,
-        );
+        event.apply(&mut engine, &mut sent, &mut log);
         handled.push(Handled {
-            event: Some(*event),
+            event: Some(event.clone()),
             sent,
             decisions: log.0,
         });

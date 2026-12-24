@@ -1,9 +1,9 @@
 //! "Why did this key come out like that?", key by key.
 
-use keyrx_engine::{Decision, DeviceId, Key, Keymap, Micros, Rule, RuleId};
+use keyrx_engine::{Action, Decision, DeviceId, Hold, Key, Keymap, Micros, Rule, RuleId, Term};
 use serde::Serialize;
 
-use crate::recording::Recording;
+use crate::recording::{Recording, What};
 use crate::replay::Handled;
 use crate::words::{key as key_name, Language, Words};
 
@@ -43,6 +43,8 @@ pub enum Kind {
     Rule,
     /// No rule applied.
     Unchanged,
+    /// The recording does not say which key it was.
+    Hidden,
 }
 
 /// One step of the reasoning.
@@ -52,20 +54,26 @@ pub struct Step {
     pub text: String,
 }
 
-struct Open {
+struct Open<'k> {
     key: Key,
     card: Card,
     latched: Option<Key>,
-    /// The last rule that was for this key but did not apply.
-    skipped: Option<String>,
+    /// The rule that applied.
+    rule: Option<&'k Rule>,
+    /// Rules for this key that did not apply, and the term that did not hold.
+    skipped: Vec<(&'k Rule, usize)>,
     /// The card of the undecided key this one had to wait for.
     behind: Option<usize>,
+    /// When it was released, if it was still waiting then.
+    let_go: Option<Micros>,
 }
 
 struct Writer<'k> {
     words: Words<'k>,
     blocks: Vec<Option<usize>>,
-    cards: Vec<Open>,
+    cards: Vec<Open<'k>>,
+    /// Keyboards that went away.
+    unplugged: Vec<u16>,
     /// The card the current decisions belong to.
     current: Option<usize>,
     /// The card whose one-shot modifier is being released meanwhile.
@@ -80,13 +88,17 @@ pub fn explain(
     keymap: &Keymap,
     language: Language,
 ) -> Vec<Card> {
-    let mut engine = keyrx_engine::Engine::new(std::sync::Arc::new(keymap.clone()));
-    let ids = recording.keyboards.iter().map(|k| engine.attach(k.clone()));
-    let ids: Vec<DeviceId> = ids.collect();
+    let engine = recording.engine(&std::sync::Arc::new(keymap.clone()));
+    let ids = (0..).map(DeviceId).take(recording.keyboards.len());
+    let unplugged = recording.events.iter().filter_map(|e| match e.what {
+        What::Unplugged { keyboard } => Some(keyboard),
+        _ => None,
+    });
     let mut writer = Writer {
         words: Words { keymap, language },
-        blocks: ids.into_iter().map(|id| engine.block_of(id)).collect(),
+        blocks: ids.map(|id| engine.block_of(id)).collect(),
         cards: Vec::new(),
+        unplugged: unplugged.collect(),
         current: None,
         ending: None,
     };
@@ -97,12 +109,16 @@ pub fn explain(
             writer.see(at, device, decision);
         }
     }
-    let undecided = writer.words.undecided();
+    let (words, unplugged) = (writer.words, writer.unplugged);
     let cards = writer.cards.into_iter().map(|open| open.card);
     cards
         .map(|mut card| {
             if card.kind == Kind::Undecided {
-                undecided.clone_into(&mut card.because);
+                card.because = if unplugged.contains(&card.keyboard) {
+                    words.unplugged()
+                } else {
+                    words.undecided()
+                };
             }
             card
         })
@@ -126,8 +142,10 @@ impl<'k> Writer<'k> {
         self.cards.push(Open {
             key,
             latched: None,
-            skipped: None,
+            rule: None,
+            skipped: Vec::new(),
             behind: None,
+            let_go: None,
             card: Card {
                 key: key_name(key),
                 keyboard: device.0,
@@ -162,7 +180,7 @@ impl<'k> Writer<'k> {
         }
     }
 
-    fn now(&mut self) -> Option<&mut Open> {
+    fn now(&mut self) -> Option<&mut Open<'k>> {
         self.cards.get_mut(self.current?)
     }
 
@@ -186,6 +204,9 @@ impl<'k> Writer<'k> {
                 let first = self.open(device, behind);
                 if let Some(open) = self.now() {
                     open.behind = first.or(open.behind);
+                    if !press {
+                        open.let_go = Some(at);
+                    }
                 }
                 self.step(at, words.waits(press, behind));
             }
@@ -205,8 +226,8 @@ impl<'k> Writer<'k> {
             Decision::Input { key, press: false } => {
                 self.current = self.open(device, key);
                 self.step(at, words.released());
-                if let Some(Open { card, .. }) = self.now() {
-                    card.released = Some(at);
+                if let Some(open) = self.now() {
+                    open.card.released = open.let_go.or(Some(at));
                 }
             }
             Decision::Repeat { key } => {
@@ -218,42 +239,45 @@ impl<'k> Writer<'k> {
                     return;
                 };
                 let text = words.skipped(rule, usize::from(term));
-                self.step(at, text.clone());
+                self.step(at, text);
                 if let Some(open) = self.now() {
-                    open.skipped = Some(text);
+                    open.skipped.push((rule, usize::from(term)));
                 }
             }
             Decision::Matched { rule } => {
                 let Some(rule) = self.rule(device, rule) else {
                     return;
                 };
+                if let Some(open) = self.now() {
+                    open.rule = Some(rule);
+                }
                 self.step(at, words.matched(rule));
                 self.conclude(Kind::Rule, words.by_rule(rule), Some(rule.line));
-                if matches!(rule.action, keyrx_engine::Action::TapHold { .. }) {
+                if matches!(rule.action, Action::TapHold { .. }) {
                     self.conclude(Kind::Undecided, words.by_rule(rule), None);
                 }
             }
+            Decision::PassedThrough { key } if key.name().is_none() => {
+                self.conclude(Kind::Hidden, words.hidden(), None);
+            }
             Decision::PassedThrough { .. } => {
-                let skipped = self.now().and_then(|open| open.skipped.clone());
-                let mut because = words.unchanged(skipped.as_deref());
-                if skipped.is_some() {
-                    because.push_str(&self.too_early());
-                }
+                let because = self.unchanged();
                 self.conclude(Kind::Unchanged, because, None);
             }
             Decision::Decided { .. } => self.decided(at, device, decision),
             Decision::ReleasedAsPressed { .. } => {}
             Decision::Layer { layer, on } => self.step(at, words.switched(layer, on)),
+            Decision::LayerShared { layer } => self.step(at, words.stays_on(layer)),
             Decision::Latched { modifier } => {
-                self.step(at, words.latched(modifier, true));
+                self.step(at, words.latched(modifier));
                 if let Some(open) = self.now() {
                     open.latched = Some(modifier);
                 }
             }
-            Decision::Unlatched { modifier } => {
-                let made = |o: &Open| o.latched == Some(modifier);
+            Decision::Unlatched { modifier, ended } => {
+                let made = |o: &Open| o.latched == Some(modifier) && o.card.keyboard == device.0;
                 self.ending = self.cards.iter().rposition(made);
-                self.aside(at, words.latched(modifier, false));
+                self.aside(at, words.unlatched(modifier, ended));
             }
             Decision::Sent { key, press } => {
                 self.aside(at, words.sent(key, press));
@@ -269,14 +293,31 @@ impl<'k> Writer<'k> {
         }
     }
 
-    /// Why a rule did not apply although its layer key was down: that key was
-    /// not decided when this one was pressed, and then became a tap.
-    fn too_early(&mut self) -> String {
-        let behind = self.now().and_then(|open| open.behind);
-        match behind.and_then(|at| self.cards.get(at)) {
-            Some(Open { key, card, .. }) if card.kind == Kind::Tap => self.words.too_early(*key),
-            _ => String::new(),
+    /// Why no rule applied. If the key for the missing layer was down but not
+    /// decided when this one was pressed, and then became a tap, that is why.
+    fn unchanged(&self) -> String {
+        let words = self.words;
+        let Some(open) = self.current.and_then(|at| self.cards.get(at)) else {
+            return words.unchanged(None);
+        };
+        let behind = open.behind.and_then(|at| self.cards.get(at));
+        let behind = behind.filter(|b| matches!(b.card.kind, Kind::Tap | Kind::Nothing));
+        let behind = behind.and_then(|b| match b.rule?.action {
+            Action::TapHold { hold, .. } => Some((b.key, hold)),
+            _ => None,
+        });
+        for &(rule, term) in open.skipped.iter().rev() {
+            if let (Some((key, Hold::Layer(would))), Some(Term::Layer(needs, true))) =
+                (behind, rule.when.get(term))
+            {
+                if would == *needs {
+                    let text = words.unchanged(Some(&words.skipped(rule, term)));
+                    return text + &words.too_early(key);
+                }
+            }
         }
+        let last = open.skipped.last();
+        words.unchanged(last.map(|&(r, term)| words.skipped(r, term)).as_deref())
     }
 
     fn decided(&mut self, at: Micros, device: DeviceId, decision: Decision) {

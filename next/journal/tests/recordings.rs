@@ -1,53 +1,16 @@
 //! A recording gives the same decisions again, masked or not.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+mod common;
+
 use std::sync::Arc;
 
-use keyrx_engine::{Decision, Key, Keymap, KEY_NAMES};
+use common::*;
+use keyrx_engine::Decision;
 use keyrx_journal::{
-    explain, mask, replay, replay_until, telling_keys, Event, Kind, Language, Recorder, Recording,
-    Reveals,
+    explain, mask, replay, replay_until, telling_keys, Event, Kind, Language, Recording, What,
 };
 use proptest::prelude::*;
-
-const LAYOUT: &str = r#"version = 1
-[[keyboard]]
-match = "*"
-[keyboard.keys]
-Space = { tap = "Space", hold_layer = "nav" }
-CapsLock = { tap = "Escape", hold = "LCtrl" }
-F = { tap = "F", hold = "LShift", typing = "ignored" }
-RShift = { once = "RShift", within = 900 }
-Q = "Quote"
-[[keyboard.when]]
-layer = "nav"
-[keyboard.when.keys]
-H = "Left"
-Q = "LShift"
-"#;
-
-fn layout() -> Arc<Keymap> {
-    Arc::new(keyrx_config::parse(LAYOUT).unwrap())
-}
-
-fn key(name: &str) -> Key {
-    Key::from_name(name).unwrap()
-}
-
-/// `(ms, key, press)`
-fn typed(events: &[(u64, &str, bool)]) -> Recording {
-    let events = events.iter().map(|&(ms, name, press)| Event {
-        at: ms * 1000,
-        keyboard: 0,
-        key: key(name),
-        press,
-    });
-    Recording {
-        keyboards: vec![vec!["USB Keyboard".into()]],
-        events: events.collect(),
-        masked: false,
-    }
-}
 
 #[test]
 fn it_says_why_space_and_h_were_typed_instead_of_left() {
@@ -124,35 +87,124 @@ fn a_masked_file_does_not_name_what_was_typed() {
     assert!(text.contains("\"LShift\""));
     // Every one of them is just "a key": not even repeats can be told apart.
     assert_eq!(text.matches("\"#0\"").count(), 14);
-    // F is Shift when held, so it stays readable; the user is told.
-    assert_eq!(telling_keys(&layout()), [key("F"), key("Q")]);
+    // These decide something and can type something, so they stay readable;
+    // the user is told.
+    let telling = ["F", "Q", "CapsLock", "Space"].map(key);
+    let mut found = telling_keys(&layout());
+    found.sort_by_key(|k| telling.iter().position(|t| t == k));
+    assert_eq!(found, telling);
 }
 
 #[test]
-fn the_recorder_is_off_at_first_and_forgets() {
-    let event = |ms: u64| Event {
-        at: ms * 1000,
-        keyboard: 0,
-        key: key("A"),
-        press: ms.is_multiple_of(2),
+fn a_letter_that_is_a_layer_key_only_sometimes_is_a_telling_key() {
+    let text = LAYOUT.replace("Q = \"LShift\"", "J = { layer = \"nav\" }");
+    let keymap = keyrx_config::parse(&text).unwrap();
+    assert!(telling_keys(&keymap).contains(&key("J")));
+    assert!(!telling_keys(&keymap).contains(&key("H")));
+}
+
+#[test]
+fn hidden_keys_that_overlap_stay_apart() {
+    let recording = typed(&[
+        (0, "A", true),
+        (10, "B", true),
+        (20, "A", false),
+        (30, "C", true),
+        (40, "B", false),
+        (50, "C", false),
+    ]);
+    let text = mask(&recording, &layout()).to_text().unwrap();
+    let keys: Vec<_> = text
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split('"').nth(1))
+        .collect();
+    assert_eq!(keys, ["#0", "#1", "#0", "#0", "#1", "#0"]);
+}
+
+#[test]
+fn a_masked_file_has_patterns_instead_of_names() {
+    let text = LAYOUT.replace(
+        "layer = \"nav\"\n[k",
+        "layer = \"nav\"\ndevice = \"*pad*\"\n[k",
+    );
+    let keymap = keyrx_config::parse(&text).unwrap();
+    let mut recording = typed(&[(0, "H", true)]);
+    recording.keyboards = vec![
+        vec!["Numpad SN-1234".into(), "usb-1".into()],
+        vec!["usb-2".into()],
+    ];
+    let masked = mask(&recording, &keymap);
+    assert_eq!(
+        masked.keyboards,
+        [vec!["*".to_owned(), "*pad*".into()], vec!["*".into()]]
+    );
+}
+
+#[test]
+fn a_hidden_key_is_not_called_a_key_without_a_rule() {
+    let masked = mask(&typed(&[(0, "H", true), (9, "H", false)]), &layout());
+    let card = cards(&masked, &layout()).remove(0);
+    assert_eq!(card.kind, Kind::Hidden);
+    assert!(card.because.starts_with("Hidden"), "{}", card.because);
+}
+
+#[test]
+fn a_waiting_key_was_released_when_it_was_released() {
+    let recording = typed(&[
+        (0, "F", true),
+        (50, "H", true),
+        (90, "H", false),
+        (200, "F", false),
+    ]);
+    let cards = cards(&recording, &layout());
+    assert_eq!(cards[1].released, Some(90_000));
+    assert_eq!(cards[1].waited, 150_000);
+}
+
+#[test]
+fn it_says_how_a_modifier_for_one_key_ended() {
+    let end = |then: &[(u64, &str, bool)]| {
+        let tapped = [(0, "RShift", true), (9, "RShift", false)];
+        let recording = typed(&[&tapped, then].concat());
+        let card = cards(&recording, &layout()).remove(0);
+        let steps: Vec<_> = card.steps.into_iter().map(|s| s.text).collect();
+        steps.join(" ")
     };
-    let count = |r: &Recorder| r.take(&layout(), Reveals::AllKeys).events.len();
-    let mut recorder = Recorder::default();
-    recorder.attach(vec!["USB Keyboard".into()]);
-    recorder.see(event(0));
-    assert_eq!(count(&recorder), 0);
-    recorder.start(3, 1_000_000);
-    (1..=5).for_each(|ms| recorder.see(event(ms)));
-    assert_eq!(count(&recorder), 3);
-    recorder.passes(1_004_000);
-    assert_eq!(count(&recorder), 2);
-    recorder.forget();
-    assert_eq!(count(&recorder), 0);
-    recorder.see(event(2_000));
-    assert_eq!(count(&recorder), 1);
-    recorder.stop();
-    recorder.see(event(2_001));
-    assert_eq!(count(&recorder), 0);
+    assert!(end(&[]).contains("no key was typed in time"));
+    let again = end(&[(100, "RShift", true), (110, "RShift", false)]);
+    assert!(again.contains("is taken back"), "{again}");
+    assert!(end(&[(100, "H", true)]).contains("was for one key only"));
+}
+
+#[test]
+fn a_tap_is_blamed_only_for_the_layer_it_would_have_switched_on() {
+    let text = LAYOUT.replace(
+        "Q = \"Quote\"",
+        "Q = { tap = \"Q\", hold_layer = \"other\" }",
+    );
+    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
+    let because = |first: &str| {
+        let keys = [(0, first, true), (50, "H", true), (90, first, false)];
+        cards(&typed(&keys), &keymap).remove(1).because
+    };
+    assert!(because("Space").contains("Space was down"));
+    let other = because("Q");
+    assert!(!other.contains("was down"), "{other}");
+    assert!(other.contains("layer nav off"), "{other}");
+}
+
+#[test]
+fn an_unplugged_keyboard_is_recorded() {
+    let mut recording = typed(&[(0, "Space", true), (20, "H", true)]);
+    let what = What::Unplugged { keyboard: 0 };
+    recording.events.push(Event { at: 40_000, what });
+    let text = recording.to_text().unwrap();
+    let recording = Recording::from_text(&text).unwrap();
+    for card in cards(&recording, &layout()) {
+        assert!(card.because.contains("unplugged"), "{card:?}");
+        assert!(card.sent.is_empty(), "{card:?}");
+    }
 }
 
 #[test]
@@ -164,36 +216,8 @@ fn a_broken_file_says_where() {
     assert_eq!(line(&good.replace("\"A\",0", "\"Aa\",0")), 3);
     assert_eq!(line(&format!("{good}[1,0,\"A\",1]")), 4);
     assert_eq!(line(&good.replace("[5000,0,", "[5000,7,")), 3);
-}
-
-fn recording() -> impl Strategy<Value = Recording> {
-    let used = ["Space", "CapsLock", "F", "RShift", "H", "Q", "LShift"];
-    let key = prop_oneof![
-        prop::sample::select(used.to_vec()).prop_map(key),
-        prop::sample::select(KEY_NAMES).prop_map(|(id, _)| Key(id)),
-    ];
-    prop::collection::vec((0u64..250_000, key), 0..80).prop_map(|presses| {
-        let (mut now, mut down, mut events) = (0, Vec::new(), Vec::new());
-        for (wait, key) in presses {
-            now += wait;
-            let at = down.iter().position(|k| *k == key);
-            match at {
-                Some(at) => drop(down.remove(at)),
-                None => down.push(key),
-            }
-            events.push(Event {
-                at: now,
-                keyboard: 0,
-                key,
-                press: at.is_none(),
-            });
-        }
-        Recording {
-            keyboards: vec![vec!["k".into()]],
-            events,
-            masked: false,
-        }
-    })
+    assert_eq!(line(&good.replace("[5000,", &format!("[{},", u64::MAX))), 3);
+    assert_eq!(line(&good.replace("[5000,0,", "[5000,\"x\",")), 3);
 }
 
 /// When which tap-hold key became what: the part a masked recording must keep.
@@ -235,23 +259,23 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(3000))]
 
     #[test]
-    fn a_file_reads_back_the_same(recording in recording()) {
+    fn a_file_reads_back_the_same(recording in recording(99)) {
         let text = recording.to_text().unwrap();
         prop_assert_eq!(Recording::from_text(&text).unwrap(), recording);
     }
 
     #[test]
-    fn masking_changes_no_decision(recording in recording()) {
+    fn masking_changes_no_decision(recording in recording(99)) {
         let masked = mask(&recording, &layout());
         let text = masked.to_text().unwrap();
         prop_assert_eq!(decisions(&Recording::from_text(&text).unwrap()), decisions(&recording));
     }
 
     #[test]
-    fn every_key_gets_a_finished_explanation(recording in recording()) {
+    fn every_key_gets_a_finished_explanation(recording in recording(99)) {
         let keymap = layout();
         let cards = explain(&recording, &replay(&recording, &keymap), &keymap, Language::English);
-        let presses = recording.events.iter().filter(|e| e.press).count();
+        let presses = recording.events.iter().filter(|e| matches!(e.what, What::Key { press: true, .. })).count();
         prop_assert_eq!(cards.len(), presses);
         for card in cards {
             prop_assert!(!card.because.is_empty(), "{:?}", card);

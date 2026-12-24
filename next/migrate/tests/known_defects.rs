@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use keyrx_core::config::{
-    BaseKeyMapping as Old, Condition, ConfigRoot, DeviceConfig, DeviceIdentifier, KeyCode,
-    KeyMapping, Metadata, Version,
+    BaseKeyMapping as Old, Condition, ConditionItem, ConfigRoot, DeviceConfig, DeviceIdentifier,
+    KeyCode, KeyMapping, Metadata, Version,
 };
 use keyrx_core::runtime::{KeyEvent, Remapper};
 use keyrx_engine::{Engine, Silent};
-use keyrx_migrate::{check::check, convert, known::Known};
+use keyrx_migrate::{check::check, convert};
 
 use KeyCode::{CapsLock, Escape, LCtrl, LShift, Tab, A, B, X};
 
@@ -175,7 +175,74 @@ fn a_latched_modifier_is_forgotten() {
 }
 
 #[test]
-fn the_comparison_names_a_known_defect_and_reports_a_new_one() {
+fn a_layer_goes_off_while_a_second_key_still_holds_it() {
+    // Tab and CapsLock both hold layer 0, where A is X.
+    let config = config(vec![
+        KeyMapping::modifier(Tab, 0),
+        KeyMapping::modifier(CapsLock, 0),
+        on_layer(0, Old::Simple { from: A, to: X }),
+    ]);
+    let keys = [
+        (0, Tab, true),
+        (10, CapsLock, true),
+        (20, Tab, false),
+        (30, A, true),
+        (40, A, false),
+        (50, CapsLock, false),
+    ];
+    let (old, new, ..) = both(&config, &keys);
+    assert_eq!(old, [(A, true), (A, false)], "wrong: CapsLock is down");
+    assert_eq!(new, [(X, true), (X, false)]);
+}
+
+#[test]
+fn a_key_that_waited_is_judged_by_when_the_wait_ended() {
+    // A is B, or Shift after 100 ms. Tab is not decided until A is released.
+    let config = config(vec![
+        KeyMapping::tap_hold(Tab, Escape, 0, 300),
+        KeyMapping::Base(Old::TapHoldKeyTimeoutOnly {
+            from: A,
+            tap: Some(B),
+            hold: LShift,
+            threshold_ms: 100,
+        }),
+    ]);
+    let keys = [
+        (0, Tab, true),
+        (10, A, true),
+        (150, X, true),
+        (200, A, false),
+        (210, X, false),
+        (400, Tab, false),
+    ];
+    let (old, new, ..) = both(&config, &keys);
+    // A was down for 140 ms when X was pressed: Shift+X.
+    let x = [(X, true), (X, false)];
+    let wrong = [&[(LShift, true), (LShift, false)], &x[..]].concat();
+    assert_eq!(old, wrong, "wrong: X without Shift");
+    assert_eq!(new, [(LShift, true), x[0], (LShift, false), x[1]]);
+}
+
+#[test]
+fn a_rule_the_old_engine_never_tried_is_left_out() {
+    // "Neither 0 nor 1" is narrower than "not 0", but was tried after it.
+    let not = |ids: &[u8], to| KeyMapping::Conditional {
+        condition: Condition::NotActive(
+            ids.iter()
+                .map(|&id| ConditionItem::ModifierActive(id))
+                .collect(),
+        ),
+        mappings: vec![Old::Simple { from: A, to }],
+    };
+    let config = config(vec![not(&[0], B), not(&[0, 1], X)]);
+    let (old, new, ..) = both(&config, &[(0, A, true), (10, A, false)]);
+    assert_eq!(old, [(B, true), (B, false)]);
+    assert_eq!(new, old);
+    assert_eq!(convert(&config).dead.len(), 1);
+}
+
+#[test]
+fn the_comparison_avoids_a_known_defect_and_reports_a_new_one() {
     let same = config(vec![KeyMapping::simple(A, B)]);
     let changed = config(vec![KeyMapping::simple(A, X)]);
     let keymap = |c| Arc::new(convert(c).keymap);
@@ -199,6 +266,7 @@ fn the_comparison_names_a_known_defect_and_reports_a_new_one() {
         ),
     ]);
     let report = check(&sticky, &keymap(&sticky), 1, 40_000);
-    assert!(report.known.contains_key(&Known::FirstTapHoldSticks));
-    assert!(report.differences.is_empty());
+    // It keeps clear of the defect and compares what is left to the end.
+    assert!(report.differences.is_empty(), "{report:?}");
+    assert!(report.whole * 10 > report.streams * 9, "{report:?}");
 }

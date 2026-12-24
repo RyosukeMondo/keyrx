@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use keyrx_engine::{DeviceId, Emit, Engine, Key, Keymap, Micros, Silent, KEY_NAMES};
-use keyrx_journal::{explain, mask, replay_until, Event, Language, Recording};
+use keyrx_engine::{Emit, Engine, Key, Keymap, Micros, Silent, KEY_NAMES};
+use keyrx_journal::{explain, mask, replay_until, Event, Language, Recording, Start, What};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// One keyboard with one configuration, and what was typed on it.
@@ -63,16 +63,14 @@ impl Lab {
     #[wasm_bindgen(constructor)]
     pub fn new(config: &str, keyboard: &str, japanese: bool) -> Result<Lab, String> {
         let keymap = Arc::new(read(config)?);
-        let names = vec![keyboard.to_owned()];
-        let mut engine = Engine::new(Arc::clone(&keymap));
-        engine.attach(names.clone());
+        let recording = Recording {
+            keyboards: vec![vec![keyboard.to_owned()]],
+            ..Recording::default()
+        };
         Ok(Self {
+            engine: recording.engine(&keymap),
             keymap,
-            engine,
-            recording: Recording {
-                keyboards: vec![names],
-                ..Recording::default()
-            },
+            recording,
             origin: None,
             now: 0,
             language: if japanese {
@@ -91,15 +89,14 @@ impl Lab {
     pub fn key(&mut self, at: f64, name: &str, press: bool) -> Result<String, String> {
         let key = Key::from_name(name).ok_or_else(|| format!("there is no key \"{name}\""))?;
         let at = self.clock(at);
-        self.recording.events.push(Event {
-            at,
+        let what = What::Key {
             keyboard: 0,
             key,
             press,
-        });
-        let mut sent = Vec::new();
-        self.engine
-            .key(at, DeviceId(0), key, press, &mut sent, &mut Silent);
+        };
+        let (event, mut sent) = (Event { at, what }, Vec::new());
+        event.apply(&mut self.engine, &mut sent, &mut Silent);
+        self.recording.events.push(event);
         Ok(json(&sent))
     }
 
@@ -169,15 +166,7 @@ impl Lab {
         self.restart();
         let mut sent = Vec::new();
         for event in &self.recording.events {
-            let device = DeviceId(event.keyboard);
-            self.engine.key(
-                event.at,
-                device,
-                event.key,
-                event.press,
-                &mut sent,
-                &mut Silent,
-            );
+            event.apply(&mut self.engine, &mut sent, &mut Silent);
             self.now = event.at;
         }
         while let Some(due) = self.engine.next_deadline() {
@@ -191,17 +180,15 @@ impl Lab {
     /// Forgets what was typed.
     pub fn forget(&mut self) {
         self.recording.events.clear();
+        self.recording.start = Start::default();
         self.restart();
     }
 }
 
 impl Lab {
-    /// Keyboards as they were plugged in, nothing pressed.
+    /// Goes back to where the recording begins.
     fn restart(&mut self) {
-        self.engine = Engine::new(Arc::clone(&self.keymap));
-        for names in &self.recording.keyboards {
-            self.engine.attach(names.clone());
-        }
+        self.engine = self.recording.engine(&self.keymap);
         self.origin = None;
         self.now = 0;
     }

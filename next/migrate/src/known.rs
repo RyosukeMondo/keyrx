@@ -2,10 +2,13 @@
 //!
 //! Each was found by [`crate::check`] and is shown on the old engine alone in
 //! `tests/known_defects.rs`. When one happens, the old engine's later output
-//! is wrong, so the comparison of that stream ends there and is counted.
+//! is wrong, so [`crate::check`] types something else instead; if it cannot,
+//! the comparison of that stream ends there and is counted.
 
 use keyrx_core::config::KeyCode;
-use keyrx_engine::{Action, Block, Decision, Key, Keymap, LayerId, RuleId, Term};
+use keyrx_engine::{
+    same_language, Action, Block, Decision, Ended, Key, Keymap, LayerId, RuleId, Term, Why,
+};
 
 /// A known defect of the old engine.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -22,6 +25,11 @@ pub enum Known {
     /// When two keyboards are due at the same moment, a hash map decides which
     /// goes first, and with shared layers that changes what is typed.
     KeyboardsInHashOrder,
+    /// Two keys hold one layer: the first to let go switches it off for both.
+    LayerOfTwoKeys,
+    /// A tap-hold or one-shot key that waited for another decision is judged
+    /// by when the wait ended, not by when it was typed.
+    WaitedKeyForgetsTime,
 }
 
 /// Follows one keyboard's decisions and spots [`Known`] defects.
@@ -34,6 +42,9 @@ pub struct Watch {
     /// The key being pressed, once its latch was cancelled.
     unlatched: Option<Key>,
     pressing: Option<Key>,
+    /// Keys that stopped waiting in this call, and whether a latch began.
+    resumed: Vec<Key>,
+    latched: bool,
 }
 
 /// What conditions depend on, besides the keyboard.
@@ -61,7 +72,15 @@ impl Watch {
             first: Vec::new(),
             unlatched: None,
             pressing: None,
+            resumed: Vec::new(),
+            latched: false,
         }
+    }
+
+    /// The engine is about to be called again.
+    pub fn next_call(&mut self) {
+        self.resumed.clear();
+        self.latched = false;
     }
 
     /// Whether the old engine goes wrong at this decision.
@@ -73,10 +92,31 @@ impl Watch {
                 self.unlatched = None;
                 None
             }
+            Decision::Unlatched {
+                ended: Ended::TimeUp,
+                ..
+            } => (self.latched && !self.resumed.is_empty()).then_some(Known::WaitedKeyForgetsTime),
             Decision::Unlatched { .. } => {
                 self.unlatched = self.pressing;
                 None
             }
+            Decision::Latched { .. } => {
+                self.latched = true;
+                None
+            }
+            Decision::Resumes { key, .. } => {
+                self.resumed.push(key);
+                None
+            }
+            Decision::Decided {
+                key,
+                why: Why::TimeUp,
+                ..
+            } => self
+                .resumed
+                .contains(&key)
+                .then_some(Known::WaitedKeyForgetsTime),
+            Decision::LayerShared { .. } => Some(Known::LayerOfTwoKeys),
             Decision::PassedThrough { .. } => self.unlatched.map(|_| Known::LatchForgotten),
             Decision::Matched { rule } => self.matched(block, rule),
             Decision::ReleasedAsPressed { key, rule } => {
@@ -116,7 +156,7 @@ impl Watch {
         let holds = |term: &Term| match term {
             Term::Layer(id, on) => world.layers.get(usize::from(id.0)) == Some(on),
             Term::Ime(on) => world.ime == *on,
-            Term::Language(tag, is) => (world.language == *tag) == *is,
+            Term::Language(tag, is) => same_language(&world.language, tag) == *is,
             Term::Device(pattern) => {
                 let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
                 keyrx_core::runtime::device_pattern::matches_any(&names, pattern)

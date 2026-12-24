@@ -1,6 +1,6 @@
 //! The sentences of an explanation, in each language.
 
-use keyrx_engine::{Action, Hold, Key, Keymap, LayerId, Micros, Outcome, Rule, Term, Why};
+use keyrx_engine::{Action, Ended, Hold, Key, Keymap, LayerId, Micros, Outcome, Rule, Term, Why};
 
 /// The language explanations are written in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -276,6 +276,22 @@ impl Words<'_> {
         say!(self, "The wait is over.", "待ち終わり。")
     }
 
+    pub fn hidden(&self) -> String {
+        say!(
+            self,
+            "Hidden: the recording does not say which key this was, nor whether a rule applied.",
+            "隠したキー: 記録には、どのキーか、規則が使われたかは残っていません。"
+        )
+    }
+
+    pub fn unplugged(&self) -> String {
+        say!(
+            self,
+            "Never decided: the keyboard was unplugged.",
+            "決まらないまま、キーボードが外されました。"
+        )
+    }
+
     pub fn undecided(&self) -> String {
         say!(
             self,
@@ -314,21 +330,40 @@ impl Words<'_> {
         }
     }
 
-    pub fn latched(&self, modifier: Key, on: bool) -> String {
-        if on {
-            say!(
-                self,
-                "{} stays down for the next key.",
-                "{} を次のキーまで押したままにする。",
-                key(modifier)
-            )
-        } else {
-            say!(
+    pub fn stays_on(&self, id: LayerId) -> String {
+        say!(
+            self,
+            "Layer {} stays on: something else keeps it on, too.",
+            "レイヤー {} はオンのまま。ほかの操作でもオンになっている。",
+            self.layer(id)
+        )
+    }
+
+    pub fn latched(&self, modifier: Key) -> String {
+        say!(
+            self,
+            "{} stays down for the next key.",
+            "{} を次のキーまで押したままにする。",
+            key(modifier)
+        )
+    }
+
+    pub fn unlatched(&self, modifier: Key, ended: Ended) -> String {
+        let modifier = key(modifier);
+        match ended {
+            Ended::Used => say!(
                 self,
                 "{} was for one key only and ends.",
                 "1キー分の {} が終わり。",
-                key(modifier)
-            )
+                modifier
+            ),
+            Ended::TimeUp => say!(
+                self,
+                "{} ends: no key was typed in time.",
+                "次のキーが時間内に来なかったので、{} は終わり。",
+                modifier
+            ),
+            Ended::Cancelled => say!(self, "{} is taken back.", "{} を取り消した。", modifier),
         }
     }
 
