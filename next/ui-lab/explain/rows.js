@@ -68,11 +68,11 @@ function lane(card, group) {
 
 /** The number to change when the key was judged the other way than meant. */
 function limitField(card, other, set) {
-  const box = el('label', 'limit', '軽く押した・押し続けた の境目 ');
+  const box = el('label', 'limit', '「軽く押した」と「押し続けた」の境目を変えてみる ');
   const input = el('input');
   Object.assign(input, { type: 'number', min: 50, max: 1000, step: 10, value: ms((other ?? card).limit) });
   input.onchange = () => set(card.line, Number(input.value));
-  box.append(input, ' ミリ秒');
+  box.append(input, ' ミリ秒（Enter で結果が変わります）');
   return box;
 }
 

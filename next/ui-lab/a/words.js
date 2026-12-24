@@ -26,7 +26,11 @@ export function plain(text, layers, layout) {
   const held = (id) => whileHeld(layers[id], layout);
   return text
     .replace(/ \[\d+行目\]/g, '')
-    .replace(/使わなかった規則: (.+?) \(レイヤー (nav\d*) がオン\) — レイヤー \2 がオフだったため/g, (_, used, id) => `${used} は使いませんでした（${name(layers[id], layout)} を押していなかったため）`)
+    .replace(/使わなかった規則: (.+?) \(レイヤー (nav\d*) がオン\) — レイヤー \2 がオフだったため(。押した時に)?/g, (_, used, id, early) => {
+      const first = name(layers[id], layout);
+      const why = early ? `${first} が、まだ「押し続けた」と決まっていなかったため` : `${first} を押していなかったため`;
+      return `${used} は使いませんでした（${why}）${early ?? ''}`;
+    })
     .replace(/ ?\(レイヤー (nav\d*) がオン\)/g, (_, id) => `（${held(id)}）`)
     .replace(/レイヤー (nav\d*) がオンになった。/g, (_, id) => `「${held(id)}の割り当て」に切り替わった。`)
     .replace(/レイヤー (nav\d*) がオフになった。/g, 'ふだんの割り当てに戻った。')

@@ -59,6 +59,9 @@ async function quickRollJob(t) {
   await layerSetup(t);
   assert.deepEqual(await quickRoll(t), [['Space', 'Space'], ['H', 'H']], 'rows are in the order the computer got them');
   assert.match(await text('#suggest'), /ミリ秒より長く押すと、Space は出なくなります/);
+  const why = await text('#rows > li:last-child');
+  assert.match(why, /まだ「押し続けた」と決まっていなかった/);
+  assert.doesNotMatch(why, /押していなかった/, 'Space was down');
   await shot('13-roll-offer');
   await click('#suggest button');
   assert.deepEqual((await sent()).slice(-2), [['Space', 'Space'], ['H', 'H']], 'history is kept');
@@ -91,6 +94,9 @@ async function restoreWordsJob(t) {
   await layerSetup(t);
   await click('.cap[data-key="CapsLock"]');
   await press('Escape');
+  await page.locator('[data-view]').nth(1).click();
+  assert.match(await text('.cap[data-key="CapsLock"]'), /Esc/, 'a key keeps its usual rule while Space is held');
+  await click('[data-view="base"]');
   await click('#review'); await click('#apply');
   await click('.cap[data-key="Space"]');
   await click('[data-tab="revert"]');

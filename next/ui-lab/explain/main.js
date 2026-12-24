@@ -50,7 +50,7 @@ function draw(found) {
   const changes = other ? cards.filter((card, i) => differs(card, other[i])).length : 0;
   $('summary').textContent = other
     ? `この書き替えで、${cards.length} 回のうち ${changes} 回の結果が変わります`
-    : `${cards.length} 回押されました。行を押すと、理由が開きます`;
+    : `${cards.length} 回押されました。行を押すと、理由と、境目を変える欄が開きます`;
   gutter(found);
 }
 
@@ -136,8 +136,8 @@ function askToSave() {
   const readable = [...names].filter((name) => !name.startsWith('#'));
   const dialog = $('saving');
   const count = state.cards.filter((card) => !readable.includes(card.key)).length;
-  $('readable').textContent = readable.length ? `${readable.map((n) => keyLabel(n, 'jis')).join('、')}（働きを決めるキーなので）` : 'ありません';
-  $('hidden').textContent = `ほかの全部（${count} 回）。どのキーだったかは残りません。`;
+  $('readable').textContent = readable.length ? `${readable.map((n) => keyLabel(n, 'jis')).join('、')}（押す長さで働きが変わるキーは、理由を調べるのに要ります）` : 'ありません';
+  $('hidden').textContent = `ほかの全部（${count} 回）。どのキーだったかは残りません。設定ファイルも入りません。`;
   dialog.returnValue = '';
   dialog.onclose = () => dialog.returnValue === 'save' && save(text);
   dialog.showModal();
@@ -148,6 +148,7 @@ function save(text) {
   const link = Object.assign(document.createElement('a'), { href: url, download: 'keyrx-recording.jsonl' });
   link.click();
   URL.revokeObjectURL(url);
+  $('summary').textContent = 'keyrx-recording.jsonl を保存しました';
 }
 
 async function openFile(file) {

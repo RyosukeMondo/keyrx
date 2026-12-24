@@ -27,13 +27,15 @@ export function drawBoard(root, state, config, onPick) {
     if (!key) return h('span', { class: 'gap', style: `--w:${width}` });
     const rule = rules[key];
     const classes = ['cap', rule && 'changed', key === selected && 'selected', key === lit && 'lit', down.has(key) && 'down', key === owner && 'owner', view !== 'base' && !rule && key !== owner && 'same'];
-    const says = rule ? `${name(key, layout)}: ${describe(rule, key, layout)}` : name(key, layout);
+    // A key without a rule here keeps its usual one, so the picture shows that.
+    const usual = view === 'base' ? null : config.base[key];
+    const says = rule ? `${name(key, layout)}: ${describe(rule, key, layout)}` : usual ? `${name(key, layout)}: ふだんと同じ、${describe(usual, key, layout)}` : name(key, layout);
     return h('button', {
       type: 'button', class: classes.filter(Boolean).join(' '), style: `--w:${width}`, 'data-key': key,
       'aria-label': key === owner ? `${says}（このキーを押している間の割り当てを表示中）` : says, 'aria-pressed': String(key === selected),
       title: rule && !rule.keys ? `押し続けると ${holdName(rule, key, layout)}` : null,
       onclick: (event) => onPick(key, event.detail === 0),
-    }, key === owner ? [h('span', { class: 'leg' }, label), h('span', { class: 'front' }, 'この間だけ')] : legends(key, label, rule, layout));
+    }, key === owner ? [h('span', { class: 'leg' }, label), h('span', { class: 'front' }, 'この間だけ')] : legends(key, label, rule ?? usual, layout));
   }))));
   if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus();
 }
