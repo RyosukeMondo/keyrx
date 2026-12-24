@@ -1,0 +1,148 @@
+# The rebuild (next/*). The work is in scripts/release/, which people run too.
+# Nothing here publishes: the last job runs only when started by hand with the
+# box ticked, and makes a draft that nobody sees until the owner publishes it.
+name: next
+
+on:
+  push:
+    paths: &paths
+      - "next/**"
+      - "scripts/release/**"
+      - "scripts/uinput-tests.sh"
+      - "examples/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/next.yml"
+    branches: ["**"]
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      make_draft_release:
+        description: "Make a draft release from these files"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: next-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  KEYRX_JOBS: "4"
+
+jobs:
+  check:
+    name: fmt, clippy, tests, web, licences
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-check-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'scripts/release/versions.env') }}
+      - run: scripts/release/ci-setup.sh wasm wasm-pack cargo-deny
+      - run: scripts/release/lint.sh
+      - run: scripts/release/verify.sh fmt
+      - run: scripts/release/verify.sh clippy
+      - run: scripts/release/verify.sh test
+      - run: scripts/release/ui-walk.sh
+      - run: scripts/release/deny.sh
+
+  package:
+    name: packages for Linux and Windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cache/cargo-xwin
+          key: next-package-${{ hashFiles('Cargo.lock', 'scripts/release/versions.env') }}
+      - run: scripts/release/ci-setup.sh windows-target cargo-xwin
+      - run: scripts/release/all.sh
+      - run: scripts/release/test-check.sh
+      - run: scripts/release/lintian.sh
+      - run: scripts/release/deb-roundtrip.sh
+      - run: scripts/release/wine-check.sh
+      - run: scripts/release/reproducible.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: keyrx-packages
+          path: target/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-tests:
+    name: tests on Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-windows-${{ hashFiles('Cargo.lock', 'scripts/release/versions.env') }}
+      - run: scripts/release/ci-setup.sh
+        shell: bash
+      - run: scripts/release/verify.sh test windows
+        shell: bash
+
+  # Allowed to fail: whether GitHub's runners have uinput is not verified.
+  uinput:
+    name: uinput tests (allowed to fail)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/release/ci-setup.sh
+      - run: scripts/release/ci-uinput.sh
+
+  draft-release:
+    name: draft release (by hand only)
+    if: github.event_name == 'workflow_dispatch' && inputs.make_draft_release
+    needs: [check, package, windows-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the release notes read the history back to the last tag
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: keyrx-packages
+          path: target/dist
+      - run: scripts/release/ci-setup.sh
+      - run: scripts/release/release-draft.sh --make-draft
+        env:
+          GH_TOKEN: ${{ github.token }}

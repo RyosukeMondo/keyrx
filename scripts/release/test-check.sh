@@ -21,6 +21,8 @@ fresh() {
     cp -a "$DIST_DIR" "$tmp/dist"
     mkdir "$tmp/x"
 }
+# The list is left out of what find reads.
+# shellcheck disable=SC2094
 sums() {
     (cd "$tmp/dist" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' |
         LC_ALL=C sort -z | xargs -0 sha256sum >SHA256SUMS)

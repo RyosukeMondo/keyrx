@@ -100,6 +100,8 @@ check_one_commit() {
 
 # No home folder, user or machine name of whoever built it. The source archive
 # is the public repository and is not searched.
+# The last pattern ends in two backslashes: one, as grep reads it.
+# shellcheck disable=SC1003
 check_private() {
     local patterns=(-e '/home/[A-Za-z0-9._-]+' -e '/Users/[A-Za-z0-9._-]+'
         -e '[A-Za-z]:\\Users\\') word found
