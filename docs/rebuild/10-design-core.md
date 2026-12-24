@@ -87,8 +87,14 @@ which was not measured (`?`).
   `convert` leaves such rules out, so nothing changes for the user.
 - **Keys typed during an undecided tap-hold wait** and are handled afterwards
   with the time they were really pressed.
-- **An output that is already down is not sent again.** So a `tap` or `type`
-  action does not type a letter that another key holds at that moment.
+- **A key means what it meant when it was pressed.** Everything that changes modifiers
+  or layers takes its turn behind an undecided key: presses, the release of a
+  modifier or layer key, and the end of a one-shot modifier. `next/engine/tests/meaning.rs`
+  checks it against a model that knows only the order of the events.
+- **One queue for all keyboards**, since modifiers and layers are for the whole
+  computer. Which rules a key has is a matter of its keyboard.
+- **A tap always types.** An output that is held is sent again by `tap` and `type` (up,
+  then down); two keys that *hold* one output are one.
 - **A release undoes what its press did**, whatever the layers are by then.
   This is the rule whose absence made layers stay on in the old engine.
 - **`typing = "decides" | "ignored"`** says whether another key makes a hold.
@@ -98,23 +104,16 @@ which was not measured (`?`).
 
 ## Not solved yet
 
-The new engine behaves like the old one here, and a test in
-`next/config/tests/typing.rs` or the comparison holds it to that. Each is a
-change of behaviour to decide in stage 2 of `20-roadmap.md`, not a slip:
+What was here until stage 2 is solved; `22-changed-behaviour.md` says how, and
+who notices. Left, each known and accepted for now:
 
-- **Rolling from Shift onto a tap-hold key.** Shift down, F (tap-hold) down, Shift
-  up, F up types a small f: F waits, the release of Shift does not. The same
-  happens with a layer key. Better: such releases wait, too.
-- **A one-shot modifier runs out while the next key waits.** Pressed in time, but
-  decided too late, that key comes out without the modifier.
-- **One-shot modifiers belong to one keyboard.** Shift tapped on one keyboard is
-  held for the computer, so a key typed on another gets it but does not end it.
-- **Two keyboards used together.** Only keys of the same keyboard wait for an
-  undecided key: Space held on one and H tapped on the other within the limit
-  types H, not Left.
-- **A one-shot key pressed a second time does nothing but cancel**, even if it is
-  then held like an ordinary Shift. And a one-shot key held for long without
-  typing (Shift and a mouse click) still applies to the next key when released.
+- **The engine does not see the mouse.** A one-shot Shift tapped shortly and used for a click still
+  applies to the next key. Only the host could tell it.
+- **The input method and the application count when a key is handled, not when it was pressed.** A
+  key that waited while they changed follows the new ones: that is where it arrives.
+- **Two keys that hold one output are one**, so rolling from one to the other types one letter.
+- **A combination** such as `LCtrl+C` is released up to one limit late if it is let go while
+  another key is undecided, because its release changes Ctrl.
 
 One difference is meant and not reported: the old engine let the parts of a
 keyboard pattern overlap, so that `ab*b` matched "ab". The new one does not.
