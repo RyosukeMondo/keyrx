@@ -72,10 +72,10 @@ async function walk(width, height, scheme) {
   await sleep(50);
   assert.equal(await text('#got'), 'まだ待っています');
   await sleep(300);
-  assert.equal(await text('#got'), '何も届きません（配列の切り替えだけ）');
+  assert.equal(await text('#got'), '空白 は押している間の切り替えだけで、文字は出ません');
   await page.keyboard.up('Space');
   assert.equal(await sent(), '');
-  assert.match(await text('#log .row >> nth=0'), /配列の切り替えだけ/);
+  assert.match(await text('#log .row >> nth=0'), /空白 は押している間の切り替えだけ/);
   await press('KeyA');
   await press('KeyB');
   assert.equal(await sent(), 'B');
@@ -97,7 +97,7 @@ async function walk(width, height, scheme) {
   await fresh();
   await press('KeyH');
   assert.equal(await sent(), 'H', 'H alone is H');
-  assert.match(await text('#reason'), /H は ← ?（空白 を押している間の文） — 空白 がまだ「押し続けた」扱いになっていなかったため/);
+  assert.match(await text('#reason'), /H の文は「空白 を押している間」だけのものなので、そのまま送りました。$/);
 
   // Misfire: held a little too long, the offer is verified and works.
   await fresh();
@@ -119,7 +119,7 @@ async function walk(width, height, scheme) {
 
   // Lowering it again would undo that fix: not offered.
   await press('Space', 242);
-  assert.match(await text('#offer'), /前に直した 空白 がまた「押し続けた」.*変えないほうがよい/);
+  assert.match(await text('#offer'), /前に直した 空白（\d+ミリ秒）がまた「押し続けた」.*変えないほうがよい/);
   assert.equal(await page.locator('#accept-offer').count(), 0);
   await shot('04c-no-pingpong');
 
@@ -131,6 +131,40 @@ async function walk(width, height, scheme) {
   assert.match(await text('#offer'), /前に打った 空白 1回も「軽く押した」に変わります/);
   await shot('04d-twice');
   await click('#accept-offer');
+
+  // Space+H before the misfire: only the tap-hold presses are counted.
+  const chord = async (hAt, spaceUp, hUp) => {
+    await page.keyboard.down('Space');
+    await sleep(hAt);
+    await page.keyboard.down('KeyH');
+    await sleep(spaceUp - hAt);
+    await page.keyboard.up('Space');
+    await sleep(hUp - spaceUp);
+    await page.keyboard.up('KeyH');
+  };
+  const clearOfBar = () => page.evaluate(() => document.querySelector('#offer > *').getBoundingClientRect().bottom <= document.getElementById('changes').getBoundingClientRect().top);
+  await page.fill('#after', '200');
+  await page.press('#after', 'Tab');
+  await page.waitForSelector('.all >> text=200ミリ秒');
+  await fresh();
+  await chord(215, 225, 240);
+  await press('Space', 230);
+  const counted = await text('#offer');
+  assert.match(counted, /前に打った 空白 1回も「軽く押した」/);
+  assert.doesNotMatch(counted, /undefined|打った H/);
+  assert.equal(await clearOfBar(), true, 'advice is above the bottom bar');
+
+  // A quick Space+H, then a long Space: the two wishes conflict, and it says so.
+  await fresh();
+  await chord(90, 160, 200);
+  assert.match(await text('#reason'), /押した時に 空白 も押されていましたが/);
+  assert.match(await text('#offer'), /200 → 1[345]0 ミリ秒/);
+  await click('#accept-offer');
+  await press('Space', 230);
+  assert.match(await text('#offer'), /前に直した 空白（1\d\dミリ秒）がまた「軽く押した」.*両立できない/);
+  assert.equal(await page.locator('#accept-offer').count(), 0);
+  assert.equal(await clearOfBar(), true);
+  await shot('04e-conflict');
 
   // 3. Why
   await fresh();
@@ -196,6 +230,7 @@ async function walk(width, height, scheme) {
   assert.equal(await page.isDisabled('#apply'), true);
   assert.equal(await armed(), 'find', 'the half-made sentence is closed');
   assert.equal(await warns(), false);
+  assert.match(await text('#log'), /試すと、ここに/, 'the tried keys are gone too');
   await fresh();
   await press('CapsLock');
   await press('KeyH');

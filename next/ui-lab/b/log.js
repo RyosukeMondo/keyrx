@@ -1,7 +1,7 @@
 // One row of the "why" log: what a key did, and on request the steps.
 import { el, button } from './dom.js';
 import { ruleAt, ruleId } from './store.js';
-import { label, humanize } from './words.js';
+import { label, humanize, switchOnly } from './words.js';
 
 export function logRow({ app, open, redraw }, entry, number) {
   const { ui } = app;
@@ -17,7 +17,7 @@ export function logRow({ app, open, redraw }, entry, number) {
     row?.focus({ preventScroll: true });
     row?.parentElement.scrollIntoView({ block: 'nearest' });
   };
-  const out = card.sent.length ? card.sent.map((n) => label(n, ui.layout)).join(' + ') : silent(card, entry.config);
+  const out = card.sent.length ? card.sent.map((n) => label(n, ui.layout)).join(' + ') : silent(card, entry.config, ui.layout);
   const kind = { tap: '軽く押した', hold: '押し続けた', rule: '文のとおり', unchanged: '刻印どおり', nothing: '何もなし', undecided: '判定中' }[card.kind];
   return el('li', { value: number },
     button([el('kbd', {}, label(card.key, ui.layout)), el('span', { class: 'arrow' }, '→'), el('span', { class: 'out' }, out), el('span', { class: 'kind' }, kind)], toggle, { class: 'row', 'aria-expanded': String(open.has(id)), 'data-card': id }),
@@ -25,9 +25,9 @@ export function logRow({ app, open, redraw }, entry, number) {
 }
 
 /** A key that sent nothing, in words. */
-function silent(card, config) {
+function silent(card, config, layout) {
   if (card.kind === 'undecided') return 'まだ待っています';
-  return card.kind === 'hold' && config.base[card.key]?.holdLayer ? '配列の切り替えだけ' : '何も届かない';
+  return card.kind === 'hold' && config.base[card.key]?.holdLayer ? switchOnly(card.key, layout) : '何も届かない';
 }
 
 function causeNote(app, at, then) {

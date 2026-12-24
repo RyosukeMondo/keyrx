@@ -56,7 +56,7 @@ function changeRow(app, at) {
 function changeActions(app, count) {
   const { store } = app;
   const act = (fn) => () => { fn(); app.render(); };
-  const revertAll = () => { app.close(); store.revertAll(); app.render(); listenTo('find'); };
+  const revertAll = () => { app.close(); store.revertAll(); app.forgetTrials(); listenTo('find'); };
   const apply = () => { store.apply(); app.render(); app.notice('反映したことにしました（見本なので、キーボードは変わっていません）'); };
   return el('div', { class: 'actions' },
     button('ひとつ戻す', act(store.undo), { id: 'undo', disabled: !store.canUndo }),

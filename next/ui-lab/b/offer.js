@@ -6,13 +6,14 @@ import { listenTo } from './capture.js';
 import { label } from './words.js';
 
 const NEAR_HOLD = 100; // ms past the limit: probably meant as a tap
+const SURELY_HELD = 300; // ms; below this a hold may be a tap, whatever the limit
 const NEAR_TAP = 40; // ms before the limit: maybe meant as a hold
 
 /** A new limit that would have judged this press the other way, if close. */
 function proposal(card, action) {
   const took = (card.released - card.pressed) / 1000;
   const byTime = card.because.startsWith('押し続けた扱い: 境目');
-  if (card.kind === 'hold' && byTime && took < action.after + NEAR_HOLD) return { took, after: Math.ceil((took + 20) / 10) * 10, want: 'tap' };
+  if (card.kind === 'hold' && byTime && took < Math.max(action.after + NEAR_HOLD, SURELY_HELD)) return { took, after: Math.ceil((took + 20) / 10) * 10, want: 'tap' };
   if (card.kind === 'tap' && action.after - took <= NEAR_TAP) return { took, after: Math.floor((took - 20) / 10) * 10, want: 'hold' };
   return null;
 }
@@ -39,7 +40,10 @@ function findOffer({ typing, cards, first, lines, config, fixed }) {
  * fixed and this one would break again; `also` counts the other presses.
  */
 function effects(now, then, index, fixed) {
-  const changed = then.map((c, i) => ({ ...c, was: now[i]?.kind })).filter((c, i) => i !== index && c.kind !== c.was);
+  // Keys that merely follow a tap-hold key (H becoming ← or not) are left out.
+  const judged = (kind) => ['tap', 'hold', 'nothing'].includes(kind);
+  const changed = then.map((c, i) => ({ ...c, was: now[i]?.kind }))
+    .filter((c, i) => i !== index && c.kind !== c.was && judged(c.kind) && judged(c.was));
   const undone = changed.find((c) => fixed.some((f) => f.pressed === c.pressed && f.kind === c.was));
   const also = new Map();
   for (const { key, kind } of changed) also.set(`${key} ${kind}`, { key, kind, times: (also.get(`${key} ${kind}`)?.times ?? 0) + 1 });
@@ -53,14 +57,15 @@ function otherRemedy({ want, key, other, action }, layout) {
   const held = label(key, layout);
   if (want === 'tap') return `軽く押したい時は、${action.after}ミリ秒より早く離してください。`;
   if (action.typing === 'ignored') return `押し続けたい時は、${action.after}ミリ秒より長く押してください。`;
-  const next = other ? label(other, layout) : 'ほかのキー';
-  return `${next} を離すまで ${held} を押していると、時間に関係なく「押し続けた」になります。`;
+  const next = other ? `${label(other, layout)} ` : 'ほかのキー';
+  return `${next}を離すまで ${held} を押していると、時間に関係なく「押し続けた」になります。`;
 }
 
 function refusal(offer, layout) {
-  const { key, kind } = offer.undone;
+  const { key, kind, pressed, released } = offer.undone;
+  const then = Math.floor((released - pressed) / 1000);
   return el('div', { class: 'offer' }, el('p', {},
-    `境目を ${offer.after} ミリ秒にすると、前に直した ${label(key, layout)} がまた「${KINDS[kind]}」になるので、境目は変えないほうがよいです。`,
+    `境目を ${offer.after} ミリ秒にすると、前に直した ${label(key, layout)}（${then}ミリ秒）がまた「${KINDS[kind]}」になります。直した打ち方と今の打ち方は境目だけでは両立できないので、境目は変えないほうがよいです。`,
     otherRemedy(offer, layout)));
 }
 
@@ -79,11 +84,19 @@ function advice(app, offer) {
     button(`境目を ${offer.after} ミリ秒にする`, accept, { id: 'accept-offer' }));
 }
 
+/** New advice is scrolled clear of the bottom bar, once. */
+function show(node) {
+  const box = document.getElementById('offer');
+  const text = node?.textContent ?? '';
+  const fresh = text && box.textContent !== text;
+  box.replaceChildren(...(node ? [node] : []));
+  if (fresh) box.scrollIntoView({ block: 'nearest' });
+}
+
 export function showOffer(state) {
   const { app, retry } = state;
-  const box = document.getElementById('offer');
-  if (retry) return box.replaceChildren(el('p', { class: 'retry', role: 'status' }, retry));
+  if (retry) return show(el('p', { class: 'retry', role: 'status' }, retry));
   const offer = findOffer(state);
-  if (!offer) return box.replaceChildren();
-  box.replaceChildren(offer.undone ? refusal(offer, app.ui.layout) : advice(app, offer));
+  if (!offer) return show(null);
+  show(offer.undone ? refusal(offer, app.ui.layout) : advice(app, offer));
 }

@@ -3,7 +3,7 @@ import { el, button } from './dom.js';
 import { listener } from './capture.js';
 import { showOffer } from './offer.js';
 import { logRow } from './log.js';
-import { label, humanize, ruleLines, MODIFIERS } from './words.js';
+import { label, humanize, ruleLines, switchOnly, MODIFIERS } from './words.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -24,6 +24,7 @@ export function createTrial(app) {
     attach(engine) { t.typing = engine; },
     use: (next) => use(t, next),
     redraw() { showGot(t); showLog(t); },
+    forget: () => forget(t),
     /** Keeps the reason on screen and says to try again. */
     askRetry(message, fix) { t.retry = message; t.fixed.push(fix); },
   };
@@ -56,8 +57,8 @@ function nothing(t) {
   const now = burst(t);
   if (!now.length) return 'まだありません';
   if (now.some((c) => c.kind === 'undecided' && c.released === null)) return 'まだ待っています';
-  const switched = now.some((c) => c.kind === 'hold' && t.config.base[c.key]?.holdLayer);
-  return switched ? '何も届きません（配列の切り替えだけ）' : '何も届きません';
+  const layer = now.find((c) => c.kind === 'hold' && t.config.base[c.key]?.holdLayer);
+  return layer ? switchOnly(layer.key, t.app.ui.layout) : '何も届きません';
 }
 
 /** The latest key, and the tap-hold key it was typed with. */

@@ -15,6 +15,8 @@ export const combo = (names, layout) => names.map((n) => label(n, layout)).join(
 
 export const layerTitle = (layer, layout) => `${label(ownerOf(layer), layout)} を押している間`;
 
+export const switchOnly = (name, layout) => `${label(name, layout)} は押している間の切り替えだけで、文字は出ません`;
+
 /** A sentence as parts: strings and { key: label }. */
 export function sentenceParts(at, action, layout) {
   const k = (name) => ({ key: label(name, layout) });
@@ -42,10 +44,14 @@ const KNOWN = new Set([...Object.values(LAYOUTS).flat(2).map(([name]) => name), 
 export function humanize(text, layout) {
   return text
     .replace(/ \[\d+行目\]/g, '')
+    // A sentence of "while X is held" met without X held.
+    .replace(/そのまま送りました。使わなかった規則: (\S+) → [^—]*— レイヤー hold_([A-Za-z0-9]+) がオフだったため。/g,
+      (_, key, held) => `${key} の文は「${label(held, layout)} を押している間」だけのものなので、そのまま送りました。`)
+    .replace(/使わなかった規則: (\S+) → [^—]*— レイヤー hold_([A-Za-z0-9]+) がオフだったため/g,
+      (_, key, held) => `使わなかった文: ${key} の文は「${label(held, layout)} を押している間」だけのもの`)
     .replace(/レイヤー hold_([A-Za-z0-9]+)/g, (_, key) => `「${label(key, layout)} を押している間」の配置`)
     .replace(/ → /g, ' は ')
     .replace(/の配置 が/g, 'の配置が')
-    .replace(/「([^「」]+) を押している間」の配置がオフだったため/g, '$1 がまだ「押し続けた」扱いになっていなかったため')
     .replace(/ ?[（(]「([^「」]+) を押している間」の配置がオン[）)]/g, '（$1 を押している間の文）')
     .replace(/\((「[^()]*)\)/g, '（$1）')
     .replace(/規則どおり/g, '文のとおり')
