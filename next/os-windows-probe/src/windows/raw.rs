@@ -1,20 +1,22 @@
-//! Raw Input for all keyboards, also while another window has the focus.
+//! Raw Input for all keyboards, on a thread and a hidden window of its own, as
+//! a remapper in the background would have it.
 
 use std::ptr::null_mut;
-use std::sync::mpsc::Sender;
+use std::sync::atomic::Ordering;
 
-use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{GetLastError, HANDLE, HWND, LPARAM};
 use windows_sys::Win32::UI::Input::{
     GetRawInputData, GetRawInputDeviceInfoW, RegisterRawInputDevices, HRAWINPUT, RAWINPUT,
     RAWINPUTDEVICE, RAWINPUTHEADER, RIDEV_INPUTSINK, RIDI_DEVICENAME, RID_INPUT, RIM_TYPEKEYBOARD,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, WM_INPUT,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, WM_INPUT,
 };
 
-use super::{Clock, Named};
-use crate::pair::Raw;
-use crate::stroke::{Bus, Device, Stroke};
+use super::thread::{looping, messages, Looping};
+use super::{fault, guard, wide, SHARED};
+use crate::code::Stroke;
+use crate::record::Bus;
 
 const BREAK: u16 = 1;
 const E0: u16 = 2;
@@ -26,65 +28,63 @@ const LONGEST_NAME: usize = 1024;
 /// Keyboards by the handle Windows gives them. After unplugging and plugging
 /// in again a keyboard has a new handle and so a new number.
 #[derive(Default)]
-struct Devices(Vec<(usize, Device, Bus)>);
+struct Keyboards(Vec<usize>);
 
-impl Devices {
-    fn number(&mut self, handle: HANDLE) -> Option<Device> {
+impl Keyboards {
+    /// `None` if Windows names no keyboard: then a program sent the key.
+    fn number(&mut self, handle: HANDLE) -> Option<usize> {
         let key = handle as usize;
         if key == 0 {
             return None;
         }
-        if let Some((_, device, _)) = self.0.iter().find(|(h, ..)| *h == key) {
-            return Some(*device);
-        }
-        let device = Device(u16::try_from(self.0.len() + 1).unwrap_or(u16::MAX));
-        self.0.push((key, device, Bus::of(&name(handle))));
-        Some(device)
+        let known = self.0.iter().position(|h| *h == key);
+        Some(known.unwrap_or_else(|| {
+            self.0.push(key);
+            let bus = Bus::of(&name(handle));
+            SHARED.record().keyboards.push(bus);
+            self.0.len() - 1
+        }))
     }
 }
 
-/// Runs until `WM_QUIT`; gives back what was seen and from which keyboards.
-pub fn listen(
-    clock: Clock,
-    named: Option<Sender<Named>>,
-    ready: &dyn Fn(Result<(), String>),
-) -> (Vec<Raw>, Vec<(Device, Bus)>) {
-    let mut devices = Devices::default();
-    let mut seen = Vec::with_capacity(16_384);
-    let window = match open() {
-        Ok(window) => window,
-        Err(why) => {
-            ready(Err(why));
-            return (seen, Vec::new());
-        }
-    };
-    ready(Ok(()));
-    // SAFETY: a plain message loop on the thread that made the window, which
-    // is destroyed after the last message.
-    unsafe {
-        let mut message: MSG = std::mem::zeroed();
-        while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
-            let at = clock.now();
-            if message.message == WM_INPUT {
-                if let Some((stroke, handle)) = read(message.lParam) {
-                    let device = devices.number(handle);
-                    seen.push(Raw { at, stroke, device });
-                    if let (Some(named), Some(device)) = (&named, device) {
-                        let _ = named.send((at, stroke, device));
-                    }
-                }
+/// Starts listening on its own thread; it is over when `end` returns.
+pub fn start() -> Result<Looping, String> {
+    looping(&guard::RAW, |ready| {
+        let window = match open() {
+            Ok(window) => window,
+            Err(why) => return ready(Err(why)),
+        };
+        ready(Ok(()));
+        let mut keyboards = Keyboards::default();
+        messages(&guard::RAW, |message| {
+            if message.message == WM_INPUT && SHARED.in_front() {
+                stroke(message.lParam, &mut keyboards);
             }
-            // Lets Windows free the message.
-            DispatchMessageW(&message);
-        }
-        DestroyWindow(window);
+            // SAFETY: hands on what was received, so Windows frees the message.
+            unsafe { DispatchMessageW(message) };
+        });
+        // SAFETY: made by this thread; Raw Input ends with it.
+        unsafe { DestroyWindow(window) };
+    })
+}
+
+fn stroke(message: LPARAM, keyboards: &mut Keyboards) {
+    let at = SHARED.now();
+    fault::at("raw");
+    let Some((stroke, handle)) = read(message) else {
+        return;
+    };
+    let Some(keyboard) = keyboards.number(handle) else {
+        return;
+    };
+    let met = SHARED.record().raw(at, stroke, keyboard);
+    if let Some(ticket) = met {
+        SHARED.met.fetch_max(ticket, Ordering::AcqRel);
     }
-    let devices = devices.0.into_iter().map(|(_, d, bus)| (d, bus)).collect();
-    (seen, devices)
 }
 
 fn open() -> Result<HWND, String> {
-    let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+    let class = wide("STATIC");
     // SAFETY: the class exists in every Windows, the window is never shown, and
     // the registration structure lives until the call returns.
     unsafe {
@@ -103,31 +103,37 @@ fn open() -> Result<HWND, String> {
             std::ptr::null(),
         );
         if window.is_null() {
-            return Err(format!("no window: {}", std::io::Error::last_os_error()));
+            return Err(refused(GetLastError()));
         }
-        let keyboards = RAWINPUTDEVICE {
+        let all = RAWINPUTDEVICE {
             usUsagePage: DESKTOP_PAGE,
             usUsage: KEYBOARD,
             dwFlags: RIDEV_INPUTSINK,
             hwndTarget: window,
         };
-        if RegisterRawInputDevices(&keyboards, 1, size_of::<RAWINPUTDEVICE>() as u32) == 0 {
-            let why = std::io::Error::last_os_error();
+        if RegisterRawInputDevices(&all, 1, size_of::<RAWINPUTDEVICE>() as u32) == 0 {
+            let why = GetLastError();
             DestroyWindow(window);
-            return Err(format!("Windows refused Raw Input: {why}"));
+            return Err(refused(why));
         }
         Ok(window)
     }
 }
 
-fn read(lparam: LPARAM) -> Option<(Stroke, HANDLE)> {
+fn refused(why: u32) -> String {
+    format!(
+        "Windowsがキーボードの番号を教えてくれませんでした(番号 {why})。\n何も変わっていません。"
+    )
+}
+
+fn read(message: LPARAM) -> Option<(Stroke, HANDLE)> {
     // SAFETY: `input` is as large as said and any bytes are valid in it; the
     // keyboard part is read only if Windows says it is one.
     unsafe {
         let mut input: RAWINPUT = std::mem::zeroed();
         let mut size = size_of::<RAWINPUT>() as u32;
         let got = GetRawInputData(
-            lparam as HRAWINPUT,
+            message as HRAWINPUT,
             RID_INPUT,
             (&raw mut input).cast(),
             &mut size,

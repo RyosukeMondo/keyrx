@@ -1,7 +1,7 @@
 //! Makes up typing on two keyboards, the same for the same seed.
 
-use crate::stroke::{Device, Stroke};
 use crate::Micros;
+use crate::{Device, Stroke};
 
 /// SplitMix64: small, and good enough for typing.
 pub struct Dice(u64);
@@ -96,8 +96,7 @@ fn hand(
         let release = press + HELD_AT_LEAST + dice.wait(HELD_MORE);
         *free = release + 5_000;
         for (at, down) in [(press, true), (release, false)] {
-            // Not 1, 0x1d or 0x11d: no key here has a meaning.
-            let stroke = Stroke::of(0x200 + key, down);
+            let stroke = Stroke::of(key, down);
             events.push(Event { at, stroke, device });
         }
     }
