@@ -9,6 +9,7 @@ members = [
 exclude = [
     "keyrx_core/fuzz",
     "fuzz",
+    "next/ui-lab",
 ]
 
 [workspace.package]

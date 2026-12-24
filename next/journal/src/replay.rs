@@ -29,6 +29,13 @@ impl Observer for Log {
 /// to see what would change. Ends once every waiting decision is made.
 #[must_use]
 pub fn replay(recording: &Recording, keymap: &Arc<Keymap>) -> Vec<Handled> {
+    replay_until(recording, keymap, Micros::MAX)
+}
+
+/// Like [`replay`], but stops at `now`: keys that still wait then stay
+/// undecided. For a recording that is still being made.
+#[must_use]
+pub fn replay_until(recording: &Recording, keymap: &Arc<Keymap>, now: Micros) -> Vec<Handled> {
     let mut engine = Engine::new(Arc::clone(keymap));
     for names in &recording.keyboards {
         engine.attach(names.clone());
@@ -52,7 +59,7 @@ pub fn replay(recording: &Recording, keymap: &Arc<Keymap>) -> Vec<Handled> {
             decisions: log.0,
         });
     }
-    advance(&mut engine, Micros::MAX, &mut handled);
+    advance(&mut engine, now, &mut handled);
     handled
 }
 

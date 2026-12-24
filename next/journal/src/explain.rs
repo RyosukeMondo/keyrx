@@ -93,7 +93,16 @@ pub fn explain(
             writer.see(at, device, decision);
         }
     }
-    writer.cards.into_iter().map(|open| open.card).collect()
+    let undecided = writer.words.undecided();
+    let cards = writer.cards.into_iter().map(|open| open.card);
+    cards
+        .map(|mut card| {
+            if card.kind == Kind::Undecided {
+                undecided.clone_into(&mut card.because);
+            }
+            card
+        })
+        .collect()
 }
 
 impl<'k> Writer<'k> {

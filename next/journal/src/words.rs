@@ -258,6 +258,14 @@ impl Words<'_> {
         say!(self, "The wait is over.", "待ち終わり。")
     }
 
+    pub fn undecided(&self) -> String {
+        say!(
+            self,
+            "Not decided yet: this key is still waiting.",
+            "まだ決まっていません。待っています。"
+        )
+    }
+
     pub fn released(&self) -> String {
         say!(self, "Released.", "離された。")
     }

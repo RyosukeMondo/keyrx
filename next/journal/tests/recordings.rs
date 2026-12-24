@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use keyrx_engine::{Decision, Key, Keymap, KEY_NAMES};
 use keyrx_journal::{
-    explain, mask, replay, telling_keys, Event, Kind, Language, Recorder, Recording, Reveals,
+    explain, mask, replay, replay_until, telling_keys, Event, Kind, Language, Recorder, Recording,
+    Reveals,
 };
 use proptest::prelude::*;
 
@@ -254,4 +255,16 @@ proptest! {
             }
         }
     }
+}
+
+#[test]
+fn a_key_still_waiting_is_not_explained_as_decided() {
+    let (recording, keymap) = (typed(&[(0, "Space", true)]), layout());
+    let kind = |now| {
+        let handled = replay_until(&recording, &keymap, now);
+        let cards = explain(&recording, &handled, &keymap, Language::English);
+        (cards[0].kind, cards[0].because.is_empty())
+    };
+    assert_eq!(kind(199_000), (Kind::Undecided, false));
+    assert_eq!(kind(200_000), (Kind::Hold, false));
 }
