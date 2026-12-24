@@ -188,7 +188,7 @@ Only what Windows brings: event tracing of USB would show the keys themselves an
 | Check | Result (M, 2026-12-25) |
 |---|---|
 | `next/windows-driver/check.sh` | 31 mark vectors in C, the same file in Rust, `driver.c` on a pretend Windows with 11 forced failures: pass. 16 deliberate mistakes put in: all caught (one only after the test was improved) |
-| `build.sh` in a container, no network: clang-cl 19, WDK and SDK 10.0.28000.3231 from NuGet, `/W4 /WX /kernel /guard:cf` | no warning; `keyrxmark.sys` 21,504 bytes, unsigned. Container: `debian:stable-slim` with clang, clang-tools, clang-tidy, lld, llvm, wine |
+| `build.sh` in a container, no network: clang-cl 19, WDK and SDK 10.0.28000.3231 from NuGet, `/W4 /WX /kernel /guard:cf` | no warning; `keyrxmark.sys` 22,016 bytes, unsigned. Container: `debian:stable-slim` with clang, clang-tools, clang-tidy, lld, llvm, wine |
 | Microsoft's `infverif.exe` in Wine, `/w` and `/h` | valid; three broken or class-wide variants refused by `/w` |
 | clang-tidy with the clang analyzer | nothing reported (a planted null pointer was found). It knows no Windows rules such as IRQL |
 | **Loaded, run, signed; `/analyze`, CodeQL, Driver Verifier, HLK** | **not done**; need Windows |
