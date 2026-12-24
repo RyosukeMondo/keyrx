@@ -44,3 +44,7 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
 - Measure on the Dell first whether a driver is needed (the probe).
 - If it is: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
   document 24 (`kbdaddid`) is dropped. Design and signing: `27-windows-driver.md`.
+- A keyboard without its mark: only the rules for that keyboard are off, everything else works, and status, CLI and app
+  name the keyboard and offer the repair. Never a guess which keyboard it was. (Where documents 13 and 24 say that the
+  whole profile is refused, this is right.)
+- The process that holds the hook and Raw Input never owns a visible window (finding of the first measurement, document 24).
