@@ -39,5 +39,8 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
 
 ## 3. Windows must know the keyboards apart
 
-"No driver, so no rules per keyboard" is withdrawn. The ways are compared in `24-windows-keyboards.md`; the
-owner decides from there.
+"No driver, so no rules per keyboard" is withdrawn. Compared in `24-windows-keyboards.md`. Decided 2026-12-25:
+
+- Measure on the Dell first whether a driver is needed (the probe).
+- If it is: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
+  document 24 (`kbdaddid`) is dropped. Design and signing: `27-windows-driver.md`.
