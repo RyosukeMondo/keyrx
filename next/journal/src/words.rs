@@ -73,7 +73,7 @@ impl Words<'_> {
             Action::Toggle(id) => say!(
                 self,
                 "switches layer {}",
-                "レイヤー {} の入/切",
+                "レイヤー {} の切り替え",
                 self.layer(*id)
             ),
             Action::TapHold { tap, hold, .. } => {
@@ -117,9 +117,9 @@ impl Words<'_> {
             }
             Language::Japanese => {
                 if on {
-                    "入"
+                    "オン"
                 } else {
-                    "切"
+                    "オフ"
                 }
             }
         };
@@ -199,8 +199,16 @@ impl Words<'_> {
     }
 
     pub fn decided(&self, outcome: Outcome, why: Why, after: Micros, limit: Micros) -> String {
+        // From the rounded numbers, so that the sentence adds up.
+        let whole = |time: Micros| {
+            if time < 10_000 {
+                time
+            } else {
+                time / 1000 * 1000
+            }
+        };
         let (after_ms, limit_ms) = (ms(after), ms(limit));
-        let short = ms(limit.saturating_sub(after));
+        let short = ms(limit.saturating_sub(whole(after)));
         match (outcome, why) {
             (Outcome::Tap, _) => say!(
                 self,
@@ -280,9 +288,19 @@ impl Words<'_> {
 
     pub fn switched(&self, id: LayerId, on: bool) -> String {
         if on {
-            say!(self, "Layer {} on.", "レイヤー {} が入。", self.layer(id))
+            say!(
+                self,
+                "Layer {} on.",
+                "レイヤー {} がオンになった。",
+                self.layer(id)
+            )
         } else {
-            say!(self, "Layer {} off.", "レイヤー {} が切。", self.layer(id))
+            say!(
+                self,
+                "Layer {} off.",
+                "レイヤー {} がオフになった。",
+                self.layer(id)
+            )
         }
     }
 

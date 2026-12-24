@@ -3,7 +3,7 @@ import { el, button } from './dom.js';
 import { listenTo } from './capture.js';
 import { physicalGroups } from './picker.js';
 import { ownerOf } from './store.js';
-import { slot, fromList } from './editor.js';
+import { slot, fromList, lists } from './editor.js';
 import { label, combo, layerTitle } from './words.js';
 
 function addToLayer(app, layer, names) {
@@ -30,12 +30,13 @@ function newLine(app, layer) {
   const chosen = (names) => chooseFrom(app, layer, names);
   const to = (names) => addToLayer(app, layer, names);
   return el('li', { class: 'sentence sub adding' }, 'その間、',
-    slot(app, { id: 'layer-from', value: from && label(from, layout), name: 'その間に押すキー', onKeys: chosen,
-      extra: fromList(app, { title: 'その間に押すキー', done: chosen, groups: physicalGroups(layout) }) }),
+    slot(app, { id: 'layer-from', value: from && label(from, layout), blank: '変えるキー', name: 'その間に押すキー（変えるキー）', onKeys: chosen }),
     ' は ',
     from
-      ? slot(app, { id: 'layer-to', name: 'その間に出すキー', onKeys: to, extra: fromList(app, { title: 'その間に出すキー', combos: true, done: to }) })
-      : el('span', { class: 'ghost' }, '？'));
+      ? slot(app, { id: 'layer-to', blank: '出したいキー', name: 'その間に出すキー（出したいキー）', onKeys: to })
+      : el('span', { class: 'ghost' }, '出したいキー'),
+    lists(fromList(app, { title: 'その間に押すキー', text: '変えるキー', done: chosen, groups: physicalGroups(layout) }),
+      from && fromList(app, { title: 'その間に出すキー', text: '出したいキー', combos: true, done: to })));
 }
 
 export function layerLines(app, layer) {

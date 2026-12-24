@@ -3,7 +3,7 @@
 import { keyFromCode } from '../shared/keys.js';
 import { el } from './dom.js';
 
-const BADGE = { on: '受付中', off: 'クリック / Enter で受付' };
+const BADGE = { on: 'この欄で受付中', off: 'クリック / Enter で受付' };
 
 /**
  * listener({ id, content, layout: () => 'jis', onKey(name, press), onCommit(names), onStop() })
@@ -18,7 +18,7 @@ export function listener({ id, className = '', content, name, layout, onKey, onC
   function arm(on) {
     node.dataset.armed = String(on);
     badge.textContent = on ? BADGE.on : BADGE.off;
-    node.setAttribute('aria-label', on ? `${name}（受付中。Shift+Tabで抜ける）` : name);
+    node.setAttribute('aria-label', on ? `${name}（この欄で受付中。Shift+Tabで抜ける）` : name);
     if (on) return;
     down.clear();
     pressed = [];

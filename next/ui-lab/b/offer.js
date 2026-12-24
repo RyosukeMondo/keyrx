@@ -2,6 +2,8 @@
 // confirms it judges the same typing the other way.
 import { el, button } from './dom.js';
 import { ruleAt } from './store.js';
+import { listenTo } from './capture.js';
+import { label } from './words.js';
 
 const NEAR_HOLD = 100; // ms past the limit: probably meant as a tap
 const NEAR_TAP = 40; // ms before the limit: maybe meant as a hold
@@ -25,21 +27,53 @@ function findOffer({ typing, cards, first, lines, config }) {
   if (!offer || offer.after < 50) return null;
   const next = structuredClone(config);
   next.base[at.key].after = offer.after;
-  return typing.compare(next)[index]?.kind === offer.want ? { ...offer, at, action } : null;
+  const now = typing.compare(config);
+  const then = typing.compare(next);
+  if (then[index]?.kind !== offer.want) return null;
+  // A limit that fixes this press but flips another one would only ping-pong.
+  const changed = then.findIndex((c, i) => i !== index && c.kind !== now[i]?.kind);
+  const flipped = changed < 0 ? null : { key: then[changed].key, from: now[changed]?.kind, to: then[changed].kind };
+  const other = cards.slice(index + 1).find((c) => c.key !== card.key);
+  return { ...offer, at, action, key: card.key, flipped, other: other?.key };
+}
+
+const KINDS = { tap: '軽く押した', hold: '押し続けた', nothing: '何もなし', undecided: '判定中' };
+
+/** What to do instead, in words. */
+function otherRemedy({ want, key, other, action }, layout) {
+  const held = label(key, layout);
+  if (want === 'tap') return `軽く押したい時は、${action.after}ミリ秒より早く離してください。`;
+  if (action.typing === 'ignored') return `押し続けたい時は、${action.after}ミリ秒より長く押してください。`;
+  const next = other ? label(other, layout) : 'ほかのキー';
+  return `${next} を離すまで ${held} を押していると、時間に関係なく「押し続けた」になります。`;
+}
+
+function refusal(offer, layout) {
+  const { key, from, to } = offer.flipped;
+  return el('div', { class: 'offer' }, el('p', {},
+    `境目を ${offer.after} ミリ秒にすると、前に打った ${label(key, layout)} の判定が「${KINDS[from]}」から「${KINDS[to]}」に変わるので、境目は変えないほうがよいです。`,
+    otherRemedy(offer, layout)));
+}
+
+function advice(app, offer) {
+  const meant = KINDS[offer.want];
+  const accept = () => {
+    app.ui.after = offer.after;
+    app.askRetry(`境目を ${offer.after} ミリ秒にしました。もう一度、同じように打ってみてください。`);
+    app.store.set(offer.at, { ...offer.action, after: offer.after });
+    app.render();
+    listenTo('try');
+  };
+  return el('div', { class: 'offer' },
+    el('p', {}, `${meant}つもりでしたか？（押していた時間 ${Math.floor(offer.took)}ミリ秒）境目を ${offer.action.after} → ${offer.after} ミリ秒にすると、今の入力は「${meant}」になります。`),
+    button(`境目を ${offer.after} ミリ秒にする`, accept, { id: 'accept-offer' }));
 }
 
 export function showOffer(state) {
-  const { app } = state;
-  const offer = findOffer(state);
+  const { app, retry } = state;
   const box = document.getElementById('offer');
+  if (retry) return box.replaceChildren(el('p', { class: 'retry', role: 'status' }, retry));
+  const offer = findOffer(state);
   if (!offer) return box.replaceChildren();
-  const meant = offer.want === 'tap' ? '軽く押した' : '押し続けた';
-  const accept = () => {
-    app.ui.after = offer.after;
-    app.store.set(offer.at, { ...offer.action, after: offer.after });
-    app.render();
-  };
-  box.replaceChildren(el('div', { class: 'offer' },
-    el('p', {}, `${meant}つもりでしたか？（押していた時間 ${Math.round(offer.took)}ミリ秒）境目を ${offer.action.after} → ${offer.after} ミリ秒にすると、今の入力は「${meant}」になります。`),
-    button(`境目を ${offer.after} ミリ秒にする`, accept, { id: 'accept-offer' })));
+  box.replaceChildren(offer.flipped ? refusal(offer, app.ui.layout) : advice(app, offer));
 }

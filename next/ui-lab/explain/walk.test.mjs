@@ -52,13 +52,28 @@ try {
   await page.click('#forget');
   assert.equal(await page.locator('#rows > li').count(), 0);
   await page.setInputFiles('#file', { name: 'r.jsonl', mimeType: 'text/plain', buffer: Buffer.from(saved) });
-  assert.equal(await page.locator('#rows > li').count(), 2);
+  await page.waitForFunction(() => document.querySelectorAll('#rows > li').length === 2);
 
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.selectOption('#sample', '1');
   await shot('4-dark');
   await page.setViewportSize({ width: 1280, height: 800 });
   await shot('5-small');
+
+  // Opened from a page of the app, it shows what was done there.
+  const app = await browser.newPage();
+  await app.goto(`${base}/explain/`);
+  await app.evaluate(() => {
+    window.keyrxSession = () => ({
+      config: 'version = 1\n[[keyboard]]\nmatch = "*"\n[keyboard.keys]\nA = "B"\n',
+      recording: '{"keyrx_recording":1,"masked":false,"keyboards":[["x"]]}\n[0,0,"A",1]\n[90000,0,"A",0]\n',
+    });
+  });
+  const [detail] = await Promise.all([app.waitForEvent('popup'), app.evaluate(() => { window.open('/explain/'); })]);
+  await detail.locator('#rows > li').first().waitFor();
+  assert.match(await detail.locator('#rows > li').first().innerText(), /A\s*→\s*B/);
+  assert.equal(await detail.locator('#rows > li').count(), 1);
+  await Promise.all([detail.waitForEvent('close'), detail.click('#back')]);
   assert.deepEqual(errors, []);
   console.log('explain: ok');
 } finally {

@@ -17,11 +17,17 @@ export function logRow({ app, open, redraw }, entry, number) {
     row?.focus({ preventScroll: true });
     row?.parentElement.scrollIntoView({ block: 'nearest' });
   };
-  const out = card.sent.length ? card.sent.map((n) => label(n, ui.layout)).join(' + ') : '—';
+  const out = card.sent.length ? card.sent.map((n) => label(n, ui.layout)).join(' + ') : silent(card, entry.config);
   const kind = { tap: '軽く押した', hold: '押し続けた', rule: '文のとおり', unchanged: '刻印どおり', nothing: '何もなし', undecided: '判定中' }[card.kind];
   return el('li', { value: number },
     button([el('kbd', {}, label(card.key, ui.layout)), el('span', { class: 'arrow' }, '→'), el('span', { class: 'out' }, out), el('span', { class: 'kind' }, kind)], toggle, { class: 'row', 'aria-expanded': String(open.has(id)), 'data-card': id }),
     open.has(id) && detail(app, card, at, entry.config));
+}
+
+/** A key that sent nothing, in words. */
+function silent(card, config) {
+  if (card.kind === 'undecided') return 'まだ待っています';
+  return card.kind === 'hold' && config.base[card.key]?.holdLayer ? '配列の切り替えだけ' : '何も届かない';
 }
 
 function causeNote(app, at, then) {
@@ -36,6 +42,6 @@ function detail(app, card, at, then) {
   const { ui } = app;
   return el('div', { class: 'detail' },
     el('p', {}, humanize(card.because, ui.layout)),
-    el('ol', {}, card.steps.map((s) => el('li', {}, el('time', {}, `${Math.round((s.at - card.pressed) / 1000)}ms`), humanize(s.text, ui.layout)))),
+    el('ol', {}, card.steps.map((s) => el('li', {}, el('time', {}, `${Math.floor((s.at - card.pressed) / 1000)}ms`), humanize(s.text, ui.layout)))),
     el('p', { class: 'note' }, causeNote(app, at, then)));
 }

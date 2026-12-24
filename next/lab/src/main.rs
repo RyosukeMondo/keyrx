@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use clap::Parser;
 use keyrx_engine::Keymap;
 use keyrx_journal::{explain, mask, replay, Card, Language, Recording};
@@ -113,12 +113,14 @@ fn main() -> Result<ExitCode> {
         } => {
             let recording = recording(&path)?;
             if recording.masked {
-                bail!("the recording is masked: only tap-or-hold decisions can be compared");
+                println!("The recording is masked: only taps and holds are compared.");
             }
             let before = cards(&recording, &config(&before)?, ja);
             let after = cards(&recording, &config(&new)?, ja);
             let pairs = before.iter().zip(&after);
-            let changed: Vec<_> = pairs.filter(|(a, b)| a.sent != b.sent).collect();
+            let changed: Vec<_> = pairs
+                .filter(|(a, b)| a.sent != b.sent || a.kind != b.kind)
+                .collect();
             println!(
                 "{} of {} keys come out differently",
                 changed.len(),

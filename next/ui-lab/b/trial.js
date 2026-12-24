@@ -11,7 +11,9 @@ export function createTrial(app) {
   const t = {
     app, typing: null, config: app.store.config, lines: new Map(), cards: [],
     frozen: [], // cards judged by earlier configurations
-    got: [], // [[names]] the computer received
+    got: [], // [[names]] the computer received in the latest try
+    down: [], // physical keys that are down
+    retry: null, // what to say after advice was applied, until the next press
     held: new Set(), open: new Set(),
     waiting: null, // press time of the tap-hold key being judged
   };
@@ -21,6 +23,8 @@ export function createTrial(app) {
     attach(engine) { t.typing = engine; },
     use: (next) => use(t, next),
     redraw() { showGot(t); showLog(t); },
+    /** Keeps the reason on screen and says to try again. */
+    askRetry(message) { t.retry = message; },
   };
 }
 
@@ -42,8 +46,17 @@ function receive(t, sent) {
 function showGot(t) {
   const box = $('got');
   box.dataset.sent = t.got.map((names) => names.join('+')).join(' ');
-  if (!t.got.length) return box.replaceChildren(t.cards.length > t.frozen.length ? '何も届いていません' : 'まだありません');
+  if (!t.got.length) return box.replaceChildren(nothing(t));
   box.replaceChildren(...t.got.map((names) => el('kbd', {}, names.map((n) => label(n, t.app.ui.layout)).join(' + '))));
+}
+
+/** Why the computer has nothing from the latest try. */
+function nothing(t) {
+  const now = burst(t);
+  if (!now.length) return 'まだありません';
+  if (now.some((c) => c.kind === 'undecided' && c.released === null)) return 'まだ待っています';
+  const switched = now.some((c) => c.kind === 'hold' && t.config.base[c.key]?.holdLayer);
+  return switched ? '何も届きません（配列の切り替えだけ）' : '何も届きません';
 }
 
 /** The latest key, and the tap-hold key it was typed with. */
@@ -60,7 +73,7 @@ function showReason(t) {
   const said = burst(t).map((c) => [label(c.key, layout), humanize(c.because, layout)]);
   const text = said.map((pair) => pair.join(' ')).join('\n');
   const box = $('reason');
-  if (box.dataset.text === text) return;
+  if (box.dataset.text === text || (t.retry && !said.length)) return;
   box.dataset.text = text;
   box.replaceChildren(...said.map(([key, why]) => el('p', {}, el('kbd', {}, key), why)));
 }
@@ -90,17 +103,19 @@ function showLog(t) {
 
 function update(t, state) {
   t.cards = state.cards;
+  t.down = state.down;
   receive(t, state.sent);
   showGot(t);
   showReason(t);
   showPending(t, state.pending, state.down);
   showLog(t);
-  showOffer({ app: t.app, typing: t.typing, cards: t.cards, first: t.frozen.length, lines: t.lines, config: t.config });
+  showOffer({ app: t.app, typing: t.typing, cards: t.cards, first: t.frozen.length, lines: t.lines, config: t.config, retry: t.retry });
 }
 
 function forget(t) {
   t.frozen = [];
   t.got = [];
+  t.retry = null;
   t.held.clear();
   t.open.clear();
   t.app.ui.marked = null;
@@ -111,7 +126,11 @@ function forget(t) {
 function mount(t) {
   $('try-listener').replaceChildren(listener({
     id: 'try', className: 'big', name: 'ここで試す', content: 'ここをクリックして、キーを押す', layout: () => t.app.ui.layout,
-    onKey: (name, press) => t.typing.key(name, press),
+    onKey: (name, press) => {
+      // A press with every key up starts a new try.
+      if (press && !t.down.length) { t.got = []; t.retry = null; }
+      t.typing.key(name, press);
+    },
     onStop: () => t.typing.releaseAll(),
   }));
   $('forget').addEventListener('click', () => forget(t));

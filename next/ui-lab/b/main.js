@@ -1,6 +1,7 @@
 // Concept B: the configuration is a list of sentences; a key is found by
 // pressing it.
 import { startTyping } from '../shared/lab.js';
+import { toToml } from '../shared/model.js';
 import { el, button } from './dom.js';
 import { listener, listenTo } from './capture.js';
 import { pick, physicalGroups } from './picker.js';
@@ -31,6 +32,11 @@ const app = {
     listenTo(app.store.config.base[key] ? 'try' : 'slot-out');
   },
   render: () => render(),
+  /** Forgets the half-made sentence. */
+  close() {
+    Object.assign(ui, { key: null, holdOpen: false, from: null, marked: null });
+  },
+  askRetry: (message) => trial.askRetry(message),
 };
 
 const trial = createTrial(app);
@@ -71,6 +77,11 @@ trial.mount();
 render();
 const typing = await startTyping({ config: app.store.config, layout: ui.layout, onChange: trial.update });
 trial.attach(typing);
+// ../explain/ reads this session from window.opener.
+window.keyrxSession = () => ({ config: toToml(app.store.config), recording: typing.recording(false) });
+window.addEventListener('beforeunload', (event) => {
+  if (app.store.changes().length) event.preventDefault();
+});
 for (const b of document.querySelectorAll('[data-layout]')) b.addEventListener('click', () => setLayout(b.dataset.layout, typing));
 listenTo('find');
 document.body.dataset.ready = 'true';

@@ -151,6 +151,19 @@ function listen() {
   $('config').oninput = refresh;
 }
 
+/** What was set and typed on the page that opened this one, if any. */
+function session() {
+  try {
+    return window.opener?.keyrxSession?.() ?? null;
+  } catch {
+    return null; // opened from another site
+  }
+}
+
 await init();
 listen();
-load(SAMPLES[0].config, SAMPLES[0].recording);
+const from = session();
+$('back').hidden = !from;
+$('back').onclick = () => window.close();
+$('samples').hidden = Boolean(from);
+load(from?.config ?? SAMPLES[0].config, from?.recording ?? SAMPLES[0].recording);

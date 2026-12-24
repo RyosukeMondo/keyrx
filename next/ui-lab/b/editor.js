@@ -7,13 +7,14 @@ import { layerOf } from './store.js';
 import { label, combo, MODIFIERS } from './words.js';
 import { layerLines } from './layer.js';
 
-export function slot(app, { id, value, name, onKeys, extra }) {
-  return el('span', { class: 'slot-wrap' },
-    listener({ id, className: value ? 'slot' : 'slot blank', content: value ?? '？', name, layout: () => app.ui.layout, onCommit: onKeys }),
-    extra);
+export function slot(app, { id, value, name, onKeys, blank = '？' }) {
+  return listener({ id, className: value ? 'slot' : 'slot blank', content: value ?? blank, name, layout: () => app.ui.layout, onCommit: onKeys });
 }
 
-export const fromList = (app, { title, done, combos, groups }) => button('一覧', async () => {
+/** The "pick from a list" links, kept after the sentence so it reads whole. */
+export const lists = (...links) => el('span', { class: 'lists' }, '一覧から選ぶ:', ...links.filter(Boolean));
+
+export const fromList = (app, { title, done, combos, groups, text = title }) => button(text, async () => {
   const names = await pick({ title, combos, layout: app.ui.layout, groups });
   if (names) done(names);
 }, { class: 'from-list', 'aria-label': `${title}（一覧から選ぶ）` });
@@ -65,11 +66,11 @@ function dropHold(app, key) {
 function simple(app, key, action) {
   const done = (names) => setOutput(app, key, names);
   const value = action && combo(action.keys, app.ui.layout);
-  return el('p', { class: 'sentence' },
+  return [el('p', { class: 'sentence' },
     el('kbd', {}, label(key, app.ui.layout)), ' を押すと、',
-    slot(app, { id: 'slot-out', value, name: `押した時に出すキー ${value ?? '未定'}`, onKeys: done,
-      extra: fromList(app, { title: '出すキーを選ぶ', combos: true, done }) }),
-    ' になる');
+    slot(app, { id: 'slot-out', value, name: `押した時に出すキー ${value ?? '未定'}`, onKeys: done }),
+    ' になる'),
+  lists(fromList(app, { title: '出すキーを選ぶ', text: '出すキー', combos: true, done }))];
 }
 
 function limit(app, key, action) {
@@ -87,14 +88,13 @@ function holdChoices(app, key, action) {
   return el('span', { class: 'choices' },
     MODIFIERS.slice(0, 4).map((m) => choice(label(m, app.ui.layout), { hold: m }, action?.hold === m)),
     choice('押している間だけ別のキー配置', { holdLayer: layerOf(key) }, action?.holdLayer, { id: 'choose-layer' }),
-    fromList(app, { title: '押し続けた時のキー', done: (n) => holdKey(app, key, n), groups: [['修飾キー', MODIFIERS]] }));
+    fromList(app, { title: '押し続けた時のキー', text: 'ほかの修飾キー', done: (n) => holdKey(app, key, n), groups: [['修飾キー', MODIFIERS]] }));
 }
 
 function tapSlot(app, key, action) {
   const name = label(tapOf(app, key), app.ui.layout);
   if (!action) return el('kbd', {}, name);
-  const done = (names) => setTap(app, key, action, names);
-  return slot(app, { id: 'slot-tap', value: name, name: '軽く押した時のキー', onKeys: done, extra: fromList(app, { title: '軽く押した時のキー', done }) });
+  return slot(app, { id: 'slot-tap', value: name, name: '軽く押した時のキー', onKeys: (names) => setTap(app, key, action, names) });
 }
 
 function tapHold(app, key, action) {
@@ -104,6 +104,7 @@ function tapHold(app, key, action) {
   return [el('p', { class: 'sentence' },
     el('span', { class: 'clause' }, el('kbd', {}, label(key, app.ui.layout)), ' を軽く押すと ', tapSlot(app, key, set), '、'),
     el('span', { class: 'clause' }, limit(app, key, set), ' ミリ秒より長く押し続けると ', blank)),
+  set && lists(fromList(app, { title: '軽く押した時のキー', done: (names) => setTap(app, key, set, names) })),
   holdChoices(app, key, set)];
 }
 
@@ -119,6 +120,6 @@ export function renderEditor(app) {
   if (!key) return box.replaceChildren(el('p', { class: 'sentence idle' }, '例: ', el('kbd', {}, 'Caps'), ' を押すと、', el('kbd', {}, 'Esc'), ' になる'));
   const action = app.store.config.base[key];
   const held = app.ui.holdOpen || Boolean(action?.after);
-  const parts = held ? tapHold(app, key, action) : [simple(app, key, action)];
-  box.replaceChildren(...parts, action?.holdLayer ? layerLines(app, action.holdLayer) : '', el('p', { class: 'more' }, holdToggle(app, key, held)));
+  const parts = held ? tapHold(app, key, action) : simple(app, key, action);
+  box.replaceChildren(...parts.filter(Boolean), action?.holdLayer ? layerLines(app, action.holdLayer) : '', el('p', { class: 'more' }, holdToggle(app, key, held)));
 }

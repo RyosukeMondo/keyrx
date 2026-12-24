@@ -25,6 +25,7 @@ header { display: flex; align-items: center; gap: 20px; padding: 12px 20px; bord
 h1 { font-size: 18px; margin: 0; white-space: nowrap; }
 #summary { margin: 0; color: var(--quiet); flex: 1; }
 nav { display: flex; gap: 8px; align-items: center; }
+[hidden] { display: none !important; }
 button, select, textarea { font: inherit; color: inherit; }
 nav button, nav select, #typing button, #reset {
   min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); cursor: pointer; white-space: nowrap;

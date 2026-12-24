@@ -29,6 +29,8 @@ async function walk(width, height, scheme) {
   await page.goto(url);
   await page.waitForSelector('body[data-ready]');
   assert.equal(await armed(), 'find');
+  const warns = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  assert.equal(await warns(), false, 'nothing to lose yet');
   await shot('01-open');
 
   // 1. CapsLock -> Esc
@@ -41,6 +43,15 @@ async function walk(width, height, scheme) {
   assert.equal(await sent(), 'Escape');
   assert.match(await text('#reason'), /Caps ?文のとおり: Caps は Esc/);
   await shot('02-caps-esc');
+  assert.equal(await warns(), true, 'unapplied change');
+
+  // The explanation screen opens beside this one and reads this session.
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('text=くわしい説明の画面')]);
+  const session = await popup.evaluate(() => window.opener.keyrxSession());
+  assert.match(session.config, /CapsLock = "Escape"/);
+  assert.match(session.recording, /"CapsLock"/);
+  await popup.close();
+  assert.equal(await sent(), 'Escape', 'still here');
 
   // 2. Space: tap = space, hold = layer with H = Left
   await click('#find');
@@ -54,6 +65,20 @@ async function walk(width, height, scheme) {
   await press('ArrowLeft');
   assert.equal(await armed(), 'try');
   const tapHold = actions - oneKey - 1;
+
+  // The latest try only: nothing old stays beside a press that sends nothing.
+  await press('KeyA');
+  await page.keyboard.down('Space');
+  await sleep(50);
+  assert.equal(await text('#got'), 'まだ待っています');
+  await sleep(300);
+  assert.equal(await text('#got'), '何も届きません（配列の切り替えだけ）');
+  await page.keyboard.up('Space');
+  assert.equal(await sent(), '');
+  assert.match(await text('#log .row >> nth=0'), /配列の切り替えだけ/);
+  await press('KeyA');
+  await press('KeyB');
+  assert.equal(await sent(), 'B');
 
   await fresh();
   await press('Space', 60);
@@ -72,16 +97,37 @@ async function walk(width, height, scheme) {
   await fresh();
   await press('KeyH');
   assert.equal(await sent(), 'H', 'H alone is H');
+  assert.match(await text('#reason'), /H は ← ?（空白 を押している間の文） — 空白 がまだ「押し続けた」扱いになっていなかったため/);
 
   // Misfire: held a little too long, the offer is verified and works.
   await fresh();
   await press('Space', 230);
   assert.match(await text('#offer'), /200 → \d+ ミリ秒.*軽く押した/);
   await shot('04-offer');
+  const took = (await text('#offer')).match(/時間 (\d+)ミリ秒/)[1];
+  await click('#log .row >> nth=0');
+  assert.match(await text('#log .detail'), new RegExp(`${took}ms離された`), 'same press, same ms');
+  await click('#log .row >> nth=0');
   await click('#accept-offer');
-  await fresh();
+  assert.equal(await armed(), 'try');
+  assert.match(await text('#reason'), /押し続けた扱い/);
+  assert.match(await text('#offer'), /もう一度、同じように打ってみてください/);
+  await shot('04b-retry');
   await press('Space', 230);
   assert.equal(await sent(), 'Space', 'the offered limit makes it a tap');
+  assert.doesNotMatch(await text('#offer'), /もう一度/);
+
+  // A limit that would flip an earlier press is not offered.
+  await click('#undo');
+  await fresh();
+  await press('Space', 230);
+  await press('Space', 230);
+  assert.match(await text('#offer'), /変えないほうがよい.*早く離してください/);
+  assert.equal(await page.locator('#accept-offer').count(), 0);
+  await shot('04c-no-pingpong');
+  await page.fill('#after', '260');
+  await page.press('#after', 'Tab');
+  await page.waitForSelector('.all >> text=260ミリ秒');
 
   // 3. Why
   await fresh();
@@ -143,11 +189,14 @@ async function walk(width, height, scheme) {
   await page.press('#after', 'Tab');
   await page.waitForSelector('.all li[data-rule="base:Space"] >> text=300ミリ秒');
   await click('#revert');
-  assert.equal(await count(), 0);
+  assert.equal(await text('#apply'), '変更はありません');
+  assert.equal(await page.isDisabled('#apply'), true);
+  assert.equal(await armed(), 'find', 'the half-made sentence is closed');
+  assert.equal(await warns(), false);
   await fresh();
   await press('CapsLock');
   await press('KeyH');
-  assert.equal(await sent(), 'CapsLock H');
+  assert.equal(await sent(), 'H');
   await shot('08-reverted');
 
   await page.click('[data-layout="us"]');
