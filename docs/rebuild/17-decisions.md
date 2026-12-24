@@ -44,3 +44,17 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
 - Measure on the Dell first whether a driver is needed (the probe).
 - If it is: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
   document 24 (`kbdaddid`) is dropped. Design and signing: `27-windows-driver.md`.
+
+## Proposed, not decided by the owner: yamy (2026-12-25)
+
+Reasons and numbers: `28-yamy.md`. Nothing here is built, and nothing was tried on Windows.
+
+- **One remapper at a time.** While yamy (or another known remapper) runs, keyrx has no hook, stands by and says so by name in status,
+  CLI and app. Both together only by a clear word of the user. keyrx never ends, pauses or changes the other program.
+- **Injected keys** of other programs pass untouched.
+- **`keyrx-migrate yamy FILE`** writes TOML, with a report entry for every statement: taken over, taken over differently, not
+  possible, switched off. The original is only read.
+- **Order in the engine:** rules for held modifiers, combinations in a sequence, prefix layers; then window actions and mouse.
+- **Starting programs:** a profile holds only a name; what it starts stands in a file of the computer and is confirmed there.
+
+Three questions for the owner are at the end of `28-yamy.md`.
