@@ -124,7 +124,11 @@ impl Service {
 
     /// Eyes on what it sends. It goes nowhere else.
     pub fn output(&self) -> Eyes {
-        Eyes::on(&format!("keyrx-out-{}", self.output), true)
+        Eyes::on(&self.output_name(), true)
+    }
+
+    pub fn output_name(&self) -> String {
+        format!("keyrx-out-{}", self.output)
     }
 
     /// The process that handles keys.

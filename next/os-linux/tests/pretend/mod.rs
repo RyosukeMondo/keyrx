@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod service;
+pub mod typing;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -28,7 +29,7 @@ pub const UNNAMED: u16 = 148;
 pub const LIMIT: Duration = Duration::from_secs(5);
 
 /// The computer would switch off, or the kernel would do something.
-const DANGEROUS: [&str; 4] = ["Power", "Sleep", "Wake", "PrintScreen"];
+pub const DANGEROUS: [&str; 4] = ["Power", "Sleep", "Wake", "PrintScreen"];
 
 pub fn key(name: &str) -> Key {
     Key::from_name(name).unwrap_or_else(|| panic!("no key {name}"))
