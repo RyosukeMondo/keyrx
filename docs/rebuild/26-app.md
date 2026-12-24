@@ -1,7 +1,8 @@
 # The app
 
 Status (2026-12-25): the screens work in a browser with the real engine, and as a
-program (Tauri 2) against a pretend service. **Not tried with the real service, a
+program (Tauri 2) against a pretend service. The shell without its window is tested with
+the real service on a pretend computer. **Not tried: the window with the real service, a
 real keyboard, an input method, a screen reader, or people.**
 
 ```
@@ -114,7 +115,7 @@ the file put back, a second window refused, a script with its lines, the editor 
 file. Keeping a trial, recording and closing in the usual way were only tested without the window.
 
 Checks: 94 unit tests, 44 walks (28 are axe with 0 violations: 14 moments, light and dark;
-one is keys only), 19 tests of the shell. 18 deliberate mistakes: 16 were caught at once; for
+one is keys only), 25 tests of the shell (6 with the service of `next/host`). 18 deliberate mistakes: 16 were caught at once; for
 one a test was added, the other place moved into the shell and is tested there.
 `tests/walk/shots.ts` makes 168 pictures; a selection of each size was looked at.
 
