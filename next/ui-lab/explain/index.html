@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>なぜこのキーが出たか - keyrx</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>なぜこのキーが出たか</h1>
+  <p id="summary" role="status"></p>
+  <nav>
+    <label>例 <select id="sample"></select></label>
+    <button type="button" id="open">記録を開く</button>
+    <input type="file" id="file" hidden accept=".jsonl,.txt,.keyrec">
+    <button type="button" id="save">キーを隠して保存</button>
+  </nav>
+</header>
+<main>
+  <section id="typing" aria-label="打って記録する">
+    <button type="button" id="record" aria-pressed="false">打って確かめる</button>
+    <div id="pad" tabindex="-1" hidden>ここに打っています。枠の外をクリックすると止まります。</div>
+    <p id="privacy">記録は止まっています。始めても、このページの中だけに残り、閉じると消えます。</p>
+    <button type="button" id="forget">忘れる</button>
+  </section>
+  <section id="keys" aria-label="押したキー">
+    <div class="head" aria-hidden="true"><span>時刻</span><span>押したキー → 届いたキー</span><span>押していた長さ</span></div>
+    <ol id="rows"></ol>
+    <p id="empty" hidden>まだ何も押されていません。</p>
+  </section>
+  <aside aria-label="設定">
+    <div class="asidehead"><h2>設定</h2><button type="button" id="reset" hidden>始めの設定に戻す</button></div>
+    <p id="hint">書き替えると、同じ入力で何が変わるかが左に出ます。</p>
+    <div id="editor"><pre id="gutter" aria-hidden="true"></pre><textarea id="config" spellcheck="false" autocomplete="off" aria-label="設定ファイル"></textarea></div>
+    <ul id="problems" role="alert"></ul>
+  </aside>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+// Drives the page in a real browser: node walk.test.mjs [base URL]
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(new URL('../../../keyrx_ui/package.json', import.meta.url))('playwright');
+const base = process.argv[2] ?? 'http://127.0.0.1:8931';
+const shots = process.env.SHOTS;
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome' });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errors = [];
+page.on('pageerror', (error) => errors.push(error.message));
+page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+const shot = (name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
+const text = (selector) => page.locator(selector).innerText();
+const row = (n) => page.locator('#rows > li').nth(n);
+
+try {
+  await page.goto(`${base}/explain/`);
+  await row(0).waitFor();
+  assert.match(await row(0).innerText(), /あと 38 ミリ秒/);
+  await shot('1-why');
+
+  // Another limit for the same typing: the missed arrow now arrives.
+  const config = await page.inputValue('#config');
+  await page.fill('#config', config.replace('hold_layer = "nav"', 'hold_layer = "nav", after = 120'));
+  assert.match(await text('#summary'), /2 回の結果が変わります/);
+  assert.match(await row(1).innerText(), /書き替えると\s*←/);
+  await shot('2-what-if');
+
+  await page.fill('#config', config.replace('"Escape"', '"Escpae"'));
+  assert.match(await text('#problems'), /7行目.*Escape/);
+  await shot('3-mistake');
+  await page.click('#reset');
+
+  // Typing here: recorded only after the button, gone after "forget".
+  await page.keyboard.press('a');
+  await page.click('#record');
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(320);
+  assert.match(await row(0).innerText(), /押したまま[\s\S]*200 ミリ秒を過ぎても/);
+  await page.keyboard.press('h');
+  await page.keyboard.up('Space');
+  assert.match(await row(1).innerText(), /H\s*→\s*←/);
+  await page.mouse.click(700, 890);
+  assert.match(await text('#privacy'), /止まっています/);
+
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  const { readFileSync } = await import('node:fs');
+  const saved = readFileSync(await download.path(), 'utf8');
+  assert.match(saved, /"masked":true/);
+  await page.click('#forget');
+  assert.equal(await page.locator('#rows > li').count(), 0);
+  await page.setInputFiles('#file', { name: 'r.jsonl', mimeType: 'text/plain', buffer: Buffer.from(saved) });
+  assert.equal(await page.locator('#rows > li').count(), 2);
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.selectOption('#sample', '1');
+  await shot('4-dark');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot('5-small');
+  assert.deepEqual(errors, []);
+  console.log('explain: ok');
+} finally {
+  await browser.close();
+}
