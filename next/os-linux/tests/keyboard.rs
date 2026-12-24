@@ -10,7 +10,7 @@ mod pretend;
 
 use nix::sys::signal::Signal;
 use pretend::service::{rules, Service, KEYRX};
-use pretend::{pause, wait_until, Eyes, Pretend, UNNAMED};
+use pretend::{pause, wait_until, Eyes, Pretend, Seen, UNNAMED};
 
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
@@ -104,26 +104,23 @@ fn taking_in_the_middle_of_typing_loses_nothing() {
             pause(1);
             typed += 1;
         }
-        plain.look();
-        out.look();
     }
     pause(50);
-    plain.look();
-    out.look();
-    let count = |eyes: &Eyes, value| eyes.seen.iter().filter(|s| s.2 == value).count();
-    let presses = count(&plain, 1) + count(&out, 1);
+    let (plain, out) = (plain.look(), out.look());
+    let count = |seen: &[Seen], value| seen.iter().filter(|s| s.2 == value).count();
+    let presses = count(plain, 1) + count(out, 1);
     assert_eq!(presses, typed, "every press arrived once");
-    let turns = |eyes: &Eyes| {
+    let turns = |seen: &[Seen]| {
         let mut down = false;
-        eyes.seen.iter().all(|&(_, _, value)| {
+        seen.iter().all(|&(_, _, value)| {
             let fits = down != (value == 1);
             down = value == 1;
             fits
         }) && !down
     };
-    assert!(turns(&out), "down and up take turns on the output");
+    assert!(turns(out), "down and up take turns on the output");
     // Giving back with a key down leaves a release without a press at most.
-    let last = plain.seen.iter().rev().find(|s| s.2 != 2).unwrap();
+    let last = plain.iter().rev().find(|s| s.2 != 2).unwrap();
     assert_eq!(last.2, 0);
 }
 
@@ -143,8 +140,7 @@ fn events_the_kernel_dropped_leave_no_key_down() {
     k.down("D");
     service.signal(worker, Signal::SIGCONT);
     wait_until("the release", || {
-        out.look();
-        out.seen.iter().any(|s| s.1 == 48 && s.2 == 0)
+        out.look().iter().any(|s| s.1 == 48 && s.2 == 0)
     });
     k.up("D");
     pause(50);

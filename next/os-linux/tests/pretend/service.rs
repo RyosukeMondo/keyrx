@@ -199,8 +199,7 @@ pub fn until_plain(keyboard: &mut Pretend, eyes: &mut Eyes, since: Instant) -> D
     eyes.typed();
     loop {
         keyboard.tap("F13");
-        eyes.look();
-        if !eyes.seen.is_empty() {
+        if !eyes.look().is_empty() {
             return since.elapsed();
         }
         assert!(since.elapsed() < LIMIT, "the keyboard does not come back");

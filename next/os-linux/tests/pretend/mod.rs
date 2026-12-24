@@ -7,7 +7,10 @@
 pub mod service;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use evdev::raw_stream::RawDevice;
@@ -133,12 +136,16 @@ impl Pretend {
     }
 }
 
-/// What another program sees of a device.
+/// A key event: when it was stamped, its code and value.
+pub type Seen = (std::time::SystemTime, u16, i32);
+
+/// What another program sees of a device. A thread reads all the time, as a
+/// desktop does.
 pub struct Eyes {
-    device: RawDevice,
-    pub gone: bool,
-    /// The time each event was stamped with, code, value.
-    pub seen: Vec<(std::time::SystemTime, u16, i32)>,
+    news: Receiver<Seen>,
+    reader: Option<JoinHandle<()>>,
+    close: Arc<AtomicBool>,
+    seen: Vec<Seen>,
 }
 
 impl Eyes {
@@ -153,38 +160,27 @@ impl Eyes {
         if alone {
             device.grab().unwrap();
         }
+        let (tell, news) = channel();
+        let close = Arc::new(AtomicBool::new(false));
+        let closed = Arc::clone(&close);
+        let reader = std::thread::spawn(move || read(device, &tell, &closed));
         Self {
-            device,
-            gone: false,
+            news,
+            reader: Some(reader),
+            close,
             seen: Vec::new(),
         }
     }
 
-    /// Reads what is there. Nothing may have been missed.
-    pub fn look(&mut self) {
-        loop {
-            match self.device.fetch_events() {
-                Ok(events) => {
-                    for event in events {
-                        match event.kind() {
-                            InputEventKind::Key(key) => {
-                                self.seen
-                                    .push((event.timestamp(), key.code(), event.value()));
-                            }
-                            InputEventKind::Synchronization(s) => {
-                                assert_eq!(s.0, 0, "the test was too slow");
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return,
-                Err(_) => {
-                    self.gone = true;
-                    return;
-                }
-            }
-        }
+    /// All key events since [`Eyes::typed`].
+    pub fn look(&mut self) -> &[Seen] {
+        self.seen.extend(self.news.try_iter());
+        &self.seen
+    }
+
+    pub fn wait_until_gone(&mut self) {
+        let reader = self.reader.as_ref().unwrap();
+        wait_until("the device to go", || reader.is_finished());
     }
 
     /// What was seen since the last call, like `+A -A`.
@@ -204,12 +200,44 @@ impl Eyes {
     pub fn expect(&mut self, expected: &str) {
         let words = expected.split_whitespace().count();
         let start = Instant::now();
-        while self.seen.len() < words && !self.gone && start.elapsed() < LIMIT {
-            self.look();
+        while self.look().len() < words && start.elapsed() < LIMIT {
             std::thread::sleep(Duration::from_micros(200));
         }
         // And nothing more.
         pause(20);
         assert_eq!(self.typed(), expected);
+    }
+}
+
+impl Drop for Eyes {
+    fn drop(&mut self) {
+        self.close.store(true, Ordering::Relaxed);
+        let _ = self.reader.take().unwrap().join();
+    }
+}
+
+/// Ends when the device is gone.
+fn read(mut device: RawDevice, tell: &Sender<Seen>, close: &AtomicBool) {
+    while !close.load(Ordering::Relaxed) {
+        match device.fetch_events() {
+            Ok(events) => {
+                for event in events {
+                    match event.kind() {
+                        InputEventKind::Key(key) => {
+                            let _ = tell.send((event.timestamp(), key.code(), event.value()));
+                        }
+                        InputEventKind::Synchronization(s) if s.0 == 3 => {
+                            eprintln!("the test was too slow and missed events");
+                            std::process::abort();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_micros(100));
+            }
+            Err(_) => return,
+        }
     }
 }

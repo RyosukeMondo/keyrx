@@ -91,16 +91,13 @@ impl<C: FnMut(u32) -> Command> Supervisor<C> {
             // Counted before it happens: whatever ends this run, the power
             // included, does not have to be noticed.
             self.remember(crashes.saturating_add(1));
-            let ended = self.one_run(crashes, &mut signals, &notify)?;
+            let (ended, good) = self.one_run(crashes, &mut signals, &notify)?;
             match ended {
                 Ended::Well => {
                     // Whoever switches the computer off does not say that the
                     // crashes are repaired.
-                    if crashes < TOO_MANY || self.crashes() == 0 {
-                        self.remember(0);
-                    } else {
-                        self.remember(crashes);
-                    }
+                    let repaired = crashes < TOO_MANY || good;
+                    self.remember(if repaired { 0 } else { crashes });
                     return Ok(0);
                 }
                 Ended::CannotStart => {
@@ -127,12 +124,13 @@ impl<C: FnMut(u32) -> Command> Supervisor<C> {
         }
     }
 
+    /// How it ended, and whether it was a good run.
     fn one_run(
         &mut self,
         crashes: u32,
         signals: &mut UnixStream,
         notify: &Notify,
-    ) -> Result<Ended, String> {
+    ) -> Result<(Ended, bool), String> {
         let mut command = (self.command)(crashes);
         command.stdin(Stdio::null()).stdout(Stdio::piped());
         command.env_remove("NOTIFY_SOCKET");
@@ -157,10 +155,11 @@ impl<C: FnMut(u32) -> Command> Supervisor<C> {
             }
             if !good && watch.first_key.is_some_and(|at| at.elapsed() >= self.good) {
                 good = true;
-                self.remember(0);
+                // The next crash is the first again.
+                self.remember(1);
             }
         };
-        Ok(ended)
+        Ok((ended, good))
     }
 }
 
