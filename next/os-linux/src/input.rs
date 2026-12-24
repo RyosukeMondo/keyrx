@@ -3,6 +3,7 @@
 use std::io::ErrorKind;
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::path::Path;
+use std::time::Duration;
 
 use evdev::raw_stream::RawDevice;
 use evdev::{EventType, InputEvent, InputEventKind, Synchronization};
@@ -16,6 +17,10 @@ use crate::sync::{Raw, Sync};
 
 /// Reads in a row before other work gets its turn.
 const READS: usize = 64;
+
+/// So long nothing may be typed before a keyboard is taken. The loop waits for
+/// it, but only when a keyboard is taken.
+const QUIET: Duration = Duration::from_millis(2);
 
 /// While a key is down, the kernel is asked this often whether it still is.
 const CHECK: Micros = 500_000;
@@ -84,38 +89,49 @@ impl Input {
         unsafe { BorrowedFd::borrow_raw(self.device.as_raw_fd()) }
     }
 
-    /// Takes it if no key is down.
+    /// Takes it if no key is down and nobody types.
     ///
-    /// A key can go down between looking and taking. The others then saw it go
-    /// down and would never see it go up. This file gets the same events as
-    /// theirs, so an event from before the grab gives that away.
+    /// The others must have seen the release of every key: from the grab on
+    /// they see nothing. The kernel says that a key is up a moment before it
+    /// hands the release out, so nothing may happen for a while after looking.
+    /// A key can still go down just before the grab. This file gets the same
+    /// events as theirs, so one from before the grab gives that away.
     pub fn take(&mut self, path: &Path) -> Result<Taken, OsError> {
         let wrong = |e: &std::io::Error| refused(path, e);
         self.try_again = false;
         if !keys_down(&self.device).map_err(|e| wrong(&e))?.is_empty() {
             return Ok(Taken::KeysDown);
         }
-        self.device.grab().map_err(|e| wrong(&e))?;
-        let grabbed = clock::now();
+        std::thread::sleep(QUIET);
         let mut early = Vec::new();
-        let read = self.device.fetch_events().map(|e| early.extend(e));
-        if let Err(e) = read {
-            if e.kind() != ErrorKind::WouldBlock {
-                let _ = self.device.ungrab();
-                return Err(wrong(&e));
-            }
-        }
-        let is_key = |e: &&InputEvent| e.event_type() == EventType::KEY;
-        let mut keys = early.iter().filter(is_key);
-        if keys.any(|e| clock::stamp(e.timestamp()) <= grabbed) {
-            self.device.ungrab().map_err(|e| wrong(&e))?;
+        self.read_all(&mut early).map_err(|e| wrong(&e))?;
+        if early.iter().any(is_key) {
             self.try_again = true;
             return Ok(Taken::KeysDown);
+        }
+        self.device.grab().map_err(|e| wrong(&e))?;
+        let grabbed = clock::now();
+        let read = self.read_all(&mut early);
+        let too_early = |e: &InputEvent| is_key(e) && clock::stamp(e.timestamp()) <= grabbed;
+        self.try_again = early.iter().any(too_early);
+        if self.try_again || read.is_err() {
+            let _ = self.device.ungrab();
+            return read.map(|()| Taken::KeysDown).map_err(|e| wrong(&e));
         }
         self.taken = true;
         self.sync = Sync::default();
         self.early = early;
         Ok(Taken::Yes)
+    }
+
+    fn read_all(&mut self, into: &mut Vec<InputEvent>) -> std::io::Result<()> {
+        loop {
+            match self.device.fetch_events() {
+                Ok(events) => into.extend(events),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
     }
 
     /// There is something to do without waiting for it.
@@ -179,6 +195,10 @@ impl Input {
         let _ = self.device.ungrab();
         self.taken = false;
     }
+}
+
+fn is_key(event: &InputEvent) -> bool {
+    event.event_type() == EventType::KEY
 }
 
 /// Asking also drops the key events that were not read yet.

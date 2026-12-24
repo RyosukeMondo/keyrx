@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use evdev::EventType;
 use keyrx_host::os::{Keyboard, Os, Taken};
+use keyrx_migrate::random::Random;
 use keyrx_os_linux::Linux;
 use nix::sys::signal::Signal;
 use pretend::service::{rules, Service, KEYRX};
@@ -104,11 +105,12 @@ fn taking_in_the_middle_of_typing_loses_nothing() {
     let mut typed = 0;
     for round in 0..40 {
         service.ok(&[if round % 2 == 0 { "pause" } else { "resume" }]);
-        for _ in 0..30 {
+        for tap in 0..30 {
             k.down("F13");
             pause(1);
             k.up("F13");
-            pause(1);
+            // It is taken only in a pause of 2 ms.
+            pause(tap % 5);
             typed += 1;
         }
     }
@@ -131,7 +133,7 @@ fn taking_in_the_middle_of_typing_loses_nothing() {
     assert_eq!(last.2, 0);
 }
 
-/// The same moment as above, hit thousands of times: a key goes down between
+/// The same moment as above, hit again and again: a key goes down or up between
 /// looking and taking. Whoever else reads the keyboard must not be left with a
 /// key that never goes up.
 #[test]
@@ -146,8 +148,10 @@ fn whoever_else_reads_it_is_never_left_with_a_key_down() {
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = Arc::clone(&stop);
     let typist = std::thread::spawn(move || {
+        let mut random = Random(4);
         while !stopped.load(Ordering::Relaxed) {
-            k.tap("F13");
+            (0..random.below(20)).for_each(|_| k.tap("F13"));
+            std::thread::sleep(Duration::from_micros(random.below(4_000)));
         }
         k
     });
