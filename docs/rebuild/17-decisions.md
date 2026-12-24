@@ -1,0 +1,65 @@
+# Decisions of the owner, and what follows
+
+Where another document here says something else, this one is right until it is updated.
+
+## 1. Two forms of configuration, one engine (2026-12-25)
+
+TOML for everybody, Rhai scripts for experts; both are supported for good.
+
+```
+ profile.toml --> keyrx-config --\
+                                  >-- keyrx-profile --> Keymap --> engine
+ profile.rhai --> keyrx-script --/     (by file ending)  (the IR)
+```
+
+- The IR is `keyrx_engine::Keymap`. The engine, host, recorder and screens never learn which form it came from,
+  except to show it.
+- `keyrx-profile` is the only crate others load through:
+  `load(path or text + form) -> Result<Loaded, Vec<Problem>>`, `Loaded { keymap, form, notes, places }`;
+  a `Place` is file and line (a script may import another file). A `Problem` has a place, too.
+- Every profile that the old compiler accepts must give the same `Keymap` as before (`convert(old) == new`), held by tests.
+- `.krx` is not a form of configuration any more. `keyrx-migrate` still reads it.
+- A script has limits: steps, time, memory, depth, sizes; no file, network or clock except importing files beside
+  it. The same script always gives the same keymap.
+
+### The app and a script
+
+- The app shows the result of a script on the same keyboard picture, and *why* leads to the line of the script.
+- **It never writes to a script.** Editing is off, with one sentence saying so and two ways on: open the
+  script at that line in the user's editor (the app reloads when it is saved), or **"make an editable copy"**, which
+  writes a new TOML profile beside it. The copy says that loops and variables are written out and that the
+  two files no longer follow each other. The script stays the active one until the user chooses.
+- Rejected: changes from the app as a second layer over the script. Two files would then decide one key, *why*
+  would have two answers, and an edit of the script could silently undo or revive a change in the layer. Script
+  users have the script for this freedom.
+
+## 2. Screen: mockup A with the sentences of B
+
+The keyboard picture is where one starts; the chosen key and the list of rules read as sentences.
+
+## 3. Windows must know the keyboards apart
+
+"No driver, so no rules per keyboard" is withdrawn. Compared in `24-windows-keyboards.md`. Decided 2026-12-25:
+
+- Measure on the Dell first whether a driver is needed (the probe).
+- If it is: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
+  document 24 (`kbdaddid`) is dropped. Design and signing: `27-windows-driver.md`.
+- A keyboard without its mark: only the rules for that keyboard are off, everything else works, and status, CLI and app
+  name the keyboard and offer the repair. Never a guess which keyboard it was. (Where documents 13 and 24 say that the
+  whole profile is refused, this is right.)
+- The process that holds the hook and Raw Input never owns a visible window (finding of the first measurement, document 24).
+
+
+## Proposed, not decided by the owner: yamy (2026-12-25)
+
+Reasons and numbers: `28-yamy.md`. Nothing here is built, and nothing was tried on Windows.
+
+- **One remapper at a time.** While yamy (or another known remapper) runs, keyrx has no hook, stands by and says so by name in status,
+  CLI and app. Both together only by a clear word of the user. keyrx never ends, pauses or changes the other program.
+- **Injected keys** of other programs pass untouched.
+- **`keyrx-migrate yamy FILE`** writes TOML, with a report entry for every statement: taken over, taken over differently, not
+  possible, switched off. The original is only read.
+- **Order in the engine:** rules for held modifiers, combinations in a sequence, prefix layers; then window actions and mouse.
+- **Starting programs:** a profile holds only a name; what it starts stands in a file of the computer and is confirmed there.
+
+Three questions for the owner are at the end of `28-yamy.md`.

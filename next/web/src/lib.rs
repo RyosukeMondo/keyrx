@@ -3,6 +3,9 @@
 //!
 //! Structured results are JSON text. Times are microseconds.
 
+#[cfg(feature = "scripts")]
+mod script;
+
 use std::sync::Arc;
 
 use keyrx_engine::{Emit, Engine, Key, Keymap, Micros, Silent, KEY_NAMES};
@@ -65,24 +68,7 @@ impl Lab {
     /// The problems in `config`, like [`problems`].
     #[wasm_bindgen(constructor)]
     pub fn new(config: &str, keyboard: &str, japanese: bool) -> Result<Lab, String> {
-        let keymap = Arc::new(read(config)?);
-        let recording = Recording {
-            keyboards: vec![vec![keyboard.to_owned()]],
-            ..Recording::default()
-        };
-        Ok(Self {
-            engine: recording.engine(&keymap),
-            keymap,
-            names: recording.keyboards.clone(),
-            recording,
-            origin: None,
-            now: 0,
-            language: if japanese {
-                Language::Japanese
-            } else {
-                Language::English
-            },
-        })
+        Ok(Self::with(read(config)?, keyboard, japanese))
     }
 
     /// Presses or releases a key; returns `[["Left", true], ...]`.
@@ -194,6 +180,27 @@ impl Lab {
 }
 
 impl Lab {
+    fn with(keymap: Keymap, keyboard: &str, japanese: bool) -> Self {
+        let keymap = Arc::new(keymap);
+        let recording = Recording {
+            keyboards: vec![vec![keyboard.to_owned()]],
+            ..Recording::default()
+        };
+        Self {
+            engine: recording.engine(&keymap),
+            keymap,
+            names: recording.keyboards.clone(),
+            recording,
+            origin: None,
+            now: 0,
+            language: if japanese {
+                Language::Japanese
+            } else {
+                Language::English
+            },
+        }
+    }
+
     /// Goes back to where the recording begins.
     fn restart(&mut self) {
         self.engine = self.recording.engine(&self.keymap);

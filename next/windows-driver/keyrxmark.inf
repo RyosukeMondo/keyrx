@@ -1,0 +1,52 @@
+; SPDX-License-Identifier: AGPL-3.0-or-later
+; keyrxmark: marks each key event with its keyboard.
+;
+; This package only brings the driver into Windows. It touches no keyboard:
+; keyrx adds the filter to each keyboard the user chose (document 27, "Where").
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Keyboard
+ClassGuid   = {4d36e96b-e325-11ce-bfc1-08002be10318}
+Provider    = %Provider%
+DriverVer   = 12/25/2026,0.1.0.0
+CatalogFile = keyrxmark.cat
+PnpLockdown = 1
+
+[SourceDisksNames]
+1 = %Disk%
+
+[SourceDisksFiles]
+keyrxmark.sys = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[DefaultInstall.NTamd64]
+CopyFiles = Keyrx.Files
+
+[Keyrx.Files]
+keyrxmark.sys
+
+[DefaultInstall.NTamd64.Services]
+AddService = keyrxmark,, Keyrx.Service
+
+[Keyrx.Service]
+DisplayName   = %Service%
+Description   = %Description%
+ServiceType   = 1 ; kernel driver
+StartType     = 3 ; when a keyboard needs it
+ErrorControl  = 1 ; note the error and go on
+ServiceBinary = %13%\keyrxmark.sys
+
+[DefaultInstall.NTamd64.Wdf]
+KmdfService = keyrxmark, Keyrx.Wdf
+
+[Keyrx.Wdf]
+KmdfLibraryVersion = 1.25
+
+[Strings]
+Provider    = "keyrx contributors"
+Disk        = "keyrx driver files"
+Service     = "keyrx keyboard marker"
+Description = "Writes the number of the keyboard into each key event. Changes no key."

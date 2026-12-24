@@ -1,0 +1,2 @@
+# Files of this repository that every package carries, as shell globs.
+examples/[0-9][0-9]-*.rhai
