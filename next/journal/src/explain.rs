@@ -328,7 +328,15 @@ impl<'k> Writer<'k> {
                 self.ending = None;
             }
             Decision::Shared { key, press } => {
-                self.aside(at, words.shared(key, press));
+                let text = words.shared(key, press);
+                if let Some(Open { card, .. }) = self.now().filter(|_| press) {
+                    if card.kind == Kind::Unchanged {
+                        card.because.clone_from(&text);
+                    } else {
+                        card.because = format!("{} {text}", card.because);
+                    }
+                }
+                self.aside(at, text);
                 self.ending = None;
             }
         }

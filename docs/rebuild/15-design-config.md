@@ -52,7 +52,7 @@ Loops and functions in the configuration; modifier numbers `MD_00` to `MD_FF`
 ## Does the owner's configuration behave the same?
 
 `keyrx-migrate convert PROFILE` translates, writes TOML, **reads that TOML
-back**, and types about 700,000 to 970,000 made-up key events into the old engine with
+back**, and types about 670,000 to 970,000 made-up key events into the old engine with
 the old profile and the new engine with the new one. It writes a file only if
 every key sent is the same, and
 names the rules that no key of the comparison got to.
@@ -61,7 +61,7 @@ names the rules that no key of the comparison got to.
 |---|---|
 | owner's `capslock-escape` (`.rhai` and `.krx`) | 0 differences |
 | owner's `hm` (empty) and `config.krx` | 0 differences |
-| 8 shipped examples | 0 differences |
+| 8 shipped examples | 0 differences; one rule of example 05 was reached only in a longer run of 3,820,188 events |
 | `examples/user_layout` | 0 differences; 384 of 2,504 streams stop early at a known defect of the old engine |
 
 Source: a read-only copy of the backup. The running daemon was not touched. The

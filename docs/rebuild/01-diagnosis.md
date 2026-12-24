@@ -83,8 +83,9 @@ The main CI workflow is disabled by its file name and the last runs of the other
 
 ## Wrong decisions found in the core
 
-Found by comparing with the new engine, each shown on the old engine alone in
-`next/migrate/tests/known_defects.rs`:
+Found by comparing with the new engine. Each but number 4 is shown on the old
+engine alone in `next/migrate/tests/known_defects.rs`; number 4 follows from the
+hash map in `Remapper` and has no test:
 
 1. A tap-hold key keeps the settings it was first used with, also in another layer.
 2. A layer stays on when its key means something else at release.

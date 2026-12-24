@@ -90,8 +90,8 @@ impl Words<'_> {
             Action::Once { modifier, .. } => {
                 say!(
                     self,
-                    "{} for the next key",
-                    "次の1キーだけ {}",
+                    "{} for the next key, or for as long as it is held",
+                    "次の1キーだけ {}（押し続ければその間ずっと）",
                     key(*modifier)
                 )
             }
@@ -182,8 +182,8 @@ impl Words<'_> {
         match skipped {
             None => say!(
                 self,
-                "No rule for this key, so it was sent as it is.",
-                "このキーの規則はないので、そのまま送りました。"
+                "No rule for this key on this keyboard, so it was sent as it is.",
+                "このキーボードでは、このキーの規則はないので、そのまま送りました。"
             ),
             Some(why) => say!(self, "Sent as it is. {}.", "そのまま送りました。{}。", why),
         }
@@ -193,8 +193,8 @@ impl Words<'_> {
         let first = key(first);
         say!(
             self,
-            " {} was down when this key was pressed, but was released so soon that it became a tap.",
-            "押した時に {} も押されていましたが、早く離されたので「軽く押した」に決まりました。",
+            " {} was down when this key was pressed, but was released too soon to switch the layer on.",
+            "押した時に {} も押されていましたが、早く離されたので、レイヤーは切り替わりませんでした。",
             first
         )
     }
@@ -342,7 +342,7 @@ impl Words<'_> {
     pub fn stays_on(&self, id: LayerId) -> String {
         say!(
             self,
-            "Layer {} stays on: something else keeps it on, too.",
+            "Layer {} stays on: something else keeps it on.",
             "レイヤー {} はオンのまま。ほかの操作でもオンになっている。",
             self.layer(id)
         )

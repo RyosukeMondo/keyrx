@@ -22,7 +22,7 @@ OS code holds knowledge that tests do not show (hot-plug, resume, stuck keys, Al
 | `web`, `auth`, `ipc`, `services`, `cli`, `config`, `daemon`, `validation` | about 36,400 | replaced by a small host with local IPC and a CLI |
 | `keyrx_core`, `keyrx_compiler`, `.krx`, Rhai | 18,770 | deleted once stage 4 passes |
 | `keyrx_ui/src` | 72,196 | replaced |
-| MCP server (12 tools) | part of `web` | dropped: an AI uses the CLI with `--json`. `keyrx-lab` covers explaining and checking; profiles, devices and status need commands of the new host (stage 1) |
+| MCP server (12 tools) | part of `web` | dropped: an AI uses the CLI. `keyrx-lab` covers explaining (with `--json`) and checking (text only so far); profiles, devices and status need commands of the new host (stage 1) |
 | Documents | 143,196 | archived by tag; the few that are true are rewritten |
 
 Everything stays under AGPL-3.0. Dependencies added so far: `toml_edit`

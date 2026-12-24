@@ -49,8 +49,8 @@ configurations each: 291,895,541 key events, 229,815,900 keys sent, 37,429,482
 tap-or-hold decisions, **0 differences**. 780,921 of 800,000 streams (97.6%) were
 compared from their first event to their last. Before each key it runs a copy of the new
 engine ahead and types something else if the old engine would reach one of its
-eight known defects, so that most streams run to their end. Where no way around is found the
-stream stops there and is counted, because from then on the two are *meant* to
+eight known defects, so that most streams run to their end. Where no way around is
+found the stream stops there and is counted, because from then on the two are *meant* to
 differ. Not compared: auto-repeat (the old Linux daemon drops it before the
 engine) and releases of ruled keys that were never pressed; for these
 `next/config/tests/typing.rs` says what is right.
@@ -109,6 +109,9 @@ change of behaviour to decide in stage 2 of `20-roadmap.md`, not a slip:
   decided too late, that key comes out without the modifier.
 - **One-shot modifiers belong to one keyboard.** Shift tapped on one keyboard is
   held for the computer, so a key typed on another gets it but does not end it.
+- **Two keyboards used together.** Only keys of the same keyboard wait for an
+  undecided key: Space held on one and H tapped on the other within the limit
+  types H, not Left.
 - **A one-shot key pressed a second time does nothing but cancel**, even if it is
   then held like an ordinary Shift. And a one-shot key held for long without
   typing (Shift and a mouse click) still applies to the next key when released.

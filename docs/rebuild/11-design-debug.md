@@ -52,7 +52,7 @@ released.
 | Recording without knowing | off at first; a visible sign while on | built in `Recorder`; the sign is a mockup |
 | It stays around | memory only, newest N events and newest T seconds, gone on stop | built and tested |
 | It leaves the machine | no upload exists; a file is made only by the save button | design rule, to be a test of the daemon |
-| The file shows a password | saving hides every key except those that decide something; all hidden keys look the same; names of keyboards (they can hold a serial number) become the patterns they match | built and tested |
+| The file shows a password | saving hides every key except those that decide something; hidden keys are only numbered while several are down; names of keyboards (they can hold a serial number) become the patterns they match | built and tested |
 | Keys that *must* stay readable can also type (home-row tap-hold, a letter that is a layer key on one layer) | `telling_keys()` names them; the save dialog must show the list and ask | function built, dialog not |
 | A password typed while recording | stop and forget on lock screen and on the pause key; password fields cannot be seen reliably on any OS, so the screen must **not** claim to detect them | not built |
 | The privacy rules rot | stages 1 and 3 of `20-roadmap.md` have them as pass conditions | planned |

@@ -264,3 +264,15 @@ fn it_says_why_space_and_h_were_typed_instead_of_left() {
     );
     assert!(japanese[0].because.contains("あと 38 ミリ秒"));
 }
+
+#[test]
+fn a_key_that_sends_nothing_new_says_why() {
+    let text = LAYOUT.replace("Q = \"Quote\"", "Q = \"LCtrl\"\nN = \"LCtrl\"");
+    let keymap = Arc::new(keyrx_config::parse(&text).unwrap());
+    let recording = typed(&[(0, "Q", true), (10, "LCtrl", true), (20, "N", true)]);
+    let cards = cards(&recording, &keymap);
+    assert_eq!(cards[1].because, "LCtrl is already down; nothing sent.");
+    assert!(cards[2]
+        .because
+        .ends_with("LCtrl is already down; nothing sent."));
+}
