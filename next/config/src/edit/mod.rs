@@ -196,11 +196,11 @@ impl Whole<'_> {
     }
 
     /// The changed text of the keyboard with the number `n`; `None` if it goes.
-    fn keyboard<'e, 't>(
+    fn keyboard<'t>(
         &'t self,
         n: usize,
         pattern: &str,
-        at: &'e BlockAt<'t>,
+        at: &BlockAt<'t>,
         on: &BTreeSet<LayerId>,
     ) -> Result<Option<Pen<'t, 't>>, EditError> {
         let none = Ids::new();

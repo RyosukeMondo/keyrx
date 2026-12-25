@@ -80,6 +80,62 @@ layer that no rule is for, "layer off" for a layer that is never on) is a note o
 
 The rules behind them are in `22-changed-behaviour.md`.
 
+## Changing a file in place
+
+A screen changes a file that somebody may also write by hand. So it keeps *changes*, never a
+whole new file (`next/config/src/change`, `next/config/src/edit`; as JSON in `next/web/src/edit.rs`):
+
+```
+ file as opened --read--> base --+
+                                 +-- changes(base, draft) --> list
+ what the window shows --> draft-+                             |
+ file as it is now --read-----------> rebase(list, now) <------+
+                                        |-- applies ----> edit(text now, applies) --> new text
+                                        |-- conflicts --> ask the user        + comments that went
+                                        `-- already there
+```
+
+A change says where (keyboard; for a rule its keys and conditions), what `was` there and what is there
+`now`. It is only made where `was` is still true, so nothing is overwritten unseen. `inverse` takes it
+back. Layers come and go with the rules that name them.
+
+**What counts as the same.** Two configurations are the same if every key does the same. The order of
+rules for *different* keys, layers nobody uses, and the letter case of names in conditions are no
+differences. `before` names the rule for the same keys that is tried next, or the keyboard that
+is, if the place is not the usual one.
+
+**What `edit` touches.** Only the entries concerned. Of a value only the options that differ change, in the
+quotes the file uses. A new rule goes behind the others with the same conditions, or else into a new
+`[[keyboard.when]]` at the end of its keyboard. Line ends, the byte order mark, spaces and
+order of the rest stay. The text library is only used to find the places; it never writes the file.
+Afterwards the new text is read and compared with what was asked for; if it is not that,
+nothing is changed and there is an error.
+
+**Comments.** A comment belongs to what is in the same line or directly below it, without an empty line
+between, and goes with it. Every comment that goes is in `removed`, with its line and its rule.
+
+- A comment with an empty line below it stands for itself and stays, unless the whole keyboard goes.
+- If the last rule under some conditions goes, the conditions go, with their comments. So does an empty
+  section for a layer that no key switches on any more: the file could not be read with it.
+- If a value becomes another kind (`{ tap = ... }` to `"A"`), comments inside its braces go.
+- A rule that must be tried earlier or later is taken out and written anew, and its comments
+  are in `removed`. Seldom that also happens to the other rules for the same key under conditions,
+  when they would change places without it.
+
+**Errors.** `not_read`, `unfit` (the file says something else than the changes began with: rebase),
+`would_not_read` (for example the last key for a layer goes and its rules stay), `cannot_say`,
+`not_in_place`. The file is never written anew instead.
+
+**Rebase.** For tap-hold and one-shot keys each option is compared by itself: one side changes `after`,
+the other `tap`, and both are kept. The same option changed to two values is a conflict, with the names of
+the options, what is there now, and the change that makes this side win (`mine`, to be added behind
+`applies`). Two limits: if both sides changed the *order* of rules for one key, this side's order is
+made and that is not called a conflict; and the order between two *different* chords is not told apart.
+
+**Tests** (`next/config/tests/edit`). Random files with all three forms of tables, comments
+everywhere, CRLF, byte order marks, escapes and values over several lines; what a file says is compared by code of
+the test, not by `changes`. NUMBERS
+
 ## Lost, on purpose
 
 In a settings file: loops and functions (a script has them), and modifier numbers `MD_00` to
