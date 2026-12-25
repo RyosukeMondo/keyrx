@@ -1,0 +1,274 @@
+//! The [`Os`] of macOS, without a call to macOS.
+
+use std::sync::Arc;
+
+use keyrx_engine::{matches_pattern, Key, Micros};
+use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, State, Taken, Waker};
+
+use crate::board::Board;
+use crate::front::Front;
+use crate::gate::Stroke;
+use crate::keys::Place;
+use crate::machine::Machine;
+use crate::output::Output;
+use crate::roster::Slot;
+use crate::sight::View;
+
+/// How often it looks whether macOS hides keys. It is told of nothing.
+const LOOK: Micros = 250_000;
+/// The same while it does: the rules should be back soon after a password.
+const LOOK_BLIND: Micros = 100_000;
+
+pub struct MacOs<M> {
+    machine: M,
+    front: Arc<Front>,
+    output: Output,
+    tapped: bool,
+    view: View,
+    look_at: Micros,
+}
+
+impl<M: Machine> MacOs<M> {
+    /// Takes nothing. What a keyrx before this one borrowed goes back.
+    pub fn new(mut machine: M, front: Arc<Front>, board: &'static Board) -> Self {
+        let plugged = machine.keyboards(false);
+        front.lock().roster.change(plugged);
+        Self {
+            machine,
+            front,
+            output: Output::new(board),
+            tapped: false,
+            view: View::default(),
+            look_at: 0,
+        }
+    }
+
+    fn event(stroke: Stroke) -> (Micros, Signal) {
+        let press = stroke.down;
+        let signal = match stroke.place.key() {
+            Some(key) => Signal::Key { key, press },
+            None => Signal::Unnamed {
+                code: stroke.place.0.into(),
+                state: if press { State::Down } else { State::Up },
+            },
+        };
+        (stroke.at, signal)
+    }
+
+    fn passing(&self) -> u64 {
+        self.front.lock().gate.passing()
+    }
+
+    /// The clicks of the mouse need to know, too.
+    fn say_what_is_held(&self) {
+        self.front.hold(self.output.flags(0));
+    }
+
+    /// Sets the tap or takes it away, and with it the codes that are borrowed.
+    fn tap(&mut self, on: bool) -> Result<(), OsError> {
+        if on == self.tapped {
+            return Ok(());
+        }
+        if on {
+            self.machine.tap(true)?;
+        }
+        self.tapped = on;
+        let plugged = self.machine.keyboards(on);
+        self.front.lock().roster.change(plugged);
+        if on {
+            self.look();
+        } else {
+            self.machine.tap(false)?;
+        }
+        Ok(())
+    }
+
+    fn look(&mut self) {
+        let view = self.machine.look();
+        let lost = view.lost_sight_since(&self.view);
+        let blind = view.is_blind();
+        self.output.caps_lock = view.caps_lock;
+        self.output.blind = blind;
+        {
+            let mut inner = self.front.lock();
+            inner.blind = blind;
+            inner.lost_sight |= lost;
+        }
+        let every = if blind { LOOK_BLIND } else { LOOK };
+        self.look_at = self.machine.now().saturating_add(every);
+        self.view = view;
+    }
+
+    fn look_around(&mut self) -> Result<(), OsError> {
+        if !self.tapped || self.machine.now() < self.look_at {
+            return Ok(());
+        }
+        self.look();
+        if !self.view.allowed {
+            // A tap that is not allowed any more must not stay: it would hold
+            // up every key. The host then hears why it cannot take them.
+            self.front.lock().gate.forget();
+            self.tap(false)?;
+            self.front.lock().lost_sight = true;
+        } else if !self.view.tap_works {
+            self.machine.tap(true)?;
+        }
+        Ok(())
+    }
+
+    /// Whenever releases may have been missed, every keyboard gets a new
+    /// number: for the host it was unplugged and plugged in again, so the host
+    /// sends the releases of all it held. `false`: nothing happened.
+    fn keyboards_changed(&mut self, now: Micros, events: &mut Vec<Event>) -> bool {
+        let mut inner = self.front.lock();
+        let gone = if inner.lost_sight || inner.gate.gave_up() {
+            inner.lost_sight = false;
+            inner.gate.forget();
+            inner.roster.renew()
+        } else if inner.plugged && !inner.gate.has_strokes() {
+            inner.plugged = false;
+            drop(inner);
+            let plugged = self.machine.keyboards(self.tapped);
+            inner = self.front.lock();
+            let gone = inner.roster.change(plugged);
+            gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
+            gone
+        } else {
+            return false;
+        };
+        drop(inner);
+        let ids = gone.into_iter().map(|slot| KeyboardId(slot.0));
+        events.extend(ids.map(|keyboard| Event::Unplugged { at: now, keyboard }));
+        events.push(Event::KeyboardsChanged);
+        true
+    }
+
+    fn is_news(&self) -> bool {
+        let inner = self.front.lock();
+        inner.gate.has_strokes() || inner.lost_sight || inner.gate.gave_up() || inner.plugged
+    }
+}
+
+impl<M: Machine> Os for MacOs<M> {
+    fn now(&self) -> Micros {
+        self.machine.now()
+    }
+
+    fn waker(&self) -> Waker {
+        self.machine.waker()
+    }
+
+    fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError> {
+        Ok(self.front.lock().roster.keyboards())
+    }
+
+    fn claim(&mut self, _: KeyboardId) -> Result<bool, OsError> {
+        self.machine.claim()
+    }
+
+    fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {
+        let is_it = |keyboard: &Keyboard| keyboard.id == id;
+        if !self.front.lock().roster.keyboards().iter().any(is_it) {
+            return Err(OsError("it is gone".into()));
+        }
+        self.tap(true)?;
+        let down = self.machine.down();
+        self.front.lock().gate.take(Slot(id.0), down);
+        Ok(Taken::Yes)
+    }
+
+    fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
+        let last = self.front.lock().gate.let_go(Slot(id.0));
+        last.into_iter().map(Self::event).collect()
+    }
+
+    fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
+        if self.tapped && self.front.lock().gate.is_idle() {
+            self.tap(false)?;
+        }
+        self.look_around()?;
+        self.output.settle(&mut self.machine);
+        if !self.is_news() {
+            let look = self.tapped.then_some(self.look_at);
+            let due = until.into_iter().chain(look).chain(self.output.next());
+            self.machine.sleep(due.min());
+        }
+        let now = self.machine.now();
+        if self.keyboards_changed(now, events) {
+            return Ok(now);
+        }
+        let (now, strokes) = {
+            let mut inner = self.front.lock();
+            (self.machine.now(), inner.gate.fetch())
+        };
+        if strokes.is_empty() {
+            let passing = self.passing();
+            self.output.again(&mut self.machine, passing);
+        }
+        for stroke in strokes {
+            let keyboard = KeyboardId(stroke.from.0);
+            let (at, signal) = Self::event(stroke);
+            events.push(Event::Input {
+                at,
+                keyboard,
+                signal,
+            });
+        }
+        Ok(now)
+    }
+
+    fn send(&mut self, signals: &[Signal]) -> Result<(), OsError> {
+        let passing = self.passing();
+        let keys = signals.iter().filter_map(|signal| place_of(*signal));
+        self.output.send(&mut self.machine, passing, keys);
+        self.say_what_is_held();
+        Ok(())
+    }
+
+    fn why_off(&self, pattern: &str) -> Option<String> {
+        if pattern == "*" {
+            return None;
+        }
+        let inner = self.front.lock();
+        let fits = |names: &[String]| names.iter().any(|n| matches_pattern(n, pattern));
+        let known = inner.roster.keyboards();
+        let is_there = known.iter().any(|keyboard| fits(&keyboard.names));
+        (is_there && inner.roster.is_unsure()).then(|| {
+            "macOS did not say which keyboard the latest key came from, so only rules for all \
+             keyboards apply to it"
+                .into()
+        })
+    }
+
+    fn notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        let view = &self.view;
+        if self.tapped && view.secure_input {
+            let by = view.secure_by.as_deref().unwrap_or("a program");
+            notes.push(format!(
+                "{by} asks for a password (Secure Input): macOS hides all keys from keyrx, so \
+                 they type as they are printed. If nothing asks for one, quit and open {by}"
+            ));
+        }
+        let times = self.front.times_switched_off();
+        if times > 0 {
+            notes.push(format!(
+                "macOS had switched the keyboard tap off, and it was switched on again \
+                 ({times} times)"
+            ));
+        }
+        notes
+    }
+}
+
+/// `None`: macOS has no such key.
+fn place_of(signal: Signal) -> Option<(Place, bool)> {
+    let of = |key: Key, down| Place::of_key(key).map(|place| (place, down));
+    match signal {
+        Signal::Key { key, press } => of(key, press),
+        Signal::Unnamed { code, state } => {
+            Some((Place(u16::try_from(code).ok()?), state != State::Up))
+        }
+        Signal::Motion { .. } => None,
+    }
+}
