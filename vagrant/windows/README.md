@@ -65,7 +65,10 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
 - Secure Boot off, test signing on, memory integrity impossible (no nested virtualisation), TPM in software. **Only here.**
 - The guest reaches the internet, but no private network (`fence.nft`).
 - `C:\keyrx-test-vm` marks the machine. A script that installs the driver must refuse to run without it.
-- Windows Update is off; the user `tester` is signed in at the start. Its password is random and stays on the VM host.
+- Automatic updates stay on, as the licence says (section 6). So Windows can change between two runs: `up` and `status` show the
+  build number and add it with the time to `builds.log` in the state folder. Write it into every test record, and compare two
+  runs only with the same number; `restore` brings the older build back until the next update.
+- The user `tester` is signed in at the start. Its password is random and stays on the VM host.
 - Bluetooth is not there, and whether sleep (test 6) works was not tried.
 
 ## The evaluation
@@ -107,10 +110,11 @@ It is the general Windows licence; only section 14.d speaks of evaluation.
 |---|---|
 | 14.d (ii) | "For evaluation (or test or demonstration) use, you may not sell the software, use it in a live operating environment, or use it after the evaluation period" |
 | **14.d** | Versions for a limited use: "You may not use such versions of the software for commercial, non-profit, or revenue-generating activities" |
-| **2.b, 2.c (v)** | A device is not a system where the software is "installed or accessed solely for remote use over a network"; not "install the software on a device for use only by remote users" |
+| **2.b, 2.c (v)** | A device is not a system where the software is "installed or accessed solely for remote use over a network"; not "install the software on a server for remote access or use over a network", nor "on a device for use only by remote users" |
+| 2.d (v) | remote access is allowed for one licensed user "who physically uses the licensed device", up to 365 days from the last physical use |
 | 2.a, 2.d (iv) | one instance on one device, physical or virtual |
 | 2.c (iv), 5 | no way round technical limits or activation |
-| 6 | automatic updates are part of the agreement (`guest-setup.ps1` switches them off by policy) |
+| 6 | automatic updates are part of the agreement; we leave them on |
 
 It says nothing about benchmarks or publishing results, and names no number of days (the Evaluation Center does: 90).
 

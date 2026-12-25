@@ -39,10 +39,6 @@ function Set-AutoLogon {
 }
 
 function Set-QuietMachine {
-    # Updates only when a tester asks for one, so that two runs see the same Windows.
-    $update = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
-    New-Item -Force $update | Out-Null
-    Set-ItemProperty $update NoAutoUpdate 1 -Type DWord
     powercfg /change monitor-timeout-ac 0
     powercfg /change standby-timeout-ac 0
     # The power button of QEMU (windows-vm.sh stop) shuts down.

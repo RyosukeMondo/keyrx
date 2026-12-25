@@ -125,6 +125,16 @@ wait_ready() {
   done
 }
 
+# Windows updates itself, so each start writes down which Windows it is: day, time, build.
+note_build() {
+  local build
+  build=$(guest '$v = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+    "$($v.CurrentBuild).$($v.UBR)"' | tr -d '\r')
+  [ -n "$build" ] || die "Windows did not say its build number"
+  echo "$(date '+%F %T') $build" >>"$STATE/builds.log"
+  echo "Windows build $build"
+}
+
 stop() {
   running || return 0
   docker stop -t 300 "$CONTAINER" >/dev/null
@@ -239,7 +249,7 @@ destroy() {
   [ "${1:-}" = --yes ] || die "this deletes the VM and its snapshots: destroy --yes"
   stop
   rm -rf "$STATE/vagrant" "$STATE/nvram" "$STATE/blank.qcow2" "$STATE/efivars.fd" "$STATE/tpm" \
-    "$STATE/installed" "$STATE/last-day" "$STATE/ssh/known_hosts"
+    "$STATE/installed" "$STATE/last-day" "$STATE/builds.log" "$STATE/ssh/known_hosts"
 }
 
 # ---- snapshots: of the disk, the firmware variables and the TPM, while Windows is off
@@ -275,6 +285,7 @@ status() {
     local last left
     last=$(cat "$STATE/last-day")
     left=$((($(date -d "$last" +%s) - $(date -d today +%s)) / 86400))
+    if running; then note_build; else echo "Windows build at the last start: $(tail -n 1 "$STATE/builds.log")"; fi
     echo "Windows: installed $(date -r "$STATE/installed" +%F), evaluation until $last: $left days left"
   else echo "Windows: not installed"; fi
   if running; then docker stats --no-stream --format 'VM: running, {{.MemUsage}}, CPU {{.CPUPerc}}' "$CONTAINER"
@@ -288,6 +299,7 @@ up() {
   if [ "${1:-}" = --offline ]; then options=(-e KEYRX_VM_OFFLINE=1); fi
   if ! running; then build_image; start "${options[@]}"; fi
   wait_ready 10
+  note_build
 }
 
 main() {
