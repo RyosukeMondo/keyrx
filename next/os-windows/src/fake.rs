@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use keyrx_engine::Micros;
 use keyrx_host::os::{OsError, Waker};
 
+use crate::drivers::{Plugged, Theirs};
 use crate::front::{Front, QUESTION};
 use crate::gate::Verdict;
 use crate::keys::{Place, Raw};
@@ -18,6 +19,8 @@ struct World {
     locked: bool,
     /// A window of an administrator is in front.
     elevated: bool,
+    /// The same, as far as keyrx was told.
+    told: bool,
     typed: Vec<(Place, bool)>,
     down: Vec<Place>,
     another: bool,
@@ -69,13 +72,14 @@ impl Pc {
     }
 
     /// Before `AltGr` moves, Windows says that the left Ctrl did.
-    fn made_up(&self, place: Place, down: bool) {
+    fn made_up(&self, extra: usize, place: Place, down: bool) {
         if place == ALT_GR {
             let scan = 0x21D;
             let ctrl = Raw {
                 scan,
                 vk: 0xA2,
                 down,
+                extra,
                 ..Raw::default()
             };
             self.event(&ctrl, LEFT_CTRL);
@@ -84,14 +88,20 @@ impl Pc {
 
     /// Somebody presses, holds or releases a key.
     pub fn key(&self, place: Place, down: bool) {
+        self.key_from(0, place, down);
+    }
+
+    /// The same on a keyboard that a driver marks: `extra` is what it writes.
+    pub fn key_from(&self, extra: usize, place: Place, down: bool) {
         self.world().used += 1;
-        self.made_up(place, down);
+        self.made_up(extra, place, down);
         let send = place.send();
         let raw = Raw {
             scan: send.scan.into(),
             vk: send.vk.into(),
             extended: send.extended,
             down,
+            extra,
             ..Raw::default()
         };
         self.event(&raw, place);
@@ -105,8 +115,14 @@ impl Pc {
 
     /// A window of an administrator comes to the front, or goes.
     pub fn elevated(&self, on: bool) {
-        self.world().elevated = on;
+        self.elevated_silently(on);
+        self.world().told = on;
         self.front.out_of_sight(on);
+    }
+
+    /// The same, but Windows does not report it.
+    pub fn elevated_silently(&self, on: bool) {
+        self.world().elevated = on;
     }
 
     pub fn lose_the_hook(&self) {
@@ -153,6 +169,15 @@ impl Machine for Pc {
         Ok(())
     }
 
+    fn look_around(&mut self) {
+        let mut world = self.world();
+        let on = world.elevated;
+        if std::mem::replace(&mut world.told, on) != on {
+            drop(world);
+            self.front.out_of_sight(on);
+        }
+    }
+
     fn send(&mut self, presses: &[Press]) -> usize {
         if self.world().locked {
             return 0;
@@ -163,7 +188,7 @@ impl Machine for Pc {
         let front = Arc::clone(&self.front);
         front.while_sending(presses, || {
             for press in presses {
-                self.made_up(press.place, press.down);
+                self.made_up(crate::front::OURS, press.place, press.down);
                 self.world().arrive(press.place, press.down);
             }
         });
@@ -196,5 +221,27 @@ impl Machine for Pc {
 
     fn claim(&mut self) -> Result<bool, OsError> {
         Ok(!self.world().another)
+    }
+}
+
+/// Pretend drivers and keyboards. Clones say the same.
+#[derive(Clone, Debug, Default)]
+pub struct Drivers {
+    pub theirs: Theirs,
+    pub ours: Vec<(u32, String)>,
+    pub plugged: Vec<Plugged>,
+}
+
+impl crate::drivers::Drivers for Drivers {
+    fn theirs(&self) -> Theirs {
+        self.theirs.clone()
+    }
+
+    fn ours(&self) -> Vec<(u32, String)> {
+        self.ours.clone()
+    }
+
+    fn plugged(&self) -> Vec<Plugged> {
+        self.plugged.clone()
     }
 }

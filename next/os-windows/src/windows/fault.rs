@@ -2,7 +2,7 @@
 //! `faults`, which a program for people never has.
 
 /// Hangs or fails if the trial asked for it at this place, by the variable
-/// `KEYRX_FAULT` (`hang-PLACE` or `panic-PLACE`, with commas) and the file that
+/// `KEYRX_FAULT` (`hang-PLACE`, `slow-PLACE` or `panic-PLACE`, with commas) and the file that
 /// `KEYRX_FAULT_WHEN` names, as soon as that exists.
 pub fn at(place: &'static str) {
     #[cfg(feature = "faults")]
@@ -18,6 +18,11 @@ pub fn at(place: &'static str) {
         };
         while asked("hang") {
             std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        if asked("slow") {
+            // Longer than Windows waits in a trial that sets the limit lower,
+            // shorter than the watchdog minds.
+            std::thread::sleep(std::time::Duration::from_millis(400));
         }
         if asked("panic") {
             #[allow(clippy::panic)]

@@ -10,6 +10,8 @@
 //! - It ended badly three times in a row: it is started without touching a
 //!   keyboard. The count is kept here and in a file, so it survives the
 //!   watchdog, too. If the file cannot be written, no keyboard is touched.
+//! - Another program held it up (the platform says so): started again and not
+//!   counted, but not without end.
 //! - A pause or the emergency keys: the loop says so on the pipe, and the next
 //!   worker begins with it.
 //!
@@ -35,6 +37,10 @@ use crate::trial::Block;
 
 /// After this many crashes in a row the worker must not touch a keyboard.
 pub const TOO_MANY: u32 = 3;
+
+/// So many ends in a row are put down to another program that holds the worker
+/// up. Then they count: the fault may be here after all.
+const TOO_MANY_EXCUSES: u32 = 10;
 
 /// Exit code of a worker that cannot start and would not be able to next time:
 /// `EX_CONFIG` of sysexits.h.
@@ -166,6 +172,7 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
             uncounted: None,
             block: letter.and_then(Block::of_letter).flatten(),
         };
+        let mut excuses = 0;
         loop {
             // Counted before it happens: whatever ends this run, the power
             // included, does not have to be noticed.
@@ -188,7 +195,17 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
                 Ended::Crashed => say("the service crashed; the keyboard is free"),
                 Ended::Frozen => say("the service was frozen and is ended; the keyboard is free"),
             }
-            start.crashes = if good { 1 } else { after };
+            excuses = if good { 0 } else { excuses };
+            let excused = excuses < TOO_MANY_EXCUSES && self.platform.held_up_by_another();
+            if excused {
+                excuses += 1;
+                say("another program that listens to all keys was too slow; this is not counted as a crash");
+            }
+            start.crashes = match (good, excused) {
+                (true, excused) => u32::from(!excused),
+                (false, true) => start.crashes,
+                (false, false) => after,
+            };
             if asked_to_stop(&self.news, REST) {
                 return Ok(0);
             }

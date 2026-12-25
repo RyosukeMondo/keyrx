@@ -22,12 +22,23 @@ kill $(pgrep -f kanata.exe | tail -1)
 check "the other one ends: it remaps" 'within 9 "[ \"\$(mode)\" = remapping ]"'
 halt
 start --beside kanata; other; sleep 5; check "allowed at the start" '[ "$(mode)" = remapping ]'
+k stop > /dev/null; kill $(pgrep -f kanata.exe | tail -1)
+# A script of AutoHotkey that was made into a program with its own name.
+start; check "alone again" '[ "$(mode)" = remapping ]'
+(cd $home && exec wine $home/trial.exe --window AutoHotkey > /dev/null 2>&1) &
+check "a script as a program is seen" 'within 6 "[ \"\$(mode)\" = standing_by ]"'
+check "and named" 'k status | grep -q "AutoHotkey"'
+kill $(pgrep -f 'trial.exe --window' | tail -1); within 9 '[ "$(mode)" = remapping ]'
 check "no start at sign-in unless asked" '[ -z "$(entry)" ]'
 k autostart; k autostart on; check "on: $(entry)" 'entry | grep -q "run --all-keyboards"'
+approved='HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+said reg add "$approved" /v keyrx /t REG_BINARY /d 030000000000000000000000 /f > /dev/null
+check "switched off in the Task Manager: $(k autostart)" 'k autostart | grep -qi "not\|off"'
+k autostart on; check "on again" '! k autostart | grep -qi "not\|off"'
 k autostart off; check "off leaves nothing" '[ -z "$(entry)" ]'
 halt
 (cd $home && exec wine $home/keyrx-background.exe run --all-keyboards > /dev/null 2>&1) &
 check "the program without a window works the same" 'within 9 "[ -n \"\$(mode)\" ]"'
-check "and shows no window" '[ "$(xdotool search --onlyvisible --name keyrx | wc -l)" = 2 ]'; shot background
+check "and shows no window" '[ "$(xdotool search --onlyvisible --name keyrx | wc -l)" = 1 ]'; shot background
 k stop > /dev/null; check "stop ends it" 'within 5 "! pgrep -f keyrx-background.exe"'
 exit $fails

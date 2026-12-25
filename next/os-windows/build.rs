@@ -39,4 +39,7 @@ fn main() {
     let path = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("keyrx.res");
     std::fs::write(&path, res).unwrap();
     println!("cargo:rustc-link-arg-bins={}", path.display());
+    // Libraries come from the folder of Windows only, never from the folder of
+    // the program, where another program could put one.
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
 }

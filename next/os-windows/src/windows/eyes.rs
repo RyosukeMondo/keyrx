@@ -1,5 +1,6 @@
 //! A window that nobody ever sees. Windows tells it when the screen is locked,
-//! another user takes over, the computer sleeps or the user signs out.
+//! another user takes over, the computer sleeps, keyboards come and go or the user
+//! signs out.
 
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{sync_channel, SyncSender};
@@ -16,11 +17,11 @@ use windows_sys::Win32::System::RemoteDesktop::{
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
-    EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, MSG, PBT_APMRESUMEAUTOMATIC,
-    PBT_APMSUSPEND, WINEVENT_OUTOFCONTEXT, WM_ENDSESSION, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
-    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP, WTS_CONSOLE_CONNECT,
-    WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
-    WTS_SESSION_UNLOCK,
+    DBT_DEVNODES_CHANGED, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, MSG,
+    PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WINEVENT_OUTOFCONTEXT, WM_DEVICECHANGE, WM_ENDSESSION,
+    WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_POPUP, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
+    WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 
 use super::look::{desktop_is_there, front_is_elevated, is_locked};
@@ -181,7 +182,7 @@ unsafe fn window() -> std::io::Result<HWND> {
 }
 
 /// What can be asked at any time comes with every message.
-fn look(news: &[News]) {
+pub fn look(news: &[News]) {
     if let Some(eyes) = EYES.get() {
         let desktop = News::Desktop(desktop_is_there());
         let elevated = News::Elevated(front_is_elevated());
@@ -196,6 +197,9 @@ unsafe extern "system" fn on_message(
     more: LPARAM,
 ) -> LRESULT {
     let what_happened = u32::try_from(what).unwrap_or(0);
+    if (message, what_happened) == (WM_DEVICECHANGE, DBT_DEVNODES_CHANGED) {
+        super::drivers::changed();
+    }
     let news = match (message, what_happened) {
         (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK) => Some(News::Locked(Some(true))),
         (WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK) => Some(News::Locked(Some(false))),

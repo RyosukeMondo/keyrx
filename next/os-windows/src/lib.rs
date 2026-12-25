@@ -7,6 +7,7 @@
 
 pub mod board;
 pub mod check;
+pub mod drivers;
 pub mod fake;
 pub mod front;
 pub mod gate;
@@ -17,6 +18,7 @@ pub mod marks;
 pub mod os;
 pub mod output;
 pub mod remappers;
+pub mod roster;
 pub mod sight;
 pub mod times;
 #[cfg(windows)]

@@ -3,10 +3,13 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::cell::RefCell;
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use keyrx_host::beat::Beat;
+use keyrx_host::platform::{Listener, Platform, Stop, Stream};
 use keyrx_host::supervise::{Start, Supervisor, CANNOT_START};
 use keyrx_host::trial::Block;
 use keyrx_host::unix::Unix;
@@ -27,6 +30,15 @@ impl Told {
 
 /// Runs one script after another; the last has to end well.
 fn supervise_in(state: &Path, scripts: &[&str], good: u64) -> Told {
+    supervise_on(&Unix, state, scripts, good)
+}
+
+fn supervise_on(
+    platform: &'static dyn Platform,
+    state: &Path,
+    scripts: &[&str],
+    good: u64,
+) -> Told {
     let starts = RefCell::new(Vec::new());
     let command = |start: &Start| {
         let script = scripts[starts.borrow().len()];
@@ -36,7 +48,7 @@ fn supervise_in(state: &Path, scripts: &[&str], good: u64) -> Told {
         command
     };
     let (freeze, good) = (Duration::from_millis(200), Duration::from_millis(good));
-    let mut supervisor = Supervisor::new(command, freeze, good, state, &Unix).unwrap();
+    let mut supervisor = Supervisor::new(command, freeze, good, state, platform).unwrap();
     let code = supervisor.run().unwrap();
     drop(supervisor);
     let left = |file: &str| std::fs::read_to_string(state.join(file)).ok();
@@ -127,4 +139,53 @@ fn a_pause_survives_a_crash_of_either_process_but_not_a_good_end() {
     assert_eq!(told.block, None);
     told = supervise_in(folder.path(), &["exit 0"], 50);
     assert_eq!(blocks(&told), [None]);
+}
+
+/// Another program holds every worker up.
+struct HeldUp;
+
+impl Platform for HeldUp {
+    fn held_up_by_another(&self) -> bool {
+        true
+    }
+    fn usual_socket(&self) -> Option<PathBuf> {
+        Unix.usual_socket()
+    }
+    fn listen(&self, at: &Path) -> Result<Box<dyn Listener>, String> {
+        Unix.listen(at)
+    }
+    fn connect(&self, at: &Path) -> std::io::Result<Arc<dyn Stream>> {
+        Unix.connect(at)
+    }
+    fn when_asked_to_stop(&self, stop: Stop) -> std::io::Result<()> {
+        Unix.when_asked_to_stop(stop)
+    }
+    fn beat(&self, freeze: Duration) -> std::io::Result<Box<dyn Beat>> {
+        Unix.beat(freeze)
+    }
+    fn starting(&self, worker: &mut Command) {
+        Unix.starting(worker);
+    }
+    fn ask_to_stop(&self, worker: &Child) {
+        Unix.ask_to_stop(worker);
+    }
+    fn watching(&self) {}
+    fn cleared(&self) {}
+    fn at_sign_in(&self, on: Option<bool>) -> Result<bool, String> {
+        Unix.at_sign_in(on)
+    }
+    fn end_at_once(&self) -> ! {
+        Unix.end_at_once()
+    }
+}
+
+#[test]
+fn ends_through_another_program_do_not_count_but_not_for_ever() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut scripts = vec!["exit 1"; 12];
+    scripts.push("exit 0");
+    let told = supervise_on(&HeldUp, folder.path(), &scripts, 60_000);
+    let mut counts = vec![0; 11];
+    counts.extend([1, 2]);
+    assert_eq!(told.counts(), counts);
 }
