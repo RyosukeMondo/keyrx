@@ -22,7 +22,7 @@ done
 cd "$here" || exit
 # The quickest and most basic first, then those that need KEYRX_VM_PASSWORD,
 # those that restart Windows, and the hour of load at the end.
-order='10 01 22 21 06 04 13 11 02 05 14 15 07 09 17  03 20 19  12 08 18  16'
+order='10 01 22 21 06 04 13 11 02 05 14 15 07 09 17 23 24  03 20 19  12 08 18  16'
 [ $# -gt 0 ] || set -- $(for n in $order; do echo "$n"-*.sh; done)
 rm -f "$WORK"/*.sh.log
 wrong=0 passed=0 skipped=0 table=

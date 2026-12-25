@@ -21,5 +21,15 @@ if [ "$got_now" = "+1e -1e" ]; then
   check "the hook is set again by itself: $got_now" '[ "$got_now" = "+30 -30" ]'
   check "status says so" 'k status | grep -q "set again"'
 elif k status | grep -q "set again"; then echo "ok    Windows took the hook away, and it was back before the first key"
-else skip "Windows did not take the hook away ($got_now)"; fi
+else echo "this Windows did not take the slow hook away ($got_now)"; fi
+no_window; stop
+# So it is taken away here, and keyrx is not told either.
+FAULT="\$env:KEYRX_FAULT = 'lose-hook'; \$env:KEYRX_FAULT_WHEN = '$there\\now';" start vm
+window; admin "New-Item $there\\now" > /dev/null; sleep 1; clear; keys press kbd1 a; got_now=$(typed)
+need "the hook is gone: $got_now" '[ "$got_now" = "+1e -1e" ]'
+began=$SECONDS
+back() { clear; keys press kbd1 a; got_now=$(typed); [ "$got_now" = "+30 -30" ]; }
+check "it is set again" 'within 15 back'; echo "that took $((SECONDS - began)) s of use"
+check "status says so" 'k status | grep -q "set again"'
+admin "Remove-Item $there\\now" > /dev/null
 test_ends

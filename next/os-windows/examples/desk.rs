@@ -4,6 +4,8 @@
 //! ```text
 //! desk FILE      a window that writes the keys it gets to FILE, one per line:
 //!                scan code, code in Windows, ms since its start, ms of the clock
+//! desk --delay FILE   the same, and for a press also the microseconds since a hook
+//!                saw it, so start it after keyrx
 //! desk --held    prints the keys that Windows believes to be down
 //! desk --end PID ends this process and prints the milliseconds until no key is
 //!                down
@@ -23,6 +25,7 @@ fn main() {}
 
 #[cfg(windows)]
 mod windows {
+    use std::collections::VecDeque;
     use std::fs::File;
     use std::io::Write;
     use std::ptr::{null, null_mut};
@@ -38,10 +41,11 @@ mod windows {
         KEYEVENTF_SCANCODE,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetForegroundWindow,
-        GetMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, ShowWindow, MSG,
-        SW_SHOWNORMAL, WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
-        WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW,
+        GetForegroundWindow, GetMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
+        SetWindowsHookExW, ShowWindow, KBDLLHOOKSTRUCT, MSG, SW_SHOWNORMAL, WH_KEYBOARD_LL,
+        WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW, WS_EX_TOPMOST,
+        WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };
 
     static FILE: OnceLock<Mutex<File>> = OnceLock::new();
@@ -58,6 +62,10 @@ mod windows {
             Some("--end") => println!("{}", end(words[1].parse().unwrap())),
             Some("--front") => println!("{}", front()),
             Some("--send") => words.iter().skip(1).for_each(|word| send(word)),
+            Some("--delay") => {
+                std::thread::spawn(hook);
+                window(&words[1]);
+            }
             Some(file) => window(file),
             None => eprintln!("desk FILE | --held | --end PID | --front | --send CODE..."),
         }
@@ -146,6 +154,28 @@ mod windows {
         }
     }
 
+    /// When a hook of this process saw each press. Hooks are called from the
+    /// newest to the oldest, so this one comes before the one of keyrx.
+    static SEEN: Mutex<VecDeque<u64>> = Mutex::new(VecDeque::new());
+
+    fn hook() {
+        // SAFETY: the function stays loaded; a plain message loop.
+        unsafe {
+            SetWindowsHookExW(WH_KEYBOARD_LL, Some(on_key), GetModuleHandleW(null()), 0);
+            let mut message: MSG = std::mem::zeroed();
+            while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {}
+        }
+    }
+
+    unsafe extern "system" fn on_key(code: i32, message: WPARAM, info: LPARAM) -> LRESULT {
+        // SAFETY: Windows passes a pointer to this structure then.
+        if code == 0 && unsafe { (*(info as *const KBDLLHOOKSTRUCT)).flags } & 0x90 == 0 {
+            SEEN.lock().unwrap().push_back(now());
+        }
+        // SAFETY: hands on exactly what was received.
+        unsafe { CallNextHookEx(null_mut(), code, message, info) }
+    }
+
     unsafe extern "system" fn on_message(
         window: HWND,
         message: u32,
@@ -166,12 +196,16 @@ mod windows {
             let scan = (more >> 16) & 0xFF;
             let extended = if more >> 24 & 1 == 1 { "e0" } else { "" };
             let mut file = FILE.get().unwrap().lock().unwrap();
-            let now = now() / 1000;
+            let exact = now();
+            let now = exact / 1000;
+            let seen = (word == "+").then(|| SEEN.lock().unwrap().pop_front());
+            let delay = seen.flatten().map(|at| format!(" {}", exact - at));
+            let delay = delay.unwrap_or_default();
             let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
             let clock = clock.as_millis();
             writeln!(
                 file,
-                "{word}{extended}{scan:02x} vk{what:02x} {now} {clock}"
+                "{word}{extended}{scan:02x} vk{what:02x} {now} {clock}{delay}"
             )
             .unwrap();
         }

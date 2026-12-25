@@ -2,21 +2,22 @@
 
 Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI and protocol as on Linux
 (`21-linux-host.md`). Only what follows differs. Facts marked *(probe)* were measured, see `24-windows-keyboards.md`;
-*(VM)* waits for a test on real Windows.
+*(real)* was seen on real Windows 11 in the test VM, see "Results on real Windows".
 
 ## Processes and threads
 
 ```
- keyrx run            watchdog: no hook, no window
+ keyrx run            watchdog: no hook; a hidden window that hears the end of the session
    |  life: a byte in every round, on a pipe      ^ memory both can see:
    |  start, stop, kill                           | which keys keyrx holds down
    v                                              v
  keyrx worker         no visible window, ever
    +- hook thread     only the hook: queue the key, answer. Highest priority
    +- loop            Os trait: queue -> engine -> SendInput
-   +- eyes            hidden window: lock, user switch, sleep, sign-out, desktop, window in front, keyboards come and go
+   +- eyes            hidden window: lock, user switch, sleep, desktop, window in front, keyboards come and go
    +- drivers         asks the drivers that mark keys, if there are any
    +- parent          waits for the end of the watchdog
+   +- ending          hidden window: the user signs out, the computer is switched off
    +- pipe threads    \\.\pipe\keyrx-next-SESSION-USER  <- CLI, app
         +- keyrx read-profile   (a script, in a process of its own with 1 GB at most)
 ```
@@ -38,8 +39,8 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
   keyrx hears of the window in front from Windows, and the loop also looks itself 4 times a second. A new worker looks before anything
   else: `Output::new` cannot be called without the answer.
 - **Win+L made by a rule**: Win goes up in the same call as the L, because on the lock screen it is too late. If the hand still holds it, it comes
-  down again before the next key. Only by place: on a layout where another key types L (Dvorak) this does not help. *(VM: whether Windows locks
-  at a sent Win+L at all, and whether it takes a real L before the hook.)*
+  down again before the next key. Only by place: on a layout where another key types L (Dvorak) this does not help. Windows does lock at a
+  Win+L that keyrx sends for the real keys; Win made by a rule (Alt = Win) with L did not lock and left nothing down *(real)*.
 
 ## A modifier that stays down
 
@@ -51,6 +52,39 @@ ordinary desktop is back, keyrx releases it by itself.
 
 It cannot be repaired fully: Windows takes nothing from an ordinary program there. keyrx does not ask for the rights of an administrator and
 does not go around that wall.
+
+## CapsLock on a Japanese layout
+
+*(real)* The Japanese layout tells a hook that `CapsLock` (英数) went down, as code `F0`, and never that it went up; Raw Input is told nothing either. So a rule
+CapsLock = Ctrl could only be a tap. But the layout decides at the press: with Shift it makes an ordinary key of it (code `14`) and **does tell the release**, unless
+Ctrl or Alt is down at that moment. It looks at what keyboards and programs send, before any hook.
+
+**How keyrx knows that it is still held** (`caps.rs`): when the hook gets the press, and before Windows goes on, it sends "Ctrl and Alt up, Shift down, CapsLock
+down, Shift up". Its own hook stops all of these, so no program gets one and the lamp does not change. If the layout answers with the ordinary code, it has
+promised the release, and only then the key counts as held. Whenever a Ctrl or Alt goes down, or another keyboard's CapsLock goes up, keyrx asks again.
+Without the promise the key is a tap. **So Ctrl lasts exactly as long as there is a promise**; if one is lost, the press ends at once.
+
+When keyrx sends CapsLock itself (no rule for it, or a rule that gives it), the layout first gets a release, so that programs get 英数 as without keyrx.
+
+| When the release is missed | Ctrl stays down | What ends it |
+|---|---|---|
+| let go in a window of an administrator | as long as that window is in front | another window in front; or one press of the real Ctrl |
+| let go behind the lock screen, Ctrl+Alt+Del, another user | until the desktop is back | the desktop; or one press of the real Ctrl |
+| let go while keyrx hangs | until the watchdog ends the worker, 1 to 2 s | the watchdog |
+| two keyboards hold it, one lets go | not at all, it can end too early | - |
+| anything not thought of | - | the next press of CapsLock |
+
+半角/全角 and ひらがな/カタカナ never tell a release, with no modifier *(real)*: they stay taps.
+
+**CapsLock at the lock screen.** If CapsLock is still held, as the last key pressed, when the screen locks, it goes on repeating there, where no program can stop it,
+and switches CapsLock on. The password is then refused *(real)*; Windows writes "CapsLock is on" below the field. The notice of the lock comes after the
+fact and nothing can be sent to that screen, so keyrx cannot prevent it. What helps: press CapsLock (Shift+CapsLock on a Japanese keyboard) once. With Win+L from the
+same keyboard it does not happen, because L is the last key then.
+
+## Shift with the number pad
+
+*(real)* With `NumLock` on, Windows lets Shift go up around a key of the number pad and gives an arrow. It does that once, for the real key, which the hook stops; the key that
+keyrx sends would be Shift with an arrow and select text. `sent.rs` therefore lets Shift go up itself, sends the arrow, and presses Shift again.
 
 ## Layers of safety
 
@@ -107,19 +141,18 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
   they are printed.
 - Win+L and Ctrl+Alt+Del cannot be changed: Windows takes them before the hook.
 - Programs that refuse injected keys (some games) see no key at all while keyrx is on: pause it there.
-- **Some keys on a Japanese layout** (半角/全角, 英数, ひらがな): a hook gets the press but not the release (reported, `28-yamy.md`). They work as a
-  tap, not as a key to hold. *(VM)*
+- **半角/全角 and ひらがな/カタカナ on a Japanese layout** work as a tap, not as a key to hold: Windows never tells that they went up *(real)*.
 
 ## Known limits
 
 - 半角/全角 held for longer than half a second arrives twice, not more: nothing tells a repeat from a second press.
-- If a Japanese key goes down as an ordinary one and Windows never says that it went up, what a rule holds for it stays down until the next press
-  of that key. A release with the other code is understood. Whether Windows sends such pairs is not known; `vm-tests/11-raw-japanese.sh` shows it.
+- CapsLock held while the screen locks can switch CapsLock on: see above.
 - If keyrx is stopped while a window of an administrator is in front and a key is held, nobody releases it later: press the real key once.
 - With a driver: whether the Ctrl that Windows makes up for AltGr has the mark of the keyboard is not known. If not, a Ctrl could be seen too much
   or too little when only some keyboards have rules.
 - A remapper that is not in the list and is no script of AutoHotkey is not noticed.
-- Three times without power, and never a key used in between, counts like three crashes.
+- Three times without power, and never a key used in between, counts like three crashes. Signing out and switching off do not: each process has a hidden
+  window for that, because Windows does not tell it to the console of a process that uses keys. Without it three restarts switched keyrx off *(real)*.
 
 ## Tests
 
