@@ -42,6 +42,28 @@ fn has_options(action: Option<&(String, Action)>) -> bool {
     )
 }
 
+/// One key with rules under some conditions, in the order of `picks`.
+fn one_key(picks: &[(usize, bool)]) -> Keymap {
+    let conditions = [
+        "ime = true",
+        "language = \"ja\"",
+        "ime = true\nlanguage = \"ja\"",
+        "app = [\"a\"]",
+        "app = [\"a\"]\nime = true",
+        "device = \"x\"",
+    ];
+    let mut text = "version = 1\n[[keyboard]]\nmatch = \"*\"\nkeys.A = \"B\"\n".to_owned();
+    let mut seen = Vec::new();
+    for &(n, other) in picks {
+        if !seen.contains(&n) {
+            seen.push(n);
+            let to = if other { "C" } else { "D" };
+            text += &format!("[[keyboard.when]]\n{}\nkeys.A = \"{to}\"\n", conditions[n]);
+        }
+    }
+    parse(&text).unwrap()
+}
+
 proptest! {
     #![proptest_config(config())]
 
@@ -131,5 +153,25 @@ proptest! {
         let second = rebase(&list, &mine);
         prop_assert!(second.conflicts.is_empty(), "{:?}", second.conflicts);
         prop_assert_eq!(second.applies, Changes { layers: second.already_there.layers.clone(), list: Vec::new() });
+    }
+
+    /// Many orders of the rules for one key.
+    #[test]
+    fn an_order_becomes_another_and_back(
+        from in prop::collection::vec((0..6usize, any::<bool>()), 0..9),
+        to in prop::collection::vec((0..6usize, any::<bool>()), 0..9),
+    ) {
+        let (from, to) = (one_key(&from), one_key(&to));
+        let list = changes(&from, &to);
+        for change in &list.list {
+            let nothing = matches!(change, Change::Rule { was, now, .. } if was == now);
+            prop_assert!(!nothing, "{change:?}");
+        }
+        let there = apply(&list, &from).unwrap();
+        prop_assert_eq!(says(&there), says(&to));
+        prop_assert_eq!(says(&apply(&list.inverse(), &there).unwrap()), says(&from));
+        let again = rebase(&list, &to);
+        prop_assert!(again.applies.list.is_empty(), "{:#?}", again.applies);
+        prop_assert!(again.conflicts.is_empty());
     }
 }

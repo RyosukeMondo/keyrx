@@ -51,10 +51,7 @@ pub fn steps<T: Copy + Eq>(
         let now = Some(named(&seq, item, at, &usual));
         seq.insert(at, item);
         settled.push(item);
-        // The steps before can have put it in its place.
-        if was != now {
-            steps.push(Moved { item, was, now });
-        }
+        steps.push(Moved { item, was, now });
     }
     steps
 }
