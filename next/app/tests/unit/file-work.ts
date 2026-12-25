@@ -37,7 +37,10 @@ export function fileActs(w: Worker): Record<string, () => unknown> {
     }),
     secondTries: () => {
       const text = textOf('はじめて');
-      if (free() && keymapIn(text)) service()?.wire.tries('はじめて', text.replace(/^S = .*\n/m, '').replace('[keyboard.keys]\n', `[keyboard.keys]\nS = "${w.pick(OUTS)}"\n`));
+      if (!free() || !keymapIn(text)) return;
+      // The trial is in the file, and goes from it again.
+      if (service()?.dead() === false && !w.files.has('はじめて')) w.files.set('はじめて', 'changed');
+      service()?.wire.tries('はじめて', text.replace(/^S = .*\n/m, '').replace('[keyboard.keys]\n', `[keyboard.keys]\nS = "${w.pick(OUTS)}"\n`));
     },
     seen: () => {
       if (!w.can('seen') || !w.s.open) return;
