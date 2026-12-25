@@ -137,9 +137,23 @@ fn rules_follow_the_window_and_end_with_their_source() {
     let mut keyboard = Pretend::new("front");
     let service = Service::start(&keyboard, RULES);
     let mut out = service.output();
+    let watch = desktop.watcher();
+    let mut step = 0;
     let mut tap = |what: &str| {
-        keyboard.tap("F13");
-        out.expect(&format!("+{what} -{what}"));
+        // The news of a window takes a moment, on a busy computer a long one.
+        let (start, mut typed) = (Instant::now(), String::new());
+        while typed != format!("+{what} -{what}") {
+            let late = start.elapsed() > Duration::from_secs(8);
+            assert!(
+                !late,
+                "step {step}: {typed} for {what}; {}",
+                watch().next(5)
+            );
+            keyboard.tap("F13");
+            pause(20);
+            typed = out.typed();
+        }
+        step += 1;
     };
     assert!(off(&service).unwrap().contains("`keyrx apps` does not run"));
     let begin = |desktop: &Desktop| {
@@ -151,13 +165,10 @@ fn rules_follow_the_window_and_end_with_their_source() {
     wait_until("the source", || off(&service).is_none());
     tap("F14");
     let _game = desktop.window("Game");
-    pause(500);
     tap("F15");
     let other = desktop.window("Other");
-    pause(500);
     tap("F14");
     desktop.close(other);
-    pause(500);
     tap("F15");
 
     // It hangs: off after 10 s, with a reason.

@@ -199,6 +199,12 @@ impl Desktop {
         kill(Pid::from_raw(id), signal).unwrap();
     }
 
+    /// The same for later.
+    pub fn watcher(&self) -> impl Fn() -> Watcher {
+        let env = self.env.clone();
+        move || Watcher::start(&env)
+    }
+
     pub fn watch(&self) -> Watcher {
         Watcher::start(&self.env)
     }

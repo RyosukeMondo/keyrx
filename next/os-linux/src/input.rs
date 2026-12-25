@@ -250,6 +250,7 @@ impl Input {
             done.store(true, Ordering::Release);
             asked
         });
+        returned();
         let _ = self.device.read_all(&mut mine);
         held_up();
         self.device.settle();
@@ -263,11 +264,14 @@ impl Input {
 /// makes it happen, and looks whether the kernel had to throw something away.
 #[cfg(not(test))]
 const fn held_up() {}
+/// The keyboard was given back this moment.
+#[cfg(not(test))]
+const fn returned() {}
 #[cfg(not(test))]
 const fn look_at(_mine: &[InputEvent], _theirs: &[InputEvent]) {}
 
 #[cfg(test)]
-use tests::{held_up, look_at};
+use tests::{held_up, look_at, returned};
 
 #[cfg(test)]
 mod tests;

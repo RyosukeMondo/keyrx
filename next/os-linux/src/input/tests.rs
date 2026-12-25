@@ -32,6 +32,20 @@ pub fn held_up() {
     }
 }
 
+/// Somebody waits with a key until the keyboard was given back, and this many
+/// microseconds later it is read for the last time. 0: nobody does.
+static KEY_THEN: AtomicU64 = AtomicU64::new(0);
+static NOW: AtomicBool = AtomicBool::new(false);
+
+pub fn returned() {
+    let time = KEY_THEN.load(Ordering::Relaxed);
+    if time > 0 {
+        NOW.store(true, Ordering::Release);
+        let until = Instant::now() + Duration::from_micros(time);
+        while Instant::now() < until {}
+    }
+}
+
 /// Whether the kernel threw something away since this was asked.
 static LOSS: AtomicBool = AtomicBool::new(false);
 
@@ -186,6 +200,45 @@ fn no_key_is_doubled_when_the_witness_is_far_behind() {
         assert_eq!(sum.lost, 0, "held up {held_up} us");
         assert!(sum.left > rounds / 5, "never in the middle of typing");
     }
+}
+
+/// One key is on its way to all files in the moment of the last look: the reader
+/// has it, and the witness not yet.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh keyrx_os_linux"]
+fn a_key_that_is_on_its_way_to_the_others_is_not_typed() {
+    let _limit = Limit::new();
+    let mut desk = Desk::new();
+    let (mut twice, mut nobody) = (0, 0);
+    for round in 0..200 {
+        assert!(matches!(desk.input.take(&desk.path).unwrap(), Grab::Yes));
+        NOW.store(false, Ordering::Release);
+        KEY_THEN.store(5 + round % 20 * 4, Ordering::Relaxed);
+        let (keyboard, input) = (&mut desk.keyboard, &mut desk.input);
+        let mut last = Vec::new();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !NOW.load(Ordering::Acquire) {
+                    std::hint::spin_loop();
+                }
+                let key = |value| InputEvent::new(evdev::EventType::KEY, *KEYS.start(), value);
+                keyboard.emit(&[key(1)]).unwrap();
+                keyboard.emit(&[key(0)]).unwrap();
+            });
+            input.let_go(&mut last);
+        });
+        KEY_THEN.store(0, Ordering::Relaxed);
+        let mut theirs = Vec::new();
+        desk.others.settle();
+        desk.others.read_all(&mut theirs).unwrap();
+        nobody += u32::from(keys(theirs.iter()).len() != 2);
+        twice += read_keys(&last).len();
+        for file in &mut desk.between {
+            file.read_all(&mut Vec::new()).unwrap();
+        }
+    }
+    println!("typed again: {twice} of 400; missing for the others: {nobody}");
+    assert_eq!((twice, nobody), (0, 0));
 }
 
 /// What came of many hand-overs.
