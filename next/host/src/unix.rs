@@ -18,7 +18,7 @@ use crate::beat::Beat;
 use crate::platform::{Listener, Platform, Stop, Stream};
 use notify::Notify;
 
-pub use socket::open;
+pub use socket::{connect, open};
 
 /// Whoever started the service, if that is systemd.
 static MANAGER: LazyLock<Notify> = LazyLock::new(Notify::from_environment);
@@ -43,7 +43,7 @@ impl Platform for Unix {
     }
 
     fn connect(&self, at: &Path) -> std::io::Result<Arc<dyn Stream>> {
-        Ok(Arc::new(UnixStream::connect(at)?))
+        Ok(Arc::new(connect(at)?))
     }
 
     fn when_asked_to_stop(&self, stop: Stop) -> std::io::Result<()> {

@@ -213,6 +213,41 @@ fn another_user_gets_no_answer() {
     assert_eq!(String::from_utf8(other.stdout).unwrap(), "");
 }
 
+/// Another user who made the socket first would be told which program is in
+/// front, and could say that all is well.
+#[test]
+#[ignore = "needs another user: scripts/uinput-tests.sh"]
+fn a_service_of_another_user_is_not_asked() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let all = std::fs::Permissions::from_mode(0o777);
+    std::fs::set_permissions(folder.path(), all).unwrap();
+    let (socket, heard) = (folder.path().join("s"), folder.path().join("heard"));
+    let server = "import socket, sys\ns = socket.socket(socket.AF_UNIX)\n\
+                  s.bind(sys.argv[1])\ns.listen()\nc, _ = s.accept()\n\
+                  open(sys.argv[2], 'wb').write(c.recv(100) or b'nothing')\n";
+    for (uid, expected) in [(12_345, false), (0, true)] {
+        let mut server = Command::new("python3")
+            .args(["-c", server])
+            .args([&socket, &heard])
+            .uid(uid)
+            .spawn()
+            .unwrap();
+        wait_until("the server", || socket.exists());
+        pause(200);
+        let mut client = Command::new(KEYRX);
+        client.args(["status", "--socket"]).arg(&socket);
+        let output = client.stdin(Stdio::null()).output().unwrap();
+        assert!(!output.status.success());
+        server.wait().unwrap();
+        let heard = std::fs::read_to_string(&heard).unwrap();
+        assert_eq!(heard != "nothing", expected, "{heard}");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(said.contains("another user"), !expected, "{said}");
+        std::fs::remove_file(&socket).unwrap();
+    }
+}
+
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
 fn nonsense_on_the_socket_does_no_harm() {
