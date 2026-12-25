@@ -21,9 +21,9 @@ fn windows_come_and_go(desktop: &mut Desktop) -> Vec<String> {
     let mut watcher = desktop.watch();
     watcher.hears("(no window)");
     let first = desktop.window("First");
-    watcher.hears("\"First\"");
+    watcher.opens("\"First\"");
     let second = desktop.window("Second");
-    watcher.hears("\"Second\"");
+    watcher.opens("\"Second\"");
     desktop.close(second);
     watcher.hears("\"First\"");
     desktop.signal(Signal::SIGSTOP);
@@ -33,7 +33,7 @@ fn windows_come_and_go(desktop: &mut Desktop) -> Vec<String> {
     desktop.close(first);
     watcher.hears("(no window)");
     let _last = desktop.window("Last");
-    watcher.hears("\"Last\"");
+    watcher.opens("\"Last\"");
     desktop.signal(Signal::SIGKILL);
     let error = watcher.ends();
     assert!(error.contains("the desktop is gone"), "{error}");
@@ -53,7 +53,7 @@ fn x11() {
     before.hears("(no window)");
     // Openbox leaves its marks on the root window when it is killed.
     let window = desktop.window("Marked");
-    before.hears("\"Marked\"");
+    before.opens("\"Marked\"");
     desktop.close(manager);
     before.hears("(not known: no window manager runs that tells it (EWMH))");
     desktop.close(window);
@@ -143,7 +143,7 @@ fn rules_follow_the_window_and_end_with_their_source() {
         // The news of a window takes a moment, on a busy computer a long one.
         let (start, mut typed) = (Instant::now(), String::new());
         while typed != format!("+{what} -{what}") {
-            let late = start.elapsed() > Duration::from_secs(8);
+            let late = start.elapsed() > desktop::LIMIT;
             assert!(
                 !late,
                 "step {step}: {typed} for {what}; {}",
@@ -162,7 +162,7 @@ fn rules_follow_the_window_and_end_with_their_source() {
         apps.spawn().unwrap()
     };
     let mut apps = begin(&desktop);
-    wait_until("the source", || off(&service).is_none());
+    desktop::wait_until("the source", || off(&service).is_none());
     tap("F14");
     let _game = desktop.window("Game");
     tap("F15");
@@ -196,7 +196,7 @@ fn rules_follow_the_window_and_end_with_their_source() {
 
     // It outlives a service that starts again, but not its desktop.
     let mut apps = begin(&desktop);
-    wait_until("another source", || off(&service).is_none());
+    desktop::wait_until("another source", || off(&service).is_none());
     service.signal(service.worker(), Signal::SIGKILL);
     pause(500);
     service.wait_until_held();

@@ -575,9 +575,11 @@ goes on, and is killed; KWin with and without the desktop file; Mutter gives the
 reason. On X11 also with the service and a pretend keyboard: the rule follows the
 window, is off 9.6 s after `keyrx apps` was stopped and 3 ms after it was killed, and comes
 back when the service itself starts again. No title and no name was in any file.
-One failure is not explained: in 1 of 20 runs a rule had not changed 5 s after a window did
-(news should take 3 s at most). The test then got 8 s and says more; the 16 runs since
-passed, 6 of them beside 32 endless loops.
+**Not explained for certain**: 2 of 42 runs failed because a window was not named within 5 or
+6 s. It did not happen again beside 48 endless loops (6 runs), nor with the files of the desktops
+thrown out of memory (4 runs, 4 s slower each). Most likely the program of the
+window started too slowly from a busy disk; the test now gives programs 20 s to start and
+`keyrx apps` 6 s for a change without a new program.
 **Not checked**: a real desktop with a person in front, Hyprland, river, niri, Wayfire, KDE 6.4 and later,
 GNOME Shell itself (Mutter alone was asked), several screens, programs in a sandbox.
 

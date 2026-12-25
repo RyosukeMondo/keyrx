@@ -47,6 +47,7 @@ pub fn unique(tag: &str) -> String {
     format!("kx-{}-{now}-{next}-{tag}", std::process::id())
 }
 
+#[track_caller]
 pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) -> Duration {
     let start = Instant::now();
     while !done() {

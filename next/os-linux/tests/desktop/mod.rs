@@ -15,10 +15,12 @@ use crate::pretend::service::KEYRX;
 /// Must never be seen anywhere.
 pub const TITLE: &str = "private-title";
 
-/// Starting a desktop takes a while on a busy computer.
-const LIMIT: Duration = Duration::from_secs(20);
+/// Starting a program takes a while on a busy computer, above all if it comes
+/// from the disk.
+pub const LIMIT: Duration = Duration::from_secs(20);
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+#[track_caller]
+pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let start = std::time::Instant::now();
     while !done() {
         assert!(start.elapsed() < LIMIT, "waited too long for: {what}");
@@ -251,6 +253,7 @@ impl Watcher {
         }
     }
 
+    #[track_caller]
     pub fn next(&mut self, seconds: u64) -> String {
         let line = self.lines.recv_timeout(Duration::from_secs(seconds));
         let Ok(line) = line else {
@@ -260,11 +263,19 @@ impl Watcher {
         line
     }
 
+    #[track_caller]
     pub fn hears(&mut self, wanted: &str) {
         self.hears_within(wanted, 6);
     }
 
+    /// The program of the window has to start before that.
+    #[track_caller]
+    pub fn opens(&mut self, wanted: &str) {
+        self.hears_within(wanted, LIMIT.as_secs());
+    }
+
     /// Something else may come before it: windows do not close and open at once.
+    #[track_caller]
     pub fn hears_within(&mut self, wanted: &str, seconds: u64) {
         while self.next(seconds) != wanted {}
     }

@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use evdev::uinput::{VirtualDevice, VirtualDeviceBuilder};
@@ -75,6 +76,8 @@ struct Desk {
     input: Input,
     between: Vec<Node>,
     others: Node,
+    /// A second one would share the switches above and need too many files. Goes last.
+    _alone: MutexGuard<'static, ()>,
 }
 
 /// What came of one hand-over.
@@ -89,6 +92,8 @@ struct Round {
 
 impl Desk {
     fn new() -> Self {
+        static ONE: Mutex<()> = Mutex::new(());
+        let alone = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         let name = format!("kx-{}-far-{}", std::process::id(), clock::now());
         let keys: AttributeSet<Key> = KEYS.chain(LETTERS).map(Key::new).collect();
         let device = VirtualDeviceBuilder::new().unwrap().name(&name);
@@ -119,6 +124,7 @@ impl Desk {
             input,
             between,
             others,
+            _alone: alone,
         }
     }
 
