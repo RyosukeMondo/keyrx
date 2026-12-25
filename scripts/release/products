@@ -1,4 +1,14 @@
 # What a release contains. The only list: build, packages, licence list, SBOM and
-# checks all read it. One line per program:  cargo-package  program-name
-# Later, e.g.:  keyrx-host  keyrx
-keyrx-lab keyrx-lab
+# checks all read it.
+#
+# Columns: cargo-package  program  systems  bundle
+#   systems  linux, windows or linux,windows
+#   bundle   service: a crate of the root workspace
+#            app:     the window in next/app (a workspace of its own)
+# A bundle becomes the Debian package and the tar archive keyrx-BUNDLE.
+keyrx-os-linux  keyrx      linux          service
+keyrx-lab       keyrx-lab  linux,windows  service
+keyrx-app       keyrx-app  linux          app
+# When next/os-windows is there, add its line here and nothing else in the
+# scripts needs to know the package name (see "Windows" in 23-release.md):
+# keyrx-os-windows  keyrx  windows  service
