@@ -48,6 +48,7 @@ function Set-QuietMachine {
 
 Assert-TestVm
 Copy-Item "$seed\desktop.ps1", "$seed\whichkey.ps1" $tools
+& "$seed\privacy.ps1"
 Set-AutoLogon
 Set-QuietMachine
 Install-Ssh

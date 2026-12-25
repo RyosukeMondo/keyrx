@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # windows-vm.sh: the Windows test VM of keyrx. See vagrant/windows/README.md.
 #
-#   windows-vm.sh install ISO [--sha256 SUM]   once: install Windows from Microsoft's ISO (path on the VM host)
+#   windows-vm.sh install ISO [--sha256 SUM]   once: install Windows from the ISO (path on the VM host); password on stdin
 #   windows-vm.sh up [--offline]               start and wait until it answers
 #   windows-vm.sh stop                         shut Windows down
 #   windows-vm.sh status
@@ -10,6 +10,7 @@
 #   windows-vm.sh run [--desktop|--admin-desktop] COMMAND       PowerShell; over ssh, or on the visible desktop
 #   windows-vm.sh keys press kbd1 shift+a      emulated USB and PS/2 keyboards: windows-vm.sh keys list
 #   windows-vm.sh screenshot FILE.png
+#   windows-vm.sh test-signing                 let this Windows load test-signed drivers
 #   windows-vm.sh destroy --yes                delete the disk and all snapshots (the ISO stays)
 #
 # With KEYRX_VM_HOST=NAME everything happens on that machine, through ssh. Without it, here.
@@ -18,8 +19,9 @@ set -euo pipefail
 readonly IMAGE=keyrx-winvm CONTAINER=keyrx-winvm NETWORK=keyrx-winvm
 readonly STATE=$HOME/.local/share/keyrx-vm
 readonly PORT=${KEYRX_VM_PORT:-52222}
-# VM 8 GB; QEMU itself gets 1 GB more; 8 GB must stay available on the machine.
-readonly CONTAINER_MB=9216 KEEP_FREE_MB=8192
+# VM 8 GB; QEMU itself gets 1 GB more; 4 GB must stay available on the machine (entry.sh watches it, too), beside what
+# others there are known to take yet: KEYRX_VM_RESERVE_MB.
+readonly CONTAINER_MB=9216 KEEP_FREE_MB=$((4096 + ${KEYRX_VM_RESERVE_MB:-0}))
 # 26300.9457 (26H2) CLIENTENTERPRISEEVAL ja-jp, 8,434,176,000 bytes. Computed from the file that Microsoft's server
 # sent on 2026-12-25; we found no published sum, so it could not be compared.
 readonly ISO_SHA256=8fb2cc19c8aee87a688c1cb73e726816c01f0c6ee9a17bb2fb73e4533837e698
@@ -55,7 +57,8 @@ remote() {
 on_host() {
   local host=$1 there=$2
   shift 2
-  ssh "$host" "$there/scripts/windows-vm.sh $(printf '%q ' "$@")"
+  ssh "$host" "KEYRX_VM_RESERVE_MB=${KEYRX_VM_RESERVE_MB:-0} KEYRX_KEY_MS=${KEYRX_KEY_MS:-20} \
+    $there/scripts/windows-vm.sh $(printf '%q ' "$@")"
 }
 
 # shellcheck disable=SC2029
@@ -79,9 +82,12 @@ build_image() {
   docker build -q --build-arg "HOST_UID=$(id -u)" -t "$IMAGE" "$SOURCE" >/dev/null
 }
 
+# In the slice of the user, where the other work of the user runs, because a weight counts only among neighbours: this
+# container gives way to everything else there.
 container_options() {
   printf '%s\n' --init --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
-    --memory "${CONTAINER_MB}m" --memory-swap "${CONTAINER_MB}m" --cpus 4 -v "$STATE:/state"
+    --memory "${CONTAINER_MB}m" --memory-swap "${CONTAINER_MB}m" --cpus 4 \
+    --cpu-shares 10 --cgroup-parent "user-$(id -u).slice" -v "$STATE:/state"
 }
 
 # A tool in the image, beside a VM that is off.
@@ -196,31 +202,32 @@ screenshot() {
 # ---- installing
 
 make_seed() {
-  local seed=$STATE/seed password
+  local seed=$STATE/seed password=$1
   [ -e "$STATE/ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C keyrx-test-vm -f "$STATE/ssh/id_ed25519"
-  password=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
   rm -rf "$seed" && mkdir -p "$seed"
   sed "s/@PASSWORD@/$password/" "$SOURCE/autounattend.xml" >"$seed/autounattend.xml"
   printf '%s\n' "$password" >"$seed/password.txt"
-  cp "$SOURCE/guest-setup.ps1" "$SOURCE/desktop.ps1" "$SOURCE/whichkey.ps1" "$STATE/ssh/id_ed25519.pub" "$seed/"
+  cp "$SOURCE/guest-setup.ps1" "$SOURCE/privacy.ps1" "$SOURCE/desktop.ps1" "$SOURCE/whichkey.ps1" "$STATE/ssh/id_ed25519.pub" "$seed/"
   tool sh -c 'cp /opt/seed/openssh.msi /state/seed/ &&
     xorriso -as mkisofs -quiet -J -r -V KEYRXSEED -o /state/seed.iso /state/seed'
 }
 
 install_windows() {
-  local iso=${1:-} sum=$ISO_SHA256
+  local iso=${1:-} sum=$ISO_SHA256 password=
   [ -f "$iso" ] || die "install ISO [--sha256 SUM]; where to get it: vagrant/windows/README.md"
   if [ "${2:-}" = --sha256 ]; then sum=${3:?}; fi
   installed && die "Windows is there already: windows-vm.sh destroy --yes"
   running && die "an installation is running"
   check_memory
+  [ -t 0 ] || read -r password || true
+  [[ $password =~ ^[A-Za-z0-9]{16,64}$ ]] || die "the password of the new Windows comes on standard input: README.md"
   mkdir -p "$STATE/ssh" "$STATE/run" && chmod 700 "$STATE"
   echo "checking the ISO..."
   echo "$sum  $iso" | sha256sum -c --quiet - || die "this is not the expected ISO"
   build_image
   rm -rf "$STATE/vagrant" "$STATE/efivars.fd" "$STATE/tpm" "$STATE/ssh/known_hosts"
   [ "$iso" -ef "$STATE/windows.iso" ] || cp --reflink=auto "$iso" "$STATE/windows.iso"
-  make_seed
+  make_seed "$password"
   tool qemu-img create -q -f qcow2 /state/blank.qcow2 64G
   start -e KEYRX_VM_INSTALL=1
   echo "installing Windows; to look: windows-vm.sh screenshot FILE.png"
@@ -232,12 +239,11 @@ install_windows() {
   rm -rf "$STATE/seed" "$STATE/seed.iso"
   touch "$STATE/installed"
   snapshot clean
-  enable_test_signing
-  snapshot test-signing
-  echo "installed; snapshots: clean, test-signing"
+  echo "installed; snapshot: clean"
 }
 
-enable_test_signing() {
+# Not part of the installation: only for the tests of the driver. Take a snapshot before and after.
+test_signing() {
   up
   guest 'bcdedit /set testsigning on'
   stop
@@ -281,13 +287,12 @@ restore() {
   cp -R "$STATE/nvram/$1/." "$STATE/"
 }
 
+days_left() { echo $((($(date -d "$(cat "$STATE/last-day")" +%s) - $(date -d "$(date +%F)" +%s)) / 86400)); }
+
 status() {
   if installed; then
-    local last left
-    last=$(cat "$STATE/last-day")
-    left=$((($(date -d "$last" +%s) - $(date -d today +%s)) / 86400))
     if running; then note_build; else echo "Windows build at the last start: $(tail -n 1 "$STATE/builds.log")"; fi
-    echo "Windows: installed $(date -r "$STATE/installed" +%F), evaluation until $last: $left days left"
+    echo "Windows: installed $(date -r "$STATE/installed" +%F), evaluation until $(cat "$STATE/last-day"): $(days_left) days left"
   else echo "Windows: not installed"; fi
   if running; then docker stats --no-stream --format 'VM: running, {{.MemUsage}}, CPU {{.CPUPerc}}' "$CONTAINER"
   else echo "VM: off"; fi
@@ -297,6 +302,7 @@ status() {
 up() {
   local options=()
   installed || die "Windows is not installed: windows-vm.sh install ISO"
+  (($(days_left) >= 0)) || die "the evaluation ended: delete the VM and the ISO (vagrant/windows/README.md)"
   if [ "${1:-}" = --offline ]; then options=(-e KEYRX_VM_OFFLINE=1); fi
   if ! running; then build_image; start "${options[@]}"; fi
   wait_ready 10
@@ -311,6 +317,7 @@ main() {
     install) install_windows "$@" ;;
     up | stop | status | snapshot | restore | copy | keys | screenshot | destroy) "$command" "$@" ;;
     snapshots) on_disk -l ;;
+    test-signing) test_signing ;;
     run) run_in_guest "$@" ;;
     *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}" ;;
   esac

@@ -58,6 +58,15 @@
       <ComputerName>KEYRX-TEST</ComputerName>
       <TimeZone>Tokyo Standard Time</TimeZone>
     </component>
+    <component name="Microsoft-Windows-Deployment" processorArchitecture="amd64"
+               publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <RunSynchronous>
+        <RunSynchronousCommand wcm:action="add">
+          <Order>1</Order>
+          <Path>powershell -NoProfile -ExecutionPolicy Bypass -Command "&amp; ((Get-Volume -FileSystemLabel KEYRXSEED).DriveLetter + ':\privacy.ps1')"</Path>
+        </RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
     <!-- No BitLocker on the throwaway disk: test signing changes the boot settings it watches. -->
     <component name="Microsoft-Windows-SecureStartup-FilterDriver" processorArchitecture="amd64"
                publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">

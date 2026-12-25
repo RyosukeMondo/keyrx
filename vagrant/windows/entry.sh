@@ -5,7 +5,7 @@ set -euo pipefail
 starting=
 shut_down() {
   # `vagrant up` is several processes and holds a lock until the last is gone: end the whole group, then halt.
-  if [ -n "$starting" ]; then kill -- "-$starting" 2>/dev/null || true; wait "$starting" || true; fi
+  if kill -0 "$starting" 2>/dev/null; then kill -- "-$starting" 2>/dev/null || true; wait "$starting" || true; fi
   for _ in 1 2 3 4 5; do vagrant halt && break; sleep 2; done
   exit 0
 }
@@ -21,10 +21,16 @@ swtpm socket --tpm2 --tpmstate dir=/state/tpm --ctrl type=unixio,path=/tmp/tpm.s
 if [ "${KEYRX_VM_INSTALL:-}" = 1 ]; then python3 /vm/keyboards.py boot-cd & fi
 setsid vagrant up &
 starting=$!
-wait "$starting"
-starting=
 
-while pgrep -x qemu-system-x86 >/dev/null; do
+# The machine has other work: when less than 4 GB are available there for 6 seconds, Windows is shut down.
+short=0
+while kill -0 "$starting" 2>/dev/null || pgrep -x qemu-system-x86 >/dev/null; do
   sleep 2 &
   wait $!
+  if [ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -lt 4194304 ]; then short=$((short + 1)); else short=0; fi
+  if [ "$short" -ge 3 ]; then
+    echo "less than 4 GB available on the machine: shutting Windows down" >&2
+    shut_down
+  fi
 done
+wait "$starting"
