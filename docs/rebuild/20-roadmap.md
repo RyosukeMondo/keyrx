@@ -4,9 +4,9 @@
 
 | Part | State |
 |---|---|
-| Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; three explanations that can be false are being repaired |
+| Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; explanations checked against the facts in 1,000,000 random cases (branch, waits for the app) |
 | Scripts (Rhai) | merged; two outside reviews, 0 blocking left. Move to Rhai 1.27 when the old crates go |
-| Linux service | merged; two outside reviews, 0 blocking left; memory limit for bus signals, end of a recording with its program and a possible lost key at the take-over are being repaired. Only pretend keyboards so far |
+| Linux service | merged; lost keys at the take-over (11 of 100, now 0 of 200) and the way out under overload (failed 9 of 48, now 0 of 72) repaired; third outside review running. Only pretend keyboards so far |
 | App | merged and connected to the service; third fresh walk: every job done, but six false statements about state, being repaired as one class |
 | Release line | two packages for Linux, `keyrx-service` and `keyrx-app` (deb, tar), built twice with the same bytes, installed and removed in containers; Windows: only the lab tool; never tried on a real desktop; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
