@@ -47,6 +47,8 @@ pub const TEXT_BYTES: usize = 64 * 1024;
 pub const LIST_ENTRIES: usize = 10_000;
 /// Entries of one object map, with the maps in it.
 pub const MAP_ENTRIES: usize = 4_000;
+/// Bytes that one `pad` may fill with copies.
+pub const COPIES_BYTES: usize = 4 * 1024 * 1024;
 pub const VARIABLES: usize = 1_000;
 pub const FUNCTIONS: usize = 1_000;
 /// Bytes of the names of all `device_start` together.
