@@ -5,11 +5,12 @@ import { useApp, useStore, useWords } from './context.ts';
 const TELL = [15, 10, 5];
 
 export function Trial() {
-  const { status } = useApp();
+  const { status, busy } = useApp();
   const store = useStore();
   const { t } = useWords();
   const { trialLeft } = status;
-  if (trialLeft === null) return null;
+  // While this window decides by itself, there is no question.
+  if (trialLeft === null || busy) return null;
   const left = Math.ceil(trialLeft);
   const said = TELL.findLast((s) => left <= s);
   return (

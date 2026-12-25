@@ -93,7 +93,7 @@ impl Setting {
         self.ended.recv_timeout(Duration::from_secs(5)).unwrap()
     }
     fn ask(&self, ask: &Ask) -> Value {
-        self.shell.link.ask(ask).unwrap()
+        self.shell.ask(ask).unwrap()
     }
     /// Waits until the service holds the keyboard, or no longer.
     fn holds(&self, held: bool) {
@@ -101,6 +101,18 @@ impl Setting {
         while self.computer.is_taken(self.keyboard) != held {
             assert!(start.elapsed() < Duration::from_secs(5), "never {held}");
             std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    fn record(&self) {
+        self.ask(&Ask::Record { on: true });
+        // The service asks somebody at the keyboard whether it may.
+        for press in [true, false] {
+            for name in ["Enter", "Space"] {
+                let key = Key::from_name(name).unwrap();
+                self.computer.key(self.keyboard, key, press);
+            }
+            std::thread::sleep(Duration::from_millis(1_200));
+            assert_eq!(self.ask(&Ask::Status)["recording"], true);
         }
     }
     /// What the computer gets for one press and release of `key`.
@@ -192,22 +204,53 @@ fn a_listening_field_gets_plain_keys_until_the_window_closes() {
 }
 
 #[test]
+fn a_window_that_dies_or_falls_silent_leaves_no_pause_behind() {
+    let mut s = setting();
+    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.ask(&Ask::Keep);
+    s.holds(true);
+    // The page is stuck, the program is not.
+    s.shell = s.shell.with_patience(Duration::from_millis(300));
+    s.shell.plain_keys(true).unwrap();
+    s.holds(false);
+    for _ in 0..6 {
+        std::thread::sleep(Duration::from_millis(100));
+        s.shell.plain_keys(true).unwrap();
+    }
+    assert!(!s.computer.is_taken(s.keyboard), "renewed all the while");
+    s.holds(true);
+    // The program ends without a word: only its connection closes.
+    s.shell = s.shell.with_patience(Duration::from_secs(600));
+    s.shell.plain_keys(true).unwrap();
+    s.holds(false);
+    drop(s.shell);
+    let start = Instant::now();
+    while !s.computer.is_taken(s.keyboard) {
+        assert!(start.elapsed() < Duration::from_secs(5), "still paused");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_recording_ends_with_the_window_that_shows_it() {
+    let s = setting();
+    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.ask(&Ask::Keep);
+    s.holds(true);
+    s.record();
+    s.press("A");
+    s.shell.leave();
+    assert_eq!(s.ask(&Ask::Status)["recording"], false);
+}
+
+#[test]
 fn a_recording_explains_and_asks_before_it_is_saved() {
     let s = setting();
     let text = with("F = { tap = \"F\", hold = \"LCtrl\" }");
     s.shell.try_text("work".into(), &text).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
-    s.ask(&Ask::Record { on: true });
-    // The service asks somebody at the keyboard whether it may.
-    for press in [true, false] {
-        for name in ["Enter", "Space"] {
-            let key = Key::from_name(name).unwrap();
-            s.computer.key(s.keyboard, key, press);
-        }
-        std::thread::sleep(Duration::from_millis(1_200));
-        assert_eq!(s.ask(&Ask::Status)["recording"], true);
-    }
+    s.record();
     s.press("F");
     let why = s.ask(&Ask::Why {
         all_keys: true,

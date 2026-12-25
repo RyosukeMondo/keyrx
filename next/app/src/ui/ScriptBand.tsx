@@ -1,6 +1,6 @@
 // A script is shown and never written: one sentence why, and the two ways on.
-import { addressId, numbered, type Address } from '../model/keymap.ts';
-import { docOf, isScript } from '../store/state.ts';
+import type { Address } from '../model/keymap.ts';
+import { docOf, isScript, placeOf } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 
 export function ScriptBand({ at }: { at: Address | null }) {
@@ -9,9 +9,8 @@ export function ScriptBand({ at }: { at: Address | null }) {
   const { t } = useWords();
   const doc = docOf(s);
   if (!doc || !isScript(s)) return null;
-  const { name, file, places, keymap } = doc.loaded;
-  const index = at ? numbered(keymap).findIndex((a) => addressId(a) === addressId(at)) : -1;
-  const place = places[index] ?? null;
+  const { name, file } = doc.loaded;
+  const place = at && placeOf(doc, at);
   return (
     <section className="script" aria-label={t.profiles.script}>
       <p>{t.script.readOnly(file)}</p>

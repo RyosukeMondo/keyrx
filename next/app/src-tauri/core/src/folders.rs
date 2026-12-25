@@ -54,7 +54,14 @@ impl Folders {
         let said =
             |e: &dyn std::fmt::Display| Refusal::files(format!("{}: {e}", self.state.display()));
         std::fs::create_dir_all(&self.state).map_err(|e| said(&e))?;
-        let file = File::create(self.state.join("app.lock")).map_err(|e| said(&e))?;
+        let lock = self.state.join("app.lock");
+        if lock.is_symlink() {
+            return Err(said(&"app.lock is a link"));
+        }
+        // Never emptied: only the lock on it counts.
+        let mut open = File::options();
+        let open = open.write(true).create(true).truncate(false);
+        let file = open.open(lock).map_err(|e| said(&e))?;
         match file.try_lock() {
             Ok(()) => Ok(file),
             Err(TryLockError::WouldBlock) => {

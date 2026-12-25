@@ -1,6 +1,6 @@
 // Changes to the configuration, as pure functions from one state to the next.
 import {
-  addressId, effective, emptyKeymap, layerNameFor, ruleAt, sameAction, viewOf, withOwnBlock, withoutBlock, withRule,
+  addressId, effective, isChord, layerNameFor, pressed, ruleAt, sameAction, viewOf, withOwnBlock, withoutBlock, withoutRules, withRule,
   type Action, type Address, type Change, type Keymap, type KeyName, type Term,
 } from '../model/keymap.ts';
 import { isModifier } from '../model/keys.ts';
@@ -34,17 +34,20 @@ function setRule(s: State, at: Address, action: Action | null): Step {
 
 export function select(s: State, key: KeyName): Step {
   const editing = canEdit(s) ? editingFor(actionAt(s, key)) : null;
-  return { selected: key, editing, lit: null, note: null };
+  return { selected: key, editing, lit: [], note: null };
 }
 
-export const unselect = (): Step => ({ selected: null, editing: null, lit: null });
+export const unselect = (): Step => ({ selected: null, editing: null, lit: [] });
 
 /** Shows other conditions; the panel lists all rules again. */
 export const look = (when: Term[]): Step => ({ when, ...unselect(), note: null });
 
 export const lookAt = (s: State, at: Address): Step => {
   const there = { ...s, match: at.match, when: at.when };
-  return { match: at.match, when: at.when, ...select(there, at.key) };
+  const step = select(there, at.key);
+  // A chord is no rule of its first key: nothing begins to change there.
+  const calm = isChord(at) && step.editing ? { editing: { ...step.editing, slot: null }, lit: pressed(at) } : {};
+  return { match: at.match, when: at.when, ...step, ...calm };
 };
 
 /** What was chosen so far and still makes sense for the other kind. */
@@ -129,7 +132,7 @@ export function settled(s: State): Step {
 }
 
 function stillLed(keymap: Keymap, when: Term[]): boolean {
-  const probe = withRule(keymap, { match: keymap.keyboards[0]?.match ?? '*', when, key: 'F24' }, { do: 'keys', keys: ['F24'] });
+  const probe = withRule(keymap, { match: keymap.keyboards[0]?.match ?? '*', when, key: 'F24', with: [] }, { do: 'keys', keys: ['F24'] });
   return effective(probe).keyboards.some((b) => b.rules.some((r) => viewOf(r.when) === viewOf(when)));
 }
 
@@ -152,7 +155,7 @@ export function dropChanges(s: State): Step {
   return doc ? changed(s, withDraft(s, doc.applied)) : {};
 }
 
-export const toStart = (s: State): Step => changed(s, withDraft(s, emptyKeymap()));
+export const toStart = (s: State): Step => changed(s, withDraft(s, withoutRules(draftOf(s))));
 
 export const ownKeyboard = (s: State, name: string): Step => {
   if (!canEdit(s)) return {};

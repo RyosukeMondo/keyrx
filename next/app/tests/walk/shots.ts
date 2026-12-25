@@ -2,6 +2,7 @@
 // at, not a test: `node tests/walk/shots.ts [folder]` with the demo served.
 import { chromium, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { startRecording } from './recording.ts';
 
 const url = process.env['URL'] ?? 'http://127.0.0.1:8941/';
 const folder = process.argv[2] ?? 'shots';
@@ -70,6 +71,38 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await page.click('#profile');
     await page.click('[data-profile="書きかけ"]');
   },
+  together: async (page) => {
+    await page.click('#profile');
+    await page.click('[data-profile="同時押し"]');
+  },
+  chord: async (page) => {
+    await MOMENTS['together']?.(page);
+    await page.click('[data-rule="J+K"]');
+  },
+  pauses: async (page) => {
+    await MOMENTS['together']?.(page);
+    await page.click('[data-key="F"]');
+    await page.click('[data-slot="pause"]');
+  },
+  app: async (page) => {
+    await MOMENTS['together']?.(page);
+    await page.click('[data-view*="code"]');
+  },
+  worse: async (page) => {
+    await MOMENTS['set']?.(page);
+    await roll(page);
+    await page.click('[data-offer]');
+    await page.click('#pad');
+    await page.keyboard.press('Space', { delay: 160 });
+    await sleep(100);
+  },
+  lapsed: async (page) => {
+    await MOMENTS['set']?.(page);
+    await page.click('#apply');
+    await page.click('#back');
+  },
+  record: async (page) => page.click('#record'),
+  holdKeys: async (page) => { await page.click('#record'); await page.click('#record-start'); await page.waitForSelector('#hold-keys'); },
   profiles: async (page) => page.click('#profile'),
   keyboards: async (page) => page.click('#keyboard'),
   look: async (page) => page.click('#look'),
@@ -90,7 +123,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await page.click('#apply');
     await page.click('#keep');
     await page.click('#record');
-    await page.click('#record-start');
+    await startRecording(page);
     await page.keyboard.press('KeyF');
     await page.keyboard.press('KeyA');
     await page.click('#save');

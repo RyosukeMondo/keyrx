@@ -1,11 +1,11 @@
 // Puts names into the texts: keys as they are printed on this keyboard, layers
 // as the keys that switch to them. A layer's own name is never shown.
 import type { Address, Action, Keymap, KeyName, Term } from '../model/keymap.ts';
-import { switchers } from '../model/keymap.ts';
+import { pressed, switchers } from '../model/keymap.ts';
 import { LAYOUTS, type Layout } from '../model/keys.ts';
 import { en } from './en.ts';
 import { ja, type Texts } from './ja.ts';
-import { sentence, type Part, type Value } from './sentence.ts';
+import { sentence, type Part, type SlotName, type Value } from './sentence.ts';
 
 export type Language = 'ja' | 'en';
 
@@ -26,9 +26,11 @@ export interface Words {
   /** "Keys while Space is held" */
   set: (keymap: Keymap, when: Term[]) => string;
   value: (keymap: Keymap, value: Value | null, about?: KeyName) => string;
+  /** What stands in a blank: the same number says other things in others. */
+  slot: (keymap: Keymap, slot: SlotName, value: Value | null, about?: KeyName) => string;
   text: (keymap: Keymap, parts: Part[], about?: KeyName) => string;
   /** A rule in one line, with the conditions it has. */
-  rule: (keymap: Keymap, at: Pick<Address, 'key' | 'when'>, action: Action | null) => string;
+  rule: (keymap: Keymap, at: Omit<Address, 'match'>, action: Action | null) => string;
 }
 
 export function createWords(language: Language, layout: Layout): Words {
@@ -43,8 +45,8 @@ export function createWords(language: Language, layout: Layout): Words {
   function layerPhrase(keymap: Keymap, layer: string, on: boolean): string {
     const by = switchers(keymap, layer);
     if (!by.length) return t.view.nobody(layer);
-    const held = by.filter((s) => s.how === 'held').map((s) => key(s.key));
-    const toggled = by.filter((s) => s.how === 'toggled').map((s) => key(s.key));
+    const held = by.filter((s) => s.how === 'held').map((s) => chord(pressed(s)));
+    const toggled = by.filter((s) => s.how === 'toggled').map((s) => chord(pressed(s)));
     const say = (keys: string[], text: (k: string) => string) => (keys.length ? [text(keys.join(t.view.or))] : []);
     return on
       ? [...say(held, t.view.held), ...say(toggled, t.view.toggled)].join(t.view.or)
@@ -57,6 +59,7 @@ export function createWords(language: Language, layout: Layout): Words {
       case 'ime': return t.view.ime(one.on);
       case 'language': return t.view.language(one.language, one.on);
       case 'device': return t.view.device(one.device);
+      case 'app': return t.view.app(one.apps.map(t.view.quote).join(t.view.orNamed), one.on);
     }
   }
 
@@ -75,14 +78,19 @@ export function createWords(language: Language, layout: Layout): Words {
     return set(keymap, [{ is: 'layer', layer: v.layer, on: true }]);
   }
 
+  function slot(keymap: Keymap, name: SlotName, v: Value | null, about?: KeyName): string {
+    const ms = v && 'ms' in v ? v.ms : 0;
+    if (name === 'within') return t.within(ms);
+    return name === 'pause' ? t.pause(ms) : value(keymap, v, about);
+  }
+
   const text = (keymap: Keymap, parts: Part[], about?: KeyName) =>
-    parts.map((p) => ('text' in p ? p.text : p.slot === 'within' ? withinText(p.value) : value(keymap, p.value, about))).join('');
-  const withinText = (v: Value | null) => t.within(v && 'ms' in v ? v.ms : 0);
+    parts.map((p) => ('text' in p ? p.text : slot(keymap, p.slot, p.value, about))).join('');
 
   return {
-    t, language, layout, key, spokenKey, chord, phrase, set, value, text,
+    t, language, layout, key, spokenKey, chord, phrase, set, value, slot, text,
     rule: (keymap, at, action) => {
-      const parts = sentence(t, at.key, action);
+      const parts = sentence(t, at, action);
       const said = text(keymap, parts, at.key);
       if (!at.when.length) return said;
       const first = parts[0];

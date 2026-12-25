@@ -15,7 +15,7 @@ export type ReasonPart =
   | { rule: number }
   | { layer: string; state: LayerState };
 
-const RULE = /(使わなかった規則: |使った規則: |規則どおり: |Not used: |Used: |Did what the rule says: )(.+?) \[(?:line )?(\d+)(?:行目)?\]/;
+const RULE = /(使わなかった規則: |使った規則: |規則どおり: |働いた規則: |Not used: |Used: |Did what the rule says: |which did the work: )(.+?) \[(?:line )?(\d+)(?:行目)?\]/;
 
 const LAYER_JA = /レイヤー (.+?) (が|は)(オンになった|オフになった|オンのまま|オンだった|オフだった)/;
 const LAYER_EN = /[Ll]ayer (.+?) (stays on: something else keeps it on|on|off)(?=[.,]|$)/;

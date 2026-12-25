@@ -39,8 +39,8 @@ h1 { font-size: 17px; letter-spacing: -.01em; }
 h2 { font-size: 17px; line-height: 1.6; text-wrap: pretty; }
 h3, #changes h2 { font-size: 13px; }
 h4 { font-size: 12px; font-weight: 500; color: var(--soft); }
-h2:focus { outline: none; }
-h2:focus-visible { outline: 2px solid var(--line); outline-offset: 4px; border-radius: 4px; }
+h2:focus, h3:focus { outline: none; }
+:is(h2, h3):focus-visible { outline: 2px solid var(--line); outline-offset: 4px; border-radius: 4px; }
 button, input, select, summary { font: inherit; color: inherit; }
 button { white-space: nowrap; }
 button, select {

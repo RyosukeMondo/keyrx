@@ -11,7 +11,7 @@
   .field .ask { font-size: 14px; }
   .row:first-child { margin-bottom: 2px; }
   .cap { border-bottom-width: 4px; margin-block: 1.5px; }
-  .cap .was { display: none; }
+  .cap .was, .cap .chord { display: none; }
   .cap:has(.front) .legend, .cap:has(.front):has(.was) .legend { margin: 0 0 12px; }
   .cap .was ~ .legend { margin-top: 0; }
   .cap .front { line-height: 12px; letter-spacing: -.05em; }
@@ -23,9 +23,12 @@
   #rows { overflow: visible; flex: none; }
   .pad-line { position: sticky; top: 0; background: var(--sheet); z-index: 2; }
 }
+@media (max-width: 1400px) {
+  .top .more { display: none; }
+}
 @media (max-width: 1240px) {
   .layouts, .pick small, .more { display: none; }
-  .pick b { max-width: 11em; }
+  .pick b { max-width: 9em; }
 }
 @media (max-width: 1100px) {
   .work { padding-inline: 12px; }
@@ -36,6 +39,7 @@
   .steps { padding-left: 106px; }
   .foot { font-size: 12px; }
   .foot .tag { display: none; }
+  .offer { flex-direction: column; align-items: flex-start; gap: 6px; }
 }
 
 /* A small window, or a page zoomed to 200 %: one column that scrolls. */
@@ -43,6 +47,7 @@
   html, body, #root { height: auto; }
   #root { grid-template-rows: none; }
   .top { flex-wrap: wrap; }
+  .top > * { flex: none; max-width: 100%; white-space: normal; }
   .trial { position: sticky; top: 0; z-index: 4; gap: 4px 8px; }
   .trial .left { margin-left: 0; }
   .recording { position: fixed; right: 12px; bottom: 12px; z-index: 6; }

@@ -61,8 +61,8 @@ export interface Refusal {
  * trial is not kept: also when this window is gone by then. */
 export interface Wire {
   ask: (request: Ask) => Promise<Answer>;
-  /** A pause for a field that listens. The shell ends it when this window
-   * closes meanwhile. */
+  /** Plain keys for a field that listens. They end by themselves when this is
+   * not asked for again within 6 seconds, or when the program is gone. */
   plainKeys: (on: boolean) => Promise<Answer>;
   onTrialEnded: (tell: (end: TrialEnded) => void) => () => void;
   /** The text of a profile and the name of its file. */
