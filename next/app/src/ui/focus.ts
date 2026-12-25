@@ -9,9 +9,17 @@ export const PAD = 'pad';
 /** Enter or Space pressed a button, not a pointer. */
 export const byKeyboard = (event: MouseEvent): boolean => event.detail === 0;
 
-/** After the next drawing, so that what appears can be reached. */
+/** After the next drawing, so that what appears can be reached. On a busy
+ * computer that takes a moment: who has gone elsewhere by then stays there. */
 export function focusOn(selector: string): void {
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+  const gone = new AbortController();
+  const leave = () => gone.abort();
+  document.addEventListener('pointerdown', leave, { capture: true, signal: gone.signal });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') leave(); }, { capture: true, signal: gone.signal });
+  requestAnimationFrame(() => {
+    if (!gone.signal.aborted) document.querySelector<HTMLElement>(selector)?.focus();
+    leave();
+  });
 }
 
 /** What the panel says of a rule: chords have a part of their own there. */

@@ -1,21 +1,54 @@
-// Whether the keyboard on the desk does what the picture shows. It stands with
+// Whether the keyboards on the desk do what the picture shows. It stands with
 // the picture, always, so that a picture is never taken for what works.
-import { docOf, pendingIn, runningNow } from '../store/state.ts';
+import { EVERY_KEYBOARD } from '../model/keymap.ts';
+import { docOf, draftOf, type State } from '../store/state.ts';
+import { isSplit, standing, usersOf, type Standing } from '../store/inforce.ts';
+import type { Texts } from '../words/ja.ts';
+import { AppNote } from './AppNote.tsx';
 import { useApp, useStore, useWords } from './context.ts';
+import { focusOn } from './focus.ts';
+
+function said(how: Standing, s: State, { running }: Texts): string {
+  if (how.is === 'unknown') return '';
+  if (how.is === 'other') return running.other(how.profile);
+  if (!('who' in how)) return running[how.is];
+  // Names only where not all keyboards are meant.
+  const some = isSplit(s) || how.who.length < usersOf(s).length;
+  return running[how.is](running.who(some ? how.who : null));
+}
+
+/** The keyboards that this picture is not about. */
+function OwnOnes() {
+  const s = useApp();
+  const store = useStore();
+  const { t } = useWords();
+  const own = draftOf(s).keyboards.filter((b) => b.match !== EVERY_KEYBOARD);
+  if (s.match !== EVERY_KEYBOARD || !own.length) return null;
+  return (
+    <p id="own" className="running">
+      <span>{t.running.own}</span>
+      {own.map((b) => (
+        <button key={b.match} type="button" className="link" onClick={() => { store.keyboard(b.match); focusOn('#keyboard'); }}>{t.view.quote(b.match)}</button>
+      ))}
+    </p>
+  );
+}
 
 export function Running() {
   const s = useApp();
   const store = useStore();
   const { t } = useWords();
   if (!docOf(s)) return null;
-  const how = runningNow(s);
-  const { profile } = s.status;
-  const text = how === 'changes' ? t.running.changes(pendingIn(docOf(s)).count) : how === 'other' ? t.running.other(profile ?? '') : t.running[how];
+  const how = standing(s);
   return (
-    <p id="running" className="running" data-running={how} role="status">
-      <i className={how === 'same' || how === 'trial' ? 'lamp on' : 'lamp'} aria-hidden="true" />
-      <span>{text}</span>
-      {how === 'other' && profile !== null && <button type="button" className="link" onClick={() => void store.open(profile)}>{t.running.show(profile)}</button>}
-    </p>
+    <>
+      <p id="running" className="running" data-running={how.is} role="status">
+        <i className={how.is === 'same' || how.is === 'trial' ? 'lamp on' : 'lamp'} aria-hidden="true" />
+        <span>{said(how, s, t)}</span>
+        {how.is === 'other' && <button type="button" className="link" onClick={() => void store.open(how.profile)}>{t.running.show(how.profile)}</button>}
+      </p>
+      <OwnOnes />
+      <AppNote when={s.when} />
+    </>
   );
 }

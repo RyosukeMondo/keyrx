@@ -3,14 +3,26 @@
 //!
 //! Structured results are JSON text. Times are microseconds.
 
+/// The service says of each key what the engine decided; so does the page, with
+/// the same code. `keyrx-host` itself is not for a web page.
+#[path = "../../host/src/facts.rs"]
+mod facts;
+mod files;
+mod protocol;
 #[cfg(feature = "scripts")]
 pub mod script;
 pub mod shape;
 
+use facts::facts;
+pub use files::{
+    action_kinds, fits, key_names, keymap_of, notes, problems, readable_keys, text_of,
+};
+use files::{read, shaped};
+
 use std::sync::Arc;
 
-use keyrx_engine::{Emit, Engine, Key, Keymap, Micros, Silent, KEY_NAMES};
-use keyrx_journal::{explain, mask, replay_until, telling_keys, Event, Language, Recording, What};
+use keyrx_engine::{Emit, Engine, Key, Keymap, Micros, Silent};
+use keyrx_journal::{explain, mask, replay_until, Event, Language, Recording, What};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// One keyboard with one configuration, and what was typed on it.
@@ -29,95 +41,11 @@ pub struct Lab {
     language: Language,
 }
 
-fn read(config: &str) -> Result<Keymap, String> {
-    keyrx_config::parse(config).map_err(|problems| {
-        let list = problems
-            .iter()
-            .map(|p| serde_json::json!({ "line": p.line, "message": p.message }));
-        serde_json::Value::Array(list.collect()).to_string()
-    })
-}
-
 fn json(sent: &[Emit]) -> String {
     let list = sent
         .iter()
         .map(|e| serde_json::json!([e.key.name(), e.press]));
     serde_json::Value::Array(list.collect()).to_string()
-}
-
-/// Names of all keys, as JSON.
-#[wasm_bindgen]
-#[must_use]
-pub fn key_names() -> String {
-    let names = KEY_NAMES.iter().map(|&(_, name)| name.into());
-    serde_json::Value::Array(names.collect()).to_string()
-}
-
-/// `[{ "line", "message" }]` for every problem in `config`; empty if it is good.
-#[wasm_bindgen]
-#[must_use]
-pub fn problems(config: &str) -> String {
-    read(config).err().unwrap_or_else(|| "[]".into())
-}
-
-/// A file as a keymap in JSON, see `shape.rs`.
-///
-/// # Errors
-///
-/// The problems in `config`, like [`problems`].
-#[wasm_bindgen]
-pub fn keymap_of(config: &str) -> Result<String, String> {
-    let keymap = read(config)?;
-    serde_json::to_string(&shape::from_keymap(&keymap)).map_err(|e| e.to_string())
-}
-
-fn shaped(keymap: &str) -> Result<Keymap, String> {
-    let shape = serde_json::from_str(keymap).map_err(|e| e.to_string())?;
-    shape::to_keymap(&shape)
-}
-
-/// A keymap in JSON as a file.
-///
-/// # Errors
-///
-/// When a file cannot say it.
-#[wasm_bindgen]
-pub fn text_of(keymap: &str) -> Result<String, String> {
-    keyrx_config::write(&shaped(keymap)?).map_err(|e| e.to_string())
-}
-
-/// `[{ "line", "message" }]`: what is allowed in `config` but odd.
-///
-/// # Errors
-///
-/// The problems in `config`, like [`problems`].
-#[wasm_bindgen]
-pub fn notes(config: &str) -> Result<String, String> {
-    let notes = keyrx_config::notes(&read(config)?);
-    let list = notes
-        .iter()
-        .map(|p| serde_json::json!({ "line": p.line, "message": p.message }));
-    Ok(serde_json::Value::Array(list.collect()).to_string())
-}
-
-/// Every value of `do` in a keymap in JSON, so that a screen can check that it
-/// has words for each.
-#[wasm_bindgen]
-#[must_use]
-pub fn action_kinds() -> String {
-    serde_json::Value::Array(shape::KINDS.iter().map(|&k| k.into()).collect()).to_string()
-}
-
-/// Keys that can type something and stay readable in a masked recording.
-///
-/// # Errors
-///
-/// When `keymap` is not a keymap in JSON.
-#[wasm_bindgen]
-pub fn readable_keys(keymap: &str) -> Result<String, String> {
-    let keys = telling_keys(&shaped(keymap)?);
-    let names = keys.iter().filter_map(|k| k.name()).map(Into::into);
-    Ok(serde_json::Value::Array(names.collect()).to_string())
 }
 
 #[wasm_bindgen]
@@ -200,7 +128,8 @@ impl Lab {
         serde_json::Value::Array(names.map(|n| n.as_str().into()).collect()).to_string()
     }
 
-    /// Explains every key typed so far, as JSON cards.
+    /// Explains every key typed so far, as JSON cards. Each has `facts`, as in
+    /// the answer to `why` in `docs/rebuild/21-linux-host.md`.
     ///
     /// # Errors
     ///
@@ -216,6 +145,22 @@ impl Lab {
     /// The problems in `config`, like [`problems`].
     pub fn cards_with(&self, config: &str) -> Result<String, String> {
         self.explained(&Arc::new(read(config)?))
+    }
+
+    /// Everything that was sent so far, in order, like [`Lab::key`]: with it
+    /// one sees which modifiers were down for a key.
+    #[must_use]
+    pub fn sent(&self) -> String {
+        json(&self.sent_by(&self.keymap))
+    }
+
+    /// The same for another keymap in JSON.
+    ///
+    /// # Errors
+    ///
+    /// When `keymap` is not a keymap in JSON.
+    pub fn sent_of(&self, keymap: &str) -> Result<String, String> {
+        Ok(json(&self.sent_by(&Arc::new(shaped(keymap)?))))
     }
 
     /// What was typed, as a file. `masked` hides everything but the keys that
@@ -239,18 +184,23 @@ impl Lab {
     ///
     /// Where the file is wrong.
     pub fn load(&mut self, recording: &str, now: f64) -> Result<(), String> {
-        self.recording = Recording::from_text(recording).map_err(|e| e.to_string())?;
-        self.restart();
-        let mut sent = Vec::new();
-        for event in &self.recording.events {
-            event.apply(&mut self.engine, &mut sent, &mut Silent);
-            self.now = event.at;
-        }
-        while let Some(due) = self.engine.next_deadline() {
-            self.engine.advance(due, &mut sent, &mut Silent);
-            self.now = due;
-        }
-        self.origin = Some(micros(now) - signed(self.now));
+        self.play(
+            Recording::from_text(recording).map_err(|e| e.to_string())?,
+            now,
+        );
+        Ok(())
+    }
+
+    /// Like [`Lab::load`], but as if it had been typed on this keyboard:
+    /// `load` keeps the name in the file, and with it that keyboard's rules.
+    ///
+    /// # Errors
+    ///
+    /// Where the file is wrong.
+    pub fn go_on(&mut self, recording: &str, now: f64) -> Result<(), String> {
+        let typed = Recording::from_text(recording).map_err(|e| e.to_string())?;
+        let keyboards = self.names.clone();
+        self.play(Recording { keyboards, ..typed }, now);
         Ok(())
     }
 
@@ -265,6 +215,22 @@ impl Lab {
 }
 
 impl Lab {
+    /// Replaces what was typed; typing goes on after it from `now`.
+    fn play(&mut self, recording: Recording, now: f64) {
+        self.recording = recording;
+        self.restart();
+        let mut sent = Vec::new();
+        for event in &self.recording.events {
+            event.apply(&mut self.engine, &mut sent, &mut Silent);
+            self.now = event.at;
+        }
+        while let Some(due) = self.engine.next_deadline() {
+            self.engine.advance(due, &mut sent, &mut Silent);
+            self.now = due;
+        }
+        self.origin = Some(micros(now) - signed(self.now));
+    }
+
     /// Gives `event` to the engine and keeps it.
     fn happens(&mut self, event: Event) -> String {
         let mut sent = Vec::new();
@@ -310,10 +276,29 @@ impl Lab {
         self.now
     }
 
+    fn sent_by(&self, keymap: &Arc<Keymap>) -> Vec<Emit> {
+        let mut engine = self.recording.engine(keymap);
+        let mut sent = Vec::new();
+        for event in &self.recording.events {
+            event.apply(&mut engine, &mut sent, &mut Silent);
+        }
+        engine.advance(self.now, &mut sent, &mut Silent);
+        sent
+    }
+
     fn explained(&self, keymap: &Arc<Keymap>) -> Result<String, String> {
         let handled = replay_until(&self.recording, keymap, self.now);
         let cards = explain(&self.recording, &handled, keymap, self.language);
-        serde_json::to_string(&cards).map_err(|e| e.to_string())
+        let facts = facts(&self.recording, &handled, keymap);
+        let told = cards.iter().zip(facts).map(|(card, facts)| {
+            let mut card = serde_json::to_value(card)?;
+            if let serde_json::Value::Object(fields) = &mut card {
+                fields.insert("facts".into(), facts.into());
+            }
+            Ok(card)
+        });
+        let told: Result<Vec<_>, serde_json::Error> = told.collect();
+        serde_json::to_string(&told.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 }
 

@@ -1,7 +1,11 @@
 // Where a tap becomes a hold, with a bar that grows while the key is held.
 import { useEffect, useState } from 'react';
-import { LONGEST, SHORTEST } from '../typing/advice.ts';
+import { LONGEST } from '../typing/advice.ts';
 import { useApp, useStore, useWords } from './context.ts';
+import { NumberField } from './NumberField.tsx';
+
+/** The slider begins at 0, like the bar below it; a limit of 0 is none. */
+const LEAST = 10;
 
 /** Milliseconds the selected key has been down in the try-it field. */
 function useHeld(down: boolean): { held: number; done: boolean } {
@@ -30,23 +34,23 @@ export function Timing({ after }: { after: number }) {
   const down = s.selected !== null && s.down.includes(s.selected);
   const { held, done } = useHeld(down);
   const now = draft ?? after;
-  const commit = (value: number) => {
+  const set = (ms: number) => { if (ms !== after) store.fill('after', { ms }); };
+  /** The slider was let go. */
+  const commit = () => {
     setDraft(null);
-    const ms = Math.min(9999, Math.max(1, Math.round(value)));
-    if (Number.isFinite(value) && value > 0 && ms !== after) store.fill('after', { ms });
+    if (draft !== null) set(Math.max(LEAST, draft));
   };
   const status = down ? (held < after ? t.panel.meterTap(held) : t.panel.meterHold(held)) : done ? t.panel.meterDone : t.panel.meterIdle;
   return (
     <section className="timing" aria-label={t.panel.choose.after}>
       <h3>{t.panel.choose.after}</h3>
       <p className="line">
-        <input id="after" type="number" min={SHORTEST} max={LONGEST} step={10} value={now} aria-label={`${t.panel.choose.after}（${t.panel.ms}）`}
-          onChange={(e) => setDraft(Number(e.target.value))} onBlur={() => commit(now)} onKeyDown={(e) => { if (e.key === 'Enter') commit(now); }} />
-        {t.panel.ms}
+        <NumberField id="after" value={now} most={9999} step={10} label={`${t.panel.choose.after}（${t.panel.ms}）`} onDone={set} />
+        {t.panel.ms} <span className="hint">{t.panel.enter}</span>
       </p>
-      <input type="range" min={SHORTEST} max={LONGEST} step={10} value={now} aria-label={t.panel.choose.after}
-        onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={() => commit(now)} onKeyUp={() => commit(now)} onBlur={() => commit(now)} />
-      <p className="ends"><span>{`${SHORTEST}（${t.panel.sooner}）`}</span><span>{`${LONGEST}（${t.panel.later}）`}</span></p>
+      <input type="range" min={0} max={LONGEST} step={10} value={now} aria-label={t.panel.choose.after}
+        onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+      <p className="ends"><span>{`0（${t.panel.sooner}）`}</span><span>{`${LONGEST}（${t.panel.later}）`}</span></p>
       <div className="meter" style={{ '--limit': Math.min(1, now / LONGEST) }} aria-hidden="true">
         <i style={{ transform: `scaleX(${down || done ? Math.min(1, held / LONGEST) : 0})` }} />
         <em />

@@ -67,13 +67,12 @@ export function Ear() {
   );
   const deciding = s.selected !== null && s.editing?.slot != null;
   const asks = question(s, words);
-  const blocked = s.plain === 'plain' ? null : t.ear.blocked[s.plain];
   return (
      
     <div id={EAR} className="field ear" role="application" aria-label={asks} aria-describedby="ear-hint" data-on={field.listening} {...field.props}>
       <strong>{deciding ? t.ear.decide : t.ear.pick}</strong>
       <span className="ask">{field.listening ? asks : t.ear.idle}</span>
-      <small id="ear-hint">{blocked ?? (field.listening ? t.ear.on : t.ear.off)}</small>
+      <small id="ear-hint">{field.listening ? t.ear.on : t.ear.off}</small>
     </div>
   );
 }

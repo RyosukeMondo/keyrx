@@ -28,9 +28,8 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--desk); color: var(--ink); font: 14px/1.5 var(--font); -webkit-font-smoothing: antialiased; }
-#root { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top" "trial" "main" "foot"; }
+#root { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top" "main" "foot"; }
 .top { grid-area: top; }
-.trial { grid-area: trial; }
 main { grid-area: main; }
 .foot { grid-area: foot; }
 

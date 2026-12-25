@@ -1,6 +1,8 @@
 // The configuration as the screens edit it. The shapes are those of
 // `next/web/src/shape.rs`; nothing here knows the form of the file.
 
+import type { RuleRef } from '../backend/facts.ts';
+
 export type KeyName = string;
 
 export type Hold = { key: KeyName } | { layer: string };
@@ -104,9 +106,19 @@ function canonical(value: unknown): string {
 export const sameKeymap = (a: Keymap, b: Keymap): boolean =>
   a === b || canonical(withoutLines(a)) === canonical(withoutLines(b));
 
-const withoutLines = (keymap: Keymap): Keymap => ({
-  keyboards: keymap.keyboards.map((k) => ({ ...k, rules: k.rules.map((r) => ({ ...r, line: 0 })) })),
-});
+/** Without lines, and in one order: that of the keys. A file has the rules in
+ * the order of its sections; only that of rules for the same key matters. */
+const inOrder = (rules: Rule[]): Rule[] =>
+  rules.map((r) => ({ ...r, line: 0 })).sort((a, b) => (pressedId(a) < pressedId(b) ? -1 : pressedId(a) > pressedId(b) ? 1 : 0));
+
+const withoutLines = (keymap: Keymap): Keymap => ({ keyboards: keymap.keyboards.map((k) => ({ ...k, rules: inOrder(k.rules) })) });
+
+/** Whether two blocks do the same, whichever keyboards they are for. Without
+ * rules every key is as printed, and nothing else in a block matters. */
+export function sameBlock(a: Block | undefined, b: Block | undefined): boolean {
+  if (!a?.rules.length || !b?.rules.length) return !a?.rules.length && !b?.rules.length;
+  return a === b || canonical({ ...a, match: '', rules: inOrder(a.rules) }) === canonical({ ...b, match: '', rules: inOrder(b.rules) });
+}
 
 export const blockOf = (keymap: Keymap, match: string): Block | undefined =>
   keymap.keyboards.find((b) => b.match === match);
@@ -240,6 +252,14 @@ export function blocksChanged(was: Keymap, now: Keymap): { added: string[]; remo
 }
 
 export const addressIn = (match: string, rule: Rule): Address => ({ match, when: rule.when, key: rule.key, with: rule.with });
+
+/** The rule that the engine means, and where it is. */
+export const ruleRef = (keymap: Keymap, at: RuleRef): Rule | undefined => keymap.keyboards[at.block]?.rules[at.rule];
+
+export function addressAt(keymap: Keymap, at: RuleRef | null): Address | undefined {
+  const [block, rule] = at ? [keymap.keyboards[at.block], ruleRef(keymap, at)] : [];
+  return block && rule && addressIn(block.match, rule);
+}
 
 /** Every rule in the order the engine numbers them (from 1). */
 export const numbered = (keymap: Keymap): Address[] =>
