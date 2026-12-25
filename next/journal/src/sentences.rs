@@ -1,10 +1,10 @@
 //! The sentences of an explanation, in each language.
 
-use keyrx_engine::{Ended, Key, LayerId, Micros, NoChord, Ordinary, Outcome, Rule, Why};
+use keyrx_engine::{Ended, Key, LayerId, Micros, Ordinary, Outcome, Rule, Why};
 
 use crate::words::{key, say, Language, Words};
 
-fn ms(time: Micros) -> String {
+pub fn ms(time: Micros) -> String {
     match time {
         0 => "0".into(),
         1..=9_999 => format!("{}.{}", time / 1000, time % 1000 / 100),
@@ -12,26 +12,67 @@ fn ms(time: Micros) -> String {
     }
 }
 
+/// What is left of `more` after `less`, from the numbers as they are written, so
+/// that the sentence adds up.
+pub fn less(more: Micros, less: Micros) -> String {
+    let written = |time: Micros| match time {
+        0..=9_999 => time / 100 * 100,
+        _ => time / 1000 * 1000,
+    };
+    ms(written(more).saturating_sub(written(less)))
+}
+
 impl Words<'_> {
-    pub fn unchanged(&self, skipped: Option<&str>) -> String {
-        match skipped {
-            None => say!(
+    /// `chord`: the key is part of one.
+    pub fn no_rule(&self, chord: bool) -> String {
+        if chord {
+            say!(
+                self,
+                "No rule for this key alone on this keyboard, so it was sent as it is.",
+                "このキーボードでは、このキーだけの規則はないので、そのまま送りました。"
+            )
+        } else {
+            say!(
                 self,
                 "No rule for this key on this keyboard, so it was sent as it is.",
                 "このキーボードでは、このキーの規則はないので、そのまま送りました。"
-            ),
-            Some(why) => say!(self, "Sent as it is. {}.", "そのまま送りました。{}。", why),
+            )
         }
     }
 
-    pub fn too_early(&self, first: Key) -> String {
-        let first = key(first);
+    pub fn unchanged(&self, skipped: &str) -> String {
         say!(
             self,
-            " {} was down when this key was pressed, but was released too soon to switch the layer on.",
-            "押した時に {} も押されていましたが、早く離されたので、レイヤーは切り替わりませんでした。",
-            first
+            "Sent as it is. {}.",
+            "そのまま送りました。{}。",
+            skipped
         )
+    }
+
+    /// `first` would have switched the layer on, but became a tap.
+    pub fn was_tap(&self, first: Key, why: Why) -> String {
+        let first = key(first);
+        match why {
+            Why::SameHand(other) => say!(
+                self,
+                " {} was down when this key was pressed, but {} of the same hand made it a tap, so it did not switch the layer on.",
+                "押した時に {} も押されていましたが、同じ手の {} が打たれて軽く押した扱いになったので、レイヤーは切り替わりませんでした。",
+                first,
+                key(other)
+            ),
+            Why::JustTyped { .. } => say!(
+                self,
+                " {} was down when this key was pressed, but was a tap because a key was typed just before it, so it did not switch the layer on.",
+                "押した時に {} も押されていましたが、その直前に別のキーが打たれて軽く押した扱いになったので、レイヤーは切り替わりませんでした。",
+                first
+            ),
+            _ => say!(
+                self,
+                " {} was down when this key was pressed, but was released too soon to switch the layer on.",
+                "押した時に {} も押されていましたが、早く離されたので、レイヤーは切り替わりませんでした。",
+                first
+            ),
+        }
     }
 
     pub fn by_rule(&self, rule: &Rule) -> String {
@@ -44,27 +85,19 @@ impl Words<'_> {
     }
 
     pub fn decided(&self, outcome: Outcome, why: Why, after: Micros, limit: Micros) -> String {
-        // From the rounded numbers, so that the sentence adds up.
-        let whole = |time: Micros| {
-            if time < 10_000 {
-                time
-            } else {
-                time / 1000 * 1000
-            }
-        };
         let (after_ms, limit_ms) = (ms(after), ms(limit));
-        let short = ms(limit.saturating_sub(whole(after)));
+        let short = less(limit, after);
         match (outcome, why) {
             (Outcome::Tap, Why::SameHand(other)) => say!(
                 self,
-                "Tap: {} of the same hand was typed next, after {} ms, and only the other hand makes a hold.",
-                "軽く押した扱い: 次に同じ手の {} が打たれました（{} ミリ秒後）。押し続けた扱いになるのは、反対の手のキーの時だけです。",
+                "Tap: {} of the same hand was typed {} ms after it, which makes it a tap.",
+                "軽く押した扱い: 同じ手の {} が打たれたからです（{} ミリ秒後）。",
                 key(other), after_ms
             ),
             (Outcome::Nothing, Why::SameHand(other)) => say!(
                 self,
-                "Nothing: {} of the same hand was typed next, after {} ms, so it is no hold, and it has no tap key.",
-                "何も送らず: 次に同じ手の {} が打たれました（{} ミリ秒後）。軽く押した時のキーは決まっていません。",
+                "Nothing: {} of the same hand was typed {} ms after it, so it is no hold, and it has no tap key.",
+                "何も送らず: 同じ手の {} が打たれたので（{} ミリ秒後）、押し続けた扱いではありません。軽く押した時のキーは決まっていません。",
                 key(other), after_ms
             ),
             (Outcome::Tap, Why::JustTyped { ago, pause }) => say!(
@@ -106,7 +139,7 @@ impl Words<'_> {
             (Outcome::Hold, _) => say!(
                 self,
                 "Hold: it was still down at the {} ms limit.",
-                "押し続けた扱い: 境目の {} ミリ秒を過ぎても押されていました。",
+                "押し続けた扱い: 境目の {} ミリ秒の時点で、まだ押されていました。",
                 limit_ms
             ),
         }
@@ -132,70 +165,12 @@ impl Words<'_> {
     }
 
     /// [`Words::waits`] for a key of another keyboard.
-    pub fn waits_for_other(&self, press: bool, behind: Key) -> String {
-        if !press {
-            return self.waits(press, behind);
-        }
+    pub fn waits_for_other(&self, behind: Key) -> String {
         say!(
             self,
             "Pressed, but waited: {} on another keyboard was not yet a tap or a hold, and it could change this key.",
             "押されたが待った: 別のキーボードの {} がまだどちらか決まっていない。このキーの働きも変わりうる。",
             key(behind)
-        )
-    }
-
-    /// [`Words::waits`] for the first key of a possible chord.
-    pub fn waits_for_chord(&self, press: bool, behind: Key) -> String {
-        if !press {
-            return self.waits(press, behind);
-        }
-        say!(
-            self,
-            "Pressed, but waited: {} could still begin a chord.",
-            "押されたが待った: {} がまだ同時押しの始まりかもしれない。",
-            key(behind)
-        )
-    }
-
-    pub fn gathers(&self, within: Micros) -> String {
-        say!(
-            self,
-            "It can begin a chord, so it waits up to {} ms for the other keys.",
-            "同時押しの始まりかもしれないので、ほかのキーを {} ミリ秒まで待つ。",
-            ms(within)
-        )
-    }
-
-    pub fn alone(&self, why: NoChord) -> String {
-        match why {
-            NoChord::TimeUp { within } => say!(
-                self,
-                "No chord: the other keys did not follow within {} ms.",
-                "同時押しではない: ほかのキーが {} ミリ秒以内に続かなかった。",
-                ms(within)
-            ),
-            NoChord::Released(other) => say!(
-                self,
-                "No chord: {} was released before it was complete.",
-                "同時押しではない: そろう前に {} が離された。",
-                key(other)
-            ),
-            NoChord::OtherKey(other) => say!(
-                self,
-                "No chord: {} was pressed, which does not belong to one.",
-                "同時押しではない: 組にない {} が押された。",
-                key(other)
-            ),
-        }
-    }
-
-    pub fn joins(&self, rule: &Rule, first: Key) -> String {
-        say!(
-            self,
-            "Part of a chord with {}, which did the work: {}.",
-            "{} との同時押し。働いた規則: {}。",
-            key(first),
-            self.line(rule)
         )
     }
 
@@ -205,15 +180,6 @@ impl Words<'_> {
             "Released, but {} was pressed before that and is not decided, so what this key does ends after it.",
             "離された。ただし {} はその前に押されていてまだ決まっていないので、このキーの働きはその後で終わる。",
             key(behind)
-        )
-    }
-
-    pub fn still_counts(&self, other: Key) -> String {
-        say!(
-            self,
-            "{} was released first, but still counts: it was down when this key was pressed.",
-            "先に離された {} も、このキーを押した時に押されていたので有効です。",
-            key(other)
         )
     }
 
@@ -311,7 +277,7 @@ impl Words<'_> {
             Ordinary::Held { after, limit } => say!(
                 self,
                 "Held for {} ms, so this was an ordinary {}: it does not wait for the next key (a tap is shorter than {} ms).",
-                "{} ミリ秒押し続けたので、ふつうの {} として働きました。次のキーは待ちません（軽く押した扱いは {} ミリ秒まで）。",
+                "{} ミリ秒押し続けたので、ふつうの {} として働きました。次のキーは待ちません（軽く押した扱いは {} ミリ秒より短い時）。",
                 ms(after),
                 modifier,
                 ms(limit)

@@ -1,15 +1,17 @@
 // From the decisions of the engine about each key to what is said about it.
 // No words here: a sentence is named, and what it speaks of goes with it;
-// `words/ja-why.ts` has the texts. The order of the sentences follows
+// `words/ja-why.ts` has the texts. Names and order are those of
 // `next/journal/src/explain.rs`; `tests/unit/reason.test.ts` compares the two.
-import type { Fact, RuleRef } from '../backend/facts.ts';
-import { ruleRef, type Keymap, type KeyName, type Rule } from '../model/keymap.ts';
-import { isModifier } from '../model/keys.ts';
+import type { Because, Fact, RuleRef } from '../backend/facts.ts';
+import { isChord, pressed, type Keymap, type KeyName } from '../model/keymap.ts';
 import type { jaWhy } from '../words/ja-why.ts';
 
 /** What fills a blank of a sentence. */
 export type Filling =
   | { key: KeyName }
+  /** Pressed together. */
+  | { keys: KeyName[] }
+  | { chords: RuleRef[] }
   /** Microseconds. */
   | { ms: number }
   | { rule: RuleRef }
@@ -17,8 +19,7 @@ export type Filling =
   | { not: RuleRef; term: number }
   | { layer: string }
   /** The keyboard whose rules were asked. */
-  | { here: true }
-  | { said: Said };
+  | { here: true };
 
 export interface Said {
   say: keyof typeof jaWhy.said;
@@ -34,8 +35,6 @@ export interface Step {
 export interface Told {
   key: KeyName;
   keyboard: number;
-  pressed: number;
-  released: number | null;
   kind: string;
   facts: Fact[];
 }
@@ -47,173 +46,157 @@ export interface Why {
   rule: RuleRef | null;
 }
 
-const say = (name: Said['say'], fill: Said['with'] = {}): Said => ({ say: name, with: fill });
-const HIDDEN = '•';
-
 type FactOf<W extends Fact['what']> = Extract<Fact, { what: W }>;
-const isA = <W extends Fact['what']>(what: W) => (fact: Fact): fact is FactOf<W> => fact.what === what;
+type Name = Said['say'];
 
-const handled = ({ facts }: Told, at: number) => facts.some((f) => f.what === 'input' && f.press && f.at <= at);
+const HIDDEN = '•';
+/** A key that comes this long after the time for a chord was hardly meant for
+ * it: then only a step says so, not the answer. */
+const NEARLY = 300_000;
 
-/** The press that another key waited for, or that a one-shot key still counts for. */
-const downAt = (all: Told[], key: KeyName, keyboard: number, at: number, not: Told) =>
-  all.findLast((t) => t !== not && t.key === key && t.keyboard === keyboard && handled(t, at) && (t.released === null || t.released >= at));
+const say = (name: Name, fill: Said['with'] = {}): Said => ({ say: name, with: fill });
+const key = (name: KeyName | null): Filling => ({ key: name ?? HIDDEN });
+const ms = (micros: number | null): Filling => ({ ms: micros ?? 0 });
 
-/** It may still begin a chord: no rule was looked for yet. In the moment in
- * which that ends, another key only waits for a key that is to be decided. */
-function gathers({ facts }: Told, at: number): boolean {
-  const decides = facts.some((f) => f.what === 'decided');
-  const over = facts.some((f) => (f.what === 'alone' || f.what === 'chord') && (f.at < at || (f.at === at && decides)));
-  return !over && facts.some((f) => f.what === 'gathers' && f.at <= at);
-}
+/** What is left, of the numbers as they are written, so that they add up. */
+const less = (more: number, few: number): Filling => {
+  const written = (micros: number) => (micros < 10_000 ? Math.floor(micros / 100) * 100 : Math.floor(micros / 1000) * 1000);
+  return ms(Math.max(0, written(more) - written(few)));
+};
 
-function skippedText(keymap: Keymap, { rule, term }: FactOf<'skipped'>): Said {
-  const layer = ruleRef(keymap, rule)?.when[term]?.is === 'layer';
-  return say(layer ? 'skippedLayer' : 'skipped', { rule: { rule }, but: { not: rule, term } });
+const skipped = (name: 'skipped' | 'unchanged', rule: RuleRef, term: number) => say(name, { rule: { rule }, but: { not: rule, term } });
+
+const SOONER = { same_hand: 'was_tap_hand', just_typed: 'was_tap_soon' } as const;
+const sooner = (why: Because): Name => (why === 'same_hand' || why === 'just_typed' ? SOONER[why] : 'was_tap_early');
+
+/** Whether the key is part of a chord on its keyboard. Where no other fact
+ * tells which rules those are, any will do: "alone" is true all the same. */
+function inChord(me: Told, all: Told[], keymap: Keymap): boolean {
+  const places = all.filter((t) => t.keyboard === me.keyboard).flatMap((t) => t.facts.flatMap((f) => ('rule' in f && f.rule ? [f.rule.block] : [])));
+  const block = places[0] === undefined ? undefined : keymap.keyboards[places[0]];
+  return (block ? [block] : keymap.keyboards).some((b) => b.rules.some((r) => isChord(r) && pressed(r).includes(me.key)));
 }
 
 /** Why no rule applied. If the key for the missing layer was down but not
  * decided when this one was pressed, and then became a tap, that is why. */
-function unchanged(me: Told, all: Told[], keymap: Keymap): Said[] {
-  const skipped = me.facts.filter(isA('skipped'));
-  const waited = me.facts.filter(isA('waits')).findLast((f) => f.press);
-  const first = waited && downAt(all, waited.behind, waited.keyboard, waited.at, me);
-  const decided = first?.facts.find(isA('decided'));
-  const action = decided && decided.outcome !== 'hold' ? ruleRef(keymap, decided.rule)?.action : undefined;
-  const would = action?.do === 'tap_hold' && 'layer' in action.hold ? action.hold.layer : null;
-  const needs = (f: FactOf<'skipped'>, rule: Rule | undefined) => {
-    const term = rule?.when[f.term];
-    return term?.is === 'layer' && term.on && term.layer === would;
-  };
-  const missed = first && skipped.findLast((f) => needs(f, ruleRef(keymap, f.rule)));
-  if (missed) return [say('unchangedFor', { why: { said: skippedText(keymap, missed) } }), say('tooEarly', { key: { key: first.key } })];
-  const last = skipped.at(-1);
-  return [last ? say('unchangedFor', { why: { said: skippedText(keymap, last) } }) : say('unchanged', { here: { here: true } })];
+function unchanged(fact: FactOf<'passed_through'>, me: Told, all: Told[], keymap: Keymap): Said[] {
+  if (fact.key === HIDDEN) return [say('hidden')];
+  const tap = fact.was_tap;
+  if (tap) return [skipped('unchanged', tap.rule, tap.term), say(sooner(tap.why), { first: key(tap.key), other: key(tap.other) })];
+  const last = me.facts.findLast((f) => f.what === 'skipped' && f.n < fact.n);
+  if (last?.what === 'skipped') return [skipped('unchanged', last.rule, last.term)];
+  return [say(inChord(me, all, keymap) ? 'no_rule_alone' : 'no_rule', { here: { here: true } })];
 }
 
-/** How long ago the key before was pressed that typed something. */
-function agoOf(me: Told, all: Told[], at: number): number {
-  const typed = all.filter((t) => t !== me && t.pressed < me.pressed && t.facts.some((f) => f.what === 'sent' && f.press && !isModifier(f.key) && f.at <= at));
-  return me.pressed - Math.max(...typed.map((t) => t.pressed));
-}
-
-const whole = (micros: number) => (micros < 10_000 ? micros : Math.floor(micros / 1000) * 1000);
-
-function decidedText(fact: FactOf<'decided'>, me: Told, all: Told[], keymap: Keymap): Said {
-  const { outcome, why, other, after, limit } = fact;
-  const action = ruleRef(keymap, fact.rule)?.action;
-  const pause = action?.do === 'tap_hold' ? action.pause * 1000 : 0;
-  const fill: Said['with'] = {
-    after: { ms: after }, limit: { ms: limit }, short: { ms: Math.max(0, limit - whole(after)) },
-    ago: { ms: why === 'just_typed' ? agoOf(me, all, fact.at) : 0 }, pause: { ms: pause }, other: { key: other ?? HIDDEN },
-  };
-  if (outcome === 'hold') return say(why === 'other_key_typed' ? 'holdOtherKey' : why === 'too_many_waiting' ? 'holdTooMany' : 'hold', fill);
-  if (why === 'same_hand') return say(outcome === 'tap' ? 'tapSameHand' : 'nothingSameHand', fill);
-  if (why === 'just_typed') return say(outcome === 'tap' ? 'tapJustTyped' : 'nothingJustTyped', fill);
+function decidedText(fact: FactOf<'decided'>): Said {
+  const { outcome, why, after, limit } = fact;
+  const fill = { after: ms(after), limit: ms(limit), short: less(limit, after), ago: ms(fact.ago), pause: ms(fact.pause), other: key(fact.other) };
+  if (outcome === 'hold') return say(why === 'other_key_typed' ? 'hold_other' : why === 'too_many_waiting' ? 'hold_many' : 'hold', fill);
+  if (why === 'same_hand') return say(outcome === 'tap' ? 'tap_hand' : 'nothing_hand', fill);
+  if (why === 'just_typed') return say(outcome === 'tap' ? 'tap_soon' : 'nothing_soon', fill);
   return say(outcome, fill);
 }
 
-function waitsText(fact: FactOf<'waits'>, me: Told, all: Told[]): Said {
-  const behind: Said['with'] = { key: { key: fact.behind } };
-  if (!fact.press) return say(handled(me, fact.at) ? 'releaseCountsLater' : 'releaseWaits', behind);
-  const first = downAt(all, fact.behind, fact.keyboard, fact.at, me);
-  if (first && gathers(first, fact.at)) return say('waitsForChord', behind);
-  return say(fact.keyboard === me.keyboard ? 'waits' : 'waitsForOther', behind);
+function waitsText(fact: FactOf<'waits'>, me: Told): Said {
+  const behind = { behind: key(fact.behind) };
+  const handled = me.facts.some((f) => ((f.what === 'input' && f.press) || f.what === 'joins') && f.n < fact.n);
+  if (!fact.press) return say(handled ? 'release_waits' : 'up_waits', behind);
+  if (fact.chord) return say('waits_chord', behind);
+  return say(fact.keyboard === me.keyboard ? 'waits' : 'waits_other', behind);
 }
 
-/** A tap is shorter than this. */
-function onceLimit(me: Told, keymap: Keymap): number {
-  const found = me.facts.findLast(isA('matched'));
-  const action = found && ruleRef(keymap, found.rule)?.action;
-  return action?.do === 'once' ? action.after * 1000 : 0;
-}
-
-function notLatched(fact: FactOf<'not_latched'>, me: Told, keymap: Keymap): Said {
-  const fill: Said['with'] = { key: { key: fact.modifier }, after: { ms: (me.released ?? fact.at) - me.pressed }, limit: { ms: onceLimit(me, keymap) } };
-  const names = { used: 'onceUsed', used_elsewhere: 'onceUsedElsewhere', held: 'onceHeld', pressed_again: 'oncePressedAgain' } as const;
-  return say(names[fact.why], fill);
-}
-
-const UNLATCHED = { used: 'latchUsed', cancelled: 'latchCancelled', pressed_again: 'latchPressedAgain', time_up: 'latchTimeUp' } as const;
-const ALONE = { time_up: 'aloneTime', released: 'aloneReleased', other_key: 'aloneOtherKey' } as const;
-
-/** One step of the reasoning, where the decision is one. */
-function stepOf(fact: Fact, me: Told, all: Told[], keymap: Keymap): Said | null {
-  switch (fact.what) {
-    case 'input': return fact.press ? null : say('released');
-    case 'resumes': return fact.press ? say('resumes') : null;
-    case 'repeat': return say('repeat');
-    case 'waits': return waitsText(fact, me, all);
-    case 'skipped': return skippedText(keymap, fact);
-    case 'matched':
-    case 'joins': return say('matched', { rule: { rule: fact.rule } });
-    case 'gathers': return say('gathers', { within: { ms: fact.within } });
-    case 'alone': {
-      const within = me.facts.find(isA('gathers'))?.within ?? 0;
-      return say(ALONE[fact.why], { within: { ms: within }, other: { key: fact.other ?? HIDDEN } });
+function aloneText(fact: FactOf<'alone'>, me: Told, keymap: Keymap): Said[] {
+  const is = (a: RuleRef) => (b: RuleRef) => a.block === b.block && a.rule === b.rule;
+  const chords = fact.chords.filter((c) => !fact.taken.some(is(c)));
+  const taken = fact.taken.length ? [say('alone_taken', { chords: { chords: fact.taken } })] : [];
+  if (taken.length && !chords.length) return taken;
+  const other = key(fact.other);
+  const why = (): Said => {
+    switch (fact.why) {
+      case 'released': return say('alone_released', { other });
+      case 'too_many_waiting': return say('alone_many');
+      case 'other_key': return fact.keyboard === me.keyboard ? say('alone_other', { other, with: { keys: fact.with } }) : say('alone_elsewhere', { other });
+      case 'time_up': {
+        const [first] = chords;
+        if (!first) return say('alone_unfit');
+        return say('alone_time', { within: ms((keymap.keyboards[first.block]?.chord_within ?? 0) * 1000), chords: { chords } });
+      }
     }
-    case 'decided': return decidedText(fact, me, all, keymap);
-    case 'layer': return say(fact.on ? 'layerOn' : 'layerOff', { set: { layer: fact.layer } });
-    case 'layer_shared': return say('layerStays', { set: { layer: fact.layer } });
-    case 'latched': return say('latched', { key: { key: fact.modifier } });
-    case 'not_latched': return notLatched(fact, me, keymap);
-    case 'outlasts': return say('outlasts', { key: { key: fact.modifier }, behind: { key: fact.behind } });
-    case 'unlatched': return say(UNLATCHED[fact.why], { key: { key: fact.modifier } });
-    case 'sent': return say(fact.press ? 'sentDown' : 'sentUp', { key: { key: fact.key } });
-    case 'shared': return say(fact.press ? 'sharedDown' : 'sharedUp', { key: { key: fact.key } });
-    case 'again': return say('again', { key: { key: fact.key } });
+  };
+  return [why(), ...taken];
+}
+
+const NOT_LATCHED = { used: 'once_used', used_elsewhere: 'once_elsewhere', held: 'once_held', pressed_again: 'once_again' } as const;
+const UNLATCHED = { used: 'latch_used', cancelled: 'latch_cancelled', pressed_again: 'latch_again', time_up: 'latch_time' } as const;
+
+const notLatched = (fact: FactOf<'not_latched'>) => say(NOT_LATCHED[fact.why], { modifier: key(fact.modifier), after: ms(fact.after), limit: ms(fact.limit) });
+
+const tooLate = ({ key: late, first, rule, after, within }: FactOf<'too_late'>) =>
+  say('too_late', { late: key(late), first: key(first), rule: { rule }, after: ms(after), short: less(after, within), within: ms(within) });
+
+const stillCounts = (fact: FactOf<'still_counts'>) =>
+  fact.chord_of === null ? say('still', { other: key(fact.key) }) : say('still_chord', { other: key(fact.key), first: key(fact.chord_of) });
+
+/** The steps of the reasoning that are in one fact, mostly one. */
+function stepsOf(fact: Fact, me: Told, keymap: Keymap): Said[] {
+  switch (fact.what) {
+    case 'input': return fact.press ? [] : [say('released')];
+    case 'resumes': return fact.press ? [say('resumes')] : [];
+    case 'repeat': return [say('repeat')];
+    case 'waits': return [waitsText(fact, me)];
+    case 'still_counts': return [stillCounts(fact)];
+    case 'in_time_for': return [say('in_time', { modifier: key(fact.modifier) })];
+    case 'skipped': return [skipped('skipped', fact.rule, fact.term)];
+    case 'matched':
+    case 'joins': return [say('matched', { rule: { rule: fact.rule } })];
+    case 'gathers': return [say('gathers', { within: ms(fact.within) })];
+    case 'alone': return aloneText(fact, me, keymap);
+    case 'too_late': return [tooLate(fact)];
+    case 'decided': return [decidedText(fact)];
+    case 'layer': return [say(fact.on ? 'layer_on' : 'layer_off', { layer: { layer: fact.layer } })];
+    case 'layer_shared': return [say('layer_stays', { layer: { layer: fact.layer } })];
+    case 'latched': return [say('latched', { modifier: key(fact.modifier) })];
+    case 'not_latched': return [notLatched(fact)];
+    case 'outlasts': return [say('outlasts', { modifier: key(fact.modifier), behind: key(fact.behind) })];
+    case 'unlatched': return [say(UNLATCHED[fact.why], { modifier: key(fact.modifier) })];
+    case 'sent': return [say(fact.press ? 'sent_down' : 'sent_up', { key: key(fact.key) })];
+    case 'shared': return [say(fact.press ? 'shared_down' : 'shared_up', { key: key(fact.key) })];
+    case 'again': return [say('again', { key: key(fact.key) })];
     case 'chord':
     case 'passed_through':
-    case 'released_as_pressed': return null;
+    case 'released_as_pressed':
+    case 'unplugged': return [];
   }
-}
-
-/** What the decisions about other keys say of this one. */
-function fromOthers(me: Told, all: Told[]): Step[] {
-  return all.filter((t) => t !== me).flatMap((other) => other.facts.flatMap((fact): Step[] => {
-    if (fact.what === 'waits' && !fact.press && handled(other, fact.at) && downAt(all, fact.behind, fact.keyboard, fact.at, other) === me) {
-      return [{ at: fact.at, said: say('stillCounts', { key: { key: fact.key } }) }];
-    }
-    if (fact.what === 'outlasts' && downAt(all, fact.behind, fact.keyboard, fact.at, other) === me) {
-      return [{ at: fact.at, said: say('inTimeFor', { key: { key: fact.modifier } }) }];
-    }
-    return [];
-  })).sort((a, b) => a.at - b.at);
 }
 
 /** The answer in a sentence or two: what the last deciding fact says. */
-function becauseOf(me: Told, all: Told[], keymap: Keymap, still: Step[]): Said[] {
-  if (me.kind === 'undecided') return [say('undecided')];
+function becauseOf(me: Told, all: Told[], keymap: Keymap): Said[] {
   let because: Said[] = [];
+  let still: Said[] = [];
+  let remark: Said[] = [];
   let plain = false;
   for (const fact of me.facts) {
-    if (fact.what === 'matched') because = [say('byRule', { rule: { rule: fact.rule } })];
-    else if (fact.what === 'joins') because = [say('joins', { key: { key: fact.first }, rule: { rule: fact.rule } })];
-    else if (fact.what === 'passed_through') [plain, because] = [true, fact.key === HIDDEN ? [say('hidden')] : unchanged(me, all, keymap)];
-    else if (fact.what === 'decided') because = [decidedText(fact, me, all, keymap), ...still.filter((s) => s.at <= fact.at).map((s) => s.said)];
-    else if (fact.what === 'not_latched') because = [notLatched(fact, me, keymap)];
-    else if (fact.what === 'shared' && fact.press) because = [...(plain ? [] : because), say('sharedDown', { key: { key: fact.key } })];
+    switch (fact.what) {
+      case 'matched': because = [say('by_rule', { rule: { rule: fact.rule } })]; break;
+      case 'joins': because = [say('joins', { first: key(fact.first), rule: { rule: fact.rule } })]; break;
+      case 'passed_through': [plain, because] = [true, unchanged(fact, me, all, keymap)]; break;
+      case 'still_counts': still.push(stillCounts(fact)); break;
+      case 'decided': [because, still] = [[decidedText(fact), ...still], []]; break;
+      case 'not_latched': because = [notLatched(fact)]; break;
+      case 'shared': if (fact.press) because = [...(plain ? [] : because), say('shared_down', { key: key(fact.key) })]; break;
+      case 'too_late': if (fact.after <= fact.within + NEARLY) remark = [tooLate(fact)]; break;
+      default:
+    }
   }
-  return because;
+  if (me.kind === 'undecided') because = [say(me.facts.some((f) => f.what === 'unplugged') ? 'unplugged' : 'undecided')];
+  return [...because, ...remark];
 }
-
-/** In one moment these come first: the key only begins to be judged. */
-const BEGINS: Said['say'][] = ['waits', 'waitsForChord', 'waitsForOther', 'releaseWaits', 'resumes', 'skipped', 'skippedLayer', 'matched', 'gathers'];
 
 /** Why each of these keys, typed one after the other, came out as it did. */
 export function whyOf(all: Told[], keymap: Keymap): Why[] {
   return all.map((me) => {
-    const others = fromOthers(me, all);
-    const steps = me.facts.flatMap((fact): Step[] => {
-      const said = stepOf(fact, me, all, keymap);
-      return said ? [{ at: fact.at, said }] : [];
-    });
-    for (const step of others) {
-      const at = steps.findIndex((s) => s.at > step.at || (s.at === step.at && !BEGINS.includes(s.said.say)));
-      steps.splice(at < 0 ? steps.length : at, 0, step);
-    }
-    const still = others.filter((s) => s.said.say === 'stillCounts');
+    const steps = me.facts.flatMap((fact) => stepsOf(fact, me, keymap).map((said): Step => ({ at: fact.at, said })));
     const used = me.facts.findLast((f) => f.what === 'matched' || f.what === 'joins');
-    return { because: becauseOf(me, all, keymap, still), steps, rule: used?.rule ?? null };
+    return { because: becauseOf(me, all, keymap), steps, rule: used?.rule ?? null };
   });
 }

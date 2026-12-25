@@ -18,7 +18,6 @@ pub mod client;
 mod confirm;
 pub mod control;
 mod emergency;
-pub mod facts;
 pub mod fake;
 mod files;
 pub mod load;
@@ -44,5 +43,6 @@ pub mod unix;
 mod unplugged;
 mod worker;
 
+pub use keyrx_journal::facts;
 pub use os::Os;
 pub use service::{End, Service, Setup};

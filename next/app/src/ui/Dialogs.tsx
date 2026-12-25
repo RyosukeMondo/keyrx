@@ -2,8 +2,11 @@
 import { useState } from 'react';
 import { goodName } from '../backend/types.ts';
 import { blockOf, EVERY_KEYBOARD, numbered, ruleAt } from '../model/keymap.ts';
-import { blockFor } from '../store/inforce.ts';
-import { canEdit, draftOf, pendingIn, type Theme } from '../store/state.ts';
+import { getsOf, type Gets } from '../store/inforce.ts';
+import { isStopped } from '../store/notes.ts';
+import { pendingOf } from '../store/pending.ts';
+import { canEdit, draftOf, type Theme } from '../store/state.ts';
+import type { Words } from '../words/words.ts';
 import type { Language } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
@@ -42,7 +45,7 @@ function Profiles() {
               <b>{p.name}</b>
               {p.name === s.status.profile && <span className="tag">{t.profiles.inUse}</span>}
               {p.form === 'script' && <span className="tag">{t.profiles.script}</span>}
-              {pendingIn(s.docs[p.name] ?? null).count > 0 && <span className="tag mark">{t.profiles.changed}</span>}
+              {pendingOf(s, p.name).count > 0 && <span className="tag mark">{t.profiles.changed}</span>}
               {s.bad[p.name] && <span className="tag mark">{t.profiles.broken}</span>}
             </button>
           </li>
@@ -53,6 +56,25 @@ function Profiles() {
   );
 }
 
+/** What a keyboard does now, and once the picture is applied. */
+function getsText({ now, then }: Gets, open: string | null, split: boolean, { t, keyboards }: Words): string[] {
+  const all = t.keyboards;
+  const today = (() => {
+    switch (now.is) {
+      case 'unknown': return [];
+      case 'printed': return [all.nowPrinted];
+      case 'none': return [all.nowNone];
+      case 'standingBy': return [all.nowStandingBy];
+      case 'rules': {
+        const block = keyboards(now.match, now.split);
+        return [now.profile === open ? all.now(block) : all.nowOther(now.profile, block)];
+      }
+    }
+  })();
+  if (!then) return today;
+  return [...today, then.match === null ? all.thenNone : all.then(keyboards(then.match, split))];
+}
+
 function Keyboards() {
   const s = useApp();
   const store = useStore();
@@ -61,13 +83,15 @@ function Keyboards() {
   const keymap = draftOf(s);
   const say = (match: string) => words.keyboards(match, keymap.keyboards.length > 1);
   const connected = s.status.keyboards;
+  const { changes, added } = pendingOf(s);
+  const pending = new Set([...added, ...changes.map((c) => c.match)]);
   return (
     <Dialog title={t.keyboards.title}>
       <ul className="choices">
         {keymap.keyboards.map((b) => (
           <li key={b.match}>
             <button type="button" data-match={b.match} aria-current={b.match === s.match} onClick={() => store.keyboard(b.match)}>
-              <b>{say(b.match)}</b><span className="tag">{t.keyboards.rules(b.rules.length)}</span>
+              <b>{say(b.match)}</b><span className="tag">{t.keyboards.rules(b.rules.length)}</span>{pending.has(b.match) && <span className="tag mark">{t.keyboards.changed}</span>}
             </button>
             {b.match !== EVERY_KEYBOARD && canEdit(s) && <button type="button" className="link" onClick={() => store.dropKeyboard(b.match)}>{t.keyboards.dropOwn}</button>}
           </li>
@@ -77,14 +101,15 @@ function Keyboards() {
       {!connected.length && <p className="hint">{t.keyboards.none}</p>}
       <ul className="connected">
         {connected.map((k) => {
-          const uses = blockFor(keymap, k.name);
+          const gets = getsOf(s, k.name);
+          const lines = k.problem !== null ? [k.problem] : k.taken ? getsText(gets, s.open, keymap.keyboards.length > 1, words) : [t.keyboards.notTaken];
           const canSplit = canEdit(s) && k.taken && !blockOf(keymap, k.name);
           return (
             <li key={k.name}>
               <b>{k.name}</b>
-              <span className="hint">{k.problem ?? (k.taken ? (uses ? t.keyboards.uses(say(uses.match)) : t.keyboards.noneFits) : t.keyboards.notTaken)}</span>
+              {lines.map((line) => <span key={line} className="hint">{line}</span>)}
               {canSplit && <button type="button" data-own={k.name} onClick={() => store.ownKeyboard(k.name)}>{t.keyboards.own}</button>}
-              {canSplit && uses && <small className="hint">{t.keyboards.copies(say(uses.match))}</small>}
+              {canSplit && <small className="hint">{gets.alike ? t.keyboards.copies : t.keyboards.copiesPicture}</small>}
             </li>
           );
         })}
@@ -128,7 +153,7 @@ function BackToStart() {
     <Dialog title={t.start.title}>
       <p>{all.length ? t.start.lead : t.start.leadNone}</p>
       <ul className="lost">{all.map((at, i) => <li key={i}>{at.match !== EVERY_KEYBOARD && `${t.keyboards.only(at.match)}: `}{words.rule(keymap, at, ruleAt(keymap, at)?.action ?? null)}</li>)}</ul>
-      <p className="hint">{t.start.undoLater}</p>
+      <p className="hint">{isStopped(s) && t.start.resumes}{t.start.undoLater}</p>
       <p className="ways">
         <button type="button" id="start-apply" className="main" onClick={() => void store.toStart()}>{t.start.apply}</button>
         <button type="button" onClick={() => store.dialog(null)}>{t.cancel}</button>
@@ -138,10 +163,12 @@ function BackToStart() {
 }
 
 function AboutDemo() {
+  const { backend } = useStore();
   const { t } = useWords();
   return (
     <Dialog title={t.demo.title}>
-      <ul>{t.demo.points.map((p) => <li key={p}>{p}</li>)}</ul>
+      <p>{t.panel.purpose}</p>
+      <ul>{t.demo.points.map((p) => <li key={p}>{p}</li>)}<li>{backend.keeps === 'page' ? t.demo.keeps : t.demo.keepsNot}</li></ul>
     </Dialog>
   );
 }

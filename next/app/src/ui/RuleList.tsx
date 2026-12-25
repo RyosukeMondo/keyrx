@@ -1,7 +1,9 @@
 // Every rule of this keyboard in words. A sentence leads to its key.
 import { useState } from 'react';
 import { addressId, addressIn, blockOf, isChord, pressed, viewOf, viewsOf, type Address, type Rule } from '../model/keymap.ts';
-import { docOf, draftOf, isScript, pendingIn, placeOf } from '../store/state.ts';
+import { pendingOf } from '../store/pending.ts';
+import { docOf, draftOf, isScript, listLine, placeOf } from '../store/state.ts';
+import { Mistake } from './Mistake.tsx';
 import { sentence } from '../words/sentence.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { focusRule } from './focus.ts';
@@ -22,7 +24,7 @@ export function RuleList() {
   const doc = docOf(s);
   const rules = blockOf(keymap, s.match)?.rules ?? [];
   const count = rules.length;
-  const notYet = new Set(pendingIn(doc).changes.map(addressId));
+  const notYet = new Set(pendingOf(s).changes.map(addressId));
   const text = wanted.trim().toLowerCase();
   const fits = (rule: Rule) => !text || words.rule(keymap, rule, rule.action).toLowerCase().includes(text);
   const groups = viewsOf(keymap, s.match)
@@ -37,6 +39,7 @@ export function RuleList() {
       {s.when.length > 0 && !isScript(s) && <p className="lead">{t.panel.startIn(words.phrase(keymap, s.when))}</p>}
       {!count && !isScript(s) && !s.when.length && (
         <>
+          <p className="lead">{t.panel.purpose}</p>
           <p className="lead">{t.panel.start}</p>
           <ol className="order">{t.panel.steps.map((step) => <li key={step}>{step}</li>)}</ol>
         </>
@@ -56,13 +59,14 @@ export function RuleList() {
             {some.map((rule) => {
               const at = addressIn(s.match, rule);
               const place = isScript(s) || isChord(rule) ? placeOf(doc, at) : null;
+              const list = listLine(doc, place, rule.key);
               return (
                 <li key={addressId(at)}>
                   <button type="button" data-rule={pressed(rule).join('+')} onClick={() => go(at)}>
                     <Sentence parts={sentence(t, rule, rule.action)} about={rule.key} />
                     {notYet.has(addressId(at)) && <span className="tag mark">{t.panel.notYet}</span>}
                     {when.some((term) => term.is === 'app' && term.on) && <span className="tag">{t.view.notYet}</span>}
-                    {place && <small>{t.script.where(place.file === doc?.loaded.file ? '' : place.file, place.line)}</small>}
+                    {place && <small>{t.script.where(place.file === doc?.loaded.file ? '' : place.file, place.line)}{list !== null && t.script.inList(words.key(rule.key), list)}</small>}
                   </button>
                 </li>
               );
@@ -73,7 +77,7 @@ export function RuleList() {
       {doc && doc.loaded.notes.length > 0 && (
         <section className="notes" aria-label={t.problems.notes}>
           <h3>{t.problems.notes}</h3>
-          <ul>{doc.loaded.notes.map((n, i) => <li key={i} lang="en">{n.place && <b>{t.problems.where(n.place.file, n.place.line)}: </b>}{n.message}</li>)}</ul>
+          <ul>{doc.loaded.notes.map((n, i) => <li key={i}>{n.place && <b>{t.problems.where(n.place.file, n.place.line)}: </b>}<Mistake message={n.message} /></li>)}</ul>
         </section>
       )}
     </>

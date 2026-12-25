@@ -8,7 +8,7 @@ import { createLab } from '../../src/backend/lab.ts';
 import type { Backend } from '../../src/backend/types.ts';
 import { withRule, type Action, type Keymap, type KeyName } from '../../src/model/keymap.ts';
 import { runningAction, standing, tryingOf } from '../../src/store/inforce.ts';
-import { docOf, draftOf } from '../../src/store/state.ts';
+import { draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 import { fakeHost } from './fake-host.ts';
@@ -97,9 +97,11 @@ async function settle<T>(work: Promise<T>): Promise<T> {
   return work;
 }
 
-async function type(store: Store, key: KeyName, ms: number) {
+async function type(desk: Desk, store: Store, key: KeyName, ms: number) {
   const s = store.get();
   const { keyboard, setting } = tryingOf(s);
+  // On trial, the file says what is on trial.
+  const file = desk.text(s.open ?? '');
   store.tryKey(key, true);
   await vi.advanceTimersByTimeAsync(ms);
   store.tryKey(key, false);
@@ -109,8 +111,7 @@ async function type(store: Store, key: KeyName, ms: number) {
   expect(last?.card.sent.join('+')).toBe(press(draftOf(s), keyboard, key, ms));
   if (KEYBOARDS.some((k) => reaches(draftOf(s), s.match, k))) expect(reaches(draftOf(s), s.match, keyboard)).toBe(true);
   expect(last?.setting.match).toBe(s.match);
-  const applied = docOf(s)?.applied;
-  if (applied && !setting.changed) expect(pressAll(applied, keyboard)).toBe(pressAll(draftOf(s), keyboard));
+  if (!setting.changed) expect(pressAll(keymapIn(file), keyboard)).toBe(pressAll(draftOf(s), keyboard));
 }
 
 async function work(desk: Desk, seed: number, steps: number, done: Map<string, number>) {
@@ -137,7 +138,7 @@ async function work(desk: Desk, seed: number, steps: number, done: Map<string, n
     keep: () => (store.get().status.trialLeft === null ? null : void store.keep()),
     back: () => (store.get().status.trialLeft === null ? null : void store.back()),
     over: () => vi.advanceTimersByTimeAsync(700),
-    type: () => type(store, pick(KEYS), pick(PRESSES)),
+    type: () => type(desk, store, pick(KEYS), pick(PRESSES)),
     open: () => void store.open(pick(PROFILES)),
     pause: () => void store.pause(),
     resume: () => void store.resume(),
@@ -151,7 +152,7 @@ async function work(desk: Desk, seed: number, steps: number, done: Map<string, n
     try {
       await ACTS[name]?.();
       await vi.advanceTimersByTimeAsync(60);
-      expect(store.get().note?.bad ?? false).toBe(false);
+      expect(store.get().note?.is).not.toBe('failed');
       await check(desk, store);
     } catch (error) {
       throw new Error(`seed ${seed}: ${story.join(' ')}`, { cause: error });

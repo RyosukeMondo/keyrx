@@ -101,7 +101,7 @@ proptest! {
         engine.key(now, keyboards[0], Key(0), true, &mut out, &mut notes);
         engine.key(now + last, keyboards[1], Key(1), true, &mut out, &mut notes);
         engine.detach(now + last, keyboards[0], &mut out, &mut notes);
-        let pressed = |d: &Decision| matches!(d, Decision::Input { key: Key(1), press: true });
+        let pressed = |d: &Decision| matches!(d, Decision::Input { key: Key(1), press: true, .. });
         let handled = notes.0.iter().rev().find(|(d, n)| *d == keyboards[1] && pressed(n));
         prop_assert!(handled.is_some());
         engine.key(now + last, keyboards[1], Key(1), false, &mut out, &mut notes);
@@ -122,7 +122,7 @@ proptest! {
         for (at, (device, decision)) in notes.iter().enumerate() {
             let rest = &notes[at + 1..];
             match decision {
-                Decision::Input { key, press: true } | Decision::Alone { key, .. } => {
+                Decision::Input { key, press: true, .. } | Decision::Alone { key, .. } => {
                     if matches!(rest.first(), Some((_, Decision::Repeat { .. }))) { continue }
                     pressed.retain(|(d, k, _)| (d, k) != (device, key));
                     let unlatched = |d: &Decision| matches!(d, Decision::Unlatched { .. });

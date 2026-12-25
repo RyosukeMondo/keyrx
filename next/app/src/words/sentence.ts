@@ -7,6 +7,9 @@ import type { Texts } from './ja.ts';
 /** What a user can choose between. `keys` is one key or a combination. */
 export type Kind = 'swap' | 'shortcut' | 'tap_hold' | 'once' | 'type' | 'layer' | 'toggle';
 
+/** Blanks that a key on the keyboard can fill. */
+export const PRESSABLE: SlotName[] = ['out', 'tap', 'hold', 'list', 'modifier'];
+
 export type SlotName = 'key' | 'out' | 'list' | 'tap' | 'hold' | 'after' | 'typing' | 'pause' | 'modifier' | 'within' | 'layer';
 
 export type Value =

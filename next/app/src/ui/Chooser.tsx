@@ -3,9 +3,10 @@ import { useState, type MouseEvent, type ReactNode } from 'react';
 import { blockOf, isChord, switchers, type KeyName, type Typing } from '../model/keymap.ts';
 import { COMMON_MODIFIERS, isModifier, MODIFIERS, OUTPUTS, type OutputGroup } from '../model/keys.ts';
 import { draftOf } from '../store/state.ts';
-import type { SlotName, Value } from '../words/sentence.ts';
+import { PRESSABLE, type SlotName, type Value } from '../words/sentence.ts';
 import { named } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
+import { Either } from './Either.tsx';
 import { NumberField } from './NumberField.tsx';
 import { byKeyboard, EAR, focusField, focusOn, PAD } from './focus.ts';
 
@@ -195,11 +196,11 @@ export function Chooser({ slot }: { slot: SlotName }) {
   };
   const content = body();
   if (!content) return null;
-  const pressable = ['out', 'tap', 'hold', 'list', 'modifier'].includes(slot);
+  const pressable = PRESSABLE.includes(slot);
   return (
     <section className="chooser" aria-label={t.panel.choose[slot === 'key' ? 'out' : slot]}>
       <h3>{t.panel.choose[slot === 'key' ? 'out' : slot]}</h3>
-      {pressable && <p className="hint">{t.panel.pressOr}</p>}
+      {pressable && <p className="hint"><Either one={s.listening === 'ear'} yes={t.panel.pressOr} no={t.panel.pickOnly} /></p>}
       {content}
     </section>
   );

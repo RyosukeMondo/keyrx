@@ -1,7 +1,7 @@
-// "You nearly had it": a limit that reads the same typing the other way, and
-// everything that comes with it, before the button and not after.
+// "You nearly had it": settings that read the same typing the other way, and
+// everything that comes with each of them, before its button and not after.
 import { Fragment } from 'react';
-import type { Effect, Offer } from '../typing/advice.ts';
+import type { Effect, Offer, Way } from '../typing/advice.ts';
 import type { KeyName } from '../model/keymap.ts';
 import type { Words } from '../words/words.ts';
 import { useStore, useWords } from './context.ts';
@@ -19,33 +19,52 @@ function Turns({ effect, words }: { effect: Effect; words: Words }) {
   return <>{advice.now}<Typed keys={effect.was} words={words} />{andThen}<b>{advice.then}<Typed keys={effect.then} words={words} /></b></>;
 }
 
-export function Offered({ offer }: { offer: Offer }) {
+function priceOf({ set }: Way, { key, want, action }: Offer, words: Words): string {
+  const { advice } = words.t;
+  const name = words.key(key);
+  if (set.is === 'pause') return advice.pricePause(name, set.ms);
+  if (set.is === 'typing') return advice.priceTyping[set.typing](name, action.after);
+  return want === 'hold' ? advice.priceLower(name, set.ms, action.tap === null ? null : words.key(action.tap)) : advice.priceHigher(set.ms);
+}
+
+function One({ way, offer, own }: { way: Way; offer: Offer; own: boolean }) {
   const store = useStore();
   const words = useWords();
   const { advice: say } = words.t;
-  const { want, held, to, tap, others } = offer;
+  const { set, others, effect } = way;
   const key = words.key(offer.key);
+  const does = set.is === 'typing' ? say.setTyping[set.typing] : set.is === 'pause' ? say.setPause(set.ms) : say.set(set.ms);
+  return (
+    <li data-way={set.is === 'typing' ? set.typing : set.is}>
+      <button type="button" data-offer onClick={(e) => { store.acceptOffer(offer, set); if (!byKeyboard(e)) focusField(PAD); }}>
+        {others.length > 0 ? say.anyway(does) : does}
+      </button>
+      <dl>
+        {own && <div><dt>{say.thisTry}</dt><dd><Turns effect={effect} words={words} /></dd></div>}
+        <div><dt>{say.price}</dt><dd>{priceOf(way, offer, words)}</dd></div>
+        {others.length > 0 && (
+          <div className="worse" data-worse={others.length}>
+            <dt>{say.others}</dt>
+            <dd>{others.map((other, i) => <span key={i} className="other">{other.held !== null && `${say.otherHeld(key, other.held)}: `}<Turns effect={other} words={words} /></span>)}</dd>
+          </div>
+        )}
+      </dl>
+    </li>
+  );
+}
+
+export function Offered({ offer }: { offer: Offer }) {
+  const words = useWords();
+  const { advice: say } = words.t;
+  const { want, held, ways } = offer;
+  // Mostly all of them do the same to the try it is about.
+  const [first] = ways;
+  const alike = ways.every(({ effect }) => effect.then.join() === first?.effect.then.join());
   return (
     <div className="offer" data-want={want}>
-      <div>
-        <p>{want === 'hold' ? say.tapped(key, held) : say.held(key, held)}</p>
-        <dl>
-          <div><dt>{say.thisTry}</dt><dd><Turns effect={offer.effect} words={words} /></dd></div>
-          <div><dt>{say.price}</dt><dd>{want === 'hold' ? say.priceLower(key, to, tap === null ? null : words.key(tap)) : say.priceHigher(to)}</dd></div>
-          {others.length > 0 && (
-            <div className="worse" data-worse={others.length}>
-              <dt>{say.others}</dt>
-              <dd>
-                {others.map((effect, i) => <span key={i} className="other">{effect.held !== null && `${say.otherHeld(key, effect.held)}: `}<Turns effect={effect} words={words} /></span>)}
-                <span className="other">{say.noneFits}</span>
-              </dd>
-            </div>
-          )}
-        </dl>
-      </div>
-      <button type="button" data-offer={to} onClick={(e) => { store.acceptOffer(offer); if (!byKeyboard(e)) focusField(PAD); }}>
-        {say.set(to, others.length > 0)}
-      </button>
+      <p>{say[want === 'hold' ? 'tapped' : 'held'](words.key(offer.key), held, ways.length)}</p>
+      {alike && first && <dl><div><dt>{say.thisTry}</dt><dd><Turns effect={first.effect} words={words} /></dd></div></dl>}
+      <ul>{ways.map((way, i) => <One key={i} way={way} offer={offer} own={!alike} />)}</ul>
     </div>
   );
 }

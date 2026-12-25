@@ -22,7 +22,7 @@ test('a script is read, opened at its line and copied, never written', async ({ 
   await page.keyboard.press('Escape');
   await page.click('[data-copy-script]');
   await expect(page.locator('dialog')).toContainText('2つのファイルは、もうつながりません');
-  await expect(page.locator('dialog')).toContainText('使う設定はスクリプトのままです');
+  await expect(page.locator('dialog')).toContainText('使う設定は「はじめて」のまま変わりません');
   await page.click('#copy-make');
   await expect(page.locator('#profile')).toContainText('vim-copy');
   await page.click('[data-key="A"]');
@@ -97,9 +97,13 @@ test('a keyboard gets rules of its own', async ({ user: { page } }) => {
   await page.click('[data-own="Travel Keyboard"]');
   await expect(page.locator('#keyboard')).toContainText('「Travel Keyboard」');
   await page.click('[data-key="A"]');
+  await expect(page.locator('#ear')).toBeFocused();
   await page.keyboard.press('KeyB');
   await page.click('#list');
-  await expect(page.locator('#changes li')).toHaveCount(2);
+  // The keyboard, its two rules, and the rule of all others.
+  await expect(page.locator('#changes li')).toHaveCount(4);
+  await expect(page.locator('#changes')).toContainText('「Travel Keyboard」だけ: A を押すと B になる');
+  await expect(page.locator('#changes')).toContainText('個別設定のないキーボード: Caps を押すと Esc になる');
   await page.click('#keyboard');
   await page.click('[data-match="*"]');
   await expect(page.locator('.cap.changed')).toHaveCount(1);

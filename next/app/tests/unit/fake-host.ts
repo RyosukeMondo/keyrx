@@ -1,9 +1,10 @@
 // The service and the shell as `protocol.rs` and `src-tauri` describe them,
 // with files in memory. Answers are plain JSON, as they come over the socket.
 import { demoFiles } from '../../src/backend/demo-files.ts';
-import { readableKeys, readFile } from '../../src/backend/engine.ts';
+import { keepTyping, readableKeys, readFile, type Kept } from '../../src/backend/engine.ts';
 import { waitForKeys, type HeldKeys } from '../../src/backend/held-keys.ts';
 import { Lab } from '../../src/engine/keyrx_web.js';
+import type { Truth } from '../../src/backend/lab.ts';
 import type { BackendError, RawCard } from '../../src/backend/types.ts';
 import { runScript } from './engine.ts';
 import type { Answer, Ask, Heard, HostStatus, Refusal, Wire } from '../../src/backend/wire.ts';
@@ -19,20 +20,31 @@ export interface FakeHost extends Wire {
   type: (key: string, press: boolean) => void;
   mode: () => HostStatus['mode'];
   session: HostStatus['session'];
+  /** A mode of a newer service. */
+  word: string | null;
   /** Another program wants plain keys. */
   other: (on: boolean) => void;
+  /** Programs that change keys run, too. */
+  remappers: (names: string[]) => void;
+  /** Another program records: somebody has confirmed it. */
+  theirs: (program: string | null) => void;
+  /** Keys that Windows does not let go of. */
+  stuck: (keys: string[]) => void;
   /** Another program waits for the keys that confirm a recording. */
   busy: boolean;
   /** How often plain keys were asked for. */
   wished: number;
   save: (name: string, text: string) => void;
+  truth: () => Truth;
 }
 
 /** Two equal ones mean the same rules. */
 const printOf = (text: string) => String([...text].reduce((sum, c) => (sum * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 7));
 
 /** The seconds to confirm a recording, and how long the keys are held. */
-const CONFIRM = { keys: ['Enter', 'Space'], hold_seconds: 0.03, seconds: 2 };
+const CONFIRM = { keys: ['Enter', 'Space'], hold_seconds: 0.03, seconds: 2, notice: true };
+/** The seconds that a recording lasts at most. */
+const RECORD = 600;
 
 export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const files = new Map([...demoFiles()].map(([name, f]) => [name, { form: f.form === 'script' ? 'rhai' : 'toml', file: f.file, text: f.text }]));
@@ -41,12 +53,21 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   let plain = false;
   let others = false;
   let dead = false;
-  const mode = () => (paused ? 'paused' : plain || others ? 'plain_keys' : 'remapping');
+  let remappers: string[] = [];
+  let allowed: string[] = [];
+  let stuck: string[] = [];
+  const standsBy = () => remappers.some((name) => !allowed.includes(name));
+  const mode = (): string => host.word ?? (paused ? 'paused' : standsBy() ? 'standing_by' : plain || others ? 'plain_keys' : 'remapping');
   /** The rules in force, as a settings file. */
   let rules = files.get(active)?.text ?? '';
-  let trial: { profile: string; before: { inUse: string | null; rules: string }; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
-  let kept: { name: string; text: string } | null = null;
-  let recorder: Lab | null = null;
+  let trial: { profile: string; before: { inUse: string | null; rules: string; paused: boolean }; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let kept: { name: string; text: string; wrote: string } | null = null;
+  let recorder: Kept | null = null;
+  let recordUntil = 0;
+  let ending: ReturnType<typeof setTimeout> | undefined;
+  let theirs: string | null = null;
+  /** The file with the rules that were kept: a start begins with them. */
+  let next = { active: inUse as string | null, rules };
   let confirming: HeldKeys | null = null;
   let listens = false;
   let news = '';
@@ -63,17 +84,20 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     return read.good ? read.keymap : { keyboards: [] };
   };
 
+  const rulesNow = () => (inUse === null ? null : { profile: inUse, on_trial: trial !== null, fingerprint: printOf(rules) });
   const status = (): HostStatus => ({
-    mode: mode(), profile: inUse,
-    running: mode() === 'remapping' && inUse !== null ? { profile: inUse, on_trial: trial !== null, fingerprint: printOf(rules) } : null,
+    mode: mode(), profile: inUse, running: mode() === 'remapping' ? rulesNow() : null, returns: mode() === 'plain_keys' ? rulesNow() : null,
+    keyboards: [{ name: 'Desk Keyboard', state: 'held', problem: null }, { name: 'Travel Keyboard', state: 'held', problem: null }, { name: 'Pad', state: 'not_chosen', problem: null }],
     trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null,
-    recording: recorder !== null, record_seconds_left: confirming?.left() ?? null, session: host.session,
+    recording: recorder !== null || theirs !== null, recording_for: recorder ? '/usr/bin/keyrx-app (1)' : theirs,
+    recording_seconds_left: recorder ? (recordUntil - performance.now()) / 1000 : theirs === null ? null : 60, record_seconds_left: confirming?.left() ?? null, session: host.session,
+    ...(remappers.length ? { other_remappers: remappers } : {}), ...(stuck.length ? { stuck_keys: stuck } : {}),
   });
 
   /** After every turn of the loop: only what does not count by itself. */
   function tellNews() {
     const now = status();
-    const lasting = JSON.stringify({ ...now, trial_seconds_left: now.trial_seconds_left !== null, record_seconds_left: now.record_seconds_left !== null });
+    const lasting = JSON.stringify({ ...now, trial_seconds_left: now.trial_seconds_left !== null, record_seconds_left: now.record_seconds_left !== null, recording_seconds_left: null });
     if (listens && !dead && lasting !== news) say({ is: 'news', status: now });
     news = lasting;
   }
@@ -85,27 +109,42 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     say({ is: 'record_refused', because });
   }
 
-  function forget() {
-    refuseRecord('stopped');
-    recorder = null;
+  function forget(because: 'time' | 'asked' | 'away' | 'stopped' = 'stopped') {
+    refuseRecord(because);
+    clearTimeout(ending);
+    if (recorder) say({ is: 'record_ended', because });
+    recorder = theirs = null;
   }
+
+  const now = () => performance.now() * 1000;
+  let since = 0;
+  const startRecorder = () => {
+    since = performance.now();
+    return keepTyping(keymapOf(rules), 'Desk Keyboard', now());
+  };
+  /** On every turn of the loop of the service. */
+  const recording = () => {
+    recorder?.passes(now());
+    return recorder?.recording(false) ?? '';
+  };
 
   /** A recording goes on, with new rules and without the keys before. */
   function otherRules() {
     refuseRecord('stopped');
-    if (recorder) recorder = new Lab(rules, 'Desk Keyboard', true);
+    if (recorder) recorder = startRecorder();
   }
 
   function record(): Answer {
-    if (paused || host.session !== 'present') return refuse('not_recording', 'nothing can be recorded');
-    if (host.busy) return refuse('busy', 'another program waits for the keys');
-    if (recorder) return { is: 'record_began' };
+    if (paused || standsBy() || host.session !== 'present') return refuse('not_recording', 'nothing can be recorded');
+    if (host.busy || theirs !== null) return refuse('busy', 'another program waits for the keys');
     confirming?.stop();
     confirming = waitForKeys({ keys: CONFIRM.keys, hold: CONFIRM.hold_seconds * 1000, wait: CONFIRM.seconds * 1000 }, [], () => {}, (held) => {
       if (!held) return tellAfter(() => refuseRecord('time'));
       confirming = null;
-      recorder = new Lab(rules, 'Desk Keyboard', true);
-      say({ is: 'record_began' });
+      recorder = startRecorder();
+      recordUntil = performance.now() + RECORD * 1000;
+      ending = setTimeout(() => tellAfter(() => forget('time')), RECORD * 1000);
+      say({ is: 'record_began', seconds: RECORD });
       tellNews();
     });
     return { is: 'confirm_on_keyboard', ...CONFIRM };
@@ -121,7 +160,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
 
   /** The shell does this when it hears the end of a trial. */
   function settle(keep: boolean) {
-    if (!keep && kept) files.set(kept.name, { ...fileOf(kept.name), text: kept.text });
+    if (!keep && kept && fileOf(kept.name).text === kept.wrote) files.set(kept.name, { ...fileOf(kept.name), text: kept.text });
     kept = null;
   }
 
@@ -132,8 +171,10 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     trial = null;
     if (!profileKept) {
       ({ inUse, rules } = before);
+      paused ||= before.paused;
       otherRules();
     }
+    else next = { active: inUse, rules };
     settle(profileKept);
     say({ is: 'trial_ended', profile, kept: profileKept, because });
   }
@@ -142,8 +183,6 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     switch (ask.ask) {
       case 'news': listens = true; return { is: 'news', status: status() };
       case 'rules': return mode() === 'remapping' ? { is: 'rules', fingerprint: printOf(rules), text: rules } : refuse('no_profile', 'no rules are running');
-      case 'devices':
-        return { is: 'devices', devices: [{ name: 'Desk Keyboard', state: 'held', problem: null }, { name: 'Travel Keyboard', state: 'held', problem: null }, { name: 'Pad', state: 'not_chosen', problem: null }] };
       case 'profiles':
         return { is: 'profiles', profiles: [...files].map(([name, f]) => ({ name, form: f.form, in_use: name === inUse })) };
       case 'use': {
@@ -151,7 +190,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
         const read = form === 'toml' ? readFile(text) : null;
         if (read && !read.good) return refuse('bad_profile', 'the profile has mistakes', read.problems);
         if (trial) end(false, 'replaced');
-        trial = { profile: ask.profile, before: { inUse, rules }, until: performance.now() + seconds * 1000, timer: setTimeout(() => tellAfter(() => end(false, 'time')), seconds * 1000) };
+        trial = { profile: ask.profile, before: { inUse, rules, paused }, until: performance.now() + seconds * 1000, timer: setTimeout(() => tellAfter(() => end(false, 'time')), seconds * 1000) };
         inUse = ask.profile;
         rules = scripts.get(ask.profile) ?? text;
         paused = false;
@@ -161,16 +200,19 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       case 'keep': end(true, 'kept'); return { is: 'done' };
       case 'back': end(false, 'asked'); return { is: 'done' };
       case 'pause': paused = true; forget(); return { is: 'done' };
-      case 'resume': paused = false; return { is: 'done' };
+      case 'resume': paused = false; allowed = [...new Set([...allowed, ...remappers])]; return { is: 'done' };
       case 'record':
         if (ask.on) return record();
-        refuseRecord('asked');
-        recorder = null;
+        forget('asked');
         return { is: 'done' };
       case 'why': {
         if (!recorder) return refuse('not_recording', 'nothing is recorded');
-        const cards = JSON.parse(recorder.cards()) as RawCard[];
-        return { is: 'why', fingerprint: printOf(rules), cards, facts: cards.map((c) => c.facts), in_the_middle: false };
+        const text = recording();
+        const lab = new Lab(rules, 'Desk Keyboard', true);
+        lab.load(text, now());
+        const cards = JSON.parse(lab.cards()) as RawCard[];
+        lab.free();
+        return { is: 'why', fingerprint: printOf(rules), cards, facts: cards.map((c) => c.facts), in_the_middle: recorder.inTheMiddle() };
       }
       case 'save': {
         if (!recorder) return refuse('not_recording', 'nothing is recorded');
@@ -189,10 +231,23 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const alive = () => (dead ? refuse('no_service', 'the service does not answer') : null);
 
   const host: FakeHost = {
-    files, asked: [], written: [], wished: 0, session: 'present', busy: false,
-    die: () => { dead = true; listens = plain = false; say({ is: 'gone' }); },
+    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false,
+    die: () => {
+      dead = true;
+      listens = plain = false;
+      // It belongs to the connection.
+      if (recorder) forget('asked');
+      say({ is: 'gone' });
+    },
     live: () => { dead = false; },
     other: (on) => tellAfter(() => { others = on; }),
+    remappers: (names) => tellAfter(() => {
+      const before = mode();
+      remappers = names;
+      if (mode() === 'standing_by' && before !== 'standing_by') forget();
+    }),
+    theirs: (program) => tellAfter(() => { if (!recorder && !confirming && mode() === 'remapping') theirs = program; }),
+    stuck: (keys) => tellAfter(() => { stuck = keys; }),
     ask: async (request) => {
       host.asked.push(request);
       if (request.ask === 'use') await readScripts(request.profile);
@@ -219,10 +274,11 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       if (trial) end(false, 'replaced');
       const file = fileOf(name);
       if (file.form !== 'toml') refuse('files', 'not a file the app may write');
-      kept = { name, text: file.text };
+      kept = { name, text: file.text, wrote: text };
       files.set(name, { ...file, text });
       host.written.push(name);
       try {
+        alive();
         return answer({ ask: 'use', profile: name });
       } catch (error) {
         settle(false);
@@ -238,10 +294,15 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     onFileChanged: (tell) => { changes.add(tell); return () => changes.delete(tell); },
     type: (key, press) => {
       if (confirming) return confirming.key(key, press);
+      if (mode() !== 'remapping') return;
       if (key === 'Pause' && press) return tellAfter(forget);
-      if (mode() === 'remapping') recorder?.key(performance.now() * 1000, key, press);
+      recorder?.key(now(), key, press);
     },
     mode,
+    truth: () => ({
+      rules: !paused && !standsBy() && !others && inUse !== null ? keymapOf(rules) : null, set: keymapOf(rules), active: inUse, paused, standsBy: !paused && standsBy(), until: trial?.until ?? null,
+      recording: recorder && recording(), since: recorder && since, recordUntil: recorder && recordUntil, recordingFor: theirs, waits: confirming !== null, plain, next: { active: next.active, rules: keymapOf(next.rules) },
+    }),
     save: (name, text) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); },
   };
   return host;

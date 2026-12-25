@@ -44,6 +44,8 @@ export interface GoodProfile {
   handWritten: boolean;
   /** For a script: the text of a settings file that does the same. */
   copy: string | null;
+  /** What is in the file. */
+  text: string;
 }
 
 /** What came out of a script: `shown` in `next/web/src/script.rs`. */
@@ -64,8 +66,20 @@ export interface BadProfile {
 
 export type LoadedProfile = GoodProfile | BadProfile;
 
-/** `plain_keys`: another program wants to see the keys as they are printed. */
-export type Mode = 'remapping' | 'no_profile' | 'paused' | 'emergency' | 'pass_through' | 'plain_keys' | 'offline';
+/** `plain_keys`: another program wants to see the keys as they are printed.
+ * `standing_by`: another program changes keys, so keyrx leaves them alone.
+ * `unknown`: the service said a word that this page does not know. */
+export const MODES = ['remapping', 'no_profile', 'paused', 'emergency', 'pass_through', 'plain_keys', 'standing_by', 'offline', 'unknown'] as const;
+export type Mode = (typeof MODES)[number];
+
+/** Rules for one keyboard that cannot work on this computer. */
+export interface RulesOff {
+  match: string;
+  rules: number;
+  places: Place[];
+  /** In English, as the service says it. */
+  because: string;
+}
 
 export interface Keyboard {
   name: string;
@@ -90,12 +104,23 @@ export interface Status {
   /** Seconds until the profile on trial is dropped; told several times a second. */
   trialLeft: number | null;
   keyboards: Keyboard[];
-  /** How many keys are recorded; null when nothing is recorded. */
+  /** How many keys are recorded for this window; null when nothing is. */
   recording: number | null;
+  /** Seconds until that ends by itself. */
+  recordingLeft: number | null;
+  /** Another program that records what is typed. */
+  recordingFor: string | null;
+  /** Why the last recording of this window ended. */
+  ended: RecordEnd | null;
   /** A recording was asked for and starts when these keys are held together. */
   confirming: Confirming | null;
   /** Why the last wish for a recording came to nothing. */
   refused: Refused | null;
+  /** Other programs that change keys and run now. */
+  others: string[];
+  /** Keys that the system does not let keyrx release. */
+  stuck: KeyName[];
+  rulesOff: RulesOff[];
 }
 
 /** Nobody held the keys in time; the screen is locked; the keyboards were let
@@ -103,12 +128,18 @@ export interface Status {
  * screen is locked; there is no keyboard to record. */
 export type Refused = 'time' | 'away' | 'stopped' | 'busy' | 'unknown' | 'no_keyboard';
 
+/** After its time; the screen was locked; keyrx let the keyboards go; somebody
+ * wanted it. */
+export type RecordEnd = 'time' | 'away' | 'stopped' | 'asked';
+
 export interface Confirming {
   keys: KeyName[];
   /** How long to hold them. */
   holdSeconds: number;
   /** Seconds until it is given up. */
   left: number;
+  /** The service itself shows on the screen who asks, and what for. */
+  notice: boolean;
 }
 
 /** One key, from press to release: `Card` in `next/journal/src/explain.rs`. */
@@ -169,6 +200,9 @@ export interface Backend {
   openInEditor: (name: string, place: Place | null) => Promise<void>;
   /** Whether that is an editor; the demo page only shows the file. */
   readonly hasEditor: boolean;
+  /** How long rules stay that were kept: the service writes them down for its
+   * next start, the demo for the next look at this page, if it can. */
+  readonly keeps: 'service' | 'page' | 'nothing';
 
   pause: () => Promise<void>;
   resume: () => Promise<void>;

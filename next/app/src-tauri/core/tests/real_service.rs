@@ -24,6 +24,11 @@ use tempfile::TempDir;
 
 const EMPTY: &str = "version = 1\n[[keyboard]]\n[keyboard.keys]\n";
 
+const RECORD: Ask = Ask::Record {
+    on: true,
+    japanese: true,
+};
+
 struct Setting {
     folder: TempDir,
     computer: Computer,
@@ -41,7 +46,7 @@ fn setting() -> Setting {
     let folder = TempDir::new().unwrap();
     let at = |name: &str| folder.path().join(name);
     let folders = Folders {
-        socket: at("socket"),
+        sockets: vec![at("socket")],
         profiles: at("p"),
         state: at("s"),
     };
@@ -63,7 +68,7 @@ fn setting() -> Setting {
         others: Others::default(),
     };
     let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
-    let listener = control::open(&folders.socket).unwrap();
+    let listener = control::open(&folders.sockets[0]).unwrap();
     let profiles = Profiles::new(folders.profiles.clone(), loader(), Duration::from_secs(5));
     let kept = Mutex::new(Kept::new(&at("host"), loader()));
     control::serve(
@@ -124,12 +129,13 @@ impl Setting {
         }
     }
     /// Somebody at the keyboard agrees that it is recorded.
-    fn record(&self) -> Value {
-        let asked = self.ask(&Ask::Record { on: true });
+    /// The question, and that it began.
+    fn record(&self) -> (Value, Value) {
+        let asked = self.ask(&RECORD);
         self.both(true);
-        assert_eq!(self.hears("record_began")["is"], "record_began");
+        let began = self.hears("record_began");
         self.both(false);
-        asked
+        (asked, began)
     }
     fn both(&self, press: bool) {
         for name in ["Enter", "Space"] {
@@ -187,6 +193,27 @@ fn a_change_nobody_keeps_is_gone_from_the_file_too() {
         (&false.into(), &"time".into())
     );
     assert_eq!(s.file(), EMPTY);
+}
+
+/// The window says so on the button: applying ends a pause, and the pause is
+/// back if nobody keeps the rules.
+#[test]
+fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
+    let s = setting();
+    s.ask(&Ask::Pause);
+    let text = with("CapsLock = \"Escape\"");
+    s.shell.try_text("work".into(), &text).unwrap();
+    s.holds(true);
+    assert_eq!(s.press("CapsLock"), "Escape");
+    s.ask(&Ask::Back);
+    assert_eq!(s.ended()["because"], "asked");
+    s.holds(false);
+    assert_eq!(s.ask(&Ask::Status)["mode"], "paused");
+    // Kept, it is over.
+    s.shell.try_text("work".into(), &text).unwrap();
+    s.ask(&Ask::Keep);
+    s.holds(true);
+    assert_eq!(s.ask(&Ask::Status)["mode"], "remapping");
 }
 
 #[test]
@@ -262,7 +289,11 @@ fn a_recording_ends_with_the_window_that_shows_it() {
     s.record();
     s.press("A");
     s.shell.leave();
-    assert_eq!(s.ask(&Ask::Status)["recording"], false);
+    let start = Instant::now();
+    while s.ask(&Ask::Status)["recording"] == true {
+        assert!(start.elapsed() < Duration::from_secs(5), "it goes on");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -316,7 +347,9 @@ fn the_page_and_the_service_mean_the_same_messages() {
     let again = s.news(|n| n["mode"] == "remapping");
     assert_eq!(again["running"], kept["running"]);
     s.holds(true);
-    keep("confirm", s.record());
+    let (asked, began) = s.record();
+    keep("confirm", asked);
+    keep("record_began", began);
     let mut recording = s.news(|n| n["recording"] == true);
     // This test program, which has another place and number each time.
     let program = recording["recording_for"].take();
@@ -333,13 +366,18 @@ fn the_page_and_the_service_mean_the_same_messages() {
     assert_eq!(why["fingerprint"], again["running"]["fingerprint"]);
     keep("why", why);
     s.ask(&Ask::Pause);
-    let paused = s.news(|n| n["mode"] == "paused");
+    keep("record_ended", s.hears("record_ended"));
+    s.shell.ask(&Ask::News).unwrap();
+    let paused = s.ask(&Ask::Status);
     assert_eq!(paused["recording"], false);
-    keep("not_recording", refusal(&s, &Ask::Record { on: true }));
+    keep("not_recording", refusal(&s, &RECORD));
     s.ask(&Ask::Resume);
     s.holds(true);
-    s.ask(&Ask::Record { on: true });
-    s.ask(&Ask::Record { on: false });
+    s.ask(&RECORD);
+    s.ask(&Ask::Record {
+        on: false,
+        japanese: false,
+    });
     keep("record_refused", s.hears("record_refused"));
     same_as_the_file(&Value::Object(told));
 }

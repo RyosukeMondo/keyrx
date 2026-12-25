@@ -34,7 +34,8 @@ async function start() {
     return;
   }
   const [{ createHost }, { tauriWire }] = await Promise.all([import('./backend/host.ts'), import('./backend/wire.ts'), loadEngine()]);
-  show(createStore({ backend: createHost(tauriWire), prefs: firstPrefs(), savePrefs: storePrefs }));
+  const store: Store = createStore({ backend: createHost(tauriWire, { japanese: () => store.get().prefs.language === 'ja' }), prefs: firstPrefs(), savePrefs: storePrefs });
+  show(store);
 }
 
 start().catch((error: unknown) => {

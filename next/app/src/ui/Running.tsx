@@ -11,6 +11,7 @@ import { focusOn } from './focus.ts';
 function said(how: Standing, s: State, { running }: Texts): string {
   if (how.is === 'unknown') return '';
   if (how.is === 'other') return running.other(how.profile);
+  if (how.is === 'standingBy') return running.standingBy(s.status.others);
   if (!('who' in how)) return running[how.is];
   // Names only where not all keyboards are meant.
   const some = isSplit(s) || how.who.length < usersOf(s).length;

@@ -68,7 +68,7 @@ fn no_link_leads_a_write_to_a_script() {
     symlink(&script, place.at("fresh.toml")).unwrap();
     assert!(files.create("fresh", "x").is_err());
     let folders = keyrx_app_core::Folders {
-        socket: place.dir.path().join("socket"),
+        sockets: vec![place.dir.path().join("socket")],
         profiles: place.dir.path().join("p"),
         state,
     };
@@ -215,6 +215,11 @@ fn only_what_others_save_is_news() {
     fs::write(place.at("vim.rhai"), "another script").unwrap();
     assert_eq!(files.changed(), ["vim"]);
     assert!(files.changed().is_empty());
+    // Also if nobody looked before the trial ended.
+    files.begin("work", "on trial", 2).unwrap();
+    fs::write(place.at("work.toml"), "saved by hand").unwrap();
+    files.ended(2, false);
+    assert_eq!(files.changed(), ["work"]);
 }
 
 #[test]

@@ -13,7 +13,7 @@ export function useStore(): Store {
 
 export function useApp(): State {
   const store = useStore();
-  return useSyncExternalStore(store.subscribe, store.get);
+  return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
 export function useWords(): Words {
