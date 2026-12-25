@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use keyrx_app_core::{Ask, Link};
 use serde_json::Value;
 
-use setting::{setting, with, Setting, EMPTY, RECORD};
+use setting::{setting, with, Setting, EMPTY, NOT_ASKED, RECORD};
 
 #[test]
 fn a_change_works_at_once_and_stays_when_it_is_kept() {
@@ -63,8 +63,7 @@ fn rules_for_an_application_come_with_the_reason_why_they_are_off() {
     s.tries(&text).unwrap();
     let off = s.ask(&Ask::Status)["app_rules_off"].take();
     assert_eq!((&off["rules"], &off["everywhere"]), (&1.into(), &1.into()));
-    let because = off["because"].as_str().unwrap();
-    assert!(!because.is_empty(), "{off}");
+    assert_eq!(off["because"], NOT_ASKED);
     s.ask(&Ask::Back);
     s.ended();
     assert!(s.ask(&Ask::Status)["app_rules_off"].is_null());

@@ -10,6 +10,9 @@ import { beforeOf } from './notes.ts';
 import { pendingOf } from './pending.ts';
 import { docOf, draftOf, isSafe, triedOf, type OnTrial, type State } from './state.ts';
 
+/** So often is it tried anew, when somebody else saves the file just then. */
+const TRIES = 3;
+
 interface Parts {
   backend: Backend;
   get: () => State;
@@ -97,17 +100,35 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
     }
     // First somebody says which side counts.
     if (doc.conflicts.length) return;
+    put({ busy: true });
+    try {
+      for (let i = 0; i < TRIES; i += 1) if (await writeOver(name)) return;
+      put({ note: { is: 'overtaken', profile: name, draft: draftOf(get()) } });
+    } finally {
+      put({ busy: false });
+    }
+  }
+
+  /** The changes in the file as it is at this moment. `false`: there is
+   * something to choose now, or it was saved elsewhere just then. */
+  async function writeOver(name: string): Promise<boolean> {
+    take(await backend.load(name));
+    const doc = get().docs[name];
+    if (!doc || get().bad[name]) return true;
+    if (doc.conflicts.length) return false;
     const will = writingOf(doc);
-    if (!will.good) return put({ failure: refusedWriting(get(), will) });
+    if (!will.good) {
+      put({ failure: refusedWriting(get(), will) });
+      return true;
+    }
     const { text, keymap, removed } = will;
     const was = doc.loaded.text;
     try {
       await runTrial(() => backend.apply({ name, form: 'toml' }, text, was), name, keymap, { text, keymap, was }, removed);
+      return true;
     } catch (error) {
-      if (!(error instanceof BackendError) || error.kind !== 'changed') throw error;
-      put({ busy: false });
-      take(await backend.load(name));
-      put({ note: { is: 'overtaken', profile: name, draft: draftOf(get()) } });
+      if (error instanceof BackendError && error.kind === 'changed') return false;
+      throw error;
     }
   }
 

@@ -78,16 +78,25 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/close.sh /work/t
 also says what differs between two files and moves changes to another base. `src/backend/changes.ts`
 is the only place that calls it. What the app does with it:
 
-- **Reading again.** The base moves, the changes of this window are made in it. What both sides
+- **Reading again**, whenever the file changes. The base moves, the changes of this window are made in it. What both sides
   changed to the same is no change any more, but comes back when the other side was only a
   trial that ended. What both changed differently is asked with both values; until somebody
   chooses nothing is applied, and the draft has the side of the file.
 - **It is said at once**, also during a trial: what changed, what it was before, and that the
   rules on trial do not have it. "わかった" ends it; so does changing the file back.
-- **Writing.** The shell gets the text that the change was made in (`was`). If the file is
-  another one by then, it refuses (`changed`), nothing is written and no trial ends. If the
-  change cannot be made in place, the reason is said and the draft stays: the whole file is
-  never written anew.
+- **Applying** reads the file once more, makes the changes in that, and asks if there is
+  something to choose now. The shell gets the text that the change was made in (`was`), and
+  refuses (`changed`) if the file is another one by then: nothing is written and no trial ends.
+  Then all of it is done again, three times at most, and the window says why nothing was applied.
+- **The shell** writes the new text beside the file first, then compares, then gives it the name
+  (`Ready::put_over` in `core/src/replace.rs`). So does the end of a trial, and a refusal of the
+  service: what was saved meanwhile stays. Between the last look and the new name are two calls
+  of the system; who saves in just that moment is lost. No system here closes that gap without a
+  lock that editors would have to respect.
+- **If the change cannot be made in place**, the reason is said and the draft stays: the whole
+  file is never written anew. Only a new profile is written as a whole.
+- **Limits**: if both sides changed the *order* of rules for one key, that of this window is made
+  without a question; the order between two different chords is not told apart.
 - **Comments.** A comment goes only with the line it belongs to. The button, the question before
   taking all rules away, the trial and the note afterwards say how many go, and which.
 - **A page that is read again in a trial** has what was tried as a change again, and says so.

@@ -143,17 +143,61 @@ describe.each(['demo', 'service'] as const)('a file that is written by hand, too
   });
 });
 
-it('nothing is written over a text that the window has not read yet', async () => {
-  const { store, world, file, html, pick } = await windowOn('service');
-  pick('A', 'Escape');
-  // The news of the change is slower than the hand.
-  world.service?.wire.files.set('はじめて', { form: 'toml', text: `${FILE}B = "C"\n` } as never);
-  void store.apply();
-  await pass(100);
-  expect(file()).toBe(`${FILE}B = "C"\n`);
-  expect(html()).toContain('反映する直前に、ファイルがほかで変わったので、まだ反映していません');
-  await applied(store);
-  expect(keymapIn(file())?.keyboards[0]?.rules).toHaveLength(4);
+describe('a file that is saved elsewhere just when it is applied', () => {
+  const MORE = `${FILE}B = "C"\n`;
+  type Wire = NonNullable<World['service']>['wire'];
+  /** Without a word to the window: the news is slower than the hand. */
+  const quietly = (wire: Wire, text: string) => wire.files.set('はじめて', { ...(wire.files.get('はじめて') as NonNullable<ReturnType<Wire['files']['get']>>), text });
+  /** Saves `texts` one after the other, each between the reading and the writing. */
+  const between = (world: World, ...texts: string[]) => {
+    const { apply } = world.backend;
+    world.backend.apply = (...all) => {
+      const text = texts.shift();
+      if (text !== undefined && world.service) quietly(world.service.wire, text);
+      return apply(...all);
+    };
+  };
+
+  it('is read again first, so both are in it', async () => {
+    const { store, world, file, html, pick } = await windowOn('service');
+    pick('A', 'Escape');
+    if (world.service) quietly(world.service.wire, MORE);
+    await applied(store);
+    expect(file()).toBe(`${MORE}A = "Escape"\n`);
+    expect(html()).toContain('data-news="B"');
+  });
+
+  it('also between the reading and the writing', async () => {
+    const { store, world, file, pick } = await windowOn('service');
+    pick('A', 'Escape');
+    between(world, MORE);
+    await applied(store);
+    expect(file()).toBe(`${MORE}A = "Escape"\n`);
+  });
+
+  it('is asked about if it is the same key, and nothing is written', async () => {
+    const { store, world, file, html, pick } = await windowOn('service');
+    pick('A', 'Escape');
+    between(world, `${FILE}A = "Delete"\n`);
+    void store.apply();
+    await pass(100);
+    expect(file()).toBe(`${FILE}A = "Delete"\n`);
+    expect(html()).toContain('data-conflict=');
+    expect(html()).toContain('まだ反映していません');
+    expect(store.get().busy).toBe(false);
+  });
+
+  it('gives up when that goes on, and says so', async () => {
+    const { store, world, file, html, pick } = await windowOn('service');
+    pick('A', 'Escape');
+    between(world, ...[1, 2, 3].map((n) => `${MORE}# ${n}\n`));
+    void store.apply();
+    await pass(100);
+    expect(file()).toBe(`${MORE}# 3\n`);
+    expect(html()).toContain('反映する直前に、ファイルがほかで変わったので');
+    await applied(store);
+    expect(file()).toContain('A = "Escape"');
+  });
 });
 
 it('after the page was loaded anew in a trial, the change is there again, and that is said', async () => {

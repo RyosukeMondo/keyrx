@@ -31,7 +31,7 @@ export function fileActs(w: Worker): Record<string, () => unknown> {
     },
     /** Another window applies and keeps rules, or only tries them. */
     second: () => append((name) => w.ledger.added(name), (name, text) => {
-      if (!free()) return;
+      if (service()?.dead() !== false) return;
       w.saved(name, text);
       service()?.wire.runs(name, text);
     }),

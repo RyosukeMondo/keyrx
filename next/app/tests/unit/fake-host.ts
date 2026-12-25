@@ -31,6 +31,8 @@ export interface FakeHost extends Wire {
   runs: (name: string, text: string) => void;
   /** Another window tries them; nobody keeps them there. */
   tries: (name: string, text: string) => void;
+  /** How the last trial ended. */
+  trialEnded: string | null;
   /** It began without a profile. */
   bare: () => void;
   lock: (away: boolean) => void;
@@ -218,6 +220,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   function end(profileKept: boolean, because: string) {
     if (!trial) return refuse('no_trial', 'nothing is on trial');
     clearTimeout(trial.timer);
+    host.trialEnded = profileKept ? 'kept' : because;
     const { profile, before, theirs: other } = trial;
     trial = null;
     if (!profileKept) {
@@ -298,7 +301,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   };
 
   const host: FakeHost = {
-    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false, front: '`keyrx apps` does not run in your desktop session', desk: DESK,
+    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false, trialEnded: null, front: '`keyrx apps` does not run in your desktop session', desk: DESK,
     plug: (desk) => tellAfter(() => {
       host.desk = desk;
     }),

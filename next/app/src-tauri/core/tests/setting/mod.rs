@@ -39,6 +39,9 @@ pub fn with(rule: &str) -> String {
     format!("{EMPTY}{rule}\n")
 }
 
+/// Why this service does not know the program in front.
+pub const NOT_ASKED: &str = "nobody tells it here";
+
 /// A service with the empty profile "work"; a trial lasts 0.6 s.
 pub fn setting() -> Setting {
     let folder = TempDir::new().unwrap();
@@ -65,7 +68,9 @@ pub fn setting() -> Setting {
         record_without_session: true,
         others: Others::default(),
     };
-    let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
+    let mut service = Service::new(computer.clone(), Unwatched, orders, setup)
+        .unwrap()
+        .with_in_front(NOT_ASKED);
     let listener = control::open(&folders.sockets[0]).unwrap();
     let profiles = Profiles::new(folders.profiles.clone(), loader(), Duration::from_secs(5));
     let kept = Mutex::new(Kept::new(&at("host"), loader()));

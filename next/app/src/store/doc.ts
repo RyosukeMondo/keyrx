@@ -57,6 +57,15 @@ export function drawn(doc: Doc, draft: Keymap): Doc {
 /** Without any change of this window. */
 export const undrawn = (doc: Doc, draft: Keymap): Doc => ({ ...doc, draft, conflicts: [], shared: [] });
 
+/** What others wrote is still to be seen after the changes of this window were
+ * kept over it: what was before gets the same changes. */
+function newsLeft({ news, applied }: Doc, kept: Keymap): Doc['news'] {
+  if (!news) return null;
+  const keymap = withChanges(news.keymap, rebaseOn(changesOf(applied, kept), news.keymap).applies);
+  // Nothing of theirs is left; if it was only comments, that is still so.
+  return sameKeymap(keymap, kept) && !sameKeymap(news.keymap, applied) ? null : { ...news, keymap };
+}
+
 /** The profile as it was just read. `wrote`: the text that this window has on
  * trial, or had; `kept`: it stays. */
 export function reread(doc: Doc, loaded: GoodProfile, wrote: Wrote | null, kept: boolean): Doc {
@@ -64,7 +73,7 @@ export function reread(doc: Doc, loaded: GoodProfile, wrote: Wrote | null, kept:
   if (wrote?.text === loaded.text) {
     // Its own work is no news; and while it is only tried, the file of before is what counts.
     if (!kept) return doc;
-    if (wrote.was === doc.loaded.text) return { ...doc, loaded, applied: loaded.keymap, conflicts: [], shared: [], news: null };
+    if (wrote.was === doc.loaded.text) return { ...doc, loaded, applied: loaded.keymap, conflicts: [], shared: [], news: newsLeft(doc, loaded.keymap) };
   }
   if (loaded.text === doc.loaded.text) return { ...doc, loaded };
   // What others changed on trial, they changed in the text of the trial.

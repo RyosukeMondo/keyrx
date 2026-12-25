@@ -84,12 +84,23 @@ fn no_link_leads_a_write_to_a_script() {
 fn a_file_that_became_a_link_is_replaced_not_followed() {
     let place = Place::new();
     let files = place.files();
+    let link_to = |script: &str| {
+        fs::write(place.at("vim.rhai"), script).unwrap();
+        fs::remove_file(place.at("work.toml")).unwrap();
+        std::os::unix::fs::symlink(place.at("vim.rhai"), place.at("work.toml")).unwrap();
+    };
+    // Even if the script says what was on trial.
     let begun = files.begin("work", "new", "old", 1).unwrap();
-    fs::remove_file(place.at("work.toml")).unwrap();
-    std::os::unix::fs::symlink(place.at("vim.rhai"), place.at("work.toml")).unwrap();
+    link_to("new");
+    files.refused(begun);
+    assert_eq!(place.text("vim.rhai"), "new");
+    assert_eq!(place.text("work.toml"), "old");
+    // One that says something else is somebody's own, and stays.
+    let begun = files.begin("work", "new", "old", 2).unwrap();
+    link_to("script");
     files.refused(begun);
     assert_eq!(place.text("vim.rhai"), "script");
-    assert_eq!(place.text("work.toml"), "old");
+    assert!(place.at("work.toml").is_symlink());
 }
 
 /// Links to settings files are for people who keep them elsewhere.
@@ -190,6 +201,22 @@ fn what_was_saved_elsewhere_is_never_written_over() {
     assert_eq!(refused("other", 4), "changed");
     files.ended(3, false);
     assert_eq!(place.text("work.toml"), "later");
+}
+
+/// Saved while the service was asked, which then refused.
+#[test]
+fn a_refusal_leaves_alone_what_was_saved_meanwhile() {
+    let place = Place::new();
+    let files = place.files();
+    let begun = files.begin("work", "new", "old", 1).unwrap();
+    fs::write(place.at("work.toml"), "by hand").unwrap();
+    files.refused(begun);
+    files.give_up();
+    assert_eq!(place.text("work.toml"), "by hand");
+    // And it is news for the window.
+    files.begin("work", "new", "by hand", 2).unwrap();
+    files.ended(2, false);
+    assert_eq!(place.text("work.toml"), "by hand");
 }
 
 #[test]

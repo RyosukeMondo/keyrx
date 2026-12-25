@@ -1,10 +1,10 @@
 // What is in the files, whoever wrote it, and that nothing of it goes away but
 // what somebody took away on purpose. It looks at the files and at the drafts,
 // and knows nothing of how the app joins the two.
-import { addressId, sameAction, type Action, type Keymap } from '../../src/model/keymap.ts';
+import { addressId, sameAction, withRule, type Action, type Keymap } from '../../src/model/keymap.ts';
 import { draftOf } from '../../src/store/state.ts';
 import type { Worker } from './worker.ts';
-import { keymapIn } from './world.ts';
+import { asFile, keymapIn } from './world.ts';
 
 const commentsIn = (text: string): string[] => text.split('\n').flatMap((line) => { const at = line.indexOf('#'); return at < 0 ? [] : [line.slice(at)]; });
 
@@ -130,13 +130,30 @@ export class Ledger {
     return gone.length && !said ? [`LOST: a comment of ${name}, and nobody was told: ${gone.join(' ')}`] : [];
   }
 
+  /** This window wrote over `text`, which others had saved: the file as it would
+   * be without what is still there of theirs; null: nothing is. */
+  private unseen(name: string, text: string): string | null {
+    const now = keymapIn(this.now(name));
+    if (!now || !this.isNews(name)) return null;
+    const [old, theirs, mine] = [keymapIn(this.seen.get(name) ?? ''), keymapIn(text), now].map(rulesIn);
+    if (!old || !theirs || !mine) return null;
+    const changed = [...new Set([...old.keys(), ...theirs.keys()])].filter((at) => !same(old.get(at), theirs.get(at)));
+    const there = changed.filter((at) => same(mine.get(at), theirs.get(at)));
+    if (changed.length && !there.length) return null;
+    const places = new Map([this.seen.get(name) ?? '', text].flatMap((t) => (keymapIn(t)?.keyboards ?? []).flatMap((b) => b.rules.map((r) => [addressId({ match: b.match, ...r }), { match: b.match, ...r }] as const))));
+    const without = there.reduce((keymap, at) => { const place = places.get(at); return place ? withRule(keymap, place, old.get(at) ?? null) : keymap; }, now);
+    return `${asFile(without)}\n# seen`;
+  }
+
   /** After a step: a trial of this window that was kept is no news. */
   settle(): void {
     if (this.w.world.truth().until !== null) return;
     for (const [name, text] of this.outside) {
       if (this.now(name) === text) continue;
-      this.outside.delete(name);
-      this.seen.set(name, this.now(name));
+      const left = this.unseen(name, text);
+      if (left === null) this.outside.delete(name);
+      else this.outside.set(name, this.now(name));
+      this.seen.set(name, left ?? this.now(name));
     }
     for (const name of this.seen.keys()) if (!this.outside.has(name)) this.seen.set(name, this.now(name));
   }

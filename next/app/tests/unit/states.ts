@@ -60,7 +60,9 @@ export function stateOf(worker: Worker): State {
 /** Pairs that cannot be: it is one state that rules out the other. */
 /** The service leaves a recording on when a trial goes back into a pause: it
  * can be, and need not. */
-const SELDOM = new Set(['paused', 'emergency', 'pass_through'].map((m) => `works ${m} + recording ours`));
+const SELDOM = new Set([...['paused', 'emergency', 'pass_through'].map((m) => `works ${m} + recording ours`),
+  // Only for a file that had them before it was opened here, or where they were seen as something else.
+  'file broken + news none']);
 
 const NEVER: [string, string][] = [
   // Without a service, or stopped, or with every keyboard gone, nothing records.
@@ -73,8 +75,6 @@ const NEVER: [string, string][] = [
   ['screen locked', 'recording ours'],
   // It stands by for somebody; a choice is about a change, and about a file that others wrote.
   ['works standing_by', 'beside nobody'], ['draft none', 'conflict open'], ['file as it was', 'conflict open'], ['file as it was', 'news some'],
-  // Mistakes are told of in another way, so nobody can say "seen".
-  ['file broken', 'news none'],
   // A profile is in use on trial; and applying ends the emergency.
   ['works no_profile', 'trial running'], ['works no_profile', 'use this profile'], ['works no_profile', 'off rules off'],
   // The service names them only while rules work.
