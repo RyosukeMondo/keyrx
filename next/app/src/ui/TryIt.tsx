@@ -9,6 +9,7 @@ import type { Entry } from '../typing/log.ts';
 import { lateChords, modifiersWith, type Late } from '../typing/together.ts';
 import type { Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
+import { Either } from './Either.tsx';
 import { focusOn, PAD } from './focus.ts';
 import { Offered } from './Offered.tsx';
 import { Reason, reasonText } from './Reason.tsx';
@@ -24,6 +25,7 @@ function Pad() {
   const { t } = words;
   const [takesTab, setTakesTab] = useState(false);
   const field = useKeys(
+    'pad',
     (code, press) => {
       const key = keyFromCode(code, s.prefs.layout);
       if (key) store.tryKey(key, press);
@@ -34,11 +36,10 @@ function Pad() {
   const ask = s.when.length ? t.tryIt.askIn(words.phrase(draftOf(s), s.when)) : t.tryIt.ask;
   return (
     <div className="pad-line">
-      { }
       <div id={PAD} className="field pad" role="application" aria-label={t.tryIt.label} aria-describedby="pad-hint" data-on={field.listening} {...field.props}>
         <strong>{t.tryIt.badge}</strong>
-        <span className="ask">{field.listening ? ask : t.tryIt.idle}</span>
-        <small id="pad-hint">{field.listening ? (takesTab ? t.tryIt.onTab : t.tryIt.on) : tryingOf(s).setting.changed ? t.tryIt.draft : t.ear.off}</small>
+        <span className="ask"><Either one={field.listening} yes={ask} no={t.tryIt.idle} /></span>
+        <small id="pad-hint"><Either one={field.listening} yes={takesTab ? t.tryIt.onTab : t.tryIt.on} no={tryingOf(s).setting.changed ? t.tryIt.draft : t.ear.off} /></small>
       </div>
       {s.entries.length > 0 && <button type="button" className="link" id="forget" onClick={() => { store.forget(); focusOn(`#${PAD}`); }}>{t.tryIt.forget}</button>}
       <label className="check"><input type="checkbox" checked={takesTab} onChange={(e) => setTakesTab(e.target.checked)} />{t.tryIt.withTab}</label>
@@ -135,7 +136,7 @@ function Rows({ entries }: { entries: Entry[] }) {
     if (s.openRow === null) box.scrollTop = box.scrollHeight;
     else box.querySelector('li.open')?.scrollIntoView({ block: 'nearest' });
   }, [count, s.openRow, s.offer]);
-  if (!count) return <p className="empty">{s.source === 'try' ? `${t.tryIt.empty}${t.tryIt.offScreen}` : t.tryIt.emptyRecord}</p>;
+  if (!count) return <p className="empty">{s.source === 'try' ? <>{t.tryIt.empty}{t.tryIt.offScreen}</> : t.tryIt.emptyRecord}</p>;
   return (
     <>
       <div className="cells head" aria-hidden="true"><span>{t.tryIt.heads.key}</span><span>{t.tryIt.heads.got}</span><span>{t.tryIt.heads.why}</span><span>{t.tryIt.heads.time}</span></div>

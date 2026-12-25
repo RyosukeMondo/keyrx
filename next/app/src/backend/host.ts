@@ -172,6 +172,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     try {
       const { status } = await ask({ ask: 'news' }, 'news');
       if (told === before) await heard(status);
+      // The field that listened all the while is new to this connection.
+      if (before === null && plain) await wire.plainKeys(true);
     } catch {
       lost();
     }
@@ -215,7 +217,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     const form = formOf(written);
     if (form === 'script') {
       try {
-        return { good: true, name, form, file, ...(await shell(wire.readScript(name))), handWritten: true };
+        return { good: true, name, form, file, text, ...(await shell(wire.readScript(name))), handWritten: true };
       } catch (error) {
         if (!(error instanceof BackendError) || !error.problems.length) throw error;
         return { good: false, name, form, file, problems: error.problems };
@@ -223,7 +225,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
     const read = readFile(text);
     if (!read.good) return { good: false, name, form, file, problems: read.problems.map((p) => problem(file, p)) };
-    return { good: true, name, form, file, keymap: read.keymap, places: placesIn(read.keymap, file), notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
+    return { good: true, name, form, file, text, keymap: read.keymap, places: placesIn(read.keymap, file), notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
   }
 
   async function goodProfile(name: string): Promise<GoodProfile> {
@@ -254,6 +256,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   return {
     kind: 'host',
     hasEditor: true,
+    keeps: 'service',
     watch: (w) => {
       watchers.add(w);
       w(last);
@@ -289,12 +292,19 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     plainKeys: async (wanted) => {
       const had = plain !== null;
       plain = stop(plain);
-      if (wanted && last.mode !== 'offline') {
-        mine = true;
+      if (wanted) {
+        // Another program had them before: then every key is as printed anyway.
+        mine = last.mode !== 'plain_keys';
         // Again after a loss, too: a new connection has to be told.
         plain = setInterval(() => void wire.plainKeys(true).catch(() => undefined), RENEW);
-        await answered(wire.plainKeys(true), 'done');
-      } else if (had) await wire.plainKeys(false).catch(() => undefined); // Gone: then they have ended, too.
+        if (last.mode !== 'offline') await answered(wire.plainKeys(true), 'done');
+      } else if (had) {
+        // Gone: then they have ended, too.
+        await wire.plainKeys(false).catch(() => undefined);
+        mine = false;
+        // Somebody else may want them since: that alone is no news.
+        if (told?.status.mode === 'plain_keys') await listen();
+      }
     },
     record: async (on) => {
       if (on) return startRecording();

@@ -215,6 +215,11 @@ fn only_what_others_save_is_news() {
     fs::write(place.at("vim.rhai"), "another script").unwrap();
     assert_eq!(files.changed(), ["vim"]);
     assert!(files.changed().is_empty());
+    // Also if nobody looked before the trial ended.
+    files.begin("work", "on trial", 2).unwrap();
+    fs::write(place.at("work.toml"), "saved by hand").unwrap();
+    files.ended(2, false);
+    assert_eq!(files.changed(), ["work"]);
 }
 
 #[test]

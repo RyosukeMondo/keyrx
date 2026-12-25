@@ -69,16 +69,15 @@ for (const [how, erase] of [
   });
 }
 
-test('one step back during a trial: every text stays true, and the change can come back', async ({ page }) => {
-  await page.goto('./?trial=1.5');
+test('one step back during a trial ends it, and the change can come back', async ({ page }) => {
+  await page.goto('./?trial=6');
   await page.waitForSelector('body[data-ready="yes"]');
   await capsIs(page, 'Escape');
   await page.click('#apply');
   await expect(running(page)).toHaveAttribute('data-running', 'trial');
   await page.click('#undo');
-  await expect(running(page)).toHaveAttribute('data-running', 'trialOther');
-  await expect(running(page)).not.toContainText('前のルール');
-  await expect(running(page)).not.toContainText('ファイル');
+  await expect(page.locator('.trial')).toHaveCount(0);
+  await expect(running(page)).toHaveAttribute('data-running', 'same');
   await expect(page.locator('.note')).toContainText('前の設定に戻しました');
   await expect(page.locator('.note')).not.toContainText('残っています');
   await expect(page.locator('.note')).toContainText('やり直す');
@@ -137,7 +136,7 @@ test('a keyboard of its own begins with what it uses, not with what is on view',
   await own(page, 'Desk Keyboard');
   await capsIs(page, 'Delete');
   await page.click('#keyboard');
-  await expect(page.locator('dialog .connected li', { hasText: 'Travel Keyboard' })).toContainText('個別設定のないキーボードの割り当てを写します');
+  await expect(page.locator('dialog .connected li', { hasText: 'Travel Keyboard' })).toContainText('未反映の変更も入ります');
   await page.click('[data-own="Travel Keyboard"]');
   await expect(page.locator('.cap[data-key="CapsLock"] .legend')).toHaveText('Esc');
 });
@@ -204,7 +203,7 @@ test('the slider and the bar below have one scale', async ({ user: { page } }) =
 
 test('the page says what is only a demo, and its file viewer is no editor', async ({ user: { page } }) => {
   await page.setViewportSize({ width: 900, height: 640 });
-  await expect(page.locator('.foot')).toContainText('この見本では動きません');
+  await expect(page.locator('.foot')).toContainText('お試し版では動きません');
   await page.click('#demo');
   await expect(page.locator('dialog')).toContainText('本物のキーボード');
   await page.keyboard.press('Escape');

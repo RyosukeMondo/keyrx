@@ -1,6 +1,6 @@
 // The one store: the state, and everything that can be done to it.
 import { BackendError, type Backend, type Card, type LoadedProfile, type Place, type Status, type Trial } from '../backend/types.ts';
-import { addressAt, effective, emptyKeymap, numbered, addressId, ruleAt, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import { addressAt, effective, emptyKeymap, numbered, addressId, ruleAt, sameKeymap, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import { adviceFor, type Offer } from '../typing/advice.ts';
 import { createLog, startsOf, type Entry } from '../typing/log.ts';
 import { startSession, type Clock, type Session, realClock } from '../typing/session.ts';
@@ -8,7 +8,9 @@ import { createWords, type Words } from '../words/words.ts';
 import type { Kind, SlotName, Value } from '../words/sentence.ts';
 import * as edit from './edit.ts';
 import { fileRuns, tryingOf, type Trying } from './inforce.ts';
-import { canEdit, docOf, draftOf, firstState, isSafe, pendingIn, type DialogName, type Doc, type Prefs, type State } from './state.ts';
+import { beforeOf } from './notes.ts';
+import { pendingBetween, pendingOf } from './pending.ts';
+import { canEdit, docOf, draftOf, firstState, isSafe, triedOf, type DialogName, type Doc, type Prefs, type State } from './state.ts';
 
 export interface StoreParts {
   backend: Backend;
@@ -25,6 +27,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   const log = createLog();
   let session: Session | null = null;
   let trying: Trying | null = null;
+  /** Whether the rules kept last are written down for the next start. */
+  let written: Promise<boolean> | null = null;
 
   const words = (): Words => createWords(state.prefs.language, state.prefs.layout);
 
@@ -79,7 +83,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   function fail(error: unknown) {
     const text = error instanceof Error ? error.message : typeof error === 'string' ? error : JSON.stringify(error);
     const more = error instanceof BackendError ? error.problems.map((p) => p.message) : [];
-    put({ note: { text: [`${words().t.problems.failed}: ${text}`, ...more].join(' / '), bad: true }, busy: false });
+    put({ note: { is: 'failed', text: [text, ...more].join(' / ') }, busy: false });
   }
 
   async function doing(work: () => Promise<void>) {
@@ -100,7 +104,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     }
     delete bad[loaded.name];
     const old = docs[loaded.name];
-    const changed = old && pendingIn(old).count > 0 && loaded.form === 'toml';
+    const changed = old && pendingBetween(old.applied, old.draft).count > 0 && loaded.form === 'toml';
     const { proven, past, future } = old ?? { proven: [], past: [], future: [] };
     const doc: Doc = { loaded, applied: loaded.keymap, draft: changed ? old.draft : loaded.keymap, proven, past, future };
     docs[loaded.name] = doc;
@@ -114,29 +118,38 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
 
   const refresh = async () => put({ profiles: await backend.profiles() });
 
-  /** `written`: the file of the profile gets this text. */
-  async function runTrial(begin: () => Promise<Trial>, name: string, keymap: Keymap, written: boolean) {
-    const before = state.docs[name];
-    const safe = before !== undefined && isSafe(before, keymap);
-    put({ busy: true, note: null, dialog: null });
+  function keep(): Promise<boolean> {
+    written = backend.keep().then(() => true, (error: unknown) => {
+      fail(error);
+      return false;
+    });
+    return written;
+  }
+
+  /** `inFile`: the file of the profile gets this text. */
+  async function runTrial(begin: () => Promise<Trial>, name: string, keymap: Keymap, inFile: boolean) {
+    const now = state.docs[name];
+    const safe = now !== undefined && isSafe(now, keymap);
+    const onTrial = { profile: name, keymap, before: state.trial?.before ?? beforeOf(state) };
+    put({ busy: true, note: null, dialog: null, listed: false });
+    written = null;
     const trial = await begin();
+    put({ trial: onTrial });
     // Nobody is asked to keep what is known to be livable. Should that fail,
     // the question appears after all.
-    if (safe) await doing(() => backend.keep());
+    if (safe) await keep();
     else put({ busy: false });
     await refresh();
     const how = await trial.ended;
-    put({ busy: false });
-    const { t } = words();
+    put(state.trial === onTrial ? { busy: false, trial: null } : { busy: false });
     if (how === 'kept') {
-      if (written) take(await reloaded(name, keymap));
+      // Somebody else can keep it, too: then nobody here knows the rest.
+      const lasts = await ((written as Promise<boolean> | null) ?? false);
+      if (inFile) take(await reloaded(name, keymap));
       const doc = state.docs[name];
       if (doc) put({ docs: { ...state.docs, [name]: { ...doc, proven: [...doc.proven, keymap] } } });
-      const text = !safe ? t.trial.kept : numbered(keymap).length ? t.trial.safeAgain : t.trial.safePlain;
-      put({ note: { text, bad: false } });
-    } else {
-      put({ note: { text: how === 'time' || how === 'asked' ? t.trial.ended[how] : t.trial.ended.other, bad: false, about: name } });
-    }
+      if (state.note?.is !== 'failed') put({ note: { is: 'kept', profile: name, keymap, asked: !safe, lasts } });
+    } else if (state.trial === null) put({ note: { is: 'back', how, profile: name, before: onTrial.before } });
     await refresh();
   }
 
@@ -152,8 +165,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     const name = state.open;
     if (!doc || name === null) return;
     // While it is on trial, the file on disk says what is on trial.
-    const { running } = state.status;
-    const asInFile = !pendingIn(doc).count && !(running?.trial && running.profile === name);
+    const asInFile = !pendingOf(state).count && !triedOf(state, name);
     if (doc.loaded.form !== 'toml' || asInFile) {
       if (!fileRuns(state)) await runTrial(() => backend.use(name), name, effective(doc.applied), false);
       return;
@@ -173,15 +185,45 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   function onStatus(status: Status) {
     const before = state.status;
     put({ status });
+    // Without an answer nobody knows whether it goes on, and what was saved of it.
+    if (before.recording === null && status.recording !== null) put({ asked: false, note: null });
+    if (status.recording === null && status.mode !== 'offline' && state.saved !== null && before.recording === null) put({ saved: null });
     if (state.dialog === 'record' && status.recording !== null) put({ dialog: null, recorded: [], openRow: null, source: 'record' });
     // It can end without this window: at the Pause key, or with a pause.
-    if (before.recording !== null && status.recording === null) put({ recorded: [], openRow: null, source: 'try', dialog: state.dialog === 'save' ? null : state.dialog });
+    if (before.recording !== null && status.recording === null) {
+      put({ recorded: [], openRow: null, source: 'try', dialog: state.dialog === 'save' ? null : state.dialog });
+      if (status.mode !== 'offline') put({ saved: null, note: { is: 'erased', saved: state.saved } });
+      // Who erases what was typed means this list, too.
+      forget();
+    }
     // Also without a new key: the last one may have been released.
     if (status.recording !== null) void doing(lookBack);
     if (before.keyboards.map((k) => k.name).join() !== status.keyboards.map((k) => k.name).join()) follow();
   }
 
   const change = (step: (s: State) => edit.Step) => put(step(state));
+
+  function forget() {
+    log.clear();
+    put({ openRow: null, lit: [] });
+    session?.forget();
+  }
+
+  /** To another picture of the same rules, and what is told of it. */
+  function turn(is: 'undone' | 'redone' | 'dropped', step: (s: State) => edit.Step) {
+    change(step);
+    put({ note: { is, profile: state.open, draft: draftOf(state) } });
+  }
+
+  /** Back from the rules on trial means back on the keyboard, too: nobody is
+   * asked to keep what they just took back. */
+  async function undo() {
+    const tried = triedOf(state, state.open);
+    const leaves = tried !== null && sameKeymap(effective(tried), effective(draftOf(state)));
+    turn('undone', edit.undo);
+    // It can end by itself in this moment; then there is nothing left to do.
+    if (leaves) await backend.back().catch(() => undefined);
+  }
 
   return {
     get: () => state,
@@ -212,7 +254,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     lookAt: (at: Address) => change((s) => ({ ...edit.lookAt(s, at), dialog: null })),
     keyboard: (match: string) => put({ match, ...edit.look([]), dialog: null }),
     dialog: (dialog: DialogName | null) => {
-      put({ dialog });
+      put({ dialog, asked: false, listed: false });
       if (dialog === 'save') void doing(async () => put({ readable: await backend.readable() }));
     },
     prefs: (step: Partial<Prefs>) => {
@@ -228,12 +270,14 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     fill: (slot: SlotName, value: Value, stay = false) => change((s) => edit.fillSlot(s, slot, value, stay)),
     switchTo: (layer?: string) => change((s) => edit.switchTo(s, layer)),
     backToPrinted: () => change(edit.backToPrinted),
-    undo: () => change((s) => ({ ...edit.undo(s), note: { text: words().t.bar.undone, bad: false } })),
-    redo: () => change((s) => ({ ...edit.redo(s), note: { text: words().t.bar.redone, bad: false } })),
-    dropChanges: () => change((s) => ({ ...edit.dropChanges(s), note: { text: words().t.bar.dropped, bad: false } })),
+    undo,
+    redo: () => turn('redone', edit.redo),
+    dropChanges: () => turn('dropped', edit.dropChanges),
+    list: (listed: boolean) => put({ listed }),
     revert: (c: Change) => change((s) => edit.revertChange(s, c)),
     ownKeyboard: (name: string) => change((s) => ({ ...edit.ownKeyboard(s, name), dialog: null })),
     dropKeyboard: (match: string) => change((s) => edit.dropKeyboard(s, match)),
+    restoreKeyboard: (match: string) => change((s) => edit.restoreKeyboard(s, match)),
     acceptOffer: (offer: Offer) => {
       const at = trying && offerAddress(offer);
       const rule = at && ruleAt(draftOf(state), at);
@@ -252,7 +296,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
       change((s) => ({ ...edit.toStart(s), dialog: null }));
       await doing(apply);
     },
-    keep: () => doing(() => backend.keep()),
+    keep: async () => void (await keep()),
     back: () => doing(() => backend.back()),
     pause: () => doing(() => backend.pause()),
     resume: () => doing(() => backend.resume()),
@@ -268,23 +312,24 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
         const made = await backend.copyOfScript(name, copy);
         await refresh();
         await open(made.name);
-        put({ dialog: null, note: { text: words().t.script.copied(made.name), bad: false } });
+        put({ dialog: null, note: { is: 'copied', name: made.name, using: state.status.profile } });
       }),
     openInEditor: (name: string, place: Place | null) =>
       doing(async () => {
         await backend.openInEditor(name, place);
-        put({ note: { text: backend.hasEditor ? words().t.script.opened : words().t.script.shown, bad: false } });
+        put({ note: { is: 'opened', profile: state.open, editor: backend.hasEditor } });
       }),
 
     // Typing
     tryKey: (key: KeyName, press: boolean) => session?.key(key, press),
     releaseAll: () => session?.releaseAll(),
-    plainKeys: (wanted: boolean) => doing(() => backend.plainKeys(wanted)),
-    forget: () => {
-      log.clear();
-      put({ openRow: null, lit: [] });
-      session?.forget();
+    /** A field of the window gets the real keys, or no longer. */
+    listens: async (where: 'ear' | 'pad', on: boolean) => {
+      if (!on && state.listening !== where) return;
+      put({ listening: on ? where : null });
+      await doing(() => backend.plainKeys(on));
     },
+    forget,
     toggleRow: (id: number) => {
       const row = (state.source === 'try' ? state.entries : state.recorded).find((e) => e.id === id);
       const closing = state.openRow === id;
@@ -293,6 +338,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     source: (source: State['source']) => put({ source, openRow: null, lit: [] }),
     record: (on: boolean) =>
       doing(async () => {
+        put({ asked: on });
         // `onStatus` closes the dialog when the recording really runs.
         if (on) return backend.record(true);
         put({ dialog: null });
@@ -301,7 +347,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     saveRecording: () =>
       doing(async () => {
         const where = await backend.saveRecording();
-        put({ dialog: null, note: { text: words().t.record.saved(where), bad: false } });
+        put({ dialog: null, saved: where, note: { is: 'saved', where } });
       }),
   };
 

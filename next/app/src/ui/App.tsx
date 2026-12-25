@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
-import { badOf, docOf, pendingIn } from '../store/state.ts';
+import { noteOf } from '../store/notes.ts';
+import { pendingOf } from '../store/pending.ts';
+import { badOf, docOf } from '../store/state.ts';
 import { Bar } from './Bar.tsx';
 import { Board } from './Board.tsx';
-import { useApp, useWords } from './context.ts';
+import { useApp, useStore, useWords } from './context.ts';
 import { Dialogs } from './Dialogs.tsx';
 import { Ear } from './Ear.tsx';
 import { EAR, focusField } from './focus.ts';
@@ -18,8 +20,9 @@ import { Views } from './Views.tsx';
 export function App() {
   const s = useApp();
   const { t } = useWords();
+  const { keeps } = useStore().backend;
   const { theme, language } = s.prefs;
-  const unsaved = Object.values(s.docs).some((doc) => pendingIn(doc).count > 0);
+  const unsaved = Object.keys(s.docs).some((name) => pendingOf(s, name).count > 0);
   useEffect(() => {
     document.documentElement.dataset['theme'] = theme;
     document.documentElement.lang = language;
@@ -51,7 +54,7 @@ export function App() {
               <TryIt />
             </>
           )}
-          {!s.ready && <p className="sr" role="status">{s.note?.text ?? t.loading}</p>}
+          {!s.ready && <p className="sr" role="status">{noteOf(s, t, keeps)?.text ?? t.loading}</p>}
         </div>
         {!bad && docOf(s) && <Panel />}
       </main>

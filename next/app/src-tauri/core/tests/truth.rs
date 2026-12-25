@@ -1,0 +1,77 @@
+//! What the window says about the service, held against the service itself. The
+//! same statements are judged in the page by `tests/unit/truth.test.ts`.
+#![allow(clippy::unwrap_used)]
+
+#[path = "../../../../host/tests/common/mod.rs"]
+mod common;
+
+use std::sync::mpsc::channel;
+
+use common::{profile, Bench};
+use keyrx_host::orders::Order;
+use keyrx_host::os::KeyboardId;
+use keyrx_journal::{Reveals, What};
+
+const SECOND: u64 = 1_000_000;
+
+fn bench() -> (Bench, KeyboardId) {
+    let mut b = Bench::new(Some(profile("work", "A = \"B\"")));
+    let k = b.plug("kbd");
+    (b, k)
+}
+
+fn tap(b: &mut Bench, k: KeyboardId, name: &str) {
+    b.key(k, name, true);
+    b.key(k, name, false);
+}
+
+/// How many presses are kept.
+fn kept(b: &mut Bench) -> usize {
+    let (reply, taken) = channel();
+    b.give(Order::Take(Reveals::AllKeys, reply));
+    let events = taken.recv().unwrap().unwrap().0.events;
+    let pressed = |what: &What| matches!(what, What::Key { press: true, .. });
+    events.iter().filter(|e| pressed(&e.what)).count()
+}
+
+/// "About the last two minutes; older keys go one by one", also if nobody types.
+#[test]
+fn a_recording_keeps_two_minutes() {
+    let (mut b, k) = bench();
+    b.record(k);
+    for _ in 0..6 {
+        tap(&mut b, k, "C");
+        b.pass(60 * SECOND);
+    }
+    assert_eq!(kept(&mut b), 2, "typed one and two minutes ago");
+    b.pass(61 * SECOND);
+    assert_eq!(kept(&mut b), 0);
+    assert!(b.status().recording);
+}
+
+/// "Applying a profile erases what was recorded so far."
+#[test]
+fn other_rules_begin_a_new_recording() {
+    let (mut b, k) = bench();
+    b.record(k);
+    tap(&mut b, k, "C");
+    assert_eq!(kept(&mut b), 1);
+    let _news = b.try_out(profile("work", "A = \"C\""), 1);
+    assert_eq!(kept(&mut b), 0);
+    tap(&mut b, k, "C");
+    b.pass(common::TRIAL);
+    assert_eq!(kept(&mut b), 0, "and so does going back");
+}
+
+/// "What you type into the window is not in it."
+#[test]
+fn keys_of_a_field_that_listens_are_not_recorded() {
+    let (mut b, k) = bench();
+    b.record(k);
+    b.give(Order::PlainKeys(true, 1));
+    tap(&mut b, k, "C");
+    b.give(Order::PlainKeys(false, 1));
+    assert_eq!(kept(&mut b), 0);
+    tap(&mut b, k, "C");
+    assert_eq!(kept(&mut b), 1);
+}

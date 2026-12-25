@@ -1,0 +1,167 @@
+// The states that the random work of `truth.test.ts` does not come to, one by
+// one: what the service can tell, what a script says, what a recording keeps.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Backend, Refused, Status } from '../../src/backend/types.ts';
+import { draftOf } from '../../src/store/state.ts';
+import { createStore, type Store } from '../../src/store/store.ts';
+import { random } from './random.ts';
+import { screenOf } from './spoken.ts';
+import { pass, prepare, Worker } from './worker.ts';
+import { WORLDS, type World } from './world.ts';
+
+beforeAll(prepare);
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('what the window tells', () => {
+  /** The demo, but the service tells something else. */
+  async function told(step: Partial<Status>, work: (store: Store) => unknown = () => null): Promise<string> {
+    const { backend } = (WORLDS['demo'] as (stays: boolean) => World)(true);
+    const other: Backend = { ...backend, watch: (w) => backend.watch((status) => w({ ...status, ...step })) };
+    const store = createStore({ backend: other, prefs: { language: 'ja', theme: 'auto', layout: 'jis' } });
+    void store.start();
+    await pass(100);
+    await work(store);
+    await pass(50);
+    return screenOf(store).html;
+  }
+  const off: Partial<Status> = { running: null, trialLeft: null };
+
+  it.each<[string, Partial<Status>, string]>([
+    ['the emergency keys', { ...off, mode: 'emergency' }, '非常キーで止まっています: どのキーも刻印どおり'],
+    ['too many crashes', { ...off, mode: 'pass_through' }, '何度も異常終了したので止めています: どのキーも刻印どおり'],
+    ['no profile yet', { ...off, mode: 'no_profile', profile: null }, 'まだ使う設定がありません: どのキーも刻印どおり'],
+    ['no keyboard', { keyboards: [] }, 'つながっているキーボードがありません'],
+  ])('%s', async (_, step, text) => {
+    expect(await told(step)).toContain(text);
+    expect(await told({}, () => null)).not.toContain(text);
+  });
+
+  it.each<[Refused, string]>([
+    ['away', '画面がロックされているか'], ['busy', '別のプログラム'], ['unknown', 'logind'], ['no_keyboard', '使っているキーボードが無い'],
+  ])('a recording refused: %s', async (refused, text) => {
+    const ask = async (store: Store) => { store.dialog('record'); void store.record(true); await pass(50); };
+    expect(await told({ refused, confirming: null }, ask)).toContain(text);
+    // Of another window it is no news.
+    expect(await told({ refused }, (store) => store.dialog('record'))).not.toContain(text);
+  });
+
+  it('a keyboard that keyrx does not use, one without rules, and one that will have none', async () => {
+    const keyboards = [{ name: 'Desk Keyboard', taken: true, problem: null }, { name: 'Pad', taken: false, problem: null }];
+    const block = { match: 'Travel*', rules: [], chord_within: 50, hands: [] };
+    const running = { profile: 'はじめて', keymap: { keyboards: [block] }, trial: false };
+    const html = await told({ keyboards, running }, (store) => store.dialog('keyboards'));
+    expect(html).toContain('<b>Pad</b><span class="hint">keyrx はこのキーボードを使っていません</span>');
+    expect(html).toContain('<b>Desk Keyboard</b><span class="hint">いま: どの割り当ても使わず、刻印どおり</span>');
+    expect(await told({ keyboards: [] }, (store) => store.dialog('keyboards'))).toContain('つながっているキーボードはありません。');
+    const then = await told({ keyboards: [{ name: 'Else', taken: true, problem: null }] }, async (store) => {
+      await Promise.all([store.open('仕事'), pass(50)]);
+      const doc = store.get().docs['仕事'];
+      if (doc) doc.draft = { keyboards: [block] };
+      store.dialog('keyboards');
+    });
+    expect(then).toContain('<b>Else</b><span class="hint">いま: 設定「はじめて」の、すべてのキーボードの割り当て</span><span class="hint">この画面を反映すると: 刻印どおり</span>');
+  });
+
+  it('a script: the line that makes a rule, and the one that names its key', async () => {
+    const vim = (key: string) => told({}, async (store) => { await Promise.all([store.open('vim'), pass(50)]); if (key) store.select(key); });
+    const lines = WORLDS['demo']?.(true).file('vim')?.text.split('\n') ?? [];
+    const line = (text: string) => lines.findIndex((l) => l.includes(text)) + 1;
+    const [loop, list] = [line('map(pair[0]'), line('["H", "Left"]')];
+    expect(await vim('')).toContain(`${loop}行目（「K」は ${list}行目）`);
+    expect(await vim('')).toMatch(new RegExp(`<small>${line('map("U"')}行目</small>`));
+    const html = await told({}, async (store) => {
+      await Promise.all([store.open('vim'), pass(50)]);
+      store.lookAt({ match: '*', when: [{ is: 'layer', layer: 'MD_00', on: true }], key: 'K', with: [] });
+      if (!draftOf(store.get()).keyboards[0]?.rules.some((r) => r.key === 'K' && r.when.length)) throw new Error('no such rule');
+      const at = draftOf(store.get()).keyboards[0]?.rules.find((r) => r.key === 'K');
+      if (at) store.lookAt({ match: '*', when: at.when, key: 'K', with: [] });
+    });
+    expect(html).toContain(`スクリプトの ${loop}行目を開く`);
+    expect(html).toContain(`「K」が書いてある ${list}行目を開く`);
+    const copy = await told({ ...off, mode: 'no_profile', profile: null }, async (store) => { await Promise.all([store.open('vim'), pass(50)]); store.dialog('copy'); });
+    expect(copy).toContain('写しは、まだ使い始めません');
+  });
+
+  it('what a key gave: only a switch, nothing, not decided yet; and rules that no key leads to', async () => {
+    let store: Store | null = null;
+    await told({}, (s) => { store = s; });
+    const s = store as unknown as Store;
+    const html = () => screenOf(s).html;
+    s.select('Space');
+    s.kind('tap_hold');
+    s.switchTo();
+    s.hear('H', []);
+    s.hear('Left', []);
+    const down = async (key: string, ms: number) => { s.tryKey(key, true); await pass(ms); };
+    await down('Space', 50);
+    expect(html()).toContain('判定中…');
+    await pass(300);
+    s.tryKey('Space', false);
+    expect(html()).toContain('（切り替えだけ。Space は打たれない）');
+    s.forget();
+    await down('Space', 300);
+    await down('H', 20);
+    s.tryKey('H', false);
+    s.tryKey('Space', false);
+    expect(html()).toContain('（切り替えだけ）');
+    s.look([]);
+    s.select('CapsLock');
+    s.kind('tap_hold');
+    s.fill('hold', { keys: ['LCtrl'] });
+    s.fill('tap', { nothing: true });
+    s.forget();
+    await down('CapsLock', 20);
+    s.tryKey('CapsLock', false);
+    expect(html()).toContain('（何も届かない）');
+    s.select('Space');
+    s.backToPrinted();
+    expect(html()).toContain('使えなくなるルールが 1個あります');
+    s.list(true);
+    // It is in the list, as the text says: it does not work any more.
+    expect(screenOf(s).html.split('id="changes"')[1]).not.toBeUndefined();
+  });
+
+  it.each([true, false])('a recording that began while a key was down: %s', async (inTheMiddle) => {
+    const world = (WORLDS['demo'] as (stays: boolean) => World)(true);
+    const { backend } = world;
+    const recorded = async () => ({ ...(await backend.recorded()), inTheMiddle });
+    const worker = new Worker({ ...world, backend: { ...backend, recorded } }, random(1));
+    void worker.store.start();
+    await pass(100);
+    await worker.record();
+    await worker.holdBoth();
+    expect(screenOf(worker.store).html.includes('キーを押したまま記録が始まった')).toBe(inTheMiddle);
+  });
+
+  it('about two minutes, only in memory, erased by each way that is named', async () => {
+    const world = (WORLDS['demo'] as (stays: boolean) => World)(true);
+    const worker = new Worker(world, random(1));
+    void worker.store.start();
+    await pass(100);
+    const html = () => screenOf(worker.store).html;
+    for (const end of ['stop', 'pauseKey', 'pause']) {
+      worker.screen = screenOf(worker.store);
+      worker.store.dialog('record');
+      expect(html()).toContain('約2分ぶん');
+      expect(html()).toContain('お試し版では、このページの中で打ったキーだけです');
+      await worker.record();
+      await worker.holdBoth();
+      for (let minute = 0; minute < 6; minute += 1) {
+        await worker.type('D', 20);
+        await pass(60_000);
+      }
+      await pass(1000);
+      // Typed 1 and 2 minutes ago; the older four are gone, and nothing is in a file.
+      expect(worker.s.status.recording, end).toBe(1);
+      expect(world.recordings).toEqual([]);
+      worker.screen = screenOf(worker.store);
+      await worker.acts[end]?.();
+      await pass(50);
+      expect(world.truth().recording, end).toBeNull();
+      void worker.store.resume();
+      await pass(50);
+      for (const key of ['Pause', 'Enter', 'Space']) world.type(key, false);
+    }
+  });
+});

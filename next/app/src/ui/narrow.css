@@ -23,6 +23,9 @@
   #rows { overflow: visible; flex: none; }
   .pad-line { position: sticky; top: 0; background: var(--sheet); z-index: 2; }
 }
+@media (max-width: 1480px) {
+  .state .more { display: none; }
+}
 @media (max-width: 1400px) {
   .top .more { display: none; }
 }

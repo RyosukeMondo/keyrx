@@ -1,0 +1,88 @@
+// What was done last, told beside the buttons. A note is kept as what happened,
+// not as a text: whether it is still true is asked each time it is drawn, and
+// one that is not true any more is not shown.
+import { effective, numbered, sameKeymap, type Keymap } from '../model/keymap.ts';
+import type { TrialEnd } from '../backend/types.ts';
+import type { Texts } from '../words/ja.ts';
+import { pendingOf } from './pending.ts';
+import { docOf, draftOf, type State } from './state.ts';
+
+/** What every key went through, and whether it was paused. */
+export interface Before {
+  profile: string | null;
+  keymap: Keymap | null;
+  stopped: boolean;
+}
+
+export type Note =
+  | { is: 'failed'; text: string }
+  | { is: 'undone' | 'redone' | 'dropped'; profile: string | null; draft: Keymap }
+  /** `asked`: somebody pressed "keep". `lasts`: it is known to be written down. */
+  | { is: 'kept'; profile: string; keymap: Keymap; asked: boolean; lasts: boolean }
+  | { is: 'back'; how: TrialEnd; profile: string; before: Before }
+  | { is: 'copied'; name: string; using: string | null }
+  | { is: 'opened'; profile: string | null; editor: boolean }
+  | { is: 'saved'; where: string }
+  | { is: 'erased'; saved: string | null };
+
+const runs = ({ status: { running } }: State, keymap: Keymap | null, profile: string | null): boolean =>
+  !running || (running.profile === profile && keymap !== null && sameKeymap(effective(running.keymap), effective(keymap)));
+
+export function holds(s: State, note: Note): boolean {
+  const { status } = s;
+  switch (note.is) {
+    case 'failed': return true;
+    case 'undone':
+    case 'redone':
+    case 'dropped': return s.open === note.profile && draftOf(s) === note.draft;
+    case 'kept': return status.trialLeft === null && status.profile === note.profile && runs(s, note.keymap, note.profile);
+    case 'back': return status.trialLeft === null && status.profile === note.before.profile && runs(s, note.before.keymap, note.before.profile);
+    case 'copied': return s.open === note.name && status.profile === note.using;
+    case 'opened': return s.open === note.profile;
+    case 'saved': return status.recording !== null && s.saved === note.where;
+    case 'erased': return status.recording === null && status.mode !== 'offline';
+  }
+}
+
+/** What is true of the changes after a trial that came to nothing. */
+function rest(s: State, profile: string, { trial }: Texts): string {
+  const { count } = pendingOf(s, profile);
+  if (count) return trial.stays(count);
+  return s.docs[profile]?.future.length ? trial.takenBack : '';
+}
+
+export function textOf(s: State, note: Note, t: Texts, keeps: 'service' | 'page' | 'nothing'): string {
+  switch (note.is) {
+    case 'failed': return `${t.problems.failed}: ${note.text}`;
+    case 'undone': return t.bar.undone;
+    case 'redone': return t.bar.redone;
+    case 'dropped': return t.bar.dropped;
+    case 'kept': {
+      const said = note.asked ? t.trial.kept : numbered(note.keymap).length ? t.trial.safeAgain : t.trial.safePlain;
+      return note.lasts ? `${said}${t.trial.lasts[keeps]}` : said;
+    }
+    case 'back': {
+      const stopped = note.before.stopped && s.status.mode === 'paused';
+      return `${t.trial.ended[note.how === 'time' ? 'time' : 'asked']}${stopped ? t.trial.stoppedAgain : ''}${rest(s, note.profile, t)}`;
+    }
+    case 'copied': return `${t.script.copied(note.name)}${note.using === null ? '' : t.script.stillUsed(note.using)}`;
+    case 'opened': return note.editor ? t.script.opened : t.script.shown;
+    case 'saved': return t.record.saved(note.where);
+    case 'erased': return `${t.record.erased}${note.saved === null ? '' : t.record.fileStays(note.saved)}`;
+  }
+}
+
+/** The note to show now, if there is one that is true. */
+export function noteOf(s: State, t: Texts, keeps: 'service' | 'page' | 'nothing'): { text: string; bad: boolean } | null {
+  const { note } = s;
+  return note && holds(s, note) ? { text: textOf(s, note, t, keeps), bad: note.is === 'failed' } : null;
+}
+
+export const beforeOf = (s: State): Before => ({
+  profile: s.status.profile,
+  keymap: s.status.running?.keymap ?? docOf({ ...s, open: s.status.profile })?.applied ?? null,
+  stopped: isStopped(s),
+});
+
+/** Nothing works until somebody resumes, or applies something. */
+export const isStopped = ({ status: { mode } }: State): boolean => mode === 'paused' || mode === 'emergency' || mode === 'pass_through';

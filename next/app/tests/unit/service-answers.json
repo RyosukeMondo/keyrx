@@ -43,7 +43,7 @@
       "rules": 2
     },
     "session": "unknown",
-    "trial_seconds_left": 0.599976,
+    "trial_seconds_left": 0.599986,
     "version": "1.1.0"
   },
   "news_plain_keys": {
@@ -142,7 +142,7 @@
         "limit": null,
         "line": 5,
         "pressed": 0,
-        "released": 3,
+        "released": 2,
         "sent": [
           "Escape"
         ],
@@ -156,11 +156,11 @@
             "text": "Sent: Escape down."
           },
           {
-            "at": 3,
+            "at": 2,
             "text": "Released."
           },
           {
-            "at": 3,
+            "at": 2,
             "text": "Sent: Escape up."
           }
         ],
@@ -190,13 +190,13 @@
           "what": "sent"
         },
         {
-          "at": 3,
+          "at": 2,
           "key": "CapsLock",
           "press": false,
           "what": "input"
         },
         {
-          "at": 3,
+          "at": 2,
           "key": "CapsLock",
           "rule": {
             "block": 0,
@@ -205,7 +205,7 @@
           "what": "released_as_pressed"
         },
         {
-          "at": 3,
+          "at": 2,
           "key": "Escape",
           "press": false,
           "what": "sent"

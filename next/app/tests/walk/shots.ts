@@ -119,7 +119,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await page.click('[data-match="*"]');
   },
   boards: async (page) => { await page.click('#keyboard'); await page.click('[data-own="Desk Keyboard"]'); await page.click('#keyboard'); },
-  asked: async (page) => {
+  undone: async (page) => {
     await page.click('.cap[data-key="CapsLock"]');
     await page.click('.chooser [data-out="Escape"]');
     await page.click('#apply');
@@ -165,6 +165,11 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   recording: async (page) => {
     await MOMENTS['save']?.(page);
     await page.keyboard.press('Escape');
+  },
+  saved: async (page) => {
+    await MOMENTS['save']?.(page);
+    if (await page.locator('dialog input[type="checkbox"]').count()) await page.check('dialog input[type="checkbox"]');
+    await Promise.all([page.waitForEvent('download'), page.click('#save-file', { timeout: 3000 })]);
   },
   english: async (page) => {
     await page.click('#look');

@@ -19,6 +19,7 @@ serde_json = "1"
 # The real service, on a pretend computer without keyboards.
 keyrx-engine = { path = "../../../engine" }
 keyrx-host = { path = "../../../host" }
+keyrx-journal = { path = "../../../journal" }
 tempfile = "3"
 
 [lints]

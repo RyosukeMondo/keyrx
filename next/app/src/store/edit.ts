@@ -6,7 +6,7 @@ import {
 import { isModifier } from '../model/keys.ts';
 import { actionFrom, FORMS, kindOf, valuesOf, type Kind, type SlotName, type Value, type Values } from '../words/sentence.ts';
 import { blockFor } from './inforce.ts';
-import { actionAt, addressOf, canEdit, docOf, draftOf, type Doc, type Editing, type State } from './state.ts';
+import { actionAt, addressOf, baseOf, canEdit, docOf, draftOf, type Doc, type Editing, type State } from './state.ts';
 
 export type Step = Partial<State>;
 
@@ -164,8 +164,8 @@ export function redo(s: State): Step {
 }
 
 export function dropChanges(s: State): Step {
-  const doc = docOf(s);
-  return doc ? changed(s, withDraft(s, doc.applied)) : {};
+  const base = baseOf(s);
+  return base ? changed(s, withDraft(s, base)) : {};
 }
 
 export const toStart = (s: State): Step => changed(s, withDraft(s, withoutRules(draftOf(s))));
@@ -177,6 +177,17 @@ export const ownKeyboard = (s: State, name: string): Step => {
   const step = withDraft(s, withOwnBlock(draftOf(s), name, from));
   return { ...step, match: name, ...look([]) };
 };
+
+/** Gives a keyboard the rules of its own back that the picture took away. */
+export function restoreKeyboard(s: State, match: string): Step {
+  const old = baseOf(s)?.keyboards ?? [];
+  const block = old.find((b) => b.match === match);
+  if (!block) return {};
+  const keyboards = [...draftOf(s).keyboards];
+  // Its place matters: a keyboard gets the first block that fits.
+  keyboards.splice(old.indexOf(block), 0, block);
+  return changed(s, withDraft(s, { keyboards }));
+}
 
 export const dropKeyboard = (s: State, match: string): Step => changed(s, withDraft(s, withoutBlock(draftOf(s), match)));
 

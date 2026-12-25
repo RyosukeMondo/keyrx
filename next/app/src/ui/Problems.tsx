@@ -1,21 +1,34 @@
 // A profile that cannot be used: each mistake with its file and line.
+import { Mistake } from './Mistake.tsx';
 import { badOf } from '../store/state.ts';
+import type { State } from '../store/state.ts';
+import type { Texts } from '../words/ja.ts';
 import { useApp, useStore, useWords } from './context.ts';
 
+/** What the keyboard does meanwhile. */
+function meanwhile({ status: { mode, running }, open }: State, { problems }: Texts): string {
+  if (mode === 'offline') return '';
+  if (mode !== 'remapping') return problems.printed;
+  if (!running) return '';
+  return running.profile === open ? problems.itself : problems.others(running.profile);
+}
+
 export function Problems() {
-  const bad = badOf(useApp());
+  const s = useApp();
+  const bad = badOf(s);
   const store = useStore();
-  const { t } = useWords();
+  const words = useWords();
+  const { t } = words;
   if (!bad) return null;
   return (
     <section className="problems" aria-labelledby="problems">
       <h2 id="problems" tabIndex={-1}>{t.problems.title(bad.problems.length)}</h2>
-      <p>{t.problems.before}</p>
+      <p>{meanwhile(s, t)}</p>
       <ol>
         {bad.problems.map((p, i) => (
           <li key={i}>
             <b>{t.problems.where(p.place?.file ?? bad.file, p.place?.line ?? 0)}</b>
-            <span lang="en">{p.message}</span>
+            <Mistake message={p.message} />
             <button type="button" onClick={() => void store.openInEditor(bad.name, p.place)}>{t.problems.open}</button>
           </li>
         ))}

@@ -106,7 +106,7 @@ test('nobody keeps it: the old settings are back and the change is still there',
   await page.keyboard.press('CapsLock');
   await page.keyboard.press('Escape');
   await page.click('#apply');
-  await expect(page.locator('.trial')).toContainText('この設定でよいですか');
+  await expect(page.locator('.trial')).toContainText('いま試しているルールを使い続けますか');
   await expect(page.locator('#running')).toHaveAttribute('data-running', 'trial');
   await expect(page.locator('.note')).toContainText('前の設定に戻しました');
   await expect(page.locator('#list')).toHaveText('未反映の変更 1件');

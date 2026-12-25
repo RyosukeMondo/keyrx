@@ -44,6 +44,8 @@ export interface GoodProfile {
   handWritten: boolean;
   /** For a script: the text of a settings file that does the same. */
   copy: string | null;
+  /** What is in the file. */
+  text: string;
 }
 
 /** What came out of a script: `shown` in `next/web/src/script.rs`. */
@@ -169,6 +171,9 @@ export interface Backend {
   openInEditor: (name: string, place: Place | null) => Promise<void>;
   /** Whether that is an editor; the demo page only shows the file. */
   readonly hasEditor: boolean;
+  /** How long rules stay that were kept: the service writes them down for its
+   * next start, the demo for the next look at this page, if it can. */
+  readonly keeps: 'service' | 'page' | 'nothing';
 
   pause: () => Promise<void>;
   resume: () => Promise<void>;

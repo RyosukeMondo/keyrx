@@ -1,6 +1,7 @@
 // Beside the picture: the selected key as a sentence with blanks, or every
 // rule as a sentence that leads to its key.
-import { linesFor, sentence, type Kind, type SlotName, type Value } from '../words/sentence.ts';
+import type { MouseEvent } from 'react';
+import { linesFor, PRESSABLE, sentence, type Kind, type SlotName, type Value } from '../words/sentence.ts';
 import { blockOf, DEFAULT_AFTER, viewOf } from '../model/keymap.ts';
 import { actionAt, addressOf, canEdit, docOf, draftOf, orphansOf } from '../store/state.ts';
 import { Chords } from './Chords.tsx';
@@ -71,9 +72,11 @@ function KeyPanel() {
   const action = actionAt(s, key);
   const usual = s.when.length && !action ? actionAt(s, key, []) : null;
   const writing = editing !== null && (action !== null || editing.slot !== null);
-  const pick = (slot: SlotName) => {
+  const pick = (slot: SlotName, e: MouseEvent) => {
     store.slot(slot);
     if (slot === 'after') focusOn('#after');
+    // With the mouse the next thing is the real key; Tab goes on from here.
+    else if (PRESSABLE.includes(slot) && !byKeyboard(e)) focusField(EAR);
     else focusOn('.chooser button');
   };
   const orphans = orphansOf(docOf(s));

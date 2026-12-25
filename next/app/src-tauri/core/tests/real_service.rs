@@ -187,6 +187,27 @@ fn a_change_nobody_keeps_is_gone_from_the_file_too() {
     assert_eq!(s.file(), EMPTY);
 }
 
+/// The window says so on the button: applying ends a pause, and the pause is
+/// back if nobody keeps the rules.
+#[test]
+fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
+    let s = setting();
+    s.ask(&Ask::Pause);
+    let text = with("CapsLock = \"Escape\"");
+    s.shell.try_text("work".into(), &text).unwrap();
+    s.holds(true);
+    assert_eq!(s.press("CapsLock"), "Escape");
+    s.ask(&Ask::Back);
+    assert_eq!(s.ended()["because"], "asked");
+    s.holds(false);
+    assert_eq!(s.ask(&Ask::Status)["mode"], "paused");
+    // Kept, it is over.
+    s.shell.try_text("work".into(), &text).unwrap();
+    s.ask(&Ask::Keep);
+    s.holds(true);
+    assert_eq!(s.ask(&Ask::Status)["mode"], "remapping");
+}
+
 #[test]
 fn a_second_change_during_a_trial_takes_its_place() {
     let s = setting();
