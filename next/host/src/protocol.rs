@@ -284,8 +284,22 @@ pub struct Status {
     pub record_seconds_left: Option<f64>,
     pub session: Presence,
     pub crashes_in_a_row: u32,
+    /// Rules of the profile that cannot apply here; `notes` says it, too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules_off: Vec<RulesOff>,
     /// Things the user should know, in English.
     pub notes: Vec<String>,
+}
+
+/// The rules for one keyboard, on a system that does not tell keyboards apart.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct RulesOff {
+    #[serde(rename = "match")]
+    pub pattern: String,
+    pub rules: usize,
+    /// Where they are, in order.
+    pub places: Vec<Place>,
+    pub because: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

@@ -12,9 +12,10 @@ use crate::beat::{Beat, Sign};
 use crate::choice::Choice;
 use crate::confirm::Confirm;
 use crate::emergency::Emergency;
+use crate::off::rules_off;
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal};
-use crate::protocol::{Ended, Mode, Refused, Status};
+use crate::protocol::{Ended, Mode, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
 use crate::trial::{Block, Trial};
@@ -54,6 +55,8 @@ pub struct Service<O, B> {
     orders: Receiver<Order>,
     choice: Choice,
     profile: Option<Profile>,
+    /// Rules of the profile that cannot apply on this system.
+    rules_off: Vec<RulesOff>,
     block: Option<Block>,
     trial: Option<Trial>,
     trial_time: Micros,
@@ -93,6 +96,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             orders,
             choice: setup.choice,
             profile: setup.profile,
+            rules_off: Vec::new(),
             block: setup.block,
             trial: None,
             trial_time: setup.trial,
@@ -270,6 +274,10 @@ impl<O: Os, B: Beat> Service<O, B> {
     fn use_keymap(&mut self) -> Result<(), OsError> {
         self.refuse(Refused::Stopped)?;
         self.look_again = true;
+        let why = self.remap.os.one_for_all();
+        let off = self.profile.as_ref().zip(why);
+        let off = off.map(|(profile, why)| rules_off(&profile.loaded, why));
+        self.rules_off = off.unwrap_or_default();
         let keymap = self.profile.as_ref().map(|p| p.loaded.keymap.clone());
         self.remap.set_keymap(keymap.unwrap_or_default())
     }
