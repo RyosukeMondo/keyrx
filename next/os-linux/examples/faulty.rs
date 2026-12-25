@@ -1,7 +1,7 @@
 //! The program `keyrx` with a fault built in, for the tests of the watchdog:
 //! the part that handles keys hangs for ever when it should send F24, and ends
-//! at once when it should send F23. All else, such as the control socket,
-//! stays alive.
+//! at once when it should send F23. After F22 giving a keyboard back takes a
+//! second. All else, such as the control socket, stays alive.
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
@@ -13,7 +13,7 @@ use keyrx_host::last_look::LastLook;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use keyrx_os_linux::{keyboards, open_eye, prepare, show_notices, watch_session, Linux};
 
-struct Faulty(Linux);
+struct Faulty(Linux, bool);
 
 impl Os for Faulty {
     fn now(&self) -> Micros {
@@ -32,6 +32,9 @@ impl Os for Faulty {
         self.0.take(keyboard)
     }
     fn let_go(&mut self, keyboard: KeyboardId) -> Vec<(Micros, Signal)> {
+        if self.1 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
         self.0.let_go(keyboard)
     }
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
@@ -54,13 +57,14 @@ impl Os for Faulty {
         if sends("F23") {
             std::process::abort();
         }
+        self.1 |= sends("F22");
         self.0.send(signals)
     }
 }
 
 fn main() -> ExitCode {
     cli::main(&System {
-        open: || Linux::open().map(Faulty),
+        open: || Linux::open().map(|linux| Faulty(linux, false)),
         list: keyboards,
         prepare,
         session: watch_session,

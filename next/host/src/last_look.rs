@@ -71,8 +71,13 @@ impl Beat for Timed {
         let goes_on = self.beat.beat(now, sign);
         // Otherwise it was too early, and the watchdog heard nothing.
         if self.beat.next() != next {
-            self.at
-                .store(micros(self.since.elapsed()), Ordering::Release);
+            // The end has its own limit.
+            let at = if sign.stopping {
+                NEVER
+            } else {
+                micros(self.since.elapsed())
+            };
+            self.at.store(at, Ordering::Release);
         }
         goes_on
     }
@@ -106,7 +111,8 @@ pub fn watch(
             let block = Some(Block::Emergency);
             // The other one belongs to the thread that hangs.
             if let Ok(mut last) = platform.beat(freeze) {
-                last.beat(0, Sign { used: false, block });
+                let sign = Sign::default();
+                last.beat(0, Sign { block, ..sign });
             }
         }
         say("the part that handles keys hangs, so the service ends itself");

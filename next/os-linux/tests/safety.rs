@@ -333,6 +333,20 @@ fn layer_6_stop_pause_and_change_release_what_is_held() {
     out.wait_until_gone();
 }
 
+/// The watchdog waits for 0.3 s only, but not for one that ends.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
+fn layer_6_a_stop_that_takes_long_is_no_crash() {
+    let mut k = Pretend::new("slow end");
+    let options = ["--freeze-ms", "300"];
+    let mut service = Service::with(&faulty(), &k, &rules("A = \"F22\""), &options);
+    let mut out = service.output();
+    k.tap("A");
+    out.expect("+F22 -F22");
+    service.stop();
+    assert!(!service.said().contains("crashed"), "{}", service.said());
+}
+
 /// Killed politely, as systemd does it.
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]

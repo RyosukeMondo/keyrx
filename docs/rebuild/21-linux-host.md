@@ -186,6 +186,13 @@ keyboard without its rules for a reason the user does not see. Its limits:
 - Escape alone for 5 s cannot be told: the limit is 2 s. The keyboard is plain by
   then, and it is not taken again while a key is down.
 
+**A stop could be taken for a crash.** Random typing (`fuzz`, limit set to 0.3 s) failed twice in about 100
+rounds; the one that was looked at: `keyrx stop` was answered, and the service was still there 5 s later.
+Giving the keyboards back can take longer than the watchdog waits, which then
+started the next process. Now the loop says that it ends (`S` on the pipe), has
+3 s for it, and nothing starts after that (`layer_6_a_stop_that_takes_long_is_no_crash`). The log of that round was not
+kept, so that this was its cause is a conclusion; since then 120 of 120 rounds passed.
+
 **Known, not changed:** programs of the same user that connect without a pause
 hold up `pause` and `stop` on the command line: about 1 s with 10 of them, and with 100 there
 can be an error (numbers of the review). One place is kept for these orders, but whoever connects
@@ -194,8 +201,8 @@ waits in one row. The emergency keys do not need the socket.
 Four mistakes that no test had noticed have one now: no waiting for the kernel
 at the give-back (`no_key_is_doubled_when_the_witness_is_far_behind`, with 700
 open files in between), no question which keys are down (`a_release_that_is_lost_without_a_mark_is_found`), keys of a
-keyboard that is gone, and a limit of 128 MB for messages. These and ten more, put back: 14
-of 14 seen.
+keyboard that is gone, and a limit of 128 MB for messages. These and twelve more, put back: 16
+of 16 seen.
 
 ### Escape on a computer with too much to do (2026-12-25)
 

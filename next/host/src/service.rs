@@ -162,6 +162,12 @@ impl<O: Os, B: Beat> Service<O, B> {
                 Err(error) => break Err(error),
             }
         };
+        if matches!(end, Ok(End::Stopped)) {
+            // Giving keyboards back can take longer than the watchdog waits.
+            let (now, stopping) = (self.remap.os.now(), true);
+            let sign = self.sign();
+            self.beat.beat(now, Sign { stopping, ..sign });
+        }
         self.end_trial(Ended::Stopped);
         let typed = self.stop_recording(Refused::Stopped);
         let released = typed.and(self.remap.let_go_of_all());
@@ -221,6 +227,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         Sign {
             used: self.used,
             block: before.unwrap_or(self.block),
+            stopping: false,
         }
     }
 

@@ -41,7 +41,10 @@ pub fn key(name: &str) -> Key {
 pub fn unique(tag: &str) -> String {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
-    format!("kx-{}-{next}-{tag}", std::process::id())
+    // In each container the processes count from 1, and all see all devices.
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap_or_default();
+    let now = now.as_micros() % 1_000_000_000;
+    format!("kx-{}-{now}-{next}-{tag}", std::process::id())
 }
 
 pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) -> Duration {

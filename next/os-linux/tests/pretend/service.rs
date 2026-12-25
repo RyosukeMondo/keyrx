@@ -239,6 +239,10 @@ impl Drop for Recording {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            let said = std::fs::read_to_string(self.folder.path().join("said"));
+            eprintln!("the service said:\n{}", said.unwrap_or_default());
+        }
         // The worker ends with it, which has its own test.
         let _ = self.watchdog.kill();
         let _ = self.watchdog.wait();
