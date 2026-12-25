@@ -21,6 +21,7 @@ export class Ledger {
   /** What the person at the window wants, by place, as far as no file has it. */
   private wanted = new Map<string, Rules>();
   private text = new Map<string, string>();
+  private good = new Map<string, Keymap>();
   private readonly w: Worker;
   private count = 0;
   /** Lines that somebody took away on purpose. */
@@ -87,7 +88,10 @@ export class Ledger {
   remember(): void {
     for (const [name, doc] of Object.entries(this.w.s.docs)) {
       if (!this.seen.has(name)) this.seen.set(name, this.w.calmFiles.get(name) ?? this.now(name));
-      const [file, draft] = [rulesIn(keymapIn(this.w.calmFiles.get(name) ?? '')), rulesIn(doc.draft)];
+      // One with mistakes says nothing: what is wanted is told by the one before.
+      const good = keymapIn(this.w.calmFiles.get(name) ?? '') ?? this.good.get(name) ?? null;
+      if (good) this.good.set(name, good);
+      const [file, draft] = [rulesIn(good), rulesIn(doc.draft)];
       const all = [...new Set([...file.keys(), ...draft.keys()])];
       this.wanted.set(name, new Map(all.filter((at) => !same(file.get(at), draft.get(at))).map((at) => [at, draft.get(at) ?? null])));
     }
