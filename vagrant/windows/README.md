@@ -86,7 +86,7 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
 - The user `tester` is signed in at the start. Its password is in the vault and inside the VM, nowhere else.
 - Between the first and the second day of use Windows went from 26300.9457 to 26300.10251 by itself, at a shutdown.
 - Fast startup is off, so that a shutdown really ends the kernel. Script files are allowed (`RemoteSigned`).
-- No Bluetooth. Of the sleep states Windows offers only hibernation (`powercfg /a`); not tried (test 6).
+- No Bluetooth. Of the sleep states Windows offers only hibernation (`powercfg /a`); it works, with a key held (`26-hibernate.sh`).
 
 ## The evaluation
 

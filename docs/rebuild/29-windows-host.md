@@ -174,7 +174,7 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
 |---|---|---|
 | Linux | all that decides: gate, keys (against the Linux table), output, checks, the whole service on a pretend Windows | `cargo test -p keyrx-os-windows` |
 | Wine | the real program: hook, SendInput, pipe, two processes, killed and frozen ones, other remappers, sign-in value | `next/os-windows/tools/wine/run.sh` |
-| Windows VM | what Wine cannot show: a hook that Windows removes; windows of an administrator and the refusal to run as one; lock screen, sleep, user switch; rights, label and
+| Windows VM | what Wine cannot show: a hook that Windows removes; windows of an administrator and the refusal to run as one; lock screen, hibernation, user switch; rights, label and
 first instance of a pipe; which releases a Japanese layout swallows; real times; any driver.
 
 Every VM test proves its own situation first (keyrx runs, locked, administrator in front, NumLock on, processor busy ...) and else says WRONG or SKIP. It ends with 0
@@ -183,22 +183,87 @@ Every VM test proves its own situation first (keyrx runs, locked, administrator 
 `vm-tests/without-keyrx/run.sh` runs all of them against a pretend VM (`vm.py`) in which keyrx does nothing: it is missing, or says "remapping" and changes no key, or
 is there and says nothing. **None may pass**; it is part of `cargo test`. It needs no Windows.
 
-The password: 03, 18, 19 and 20 need `KEYRX_VM_PASSWORD`. It is typed only while the sign-in screen itself (`LogonUI.exe`) has the session and none of our
+The password: 03, 18, 19, 20 and 26 need `KEYRX_VM_PASSWORD`. It is typed only while the sign-in screen itself (`LogonUI.exe`) has the session and none of our
 programs that write keys down runs. It goes by standard input, so it is in no list of processes, and into no log. `trial.exe --watch` writes held modifiers only, never another key.
 
-| Order in `run.sh` | Minutes, **a guess** |
-|---|---|
-| 10 unit tests, 01 basics, 06 safety, 04 administrator, 13 number pad | 2, 2, 3, 2, 1 |
-| 11 Japanese keys, 02 Japanese layout, 05 AltGr, 14 sticky keys, 15 slow hook | 2, 2, 1, 1, 2 |
-| 07 times, 09 pipe, 17 low trust | 3, 1, 1 |
-| with the password: 03 lock, 20 second user, 19 sleep | 4, 4, 3 |
-| with restarts: 12 hook lost, 08 sign-in, 18 sign-out | 5, 5, 6 |
-| 16 load (`KEYRX_LOAD_MINUTES`, 60) | 61 |
+The order in `run.sh`: quick and basic first, then those with a password, those that restart Windows, the hour of load last. All take 33 minutes and the hour.
+Seconds of each: next section.
 
 The scripts were compared by reading with `scripts/windows-vm.sh` of `rebuild/2026-12-vm` (e7172add): `copy`, `run`, `run --desktop`, `run --admin-desktop`,
 `keys press|down|up|type`, `screenshot`, the keyboards `ps2 kbd1 kbd2 kbd3` and the mark `C:\keyrx-test-vm` are the same there.
 
-**Not tried and without a script**: Remote Desktop, Modern Standby (the VM can at most do S3), a keyboard pulled out and put in again, a game.
+**Not tried and without a script**: Remote Desktop, Modern Standby, a keyboard pulled out and put in again, a game.
+
+## Results on real Windows
+
+2026-12-26, Windows 11 Enterprise evaluation, Japanese, **build 26300.10251** in the VM of `vagrant/windows` (KVM on a PC that has other work). Programs built from `ad5da42d`,
+all tests one after the other; 16 and 26 after them, on the same programs, because 16 had a fault in the script and 26 was new. The first trials ran on build 26300.9457; Windows updated itself in between.
+
+| Test | Result | s |
+|---|---|---|
+| 10 unit tests in Windows | ok | 21 |
+| 01 basics | ok | 36 |
+| 22 the first key of 30 starts | ok | 204 |
+| 21 CapsLock held in five ways | ok | 69 |
+| 06 safety | ok | 52 |
+| 04 window of an administrator | ok | 51 |
+| 13 number pad | ok | 31 |
+| 11 what a Japanese keyboard sends | ok | 65 |
+| 02 Japanese layout | ok | 35 |
+| 05 AltGr, German layout | ok | 23 |
+| 14 sticky keys | ok | 38 |
+| 15 slow hook of another program | ok | 37 |
+| 07 times of the hook | ok | 63 |
+| 09 rights of the pipe | ok | 14 |
+| 17 a program of low trust takes the name | ok | 43 |
+| 23 added delay | ok | 143 |
+| 24 no key lost at pause and resume | ok | 54 |
+| 25 rules for one program | ok | 46 |
+| 03 lock, Win+L, Ctrl+Alt+Del, disconnect | ok | 120 |
+| 20 second user | ok | 90 |
+| 19 sleep | **skip** | 49 |
+| 12 hook lost | ok | 111 |
+| 08 sign-in, another remapper | ok | 88 |
+| 18 three restarts, three sign-outs | ok | 403 |
+| 26 hibernation with a key held | ok | 120 |
+| 16 an hour of load | ok | 3659 |
+
+**19 sleep, 26 hibernation.** This VM offers hibernation only, no sleep (S3) and no Modern Standby. Hibernation works: CapsLock held, off, on, signed in: nothing stays down, the
+same worker goes on, no crash is counted. For the user that leaves closing the lid of a notebook: **not tried**, and to be tried on a real PC before a release.
+
+**16 load.** All processors at 100 % and the disk busy for 60 minutes: the worker was started again 0 times, 0 of 317 rounds with wrong keys. So the 3 s after which a worker leaves a watchdog
+that stands still (`life.rs`) are not too short here.
+
+**Times. The VM is no real PC**: it shares its processors, and its keyboard is made by QEMU.
+
+| | |
+|---|---|
+| the hook, 4000 events | all within 1 ms, the longest 0.58 ms (earlier runs: 99.6 % and 2.4 to 7.3 ms while the PC was busy) |
+| press to window, 600 each in turns, half of the keys within: keyrx off / on without a rule / with a rule | 1.20 / 1.40 / 1.31 ms |
+| the same, 90 % within | 1.69 / 1.91 / 1.71 ms |
+| the same, the longest | 4.4 / 49 / 16 ms |
+| worker killed: its key released | 4 ms |
+| loop, hook or hook thread hangs: the keyboard works again | at most 2.5 s |
+
+So keyrx adds 0.1 to 0.2 ms to an ordinary key here; an earlier run gave -0.1 to 0.0 ms, so it is near what this VM can measure. Single keys took up to 49 ms with keyrx and 4.4 ms without; whether that
+comes from keyrx or the VM is not known.
+
+**What real Windows showed, and Wine and the pretend Windows had not.** Each is a case of the pretend Windows or a VM test now.
+
+- Three restarts of Windows counted as three crashes, and keyrx switched itself off. Repaired; 18 proves it.
+- CapsLock as a key to hold did not work at all on the Japanese layout. Repaired, see its section.
+- Shift with the number pad selected text. Repaired.
+- A click on a window that had started behind the others is told to nobody, and the first keys got the rules of the program before. Repaired; 25 proves it.
+- When the pipe name was taken and busy, the message did not say so. Repaired.
+- CapsLock held at the lock makes the password fail. **A limit.**
+
+**Assumptions that are answered**: Windows does report a window of an administrator that comes to the front by itself. A Win+L that keyrx sends again for the real keys locks; Win made by a rule does not.
+At the lock screen a program still sees "its" desktop (`desktop=true`) with a window of low trust in front, so the lock must be asked for by itself; after a disconnect there is no desktop.
+This Windows did not take a slow hook away; when the hook is removed on purpose, it is back after 4 s of use, and status says so.
+
+**Starts.** 30 starts with the first press at a random time from 0 to 5 s: none lost, and status never said "remapping" too early. It says so after 0.4 to 0.6 s (in an earlier run up to 2.6 s); a key before that arrives plain.
+
+**`let_go`.** With the loop slowed on purpose, 30 keys typed over a pause: the version before the repair lost 4 to 8 in each round; now 0 in 10 rounds.
 
 ## Before a release
 
@@ -255,7 +320,7 @@ built or run: **all of this is tried with pretend drivers only.**
 2026-12-26: all of `vm-tests` ran on real Windows, see "Results on real Windows"; rules for one program. Before: stages 1 to 5, the Wine trials, keyboard numbers, the
 repairs after two outside reviews. Open: the two programs in the release list, a sign in the tray, a real PC, the text about CapsLock in the app.
 
-Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 70 checks):
+Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 74 checks):
 
 | | |
 |---|---|
