@@ -94,6 +94,9 @@ impl Desktop {
         let cookie = "0123456789abcdef0123456789abcdef";
         let added = this.command("xauth", &["add", &name, ".", cookie]).status();
         assert!(added.unwrap().success());
+        // Of several servers that start at once and make this folder, all but one
+        // end with an error.
+        std::fs::create_dir_all("/tmp/.X11-unix").unwrap();
         this.start("Xvfb", &[&name, "-auth", &cookies, "-nolisten", "tcp"]);
         let socket = format!("/tmp/.X11-unix/X{display}");
         wait_until("the X server", || Path::new(&socket).exists());

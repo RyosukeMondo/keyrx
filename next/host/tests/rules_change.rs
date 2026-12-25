@@ -277,6 +277,8 @@ proptest! {
         for act in acts {
             match act {
                 Act::Key(k, n, press, time) => {
+                    // The service sleeps until the key comes.
+                    b.computer.pass(time / 3);
                     b.computer.key(ids[k], key(KEYS[n]), press);
                     b.pass(time);
                 }

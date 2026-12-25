@@ -713,6 +713,9 @@ back when the service itself starts again. No title and no name was in any file.
   without keyrx: 0.01 to 0.1 s after Openbox 5.03 s, before and after that 0.03 s), and the test
   waited 5 s. The tests now wait for the program first and measure keyrx from then on.
 
+A third one, only in the tests: of several Xvfb that start at once some end, because each wants
+to make `/tmp/.X11-unix`. The tests make that folder first.
+
 **Not checked**: a real desktop with a person in front, Hyprland, river, niri, Wayfire, KDE 6.4 and later,
 GNOME Shell itself (Mutter alone was asked), several screens, programs in a sandbox.
 
