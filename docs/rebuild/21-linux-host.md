@@ -2,7 +2,7 @@
 
 Crates `next/host` (all that is not about one operating system) and
 `next/os-linux` (evdev, uinput, the program `keyrx`). Files for systemd and
-udev: `next/os-linux/dist/`. Nothing is installed and no real keyboard was ever
+udev: `next/os-linux/system/`. Nothing is installed and no real keyboard was ever
 used: all tests make pretend keyboards.
 
 ## How it is built
@@ -167,7 +167,7 @@ cargo test -p keyrx-host                     # needs nothing
 ```
 
 By hand: `keyrx devices`, then `keyrx run --device "NAME"`. Without a name it
-refuses. Rights and the unit: `next/os-linux/dist/README.md`.
+refuses. Rights and the unit: `next/os-linux/system/README.md`.
 
 `keyrx@.service`: `systemd-analyze verify` finds nothing, `systemd-analyze
 security --offline=yes` says 1.1 (OK). `udevadm verify` only says that the group

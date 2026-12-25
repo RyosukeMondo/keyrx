@@ -1,0 +1,90 @@
+# keyrx for one user: `keyrx@NAME.service` runs as NAME. See README.md.
+#
+# Only this process gets the right to read keyboards. With the user in the
+# group `input` instead, every program of the user could read them.
+
+[Unit]
+Description=keyrx keyboard rules for %i
+Documentation=file:///usr/local/share/doc/keyrx/README.md
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+# The watchdog of keyrx says READY=1 and WATCHDOG=1 whenever the key loop shows
+# that it is alive. It ends a frozen loop after 2 s by itself. systemd is there
+# for the case that this watchdog freezes: the time is longer than the longest
+# start of a worker (20 s) with the freeze before it.
+Type=notify
+NotifyAccess=main
+WatchdogSec=30
+WatchdogSignal=SIGKILL
+TimeoutStartSec=30
+TimeoutStopSec=5
+KillMode=mixed
+Restart=on-failure
+RestartSec=1
+# 2: it was not said which keyboard to use. 78: it cannot start.
+RestartPreventExitStatus=2 78
+
+User=%i
+SupplementaryGroups=input keyrx
+# KEYRX_KEYBOARD="the exact name of the keyboard". Without it keyrx refuses.
+EnvironmentFile=-/etc/keyrx/%i.conf
+Environment=KEYRX_SOCKET=/run/keyrx-%i/control.sock KEYRX_STATE=/var/lib/keyrx-%i
+ExecStart=/usr/local/bin/keyrx run --device ${KEYRX_KEYBOARD}
+RuntimeDirectory=keyrx-%i
+RuntimeDirectoryMode=0700
+StateDirectory=keyrx-%i
+StateDirectoryMode=0700
+UMask=0077
+
+# Keys are handled soon although the computer is busy.
+Nice=-10
+# What was typed is never on a disk: no swap, no memory image.
+LimitMEMLOCK=infinity
+LimitCORE=0
+
+# No network at all: only sockets that are files.
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+
+# Keyboards are read and never written; one keyboard is made.
+DevicePolicy=closed
+DeviceAllow=char-input r
+DeviceAllow=/dev/uinput rw
+
+# Files: reads the profiles, writes only the two folders above.
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectProc=invisible
+ProcSubset=pid
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RemoveIPC=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+# A script is read in a process of its own, which gets 1 GB of addresses. The
+# service must not pay for one that takes all of it.
+MemoryMax=1536M
+OOMPolicy=continue
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
