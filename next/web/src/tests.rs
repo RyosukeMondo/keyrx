@@ -1,5 +1,5 @@
 //! What a page gets from the engine.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::keeper::{AGE, MOST};
 use super::{action_kinds, fits, keymap_of, readable_keys, shape, text_of, Keeper, Lab};
 

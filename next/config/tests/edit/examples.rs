@@ -196,6 +196,9 @@ fn a_file_at_the_limit_is_changed_in_place() {
     let start = std::time::Instant::now();
     let done = edit(&text, &list).unwrap();
     println!("one change: {:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    parse(&text).unwrap();
+    println!("reading it once: {:?}", start.elapsed());
     let with = text.replace("A = \"X\" # 450\n", "A = \"Y\" # 450\n");
     assert!(done.text == with);
 }
