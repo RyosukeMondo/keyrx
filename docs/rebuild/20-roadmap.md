@@ -11,7 +11,7 @@
 | Release line | builds deb, tar, exe installer and zip; service and app not yet in the list of products; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
 | Windows driver | our own only for the test Windows: reviewed, test-signed, never loaded; not to grow |
-| Windows host | merged: works in Wine (70 checks); the two blocking findings are repaired as far as Windows allows, second outside review: nothing blocking without a driver, one blocking fault in rules for single keyboards (under repair); never on real Windows (licence question with the owner) |
+| Windows host | merged: works in Wine (70 checks); the two blocking findings are repaired as far as Windows allows, second outside review: nothing blocking without a driver, one blocking fault in rules for single keyboards (under repair); not yet on real Windows (test Windows ready since 2026-12-25, last day 2027-03-25) |
 | macOS | not begun |
 
 Before a release: the old workflows `release.yml` and `build-installer.yml`
