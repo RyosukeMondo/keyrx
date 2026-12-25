@@ -32,19 +32,21 @@ static __inline unsigned int KeyrxMarkOf(unsigned int number)
     return number >= 1u && number <= KEYRX_LAST_NUMBER ? KEYRX_MARK_TAG | number : 0u;
 }
 
-/* What to write into an event that carries `present`. A value that somebody
- * else wrote stays: keyrx then sees no mark, and says so. */
-static __inline unsigned int KeyrxMarkOver(unsigned int present, unsigned int mark)
-{
-    return present == 0u ? mark : present;
-}
-
 /* The number in the hook's dwExtraInfo, or 0 when it is not our mark. */
 static __inline unsigned int KeyrxNumberIn(unsigned long long extra)
 {
     return (extra >> 32) == 0u && ((unsigned int)extra & KEYRX_MARK_TAG_BITS) == KEYRX_MARK_TAG
                ? (unsigned int)extra & KEYRX_LAST_NUMBER
                : 0u;
+}
+
+/* What to write into an event that carries `present`. A value that somebody
+ * else wrote stays: keyrx then sees no mark, and says so. A value with our tag
+ * is ours to replace: the event was offered twice, or our name stands twice in
+ * UpperFilters. The upper copy writes last, in the events and in the interface. */
+static __inline unsigned int KeyrxMarkOver(unsigned int present, unsigned int mark)
+{
+    return present == 0u || (present & KEYRX_MARK_TAG_BITS) == KEYRX_MARK_TAG ? mark : present;
 }
 
 #endif

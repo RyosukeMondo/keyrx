@@ -7,9 +7,14 @@
  * It never stops, adds, reorders, stores or sends a key, and it does not look
  * at which key it is. It has no control device and offers nothing to programs.
  *
- * One rule for trouble: a keyboard is marked completely, or this driver is not
- * in its stack at all. When EvtDriverDeviceAdd of a filter returns an error,
- * Windows leaves the filter out and goes on, and the keyboard types as before.
+ * When EvtDriverDeviceAdd returns an error, Windows leaves this filter out of
+ * the stack and the keyboard types as before. That covers nothing else: if the
+ * driver cannot be loaded (file missing, blocked, not signed, DriverEntry fails)
+ * while its name stands in UpperFilters, the keyboard does not work at all.
+ * Whoever writes that name must take care of this: vm/lib.ps1, document 27.
+ *
+ * A keyboard shows its interface only after a connection that was really taken,
+ * so "interface with a number" means "every event carries this number".
  *
  * Design and sources: docs/rebuild/27-windows-driver.md
  */
@@ -29,18 +34,24 @@ typedef struct _KEYRX_DRIVER {
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(KEYRX_DRIVER, KeyrxDriver)
 
 typedef struct _KEYRX_KEYBOARD {
-    CONNECT_DATA Class; /* where kbdclass wants the events; empty until it asks */
+    CONNECT_DATA Class;  /* where kbdclass wants the events; empty until it asks */
+    PCONNECT_DATA Asked; /* its request, while the driver below decides */
+    BOOLEAN Connected;   /* the driver below has agreed */
+    BOOLEAN Told;        /* the interface was made */
     ULONG Mark;
 } KEYRX_KEYBOARD;
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(KEYRX_KEYBOARD, KeyrxKeyboard)
 
 DRIVER_INITIALIZE DriverEntry;
 EVT_WDF_DRIVER_DEVICE_ADD KeyrxDeviceAdd;
+EVT_WDF_DEVICE_PREPARE_HARDWARE KeyrxStart;
 EVT_WDF_IO_QUEUE_IO_INTERNAL_DEVICE_CONTROL KeyrxInternalControl;
+EVT_WDF_REQUEST_COMPLETION_ROUTINE KeyrxConnectDone;
 
 #ifdef ALLOC_PRAGMA
 #pragma alloc_text(INIT, DriverEntry)
 #pragma alloc_text(PAGE, KeyrxDeviceAdd)
+#pragma alloc_text(PAGE, KeyrxStart)
 #endif
 
 /*
@@ -68,12 +79,11 @@ static VOID KeyrxServiceCallback(_In_ PVOID NormalContext, _In_ PVOID SystemArgu
 
 /*
  * kbdclass tells the keyboard's driver where to deliver events. We remember
- * that place and put ourselves there. A request without a place goes on
- * unchanged; no event can come from it.
+ * that place and put ourselves there.
  *
- * A second connection is refused and the first one stays; Microsoft's page of
- * the request foresees this answer. Passed on, it could bring events without a
- * mark while our interface says "marked".
+ * What Microsoft's page of the request foresees: STATUS_INVALID_PARAMETER for a
+ * request that is too short, STATUS_SHARING_VIOLATION for a second connection.
+ * Passed on, either could bring events without a mark.
  */
 static NTSTATUS KeyrxTakeConnection(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
 {
@@ -86,35 +96,78 @@ static NTSTATUS KeyrxTakeConnection(_In_ WDFDEVICE Device, _In_ WDFREQUEST Reque
     connect = (PCONNECT_DATA)parameters.Parameters.DeviceIoControl.Type3InputBuffer;
     if (parameters.Parameters.DeviceIoControl.InputBufferLength < sizeof(*connect) || connect == NULL ||
         connect->ClassService == NULL) {
-        return STATUS_SUCCESS;
+        return STATUS_INVALID_PARAMETER;
     }
     if (keyboard->Class.ClassService != NULL) {
         DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "keyrxmark: second connection refused\n");
         return STATUS_SHARING_VIOLATION;
     }
     keyboard->Class = *connect;
+    keyboard->Asked = connect;
     connect->ClassDeviceObject = WdfDeviceWdmGetDeviceObject(Device);
     connect->ClassService = (PVOID)(ULONG_PTR)KeyrxServiceCallback;
     return STATUS_SUCCESS;
 }
 
-/* Only kernel code can send these requests. All but a second connection go on
+/*
+ * The driver below has answered the connection, or never got it. On a refusal
+ * everything is as before it, also in the request: a caller that tries again
+ * with the same data must not find us in it, or we would call ourselves.
+ */
+static VOID KeyrxConnectionAnswered(_In_ WDFDEVICE Device, _In_ NTSTATUS Status)
+{
+    KEYRX_KEYBOARD *keyboard = KeyrxKeyboard(Device);
+
+    if (NT_SUCCESS(Status)) {
+        keyboard->Connected = TRUE;
+    } else {
+        DbgPrintEx(DPFLTR_IHVDRIVER_ID, DPFLTR_ERROR_LEVEL, "keyrxmark: connection failed, 0x%08X\n", (ULONG)Status);
+        *keyboard->Asked = keyboard->Class;
+        RtlZeroMemory(&keyboard->Class, sizeof(keyboard->Class));
+    }
+    keyboard->Asked = NULL;
+}
+
+VOID KeyrxConnectDone(_In_ WDFREQUEST Request, _In_ WDFIOTARGET Target, _In_ PWDF_REQUEST_COMPLETION_PARAMS Params,
+                      _In_ WDFCONTEXT Context)
+{
+    UNREFERENCED_PARAMETER(Target);
+
+    KeyrxConnectionAnswered((WDFDEVICE)Context, Params->IoStatus.Status);
+    WdfRequestCompleteWithInformation(Request, Params->IoStatus.Status, Params->IoStatus.Information);
+}
+
+/* The only request whose answer we wait for. */
+static VOID KeyrxConnect(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
+{
+    NTSTATUS status = KeyrxTakeConnection(Device, Request);
+
+    if (!NT_SUCCESS(status)) {
+        WdfRequestComplete(Request, status);
+        return;
+    }
+    WdfRequestFormatRequestUsingCurrentType(Request);
+    WdfRequestSetCompletionRoutine(Request, KeyrxConnectDone, Device);
+    if (!WdfRequestSend(Request, WdfDeviceGetIoTarget(Device), WDF_NO_SEND_OPTIONS)) {
+        status = WdfRequestGetStatus(Request);
+        KeyrxConnectionAnswered(Device, status);
+        WdfRequestComplete(Request, status);
+    }
+}
+
+/* Only kernel code can send these requests. All but a refused connection go on
  * to the driver below. */
 VOID KeyrxInternalControl(_In_ WDFQUEUE Queue, _In_ WDFREQUEST Request, _In_ size_t OutputBufferLength,
                           _In_ size_t InputBufferLength, _In_ ULONG IoControlCode)
 {
     WDFDEVICE device = WdfIoQueueGetDevice(Queue);
     WDF_REQUEST_SEND_OPTIONS options;
-    NTSTATUS status = STATUS_SUCCESS;
 
     UNREFERENCED_PARAMETER(OutputBufferLength);
     UNREFERENCED_PARAMETER(InputBufferLength);
 
     if (IoControlCode == IOCTL_INTERNAL_KEYBOARD_CONNECT) {
-        status = KeyrxTakeConnection(device, Request);
-    }
-    if (!NT_SUCCESS(status)) {
-        WdfRequestComplete(Request, status);
+        KeyrxConnect(device, Request);
         return;
     }
     WDF_REQUEST_SEND_OPTIONS_INIT(&options, WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET);
@@ -171,7 +224,8 @@ static NTSTATUS KeyrxTakeNumber(_In_ WDFDRIVER Driver, _Out_ PULONG Number)
 }
 
 /* Tell programs the number. The framework enables the interface when the
- * keyboard starts and disables it when it stops, so the table cannot be old. */
+ * keyboard starts and disables it when it stops, so the table cannot be old.
+ * An interface that got no number is worth nothing: keyrx_public.h. */
 _IRQL_requires_(PASSIVE_LEVEL)
 static NTSTATUS KeyrxPublish(_In_ WDFDEVICE Device, _In_ ULONG Number)
 {
@@ -197,6 +251,35 @@ static NTSTATUS KeyrxPublish(_In_ WDFDEVICE Device, _In_ ULONG Number)
     return status;
 }
 
+/*
+ * The keyboard starts; kbdclass has connected before that. Not in DeviceAdd,
+ * because the connection is not known there and the name of an interface may not
+ * be there yet (STATUS_INVALID_DEVICE_STATE).
+ *
+ * Always success: an error here would stop the keyboard. Without the interface
+ * keyrx sees an unmarked keyboard, and `keyrx-vm.ps1 status` calls it silent.
+ */
+NTSTATUS KeyrxStart(_In_ WDFDEVICE Device, _In_ WDFCMRESLIST Raw, _In_ WDFCMRESLIST Translated)
+{
+    KEYRX_KEYBOARD *keyboard = KeyrxKeyboard(Device);
+    NTSTATUS status = STATUS_DEVICE_NOT_CONNECTED;
+
+    UNREFERENCED_PARAMETER(Raw);
+    UNREFERENCED_PARAMETER(Translated);
+    PAGED_CODE();
+
+    if (keyboard->Told) {
+        return STATUS_SUCCESS; /* started again after a pause */
+    }
+    if (keyboard->Connected) {
+        status = KeyrxPublish(Device, KeyrxNumberIn(keyboard->Mark));
+        keyboard->Told = NT_SUCCESS(status);
+    }
+    DbgPrintEx(DPFLTR_IHVDRIVER_ID, NT_SUCCESS(status) ? DPFLTR_INFO_LEVEL : DPFLTR_ERROR_LEVEL,
+               "keyrxmark: number %lu told, status 0x%08X\n", KeyrxNumberIn(keyboard->Mark), (ULONG)status);
+    return STATUS_SUCCESS;
+}
+
 /* One queue, for the internal requests only; the framework sends every other
  * kind to the driver below by itself. Not held back while the keyboard sleeps. */
 _IRQL_requires_(PASSIVE_LEVEL)
@@ -218,6 +301,7 @@ static NTSTATUS KeyrxListen(_In_ WDFDEVICE Device)
 
 NTSTATUS KeyrxDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT DeviceInit)
 {
+    WDF_PNPPOWER_EVENT_CALLBACKS events;
     WDF_OBJECT_ATTRIBUTES attributes;
     WDFDEVICE device;
     ULONG number = 0;
@@ -226,6 +310,9 @@ NTSTATUS KeyrxDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT DeviceIni
     PAGED_CODE();
 
     WdfFdoInitSetFilter(DeviceInit);
+    WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&events);
+    events.EvtDevicePrepareHardware = KeyrxStart;
+    WdfDeviceInitSetPnpPowerEventCallbacks(DeviceInit, &events);
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&attributes, KEYRX_KEYBOARD);
     status = WdfDeviceCreate(&DeviceInit, &attributes, &device);
     if (NT_SUCCESS(status)) {
@@ -234,9 +321,6 @@ NTSTATUS KeyrxDeviceAdd(_In_ WDFDRIVER Driver, _Inout_ PWDFDEVICE_INIT DeviceIni
     if (NT_SUCCESS(status)) {
         KeyrxKeyboard(device)->Mark = KeyrxMarkOf(number);
         status = KeyrxListen(device);
-    }
-    if (NT_SUCCESS(status)) {
-        status = KeyrxPublish(device, number);
     }
     /* On an error the framework removes the device object and leaves us out. */
     DbgPrintEx(DPFLTR_IHVDRIVER_ID, NT_SUCCESS(status) ? DPFLTR_INFO_LEVEL : DPFLTR_ERROR_LEVEL,

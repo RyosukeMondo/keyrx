@@ -22,6 +22,7 @@ done
 # shellcheck disable=SC2086
 ${CC:-cc} $warn -I "$work" -I "$here/test" -o "$work/driver" "$here/test/test_driver.c"
 "$work/driver"
+"$here/test/pageable.sh" "$here/driver.c"
 "$here/test/mistakes.sh" "$work"
 
 python3 -I -B "$here/test/test_catalog.py"
