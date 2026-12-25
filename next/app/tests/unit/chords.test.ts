@@ -3,7 +3,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFile, writeFile } from '../../src/backend/engine.ts';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
-import { emptyKeymap, MOST_TOGETHER, ruleAt, withRule, withWithin, type Action } from '../../src/model/keymap.ts';
+import { sameBlock, type Block, emptyKeymap, MOST_TOGETHER, ruleAt, withRule, withWithin, type Action } from '../../src/model/keymap.ts';
 import { pendingOf } from '../../src/store/pending.ts';
 import { draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
@@ -143,6 +143,8 @@ describe('the time for all keys', () => {
     make('J', 'K', 'Escape');
     expect(pendingOf(now()).count).toBe(1);
     store.within('*', 90);
+    // The same once more is no step to go back.
+    store.within('*', 90);
     expect(pendingOf(now())).toMatchObject({ count: 2, within: [{ match: '*', was: 50, now: 90 }] });
     store.list(true);
     expect(html()).toMatch(/data-within="90".*90 ミリ秒<small>← 50 ミリ秒/s);
@@ -151,6 +153,12 @@ describe('the time for all keys', () => {
     expect(now().mates).toEqual(['K']);
     void store.undo();
     expect(within()).toBe(50);
+  });
+
+  it('makes two keyboards differ only where there are such rules', () => {
+    const block = (key: string[], ms: number) => ({ ...withRule(emptyKeymap(), at(...key), { do: 'keys', keys: ['Escape'] }).keyboards[0], chord_within: ms }) as Block;
+    expect(sameBlock(block(['J', 'K'], 50), block(['J', 'K'], 80))).toBe(false);
+    expect(sameBlock(block(['J'], 50), block(['J'], 80))).toBe(true);
   });
 
   it('is never none where there are such rules', () => {
@@ -199,6 +207,24 @@ describe('advice', () => {
     letter('A');
     press(['J', 0], ['K', 10]);
     expect([sent(), now().offer]).toEqual([['A', 'Escape'], null]);
+  });
+
+  it('nothing if they were quicker than half the time, though a shorter one would part them', () => {
+    store.within('*', 80);
+    letter('A');
+    press(['J', 0], ['K', 30]);
+    expect([sent(), now().offer]).toEqual([['A', 'Escape'], null]);
+  });
+
+  it('nothing if another time would not bring them together either', () => {
+    store.hear('Q', []);
+    store.gather(true);
+    store.hear('W', []);
+    store.hear('E', []);
+    store.gathered();
+    store.hear('Delete', []);
+    press(['Q', 0], ['W', 64], ['E', 130]);
+    expect([sent(), now().offer]).toEqual([['Q', 'W', 'E'], null]);
   });
 
   it('nothing for keys that nobody presses at once', () => {
