@@ -1,7 +1,7 @@
 // A reason, with its keys drawn as keys and its rule as a link.
 import { Fragment } from 'react';
 import type { RuleRef } from '../backend/facts.ts';
-import { addressAt, EVERY_KEYBOARD, ruleRef, type Address, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import { addressAt, EVERY_KEYBOARD, pressed, ruleRef, type Address, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import type { Entry } from '../typing/log.ts';
 import type { Filling, Said } from '../typing/why.ts';
 import type { Words } from '../words/words.ts';
@@ -40,11 +40,12 @@ function rulePiece(ref: RuleRef, { keymap }: Entry, words: Words): Piece {
 
 function fill(it: Filling, entry: Entry, words: Words): Piece[] {
   if ('key' in it) return [it.key === '•' ? { text: it.key } : { key: it.key }];
+  if ('keys' in it) return [{ text: words.chord(it.keys) }];
+  if ('chords' in it) return [{ text: it.chords.flatMap((ref) => { const rule = ruleRef(entry.keymap, ref); return rule ? [words.chord(pressed(rule))] : []; }).join(words.t.why.between) }];
   if ('ms' in it) return [{ text: msText(it.ms) }];
   if ('rule' in it) return [rulePiece(it.rule, entry, words)];
   if ('layer' in it) return [{ text: words.t.why.set(layerSet(entry.keymap, it.layer, words)) }];
   if ('here' in it) return [{ text: hereText(entry, words) }];
-  if ('said' in it) return pieces(it.said, entry, words);
   const term = ruleRef(entry.keymap, it.not)?.when[it.term];
   return term ? [{ text: otherwise(term, entry.keymap, words) }] : [];
 }

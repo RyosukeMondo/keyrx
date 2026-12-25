@@ -122,6 +122,8 @@ const SAID: [RegExp, Say][] = [
   [/^after = 0 is never a tap,/, 'after = 0 では、軽く押したことにならないので、次のキーに効きません'],
   [/^no key has typing = "other_hand",/, 'typing = "other_hand" を使うキーがないので、どちらの手で打つか（hands）を書いても何も変わりません'],
   [/^(.*) is also the beginning of (.*) \(line (\d+)\), so it comes up to (\d+) ms/, (short, long, line, ms) => `「${short}」は「${long}」（${line}行目）の一部でもあるので、最初のキーから最大 ${ms} ミリ秒おくれて働きます`],
+  // syntax.rs
+  [/^the text that begins here with three quotation marks never ends$/, 'ここで始まる、3つの引用符で囲んだ文字列が、終わっていません'],
   // parse.rs
   [/^a file has at most (\d+) (.*); the rest is not read$/, (most, what) => `ひとつのファイルに書けるのは、${({ 'rules and conditions': 'ルールと条件を合わせて', layers: 'layer は', '[[keyboard]]': '[[keyboard]] は' })[what] ?? `${what} は`} ${most}個までです。残りは読んでいません`],
   [/^unknown setting "(.*?)"; expected (.*)$/, (name, all) => `「${name}」という項目はありません。書けるのは ${all} です`],

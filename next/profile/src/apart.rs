@@ -29,6 +29,7 @@ use crate::{Form, Loaded};
 /// The word that makes a program the child, see [`answer_if_asked`].
 pub const READER: &str = "read-profile";
 /// Address space of the child: the stack of a script, and room for the rest.
+#[cfg(unix)]
 const SPACE_BYTES: u64 = 1024 * 1024 * 1024;
 /// How long the parent waits: longer than a script may run.
 const PATIENCE: Duration = Duration::from_secs(20);

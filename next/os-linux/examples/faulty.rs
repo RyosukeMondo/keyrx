@@ -59,5 +59,6 @@ fn main() -> ExitCode {
         list: keyboards,
         prepare,
         session: watch_session,
+        platform: &keyrx_host::unix::Unix,
     })
 }

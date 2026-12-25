@@ -72,7 +72,11 @@ impl<'e, O: Observer> Step<'e, O> {
             self.note(Decision::Repeat { key });
             return;
         }
-        self.note(Decision::Input { key, press });
+        self.note(Decision::Input {
+            key,
+            press,
+            nth: event.order,
+        });
         if press {
             self.press(event);
         } else {
@@ -360,12 +364,11 @@ impl<'e, O: Observer> Step<'e, O> {
         let down = core::mem::take(&mut self.keys().down);
         let (stay, go): (Vec<_>, Vec<_>) = down.into_iter().partition(others);
         self.keys().down = stay;
-        for Down {
-            switch, rule, did, ..
-        } in go.into_iter().rev()
-        {
-            let key = switch.key;
-            self.note(Decision::Input { key, press: false });
+        for down in go.into_iter().rev() {
+            let (key, rule, did) = (down.switch.key, down.rule, down.did);
+            // As if released right after its press.
+            let (press, nth) = (false, down.order + 1);
+            self.note(Decision::Input { key, press, nth });
             self.note(Decision::ReleasedAsPressed { key, rule });
             self.undo(did);
         }

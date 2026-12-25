@@ -6,7 +6,7 @@ import { ruleRef, sameKeymap, switches, type KeyName } from '../model/keymap.ts'
 import { tryingOf } from '../store/inforce.ts';
 import { draftOf } from '../store/state.ts';
 import type { Entry } from '../typing/log.ts';
-import { lateChords, modifiersWith, type Late } from '../typing/together.ts';
+import { modifiersWith } from '../typing/together.ts';
 import type { Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { Either } from './Either.tsx';
@@ -77,11 +77,10 @@ interface RowProps {
   entry: Entry;
   before: Entry | undefined;
   entries: Entry[];
-  late: Late | undefined;
   open: boolean;
 }
 
-function Row({ entry, before, entries, late, open }: RowProps) {
+function Row({ entry, before, entries, open }: RowProps) {
   const s = useApp();
   const store = useStore();
   const words = useWords();
@@ -100,8 +99,7 @@ function Row({ entry, before, entries, late, open }: RowProps) {
         <span>{card.key === '•' ? '•' : <Keys keys={[card.key]} />}{t.tryIt.kind[card.kind] && <small>{t.tryIt.kind[card.kind]}</small>}</span>
         <span className={card.sent.length ? 'got' : 'got none'}>{got}{differs && <span className="then">{t.tryIt.now(today, entry.setting.profile)}</span>}</span>
         <span className="why">
-          {late && <span className="late">{lateText(late, entry, words)} </span>}
-          {!(late && card.kind === 'unchanged') && <Reason said={card.because} entry={entry} />}
+          <Reason said={card.because} entry={entry} />
           <button type="button" className="link" aria-expanded={open} onClick={() => store.toggleRow(entry.id)}>{open ? t.tryIt.whyClose : t.tryIt.whyOpen}</button>
         </span>
         <span className="time">{card.released === null ? t.tryIt.down : t.tryIt.ms(ms(card.released - card.pressed))}</span>
@@ -115,9 +113,6 @@ function Row({ entry, before, entries, late, open }: RowProps) {
   );
 }
 
-const lateText = ({ rule, first, late, gap, within }: Late, { keymap }: Entry, words: Words) =>
-  words.t.why.lateChord(words.rule(keymap, rule, rule.action), words.key(late), words.key(first), gap, within);
-
 const typedAlone = ({ id, card }: Entry, entries: Entry[]) =>
   !entries.some((o) => o.id !== id && o.card.pressed > card.pressed && (card.released === null || o.card.pressed < card.released));
 
@@ -126,7 +121,6 @@ function Rows({ entries }: { entries: Entry[] }) {
   const { t } = useWords();
   const list = useRef<HTMLOListElement>(null);
   const count = entries.length;
-  const late = lateChords(entries);
   // The newest key is what one wants to see, unless an older one is being read.
   useEffect(() => {
     const box = list.current;
@@ -140,7 +134,7 @@ function Rows({ entries }: { entries: Entry[] }) {
   return (
     <>
       <div className="cells head" aria-hidden="true"><span>{t.tryIt.heads.key}</span><span>{t.tryIt.heads.got}</span><span>{t.tryIt.heads.why}</span><span>{t.tryIt.heads.time}</span></div>
-      <ol id="rows" ref={list}>{entries.map((e, i) => <Row key={e.id} entry={e} before={entries[i - 1]} entries={entries} late={late.get(e.id)} open={s.openRow === e.id} />)}</ol>
+      <ol id="rows" ref={list}>{entries.map((e, i) => <Row key={e.id} entry={e} before={entries[i - 1]} entries={entries} open={s.openRow === e.id} />)}</ol>
     </>
   );
 }
@@ -148,8 +142,7 @@ function Rows({ entries }: { entries: Entry[] }) {
 function Said({ entries }: { entries: Entry[] }) {
   const words = useWords();
   const last = entries.at(-1);
-  const late = last && lateChords(entries).get(last.id);
-  const text = late ? lateText(late, last, words) : last && last.card.kind !== 'undecided' ? reasonText(last.card.because, last, words) : '';
+  const text = last && last.card.kind !== 'undecided' ? reasonText(last.card.because, last, words) : '';
   return <p className="sr" aria-live="polite">{text}</p>;
 }
 

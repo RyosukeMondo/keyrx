@@ -3,18 +3,12 @@
 //!
 //! Structured results are JSON text. Times are microseconds.
 
-/// The service says of each key what the engine decided; so does the page, with
-/// the same code. `keyrx-host` itself is not for a web page.
-#[path = "../../host/src/facts.rs"]
-mod facts;
 mod files;
 mod keeper;
-mod protocol;
 #[cfg(feature = "scripts")]
 pub mod script;
 pub mod shape;
 
-use facts::facts;
 pub use files::{
     action_kinds, fits, key_names, keymap_of, notes, problems, readable_keys, text_of,
 };
@@ -24,6 +18,7 @@ pub use keeper::Keeper;
 use std::sync::Arc;
 
 use keyrx_engine::{Emit, Engine, Key, Keymap, Micros, Silent};
+use keyrx_journal::facts::facts;
 use keyrx_journal::{explain, mask, replay_until, Event, Language, Recording, What};
 use wasm_bindgen::prelude::wasm_bindgen;
 

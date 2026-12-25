@@ -160,11 +160,13 @@ of the page, so neither side can change alone.
 
 **Reasons** are made of `facts`, not of the text on the cards. `src/typing/why.ts` turns
 them into named sentences with blanks, `src/words/ja-why.ts` and `en-why.ts` have the
-words. The same code (`next/host/src/facts.rs`) makes the facts in the page, taken in by
-path in `next/web`: it belongs in `next/journal`. Two judges that did not write it:
-`tests/unit/reason.test.ts` types 400 random series and compares every reason and step
-with the text of `next/journal`, in both languages, and the modifiers that were down with
-the order in which the engine sent them.
+words. The facts in the page and in the service come from the same code,
+`next/journal/src/facts.rs`. Two tests compare with texts that somebody else wrote:
+`tests/unit/reason-table.test.ts` every sentence with the table of `next/journal`
+(`tests/truth/table.rs`: names, blanks, words; what the screen says otherwise is listed
+there), `tests/unit/reason.test.ts` every reason and step of 2,000 random series with the
+cards of the engine, in both languages, and the modifiers that were down with the order in
+which the engine sent them.
 
 ## Where things are
 
@@ -246,22 +248,15 @@ Checks of 2026-12-25, after the third walk of a first-time user (`pnpm check`):
 
 ## Needed from others
 
-1. **Engine or journal: a chord that was missed.** `alone` does not say which chord rules
-   the key waited for, nor how much later the other key came. `src/typing/together.ts`
-   finds both from the times of the presses, only for chords without conditions.
-2. **Facts of the service** that the app has to work out or leave out:
-   - `just_typed` without `ago` and `not_latched: held` without its time: worked out, and
-     the same as in the journal in the random test.
-   - An unplugged keyboard: the card says "not decided yet".
-   - No common order of what was sent in one moment (`src/typing/under.ts`).
+1. **Facts of the service** that the app has to work out or leave out:
    - During `plain_keys` nobody says which rules come back (`running` is null, `rules`
      refuses). If a trial ends in that time, the line above the picture is empty until the
      field is left.
    - A keyboard that is plugged in but not used makes no news; the list of keyboards shows
      it at the next one.
    - `set_app`: nobody tells the app in front yet; then the note goes.
-3. **`keyrx-config`**: an edit that keeps comments and order. Now writing loses them; the
+2. **`keyrx-config`**: an edit that keeps comments and order. Now writing loses them; the
    list of changes says so before.
-4. **`scripts/release/build-app.sh`** was not tried with this app.
+3. **`scripts/release/build-app.sh`** was not tried with this app.
 
 Not built: editing chords, hands and conditions on applications.

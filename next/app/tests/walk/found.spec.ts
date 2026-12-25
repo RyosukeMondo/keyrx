@@ -146,10 +146,9 @@ test('a chord that came too late is named, with how late it was', async ({ user:
   await page.click('[data-profile="同時押し"]');
   await pace(page, [['+J', 0], ['+K', 120], ['-J', 60], ['-K', 60]]);
   const why = page.locator('#rows > li[data-key="K"] .why');
-  await expect(why).toContainText('「J + K を一緒に押すと Esc になる」');
-  await expect(why).toContainText(/1[2-9]\d ミリ秒後/);
-  await expect(why).toContainText('60 ミリ秒以内');
-  await expect(why).not.toContainText('ルールはない');
+  await expect(why).toContainText('同時押し 「J + K を一緒に押すと Esc になる」 になりませんでした');
+  await expect(why).toContainText(/1[2-9]\d ミリ秒後（J の後）/);
+  await expect(why).toContainText('境目は 60 ミリ秒');
 });
 
 test('that rules for an application do not work yet is said where they are', async ({ user: { page } }) => {

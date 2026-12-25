@@ -28,9 +28,27 @@ impl Folders {
         let base = |name: &str| set(name).filter(|p| p.is_absolute());
         let home = |below: &str| base("HOME").map(|h| h.join(below));
         let missing = |what: &str| Refusal::files(format!("{what} is not set"));
+        let windows = cfg!(windows);
+        #[cfg(not(windows))]
         let runtime = || base("XDG_RUNTIME_DIR").map(|r| r.join(FOLDER).join("control.sock"));
-        let config = || base("XDG_CONFIG_HOME").or_else(|| home(".config"));
-        let state = || base("XDG_STATE_HOME").or_else(|| home(".local/state"));
+        #[cfg(windows)]
+        let runtime = || keyrx_os_windows::windows::pipe::usual_name().ok();
+        let config = || {
+            let own = if windows {
+                "APPDATA"
+            } else {
+                "XDG_CONFIG_HOME"
+            };
+            base(own).or_else(|| home(".config").filter(|_| !windows))
+        };
+        let state = || {
+            let own = if windows {
+                "LOCALAPPDATA"
+            } else {
+                "XDG_STATE_HOME"
+            };
+            base(own).or_else(|| home(".local/state").filter(|_| !windows))
+        };
         Ok(Self {
             socket: set("KEYRX_SOCKET")
                 .or_else(runtime)

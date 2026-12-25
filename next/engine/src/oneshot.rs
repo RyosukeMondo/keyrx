@@ -44,7 +44,12 @@ impl<O: Observer> Step<'_, O> {
         let same = matches!(action, Some(Action::Once { modifier: m, .. }) if *m == modifier);
         if same {
             let ended = Ended::PressedAgain;
-            self.note(Decision::Unlatched { modifier, ended });
+            let key = latch.switch.key;
+            self.note(Decision::Unlatched {
+                key,
+                modifier,
+                ended,
+            });
         } else {
             self.unlatch(latch, Ended::Cancelled);
         }
@@ -55,6 +60,7 @@ impl<O: Observer> Step<'_, O> {
     pub fn unlatch(&mut self, latch: Latch, ended: Ended) {
         let device = core::mem::replace(&mut self.device, latch.switch.device);
         self.note(Decision::Unlatched {
+            key: latch.switch.key,
             modifier: latch.modifier,
             ended,
         });

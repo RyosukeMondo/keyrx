@@ -43,7 +43,7 @@
       "rules": 2
     },
     "session": "unknown",
-    "trial_seconds_left": 0.599986,
+    "trial_seconds_left": 0.599983,
     "version": "1.1.0"
   },
   "news_plain_keys": {
@@ -172,11 +172,13 @@
         {
           "at": 0,
           "key": "CapsLock",
+          "n": 0,
           "press": true,
           "what": "input"
         },
         {
           "at": 0,
+          "n": 1,
           "rule": {
             "block": 0,
             "rule": 1
@@ -186,18 +188,21 @@
         {
           "at": 0,
           "key": "Escape",
+          "n": 2,
           "press": true,
           "what": "sent"
         },
         {
           "at": 2,
           "key": "CapsLock",
+          "n": 3,
           "press": false,
           "what": "input"
         },
         {
           "at": 2,
           "key": "CapsLock",
+          "n": 4,
           "rule": {
             "block": 0,
             "rule": 1
@@ -207,6 +212,7 @@
         {
           "at": 2,
           "key": "Escape",
+          "n": 5,
           "press": false,
           "what": "sent"
         }

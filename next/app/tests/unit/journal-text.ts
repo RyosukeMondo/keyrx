@@ -7,13 +7,15 @@ export type LayerState = 'notSwitched' | 'wasSwitched' | 'switchedOn' | 'switche
 export type ReasonPart =
   | { text: string }
   | { key: KeyName }
+  /** One or more chords, as `J+K, J+L`. */
+  | { chords: KeyName[][] }
   /** The number the engine knows the rule by: its line. */
   | { rule: number }
   | { layer: string; state: LayerState }
   /** "on this keyboard": whose rules were asked. */
   | { here: true };
 
-const RULE = /(使わなかった規則: |使った規則: |規則どおり: |働いた規則: |Not used: |Used: |Did what the rule says: |which did the work: )(.+?) \[(?:line )?(\d+)(?:行目)?\]/;
+const RULE = /(使わなかった規則: |使った規則: |規則どおり: |働いた規則: |Not used: |Used: |Did what the rule says: |which did the work: |同時押し |for the chord )(.+?) \[(?:line )?(\d+)(?:行目)?\]/;
 
 const LAYER_JA = /レイヤー (.+?) (が|は)(オンになった|オフになった|オンのまま|オンだった|オフだった)/;
 const LAYER_EN = /[Ll]ayer (.+?) (stays on: something else keeps it on|on|off)(?=[.,]|$)/;
@@ -54,8 +56,9 @@ function cut(text: string, pattern: RegExp, make: (m: RegExpExecArray) => Reason
 export function reasonParts(text: string, isKey: (name: string) => boolean): ReasonPart[] {
   const words = (piece: string): ReasonPart[] => {
     const plain = PLAIN.reduce((all, [from, to]) => all.replace(from, to), piece);
-    return plain.split(/([A-Z][A-Za-z0-9]*)/).flatMap((word): ReasonPart[] => {
+    return plain.split(/([A-Z][A-Za-z0-9]*(?:\+[A-Z][A-Za-z0-9]*)+(?:, [A-Z][A-Za-z0-9]*(?:\+[A-Z][A-Za-z0-9]*)+)*|[A-Z][A-Za-z0-9]*)/).flatMap((word): ReasonPart[] => {
       if (!word) return [];
+      if (word.includes('+')) return [{ chords: word.split(', ').map((chord) => chord.split('+')) }];
       return isKey(word) ? [{ key: word }] : [{ text: word }];
     });
   };

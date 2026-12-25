@@ -12,6 +12,7 @@ mod recording;
 mod replace;
 pub mod script;
 mod shell;
+mod wire;
 
 pub use files::{Files, Text};
 pub use folders::Folders;

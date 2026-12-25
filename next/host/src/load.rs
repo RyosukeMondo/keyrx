@@ -179,6 +179,16 @@ fn loaded(theirs: keyrx_profile::Loaded, folder: &Path) -> Loaded {
     }
 }
 
+/// Windows would open a console window for it.
+fn without_a_window(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(command, CREATE_NO_WINDOW);
+    }
+    let _ = command;
+}
+
 impl Loader for ProfileFiles {
     fn endings(&self) -> &[&str] {
         const ENDINGS: [&str; 2] = [Form::ALL[0].ending(), Form::ALL[1].ending()];
@@ -192,6 +202,7 @@ impl Loader for ProfileFiles {
                 let mut command = Command::new(program);
                 let limit = limit.as_millis().to_string();
                 command.arg(READER).arg(limit).arg(file);
+                without_a_window(&mut command);
                 keyrx_profile::apart::load_apart(&mut command, file)
             }
         };

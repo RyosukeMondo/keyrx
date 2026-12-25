@@ -62,22 +62,24 @@ pub enum NoChord {
     TimeUp { within: Micros },
     /// This key was released before the chord was complete.
     Released(Key),
-    /// This key does not belong to a chord with it.
-    OtherKey(Key),
+    /// This key of keyboard `on` was pressed, and no chord has it together with
+    /// the keys that wait.
+    OtherKey { key: Key, on: DeviceId },
+    /// Too many keys were waiting for the decision.
+    TooManyWaiting,
 }
 
 /// One step of reasoning, in the order it happened.
+///
+/// `nth` is the number of the key event it is about, counted from the first
+/// event the engine was told: the same key can wait more than once, and be
+/// released without having been pressed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Decision {
     /// A key event starts being handled.
-    Input {
-        key: Key,
-        press: bool,
-    },
+    Input { key: Key, press: bool, nth: u64 },
     /// The key is already down (auto-repeat); nothing to decide.
-    Repeat {
-        key: Key,
-    },
+    Repeat { key: Key },
     /// It waits until `behind` is known to be a tap or a hold.
     Waits {
         key: Key,
@@ -87,50 +89,43 @@ pub enum Decision {
         on: DeviceId,
         /// When it happened: it can have to wait again later.
         since: Micros,
+        nth: u64,
     },
     /// It waited and is handled now.
-    Resumes {
-        key: Key,
-        press: bool,
-    },
+    Resumes { key: Key, press: bool, nth: u64 },
     /// This rule is for the key but term number `term` does not hold.
-    Skipped {
-        rule: RuleId,
-        term: u16,
-    },
+    Skipped { rule: RuleId, term: u16 },
     /// This rule applies.
-    Matched {
-        rule: RuleId,
-    },
+    Matched { rule: RuleId },
     /// No rule applies: the key is sent as it is.
-    PassedThrough {
-        key: Key,
-    },
+    PassedThrough { key: Key },
     /// Released the way it was pressed, whatever the layers are now.
-    ReleasedAsPressed {
-        key: Key,
-        rule: Option<RuleId>,
-    },
+    ReleasedAsPressed { key: Key, rule: Option<RuleId> },
     /// This key can begin a chord: it waits so long for the others.
-    Gathers {
-        key: Key,
-        within: Micros,
-    },
+    Gathers { key: Key, within: Micros },
+    /// The key that waits for a chord could still have begun this one. Told
+    /// just before [`Decision::Alone`], for the first few chords.
+    CouldBegin { key: Key, rule: RuleId },
     /// It did not become a chord and is handled as a key of its own.
-    Alone {
-        key: Key,
-        why: NoChord,
-    },
+    Alone { key: Key, why: NoChord },
     /// This key completes the chord `rule` that `first` began.
     Joins {
         key: Key,
         rule: RuleId,
         first: Key,
+        nth: u64,
+    },
+    /// This key was pressed `after` that time since `first`, which is still
+    /// down: too late for the chord `rule` of both, which allows `within`.
+    TooLate {
+        key: Key,
+        first: Key,
+        rule: RuleId,
+        after: Micros,
+        within: Micros,
     },
     /// The chord that `key` began is complete. What follows is what it does.
-    Chord {
-        key: Key,
-    },
+    Chord { key: Key },
     /// A tap-hold key was decided.
     Decided {
         key: Key,
@@ -141,48 +136,34 @@ pub enum Decision {
         limit: Micros,
     },
     /// A layer was switched.
-    Layer {
-        layer: LayerId,
-        on: bool,
-    },
+    Layer { layer: LayerId, on: bool },
     /// A key took or let go of a layer that stays on because of another key.
-    LayerShared {
-        layer: LayerId,
-    },
+    LayerShared { layer: LayerId },
     /// The modifier stays down for the next key.
-    Latched {
-        modifier: Key,
-    },
+    Latched { modifier: Key },
     /// A one-shot key was released and leaves nothing behind.
-    NotLatched {
-        modifier: Key,
-        why: Ordinary,
-    },
+    NotLatched { modifier: Key, why: Ordinary },
     /// Its time ran out, but it stays until the key `behind`, pressed in time,
     /// is decided.
     Outlasts {
+        /// The one-shot key.
+        key: Key,
         modifier: Key,
         behind: Key,
         on: DeviceId,
     },
+    /// The modifier that the one-shot key `key` left waiting ends.
     Unlatched {
+        key: Key,
         modifier: Key,
         ended: Ended,
     },
     /// Sent to the computer.
-    Sent {
-        key: Key,
-        press: bool,
-    },
+    Sent { key: Key, press: bool },
     /// Something else holds this key, so it goes up and down again to be typed.
-    Again {
-        key: Key,
-    },
+    Again { key: Key },
     /// Not sent: another key still holds (or already held) the same output.
-    Shared {
-        key: Key,
-        press: bool,
-    },
+    Shared { key: Key, press: bool },
 }
 
 /// Receives decisions.

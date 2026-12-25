@@ -61,6 +61,10 @@ fn a_missing_comma_is_said_with_its_line() {
         ("Space = { tap = \"Space\" hold = , after = 1 }", 4),
         ("A = \"B\"\nC = \"D\nE = \"F\"", 5),
         ("A = \"B\"\nC =\nE = \"F\"", 5),
+        ("A = \"B\"\nC = \"\"\"D\nE = \"F\"\nG = \"H\"", 5),
+        ("A = \"B\"\nC = \'\'\'D\nE = \"F\"", 5),
+        ("A = \"B\"\nC = \"\"\"\nD\\\"\"\"\nE = \"F\"", 5),
+        ("A = \"\"\"B\nC\\q\"\"\"\nD = \"E\"", 5),
     ] {
         let text = format!("{HEAD}{keys}\n");
         let said = first(&text);
