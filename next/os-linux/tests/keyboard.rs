@@ -10,7 +10,7 @@ mod pretend;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use keyrx_host::os::{Event, Keyboard, Os, Signal as Said, Taken};
@@ -19,6 +19,13 @@ use keyrx_os_linux::{code_of, Linux, OUTPUT_PREFIX};
 use nix::sys::signal::Signal;
 use pretend::service::{rules, Service, KEYRX};
 use pretend::{key, node, pause, wait_until, Eyes, Pretend, Seen, UNNAMED};
+
+/// An output has the name of its process, so two tests with one of their own
+/// cannot run at once.
+fn one_output() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
@@ -178,6 +185,7 @@ fn no_key_is_lost_or_left_down_while_a_keyboard_changes_hands() {
     let mut k = Pretend::new("race");
     let name = k.name.clone();
     let mut others = Eyes::on(&name, false);
+    let _alone = one_output();
     let mut linux = Linux::open().unwrap();
     // The only one of this process: `Service` runs in processes of its own.
     let mut out = Eyes::on(&format!("{OUTPUT_PREFIX}{}", std::process::id()), true);
@@ -234,6 +242,7 @@ fn a_key_typed_while_a_keyboard_is_opened_or_taken_is_not_lost() {
     let mut k = Pretend::new("moment");
     let name = k.name.clone();
     let mut others = Eyes::on(&name, false);
+    let _alone = one_output();
     let mut linux = Linux::open().unwrap();
     let mut out = Eyes::on(&format!("{OUTPUT_PREFIX}{}", std::process::id()), true);
     let id = |k: &Keyboard| (k.name == name).then_some(k.id);
