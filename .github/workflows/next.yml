@@ -65,7 +65,8 @@ jobs:
   package:
     name: packages for Linux and Windows
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # The first run builds the container images.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,19 +78,27 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cache/cargo-xwin
+            target/release-build/cache
           key: next-package-${{ hashFiles('Cargo.lock', 'scripts/release/versions.env') }}
       - run: scripts/release/ci-setup.sh windows-target cargo-xwin
       - run: scripts/release/all.sh
       - run: scripts/release/test-check.sh
       - run: scripts/release/lintian.sh
       - run: scripts/release/deb-roundtrip.sh
+      - run: scripts/release/app-smoke.sh
       - run: scripts/release/wine-check.sh
       - run: scripts/release/reproducible.sh
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: keyrx-packages
-          path: target/dist/
+          path: |
+            target/dist/
           if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: keyrx-window-picture
+          path: target/release-build/smoke/app.png
           retention-days: 14
 
   windows-tests:
