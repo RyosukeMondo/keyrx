@@ -14,6 +14,7 @@ use keyrx_host::beat::Unwatched;
 use keyrx_host::choice::Choice;
 use keyrx_host::fake::Computer;
 use keyrx_host::load::ProfileFiles;
+use keyrx_host::others::Others;
 use keyrx_host::orders::Desk;
 use keyrx_host::os::KeyboardId;
 use keyrx_host::profiles::{Kept, Profiles};
@@ -59,6 +60,7 @@ fn setting() -> Setting {
         notes: Vec::new(),
         why_blocked: Vec::new(),
         record_without_session: true,
+        others: Others::default(),
     };
     let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
     let listener = control::open(&folders.socket).unwrap();
