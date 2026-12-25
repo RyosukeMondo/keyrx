@@ -17,7 +17,7 @@ export interface Log {
   calm: Truth;
   /** The rules of the last trial, and how it ended. */
   tried: Keymap | null;
-  ended: 'time' | 'asked' | 'kept' | null;
+  ended: 'time' | 'asked' | 'other' | 'kept' | null;
   /** Rules that somebody kept. */
   kept: string[];
   /** Keys that went to the recorder. */
@@ -232,6 +232,7 @@ export const CLAIMS: Record<string, Judge> = {
   'trial.lasts.page': stays,
   'trial.lasts.nothing': (c) => c.world.service === null && c.truth.next === null,
   'trial.ended.time': (c) => c.log.ended === 'time' && cameBack(c),
+  'trial.ended.other': (c) => c.log.ended === 'other' && cameBack(c),
   'trial.ended.asked': (c) => c.log.ended === 'asked' && cameBack(c),
   'trial.stoppedAgain': (c) => c.truth.paused && c.log.calm.paused,
   'trial.stays': (c, [n]: [number]) => n > 0 && c.s.profiles.some((p) => changedOn(c, p.name)),

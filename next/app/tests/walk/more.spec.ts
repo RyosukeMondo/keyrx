@@ -160,7 +160,7 @@ test('chords, hands, pauses and applications are read, and what can be changed c
   const text = await page.evaluate(() => window.keyrxDemo?.lab.files.get('同時押し')?.text ?? '');
   for (const kept of ['pause = 120', 'pause = 150', 'after = 400', 'chord_within = 60', '"J+K" = "Escape"', 'left = ["B"]']) expect(text).toContain(kept);
   await page.locator('[data-view*="code"]').click();
-  await expect(page.locator('[data-app-note]').first()).toContainText('使い始めると、見分けられない時はここに出ます');
+  await expect(page.locator('[data-app-note]').first()).toContainText('ほかのアプリが見えないためです');
 });
 
 test('the line at the top never wraps or cuts a name', async ({ user: { page } }) => {

@@ -68,7 +68,7 @@ const OPENINGS = [
 
 /** Never on the screen in this world. */
 const NOT_IN: Record<string, string[]> = {
-  demo: ['top.failed', 'top.leftAlone', 'running.noKeyboard', 'running.failing', 'keyboards.unknown', 'problems.noKeyboard', 'notices.failed', 'top.plainKeys', 'top.noKeyboard', 'top.emergency', 'top.crashed', 'top.unused', 'keyboards.none', 'keyboards.notTaken', 'notices.off', 'record.because.away', 'record.refused.away', 'top.offline', 'top.full', 'notices.full', 'running.offline', 'record.others', 'record.stopOther', 'record.holdNotice', 'trial.lasts.service', 'script.opened', 'record.refused.stopped',
+  demo: ['running.also', 'running.unknown', 'notices.offline', 'trial.ended.other', 'top.failed', 'top.leftAlone', 'running.noKeyboard', 'running.failing', 'keyboards.unknown', 'problems.noKeyboard', 'notices.failed', 'top.plainKeys', 'top.noKeyboard', 'top.emergency', 'top.crashed', 'top.unused', 'keyboards.none', 'keyboards.notTaken', 'notices.off', 'record.because.away', 'record.refused.away', 'top.offline', 'top.full', 'notices.full', 'running.offline', 'record.others', 'record.stopOther', 'record.holdNotice', 'trial.lasts.service', 'script.opened', 'record.refused.stopped',
     'top.standingBy', 'top.anyway', 'top.resumeWith', 'running.standingBy', 'bar.useEnds', 'bar.useWaits', 'keyboards.nowStandingBy', 'problems.standingBy', 'notices.stuck'],
   service: ['trial.lasts.page', 'trial.lasts.nothing', 'demo.keeps', 'demo.keepsNot', 'script.shown'],
 };

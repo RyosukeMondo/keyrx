@@ -70,7 +70,7 @@ export function textOf(s: State, note: Note, t: Texts, keeps: 'service' | 'page'
     }
     case 'back': {
       const stopped = note.before.stopped && s.status.mode === 'paused';
-      return `${t.trial.ended[note.how === 'time' ? 'time' : 'asked']}${stopped ? t.trial.stoppedAgain : ''}${rest(s, note.profile, t)}`;
+      return `${t.trial.ended[note.how === 'kept' ? 'other' : note.how]}${stopped ? t.trial.stoppedAgain : ''}${rest(s, note.profile, t)}`;
     }
     case 'reloaded': return t.trial.reloaded(pendingOf(s, note.profile).count);
     case 'overtaken': return t.elsewhere.overtaken;

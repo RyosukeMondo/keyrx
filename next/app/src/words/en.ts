@@ -295,7 +295,7 @@ export const en: Texts = {
     safePlain: (others) => (others.length ? without(others) : 'Every key is as printed'),
     safeAgain: 'Applied (you kept these rules before, so you were not asked again)',
     lasts: { service: '. They stay when keyrx starts again', page: '. They stay when you reload the page', nothing: '. They are gone when this page closes' },
-    ended: { time: 'Time is up, so the settings before are back', asked: 'The settings before are back' },
+    ended: { time: 'Time is up, so the settings before are back', asked: 'The settings before are back', other: 'The keyrx service stopped or another window changed the rules meanwhile, so the trial is over. The settings before are back' },
     stoppedAgain: '. It is paused again, as before',
     reloaded: (n) => `The page was reloaded, so the trial is over and the settings before are back. What you were trying is still here as ${n === 1 ? '1 change' : `${n} changes`} not applied`,
     stays: (n) => (n === 1 ? '. Your change is still here' : `. Your ${n} changes are still here`),

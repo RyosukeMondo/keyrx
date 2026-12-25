@@ -178,7 +178,8 @@ function BackToStart() {
     <Dialog title={t.start.title}>
       <p>{all.length ? t.start.lead(s.status.others) : t.start.leadNone}</p>
       {!inUse(s) && s.open !== null && <p id="start-switches"><strong>{t.start.switches(s.open, s.status.profile)}</strong></p>}
-      <ul className="lost">{all.map((at, i) => <li key={i}>{at.match !== EVERY_KEYBOARD && `${t.keyboards.only(at.match)}: `}{words.rule(keymap, at, ruleAt(keymap, at)?.action ?? null)}</li>)}</ul>
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, also without a mouse */}
+      <ul className="lost" tabIndex={0} aria-label={t.start.title}>{all.map((at, i) => <li key={i}>{at.match !== EVERY_KEYBOARD && `${t.keyboards.only(at.match)}: `}{words.rule(keymap, at, ruleAt(keymap, at)?.action ?? null)}</li>)}</ul>
       <Comments removed={removed} />
       <p className="hint">{isStopped(s) && t.start.resumes}{t.start.undoLater}</p>
       <p className="ways">

@@ -136,7 +136,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   });
 
   function appsOff(): { app_rules_off?: AppRulesOff } {
-    if (host.front === null || mode() !== 'remapping') return {};
+    if (host.front === null || inUse === null) return {};
     const asks = keymapOf(rules).keyboards.flatMap((b) => b.rules).map((r) => r.when.filter((t) => t.is === 'app')).filter((t) => t.length);
     const off = asks.filter((t) => t.some((one) => one.on)).length;
     return asks.length ? { app_rules_off: { rules: off, everywhere: asks.length - off, because: host.front } } : {};

@@ -60,10 +60,11 @@ export type Apps = { is: 'known' | 'depends' } | { is: 'unknown'; off: AppRulesO
 /** Whether rules for one application work now. The service says it only of the
  * rules that run. */
 export function appsOf(s: State): Apps {
-  const { running, appRulesOff } = s.status;
-  if (running?.profile !== s.open) return { is: 'depends' };
+  const { running, profile, appRulesOff } = s.status;
+  // Also in a pause, and while a field listens: nothing runs then, but this is known.
+  if (profile !== s.open) return { is: 'depends' };
   if (appRulesOff) return { is: 'unknown', off: appRulesOff };
-  const asked = running?.keymap.keyboards.some((b) => b.rules.some((r) => r.when.some((term) => term.is === 'app')));
+  const asked = (running?.keymap ?? docOf(s)?.applied)?.keyboards.some((b) => b.rules.some((r) => r.when.some((term) => term.is === 'app')));
   return { is: asked ? 'known' : 'depends' };
 }
 

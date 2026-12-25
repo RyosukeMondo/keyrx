@@ -261,6 +261,8 @@ export class Worker {
     live: () => this.world.service?.live(),
   };
 
+  /** A trial of this window ends with them. */
+  static readonly ENDS = ['die', 'goes', 'fill', 'second'];
   /** These go on whatever is on the screen, and move no focus. */
   static readonly ASIDE = [...FILE_ASIDE, 'desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
 
@@ -362,7 +364,7 @@ export class Worker {
       log.ended = null;
     } else {
       if (before.until !== null) {
-        log.ended = name === 'keep' ? 'kept' : name === 'back' || name === 'undo' ? 'asked' : 'time';
+        log.ended = name === 'keep' ? 'kept' : name === 'back' || name === 'undo' ? 'asked' : Worker.ENDS.includes(name) ? 'other' : 'time';
         if (name === 'keep' && log.tried) log.kept.push(asFile(log.tried));
       }
       log.calm = now;

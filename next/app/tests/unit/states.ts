@@ -40,7 +40,7 @@ export function stateOf(worker: Worker): State {
   const { service } = world;
   return {
     service: !service?.dead() ? (worker.wasGone ? 'back' : 'there') : service.full() ? 'full' : 'gone',
-    trial: truth.until !== null ? 'running' : { time: 'expired', asked: 'taken back', kept: 'kept', none: 'none' }[log.ended ?? 'none'],
+    trial: truth.until !== null ? 'running' : { time: 'expired', other: 'expired', asked: 'taken back', kept: 'kept', none: 'none' }[log.ended ?? 'none'],
     works: world.mode(),
     screen: service?.wire.session === 'away' ? 'locked' : 'open',
     off: world.off().length ? 'rules off' : 'no',

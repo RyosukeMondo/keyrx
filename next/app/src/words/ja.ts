@@ -316,7 +316,9 @@ export const ja = {
     safeAgain: '反映しました（前に確認済みのルールなので、確認は省きました）',
     /** How long they stay: only said when it is known to be written down. */
     lasts: { service: '。keyrx を始め直しても、このルールのままです', page: '。ページを読み込み直しても、このルールのままです', nothing: '。このページを閉じると消えます' },
-    ended: { time: '時間が来たので、前の設定に戻しました', asked: '前の設定に戻しました' },
+    ended: { time: '時間が来たので、前の設定に戻しました', asked: '前の設定に戻しました',
+      /** The service went, or somebody else applied something. */
+      other: '試している間に、keyrx 本体が止まったか、ほかの画面がルールを変えたので、試していたルールは終わりました。前の設定に戻っています' },
     stoppedAgain: '。一時停止も、前のとおりです',
     /** The page was read again in a trial. */
     reloaded: (n: number) => `読み込み直したので、試していたルールは終わり、前の設定に戻っています。試していた変更 ${n}件は、未反映の変更としてここに残っています`,

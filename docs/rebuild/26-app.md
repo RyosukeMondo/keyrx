@@ -190,7 +190,7 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `trial.left` `trial.leftStopped` | so many seconds are left; the pause comes back, too | `Trial.tsx` |
 | `trial.kept` `trial.safePlain` `trial.safeAgain` | these rules run, nobody will take them back; no rules; rules that somebody kept before | `store/notes.ts` |
 | `trial.lasts.service` `trial.lasts.page` `trial.lasts.nothing` | a new start begins with these rules, or it cannot | `Backend.keeps`, only after "keep" was answered |
-| `trial.ended.time` `trial.ended.asked` `trial.stoppedAgain` | what ran before runs again, paused if it was | `store/notes.ts` |
+| `trial.ended.time` `trial.ended.asked` `trial.ended.other` `trial.stoppedAgain` | what ran before runs again, paused if it was; the time was over, somebody here asked, or it ended with the service or by another window | `store/notes.ts` |
 | `trial.stays` `trial.takenBack` | so many changes are still in the picture; "redo" has them | `store/notes.ts` |
 | `start.switches` | another profile is in use, so this also changes to this one | `Dialogs.tsx` |
 | `start.lead` `start.leadNone` `start.resumes` | there are rules to lose; it is paused | `Dialogs.tsx` |
