@@ -1,18 +1,18 @@
 # The release line (package F)
 
-State on 2026-12-25, branch `rebuild/2026-12-release`. Nothing was pushed or
-published. All of it is in `scripts/release/` and `.github/workflows/next.yml`;
-the workflow only calls the scripts.
+State on 2026-12-25, branch `rebuild/2026-12-release`. Nothing was pushed,
+tagged or published. All of it is in `scripts/release/` and
+`.github/workflows/next.yml`; the workflow only calls the scripts.
 
 ```
- products ─┐
-           v
- build.sh ──> payload.sh ──> package.sh ──> finish.sh ──> check.sh
- (cargo,      (LICENSE,      (.tar.gz .deb  (source,      (refuses a bad
-  xwin)        notices,       setup.exe      SHA256SUMS)   folder)
-               SBOM, SOURCE,  .zip)
-               examples)
-        all.sh runs the whole row; files end up in target/dist/
+ products
+    |
+ build.sh --> payload.sh --> package.sh --> finish.sh --> check.sh
+ Linux: in    LICENSE,       .deb .tar.gz   source,       refuses a
+ a container  notices,       setup.exe      SHA256SUMS    bad folder
+ Windows:     SBOM, SOURCE   .zip
+ cargo-xwin
+ all.sh runs the whole row; files end up in target/dist/
 ```
 
 ## Make a release
@@ -20,205 +20,242 @@ the workflow only calls the scripts.
 Before the first one, see "Owner: by hand" below, above all the old workflows.
 
 1. Raise `version` in the root `Cargo.toml` (tag `v1.1.0` exists already),
-   `cargo check` so `Cargo.lock` follows, commit, push.
+   `cargo check` so the lock files follow, commit, push.
 2. GitHub → Actions → next → Run workflow → tick `make_draft_release`.
 3. Read the draft, edit the notes, press Publish.
 
 The same without CI: `scripts/release/all.sh` (needs a clean tree, `cargo-xwin`,
 Docker), then `scripts/release/release-draft.sh --make-draft` (needs `gh`).
+On um690-01 every heavy step goes through `work/slow.sh`.
+
+## What is in which package
+
+| Package | Holds | Depends on |
+|---|---|---|
+| `keyrx-service` (.deb, .tar.gz) | `keyrx`, `keyrx-lab`, unit `keyrx@.service`, udev rule, sysusers file, examples `01`–`08`, READMEs | libc6 ≥ 2.35, libgcc-s1 |
+| `keyrx-app` (.deb, .tar.gz) | the window, desktop entry, icons, AppStream data, READMEs | `keyrx-service` of the same version, WebKitGTK 4.1, GTK 3, libsoup 3 |
+| Windows setup.exe and .zip | `keyrx-lab.exe` only, until `next/os-windows` is there | nothing |
+
+Every package also has `LICENSE`, `THIRD-PARTY-LICENSES`,
+`RUST-STD-COPYRIGHT.html` and `SOURCE`. Beside them: the source archive of the
+commit, a CycloneDX SBOM per package and system, `SHA256SUMS`.
+
+**Two packages, recommended and built.** Somebody who only wants the service
+gets no WebKitGTK and no menu entry. The window is useless without the service,
+so it depends on it.
+
+**The names are `keyrx-service` and `keyrx-app`, not `keyrx`.** The old releases
+made a Debian package called `keyrx` (`scripts/package.sh`, `release.yml`). A new
+package of that name would be an upgrade of it: apt would delete
+`/usr/local/bin/keyrx_daemon`. The final names are the owner's choice; `keyrx`
+is only safe after the old program is gone (stage 7), with `Replaces`.
+
+## Beside the old `keyrx_daemon`
+
+| Thing | Old | New | Clash |
+|---|---|---|---|
+| package | `keyrx` | `keyrx-service`, `keyrx-app` | none |
+| programs | `/usr/local/bin/keyrx_daemon`, `keyrx_compiler`, `keyrx-tray` | `/usr/bin/keyrx`, `keyrx-lab`, `keyrx-app` | none |
+| units | `keyrx.service` (system and user) | `keyrx@.service` | none |
+| udev | `99-keyrx.rules`: uinput → group `uinput` | `70-keyrx.rules`: uinput → group `keyrx` | **yes: the old rule wins**, the new service cannot open `/dev/uinput`. README: give the unit `SupplementaryGroups=uinput` |
+| group | `keyrx` (user and group of the old system unit) | `keyrx` | shared; purge removes it only if keyrx's install made it and nobody is in it |
+| `/etc/keyrx/` | `config.krx` | `NAME.conf` | shared folder; purge deletes only files holding nothing but `KEYRX_KEYBOARD` |
+| state | none under `/var/lib` | `/var/lib/keyrx-NAME` | none |
+| sockets | `$XDG_RUNTIME_DIR/keyrx-daemon.sock`, `/tmp/keyrx-daemon-UID.sock` | `/run/keyrx-NAME/control.sock`, `$XDG_RUNTIME_DIR/keyrx-next/` | none |
+| user settings | `~/.config/keyrx` | `~/.config/keyrx-next` | none |
+| menu, icon | `keyrx.desktop`, `keyrx-tray.desktop`, icon `keyrx` | `org.keyrx.app.desktop`, icon `org.keyrx.app` | none; both show as "keyrx"/"KeyRx" |
+
+Not checked: the udev order on a real system. A third rule (a guide's
+`50-uinput.rules`, say) that gives `/dev/uinput` to another group would be
+overruled by ours from the install on; the postinst only warns about the old
+keyrx rule. An old daemon that takes all keyboards may also take the new
+service's keyboard: the README says not to run both.
+
+## Maintainer scripts
+
+- Install: makes the group, reloads udev and systemd, says where the README is.
+  **It enables and starts nothing** (`check.sh` refuses a package whose scripts
+  do, or that installs into `/etc/systemd`).
+- Upgrade: a running service goes on with the old program until restarted.
+- Remove: stops running instances. Profiles, the choice of keyboard, the kept
+  profile and the user's enable stay.
+- Purge: removes the choice of keyboard, `/var/lib/keyrx-NAME`, enable links and
+  the group (see above). Profiles in home folders stay. If somebody had put a
+  unit of the same name in `/etc/systemd/system` by hand, none of this is touched.
 
 ## Scripts
 
 | Script | Does |
 |---|---|
-| `products` | the one list: `package program`; `keyrx-host keyrx` is one more line |
-| `shipped-examples` | which example files every package carries (`01-` to `08-*.rhai`) |
-| `versions.env` | pinned Rust, cargo-xwin, cargo-deny, wasm-pack; highest glibc |
+| `products` | the one list: package, program, systems, bundle |
+| `shipped-examples` | which example files the service package carries |
+| `versions.env` | pinned Rust, Node, pnpm, tools; highest glibc |
 | `all.sh [linux\|windows]` | build, package, source archive, checksums, check |
-| `check.sh DIR` | see below; `test-check.sh` proves that it fails when it should |
-| `reproducible.sh` | releases twice from two folders and compares every file |
-| `deb-roundtrip.sh [IMAGE]`, `lintian.sh` | install, start, purge in a container; lintian |
-| `wine-check.sh` | Windows installer under Wine: install, upgrade, start, uninstall |
-| `deny.sh` (`deny.toml`) | licences, advisories, sources of `next/*` |
-| `own-licences.sh` (`own-licences`) | folders with a second licence: text there, SPDX line in every file; run by `deny.sh` |
-| `verify.sh`, `ui-walk.sh`, `lint.sh` | fmt/clippy/tests; page walks; shellcheck and actionlint |
-| `build-app.sh linux\|windows` | the Tauri app, in a container image (separate step) |
-| `notes.sh`, `release-draft.sh` | release notes; the GitHub draft |
+| `build.sh`, `build-app.sh`, `inside.sh`, `build.Dockerfile`, `container.sh` | the build; Linux in an Ubuntu 22.04 image, from a copy of the files |
+| `check.sh DIR`, `test-check.sh` | the checks, and proof that each fails when it should |
+| `deb-roundtrip.sh`, `lintian.sh` | install, upgrade, remove, purge in containers; lintian, desktop and AppStream validators |
+| `app-smoke.sh` | the packaged window on a virtual screen against a pretend service |
+| `reproducible.sh` | builds again from a copy in another folder and compares with `target/dist` |
+| `wine-check.sh` | Windows installer under Wine |
+| `deny.sh`, `own-licences.sh`, `verify.sh`, `ui-walk.sh`, `lint.sh` | policy and gate |
+| `notes.sh`, `release-draft.sh` | release notes from Conventional Commits; the GitHub draft |
+| `../uinput-tests.sh` | with `KEYRX_BINARY=FILE` the tests run that `keyrx` |
 
 `check.sh` requires: checksums match and list exactly the files; every package
-and the source archive are there; one version in file names, `SOURCE`, the deb
-and the SBOM; one commit, not a dirty one (`KEYRX_ALLOW_DIRTY=1` for trials);
-`LICENSE` identical to the repository's, the licence list naming each program,
-`SOURCE`, the examples; no home folder, user or machine name (the source archive
-is not searched, it is the public repository); Linux programs start with
-`--help`, ask for no newer glibc than allowed, and say the version if they have
-`--version`; Windows programs need no `vcruntime140.dll`.
+and the source archive are there; one version and one clean commit
+(`KEYRX_ALLOW_DIRTY=1` for trials); the licence texts and `SOURCE`; the licence
+list names each program, and for the window the npm packages; unit, udev rule
+and sysusers file as in `next/os-linux/system` (only the program's path differs
+in the deb); READMEs in English and Japanese; desktop entry, icon, AppStream
+data; no maintainer script that starts anything; no home folder, user or machine
+name; **no Windows driver**: no `.sys .inf .cat .cer .pfx .pvk`, nothing named
+`keyrxmark*`, and no program of the driver kind under any name; Linux programs
+start, say the version and need no newer glibc than allowed.
 
-## What is in a package
+## Licences
 
-Programs, `LICENSE`, `THIRD-PARTY-LICENSES` (full texts of what is linked, per
-target), `RUST-STD-COPYRIGHT.html`, `SOURCE` (version, commit, address of
-exactly this version) and `examples/`. Beside the packages: the source archive
-of the commit, a CycloneDX SBOM per system and `SHA256SUMS`.
-
-- **Licence list:** `notices.py`, not cargo-about. It reads `cargo tree` for the
-  target (normal dependencies, no proc-macros), so a new dependency appears
-  without an edit. A crate that ships no licence file gets the standard text of
-  the Rust toolchain; if there is none, the build fails. Tried with the
-  dependency tree of `keyrx-migrate`, which has `rhai` and `smartstring`
-  (MPL-2.0+): 77 crates listed, and `cargo deny check licenses` accepts the old
-  compiler's tree. So `next/script` needs no change here.
-- **Release notes:** `notes.sh` makes a draft from Conventional Commits since
-  the last `v*` tag (no new tool). `CHANGELOG.md` stays hand-written.
+- **Lists:** `notices.py` reads `cargo tree` for the target (normal
+  dependencies, no proc-macros), so new crates appear without an edit. For the
+  window: its own workspace, the engine built as WebAssembly (`keyrx-web`, both
+  variants), and the npm packages found in the source maps of the built pages
+  (`npm_list.py`: `@tauri-apps/api`, `react`, `react-dom`, `scheduler`). Every
+  one needs a text; one crate (`alloc-stdlib`) ships none and has it in
+  `license-texts/`.
+- Third-party crates: service 57, window 185 (and 4 npm), Windows 44.
+- **Policy:** `deny.toml`, run by `deny.sh` on the root workspace and on the
+  app's. MPL-2.0 is allowed (rhai's `smartstring`, and Tauri's CSS parts).
+- **Own licence check** (`own-licences`, `own-licences.sh`, run by `deny.sh`):
+  folders of this repository that may also be used under a second licence, today
+  `next/windows-driver` (MIT). Each of their files must say so in its first
+  lines and the text must be there. `SOURCE` in every package names them,
+  although no package holds anything of the driver.
 
 ## Linux
 
-- **Lowest glibc: 2.34** (`objdump -T`), so Ubuntu 22.04, Debian 12, RHEL 9 or
-  newer. The limit is `GLIBC_MAX` in `versions.env`; the deb's `Depends` is
-  measured from the programs. Debian 11 (2.31) is out.
-- deb: `/usr/bin/`, `/usr/share/doc/keyrx/`. No service, udev rule or
-  maintainer script: `keyrx-host` will need them (and `check.sh`, the round
-  trip and this file then, too).
-- Verified on `debian:bookworm-slim` and `ubuntu:22.04`: apt installs it, the
-  program starts, purge leaves nothing but the user's own `~/.config/keyrx`.
-- lintian: one warning, `no-manual-page`. No errors.
+- **Lowest glibc 2.35**: Ubuntu 22.04, Debian 12, or newer. Built on um690-01
+  directly, `keyrx` asked for 2.39, so everything for Linux is built in the
+  image. 2.35 and not 2.34 because of `hypot`, used by the script engine.
+- The window also needs WebKitGTK 4.1 (not on RHEL 9 or Debian 11).
+- The tar archives are for installing by hand; `system/README.md` in the service
+  archive is the manual, with `/usr/local` paths.
+- lintian: no error. Warnings: no man pages; `prerm` calls `systemctl` itself.
+
+## Verified
+
+| What | How | Result |
+|---|---|---|
+| whole release | `all.sh`, `check.sh` | 10 files, ok |
+| checks fail when they should | `test-check.sh` | @TESTS@ |
+| install → upgrade → remove → purge | `deb-roundtrip.sh`, Ubuntu 22.04 and Debian trixie, clean and beside a pretend old set-up | 4 of 4: nothing enabled or running; after purge the file list, the old files' contents and the groups are as before |
+| unit | `systemd-analyze verify keyrx@alice` in those containers | nothing said about it |
+| the round trip notices | purge changed to keep the state folder | it failed and named the files |
+| packaged `keyrx` | `KEYRX_BINARY=… scripts/uinput-tests.sh safety`, pretend keyboards | @UINPUT@ |
+| packaged window | `app-smoke.sh`, looked at the picture | @SMOKE@ |
+| reproducible | `reproducible.sh` | @REPRO@ |
+
+## Sizes
+
+Measured on version 1.1.0. Installed size is the deb's own figure.
+
+| File | Bytes | Installed |
+|---|---|---|
+| `keyrx-service_…_amd64.deb` | 1,979,700 | 9,744 KiB (`keyrx` 5.1 MB, `keyrx-lab` 4.2 MB) |
+| `keyrx-app_…_amd64.deb` | 2,083,952 | 7,087 KiB (program 6.3 MB), without WebKitGTK |
+| `keyrx-service-…-linux-x86_64.tar.gz` | 3,940,050 | |
+| `keyrx-app-…-linux-x86_64.tar.gz` | 2,694,381 | |
+| Windows `setup.exe` / `.zip` | 1,555,527 / 1,897,971 | `keyrx-lab.exe` 5.0 MB |
+| source archive | 12,313,296 | |
+
+## The Tauri app for Windows
+
+`build-app.sh windows` builds pages and program with cargo-xwin in the image; a
+step of its own, in no package. Tried before with an empty Tauri app, **not with
+this one**. To ship it: a `windows` in its `products` line, the WebView2 runtime
+in the installer, a Start menu entry.
 
 ## Windows
 
-- Built on Linux with cargo-xwin, C runtime linked in (without that the program
-  asked for `VCRUNTIME140.dll`, which a fresh Windows may not have).
-- Installer: NSIS in a container (`tools.Dockerfile`). Per user, no
-  administrator rights, `%LOCALAPPDATA%\Programs\keyrx`, entry in "Installed
-  apps". An upgrade removes the old version first. Uninstall deletes exactly the
-  files that were installed; `%APPDATA%` and files the user added stay.
-- **Not added to PATH**, no Start menu entry: today's program is a command line
-  tool. To decide when `keyrx` is released.
-- A later driver: the installer never has administrator rights, so a driver is
-  its own elevated installer, offered as one more `Section` in `installer.nsi`.
-  Nothing is built for it.
+- Built on Linux with cargo-xwin, C runtime linked in.
+- Installer: NSIS in a container. Per user, no administrator rights,
+  `%LOCALAPPDATA%\Programs\keyrx`, entry in "Installed apps". An upgrade removes
+  the old version first. Uninstall deletes exactly what was installed;
+  `%APPDATA%` and files the user added stay. Not added to PATH.
+- **Prepared for `next/os-windows`:** its line in `products` (commented out)
+  puts its program in the packages; `installer.nsi` marks the two places
+  (`PROGRAM`) for what it needs after install and before uninstall. Nothing was
+  assumed about it. Only the `service` bundle can go into the installer today.
+- A driver: the installer never has administrator rights. Our test driver must
+  not ship (checked). Another signed driver would be its own elevated installer.
 
-### For the Dell (not run on Windows: not the program, not the installer)
+### For the Dell (nothing was run on Windows)
 
-Under Wine on um690-01: silent install, install again, `--help`, uninstall with
-only the user's own file left. Wine is not Windows. Copy `…-setup.exe`,
-`…-windows-x86_64.zip` and `SHA256SUMS`, then:
+1. `Get-FileHash` of the files equals `SHA256SUMS`.
+2. Installer: note what SmartScreen and the antivirus say; no UAC prompt.
+3. "Installed apps" shows keyrx with the version and uninstalls it.
+4. `keyrx-lab.exe --help` from the folder and from the zip.
+5. Uninstall with an own file in the folder and settings in `%APPDATA%\keyrx`:
+   both stay, nothing else.
+6. `…-setup.exe /S` and `uninstall.exe /S` do the same silently.
 
-1. `Get-FileHash` of both equals the line in `SHA256SUMS`.
-2. Double-click the installer: note what SmartScreen and the antivirus say; no
-   UAC prompt may appear.
-3. Licence page, install. Files are in `%LOCALAPPDATA%\Programs\keyrx`.
-4. "Installed apps" shows keyrx with the version and uninstalls it.
-5. `keyrx-lab.exe --help` in PowerShell, from the folder and from the unzipped
-   zip; `keyrx-lab.exe check examples\03-vim-navigation.rhai` once it reads scripts.
-6. Install over itself while a program of it is running: a clear message?
-7. Put a file in the folder and settings in `%APPDATA%\keyrx`, uninstall: both
-   stay, nothing else.
-8. `…-setup.exe /S` and `uninstall.exe /S` do the same silently.
+Under Wine (last run before this round, with `keyrx-lab` only): install,
+upgrade, start and uninstall as expected. @WINE@
 
 ## Signing
 
-Nothing is signed; no certificate was bought or made. Users see: Windows
-SmartScreen "Windows protected your PC", publisher unknown (More info → Run
-anyway); some antivirus products may hold back a keyboard tool; browsers may
-warn about the download. Linux: nothing, but there is no signed apt repository
-either; `SHA256SUMS` only guards against damage, not against a forger.
-
-Hook: `KEYRX_SIGN_CMD=/path/to/cmd` is called with each program and with the
-installer, and signs in place. The uninstaller is written inside the container,
-so it has its own `KEYRX_UNINSTALLER_SIGN_CMD` (a command inside that image,
-which has no network and no signing tool today). Not tried with a real signer.
-Signed files are no longer byte-for-byte reproducible.
-
-## The Tauri app (`next/app`, not on this branch yet)
-
-`scripts/release/build-app.sh linux|windows [APP_DIR]` builds in the image of
-`app.Dockerfile` (Ubuntu 22.04, webkit2gtk 4.1, cargo-xwin). Tried with a
-throwaway empty Tauri 2 app: Linux 9.9 MB (glibc 2.34) in 3 m 05 s, Windows
-8.3 MB in 2 m 19 s. Neither was started. Image 3.2 GB.
-
-Still to do when the app exists:
-
-- its front end must be built before (the image has no Node.js);
-- commit a `Cargo.lock` that Rust 1.95 accepts (the newest `cargo-platform`
-  asks for 1.97: resolve with `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback`);
-- packaging: a line in `products` is **not** enough for it. It needs
-  `build.sh` to call this step, `Depends` on webkit2gtk and GTK in the deb, a
-  `.desktop` file and icons, a Start menu entry, the WebView2 runtime check on
-  Windows, and the licences of its JavaScript (the list covers Rust only);
-- the CI file does not call this step, and `next-packages.sh` leaves `next/app`
-  out of the gate.
+Nothing is signed; no certificate or key was made or bought. Windows says
+"Windows protected your PC" (More info → Run anyway). Linux: no signed apt
+repository; `SHA256SUMS` guards against damage, not against a forger. Hooks:
+`KEYRX_SIGN_CMD` (programs and installer), `KEYRX_UNINSTALLER_SIGN_CMD` (inside
+the tools image, which has no signer). Not tried. Signed files are no longer
+reproducible.
 
 ## CI (`.github/workflows/next.yml`)
 
-Jobs: `check` (lint, fmt, clippy, tests, page walks, cargo deny), `package`
-(all of the above scripts for the files, artifacts kept 14 days),
-`windows-tests`, `uinput` (**allowed to fail**: whether hosted runners have
-uinput is not verified; it says so if `scripts/uinput-tests.sh` is absent) and
-`draft-release` (only by hand with the box ticked; the only job that may write).
-Actions are pinned by commit SHA.
+Jobs `check`, `package` (90 minutes at most: the first run builds images;
+keeps the files and the window's picture 14 days), `windows-tests`, `uinput`
+(allowed to fail) and `draft-release` (only by hand with the box ticked; the
+only one that may write). Actions pinned by commit SHA. `lint.sh` passes
+(actionlint, shellcheck). `deny.sh` passes today. **The workflow never ran.**
 
-Locally run: lint (actionlint 1.7.12, shellcheck 0.11.0), `verify.sh all`, the
-page walks, every packaging script. Windows tests: cross-compiled and run under
-Wine, all pass except the two in `architecture.rs`, which call `cargo` (not in
-that image). **Not run:** the workflow itself, `ci-setup.sh`, `ci-uinput.sh`,
-`release-draft.sh` beyond its refusal.
+## Found on the way (not this package's folders)
 
-**`check` will fail today**, rightly: `cargo deny` reports RUSTSEC-2026-0659 in
-`serde_json` 1.0.149, which the released program links (the affected use, maps
-with `bool` keys, was not searched for). Fix: `cargo update -p serde_json`
-(≥ 1.0.156). `Cargo.lock` is not this package's to change.
-
-## Measured (um690-01, 16 threads, `-j5`, crates already downloaded)
-
-| File, version 1.1.0 | Bytes |
-|---|---|
-| `keyrx-lab` (Linux) | 1,185,680 |
-| `keyrx-lab.exe` | 1,240,064 |
-| `.deb` | 485,044 |
-| `.tar.gz` | 602,070 |
-| `setup.exe` | 617,973 |
-| `.zip` | 599,053 |
-| source archive | 11,672,109 |
-
-| Step | Time |
-|---|---|
-| `all.sh`, empty target folder | 119 s |
-| `build.sh`, one target | about 20 s |
-| `test-check.sh` | 111 s |
-| `reproducible.sh` (two full releases) | 291 s |
-
-**Reproducible:** all eight files identical from two different folders
-(`reproducible.sh`), with no home path inside. It needed: `--remap-path-prefix`,
-`SOURCE_DATE_EPOCH` = commit time, `/Brepro` and `/DEBUG:NONE` (the PDB identity
-differed by folder). Not compared: another machine, another user's `CARGO_HOME`,
-CI against local, another NSIS (the Debian packages in the image are not pinned).
+- `next/app/src-tauri/Cargo.lock` did not follow `keyrx-config`: a locked build
+  failed. Fixed in its own commit.
+- The window's lock has **rhai 1.27.0, the service's 1.23.6**: a script may be
+  judged differently by the two. One lock or one pinned version should decide.
+- `next/app/tests/shell/service.ts` does not answer `plain_keys` (its fake has
+  `plainKeys` beside `ask`), so the window shows "missing field `kind`". One
+  line: `request.ask === 'plain_keys' ? host.plainKeys(request.on) : host.ask(request)`.
+- The `keyrx` command does not look for the unit's socket
+  `/run/keyrx-$USER/control.sock`; users set `KEYRX_SOCKET`. The window's
+  package has a wrapper for that; better: a default in `next/host`.
+- `next/profile/src/apart.rs`: `SPACE_BYTES` is unused on Windows (a warning).
+- The app's own version says 0.1.0; packages use the workspace version.
 
 ## Not checked
 
-- Anything on real Windows; anything on GitHub.
-- Whether a release of another Linux build machine still needs only glibc 2.34
-  (`check.sh` would fail if not).
-- Licences: the texts are collected and `cargo deny` applies the policy; no
-  lawyer read it, in particular not the linked Microsoft C runtime beside AGPL.
-- Tests of the failures of `deny.sh` are not in `test-check.sh` (by hand: without
-  `MIT` in the policy it exits with 4).
+- Anything on real Windows, GitHub, a real desktop or a real keyboard.
+- A booted systemd: the unit was verified and enabled in containers, never
+  started from the package. Its sandbox with the packaged program is untested.
+- udev rules taking effect; `apt` upgrade while the service runs.
+- Another build machine for reproducibility; the Ubuntu and Debian packages in
+  the images are not pinned.
+- A lawyer's view of the licences.
 
 ## Owner: by hand, and why
 
 1. **Before any version tag exists: switch off `release.yml` and
-   `build-installer.yml`.** Both start on a `v*.*.*` tag and **publish** the old
-   programs by themselves. Publishing a draft of this line creates such a tag, so
-   they would start and add to or replace that release. They were not touched.
-2. Push, and enable Actions: publishing is the owner's step. "Run workflow"
-   appears only once the file is on the default branch.
-3. Publish the draft.
-4. Signing certificate, or releasing unsigned: a purchase.
-5. The package's maintainer address is the placeholder `noreply@keyrx.invalid`.
-6. The first run on the Dell (list above).
+   `build-installer.yml`.** Both start on a `v*.*.*` tag and publish the old
+   programs by themselves; publishing a draft of this line creates such a tag.
+2. Decide the package names (above).
+3. Push and enable Actions; publish the draft.
+4. A signing certificate, or releasing unsigned.
+5. A maintainer address for the packages (placeholder `noreply@keyrx.invalid`).
+6. The first run on the Dell.
 
 ## Old files this line replaces at stage 7 (not deleted)
 
-- Workflows: `release.yml`, `build-installer.yml` (see 1 above: sooner),
+- Workflows: `release.yml`, `build-installer.yml` (see 1: sooner),
   `ci.yml.disabled`, `cli-tests.yml.disabled`, `e2e-auto.yml`, `ui-tests.yml`,
   `wasm.yml`.
 - `keyrx-installer.iss`, `scripts/build.sh`, `package.sh`, `sync-version.sh`,
