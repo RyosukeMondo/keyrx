@@ -3,19 +3,29 @@
 
 mod common;
 
+use std::cell::Cell;
+
 use common::{place, Bench};
+use keyrx_host::orders::Order;
+use keyrx_os_windows::front::ASKS_FOR_RELEASE;
 use keyrx_os_windows::gate::Verdict;
 use keyrx_os_windows::keys::{Raw, BREAK};
 use keyrx_os_windows::machine::{Machine as _, Press};
 
+fn event(scan: u32, vk: u32, down: bool) -> Raw {
+    Raw {
+        scan,
+        vk,
+        down,
+        ..Raw::default()
+    }
+}
+
 /// What Windows gives for a key, with the codes it says.
 fn hook(b: &mut Bench, scan: u32, vk: u32, extended: bool, down: bool) -> Verdict {
     let raw = Raw {
-        scan,
-        vk,
         extended,
-        down,
-        ..Raw::default()
+        ..event(scan, vk, down)
     };
     let now = b.pc.now();
     let verdict = b.pc.front.see(&raw, || now, || {});
@@ -234,6 +244,51 @@ fn without_a_promise_a_held_caps_lock_ends() {
     hook(&mut b, 0x1D, 0xA2, false, true);
     hook(&mut b, 0x1D, 0xA2, false, false);
     assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+}
+
+/// The layout is asked beside an Alt and says that it keeps the release.
+#[test]
+fn a_promise_that_is_lost_ends_caps_lock_at_once() {
+    let mut b = holding();
+    let now = b.pc.now();
+    let front = &b.pc.front;
+    let refused = Raw {
+        extra: ASKS_FOR_RELEASE,
+        injected: true,
+        ..event(0x3A, 0xF0, true)
+    };
+    let ask = || {
+        front.see(&refused, || now, || {});
+    };
+    front.see(&event(0x38, 0xA4, true), || now, ask);
+    b.turn();
+    assert_eq!(
+        b.pc.held(),
+        [place("LAlt")],
+        "without the LCtrl of the rule"
+    );
+}
+
+/// Beside a Ctrl the layout forgets its promise, also when that Ctrl went down
+/// before keyrx began.
+#[test]
+fn beside_a_ctrl_the_layout_is_always_asked() {
+    let asked = |b: &Bench| {
+        let (now, asked) = (b.pc.now(), Cell::new(false));
+        let ordinary = event(0x3A, 0x14, true);
+        b.pc.front.see(&ordinary, || now, || asked.set(true));
+        asked.get()
+    };
+    let rules = "CapsLock = \"LShift\"";
+    assert!(!asked(&Bench::new(rules)), "it was promised already");
+    let mut b = Bench::new(rules);
+    b.key("LCtrl", true);
+    assert!(asked(&b), "Ctrl went down later");
+    let mut b = Bench::new(rules);
+    b.order(Order::Pause);
+    b.key("LCtrl", true);
+    b.order(Order::Resume);
+    assert!(asked(&b), "Ctrl was down before");
 }
 
 #[test]
