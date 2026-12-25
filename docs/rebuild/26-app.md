@@ -45,19 +45,40 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/ta
 | Which mockup | A, with B's sentence beside it and B's list | the owner's choice |
 | Way out of a field that listens | **Tab and Shift+Tab always leave.** It listens only with the focus and says so. "Tab も試す" lets Tab be tried; then Esc held for 1.5 s leaves | the same way out as from every other control; no trap |
 | Cost of that | the Tab key is chosen in the picture or list, not by pressing it | |
-| Trial | a banner with the seconds left, no dialog: one has to type to judge it | |
-| A trial nobody keeps | old settings back, the change stays on the screen | |
+| Trial | the question lies over the field for choosing, which rests then; no dialog | one has to type to judge it, and nothing on the screen may move under the pointer |
+| A trial nobody keeps | old settings back, the change stays on the screen. If it was undone meanwhile, the note says so, and やり直す brings it back | |
 | Keys for the try field | `plain_keys` while a field of the window has the focus. It ends with the connection, and in the shell also when the page has not renewed it for 6 s | else a remapped key would be remapped twice; a window that dies leaves nothing paused |
-| Which rules really run | one line above the picture says it always (the same, on trial, changes not applied, another profile, nothing); a key that differs says "今 …" or "未反映" | the picture is of the draft, not of the keyboard |
+| Which rules really run | one line above the picture says it always, with the names of the keyboards if they differ; a key that differs says "今 …" or "未反映". All of it is worked out in one place, see "In force" | the picture is of the draft, not of the keyboard |
+| "All keyboards" | is called 個別設定のないキーボード as soon as one keyboard has rules of its own, and names those that have | it is then not about all |
+| Rules of its own for a keyboard | begin as a copy of what this keyboard uses now, never of what is on view | |
 | Going back without "これで使う" | rules are kept at once, without a trial to confirm, **only if they are known to be livable: no rules at all, or rules somebody kept earlier in this session**. Everything else is on trial | the trial protects from rules one cannot type with; these were typed with, or are the bare keyboard |
 | Mending a limit | the whole recording is judged again for each limit that helps; the one that changes the fewest other tries is offered, with a table of every try that changes and what is typed then | a longer or shorter limit always has a price |
 | Chords, `chord_within`, `hands`, `app` | shown (list, picture, "why?"), not editable; the panel says in which file and line they are written. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
-| Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until `set_app` is connected |
+| Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until `set_app` is connected; it is said on the tab, above the picture and in the list |
 | Consent to recording | what, where, how long, how to erase; then two keys held on the keyboard. **The last step is only in the demo so far**, see below | |
 | Scripts | read-only: `Backend.apply` takes an `EditableProfile`, which cannot be made of a script; the store, both backends and the shell each refuse as well | each guard was removed once: a test failed each time |
 | Running scripts | browser: a worker with the larger engine, loaded at the first script. Program: a process of its own (`keyrx_profile::apart`) | a script can end what runs it |
 | Editable copy | the text comes from `keyrx_profile::editable_copy`, never over an existing file | |
 | Port, network | none. Strict CSP, 8 commands and 2 events, one window | |
+
+## In force
+
+What works now is told by the backend only (`Status.running`: profile, rules, on trial or
+not) and never remembered by the store. `src/store/inforce.ts` compares it with the
+picture, once for each connected keyboard, because a keyboard gets the first block that
+fits its name (asked of the engine: `fits` in `next/web/src/files.rs`). The line above the picture,
+the marks on the keys, the button for applying, the try-it field, the heading over each
+verdict and "a copy of what?" all read from there. The try-it field gets exactly the block of the
+picture; typing goes on when the block changes.
+
+`tests/unit/inforce.test.ts` does random work with two keyboards and two profiles (split,
+join, edit, undo, redo, apply, keep, run out, type, pause, open) on both backends. After
+every step it types on an engine of its own for each keyboard, with the files on disk and
+with the draft, and compares that with what the screen claims.
+
+What the service runs is known in `host.ts` from what it was given, or else from the file.
+Another program that puts a changed file to use under the same name is not noticed until
+`running.fingerprint` is connected.
 
 ## Where things are
 
@@ -127,12 +148,14 @@ file. Keeping a trial, recording and closing in the usual way were only tested w
 
 The times of the window are of the first version, not measured again.
 
-Checks: 119 unit tests, 57 walks (38 are axe with 0 violations: 19 moments, light and
-dark; two are keys only), 32 tests of the shell (8 with the service of `next/host`).
-Deliberate mistakes in the second round: 14 in the model, the words and the store, of
-which 2 were missed until tests were added; 2 in the recording step, of which one showed
-that the walk looked too early. `tests/walk/shots.ts` makes the pictures; a selection of
-each size was looked at.
+Checks of 2026-12-25, after the second walk by somebody new (`pnpm check`):
+
+| Check | Result |
+|---|---|
+| unit tests | 132 of 132; one of them takes 3,200 random steps (40 seeds, 40 steps, both backends) and compares every text about what runs, and the trial, with engines of its own |
+| walks in a browser | 70 of 70; 38 of them ask axe, 0 violations |
+| engine for the page | 8 of 8 |
+| shell without a window | 32 of 32 |
 
 ## Needed from others
 
@@ -140,6 +163,12 @@ each size was looked at.
    with patterns; one changed word there breaks it. Needed: `because` and each step as a
    list of `Text | Key(name) | Rule(id) | Layer { name, on } | Ms`, and the id of the rule on
    each card. Words: ルール for 規則, 割り当て for レイヤー. Then `reason.ts` is deleted.
+   **A chord that was missed**: `Decision::Alone { key, why }` does not say which chord rules
+   the key waited for, and `because` of the card then says only "no rule for this key". Needed:
+   the ids of these rules in `Alone`, how much later the other key came, and `because` made of
+   that. Until then `src/typing/together.ts` finds it from the times of the presses, for chords
+   without conditions. **Modifiers**: a card does not say which modifiers were down when its key was sent (a
+   one-shot shows nowhere); needed as `under` on each card. In the page it comes from `Lab::sent`.
 2. **Service**: `21-linux-host.md` on `rebuild/2026-12-host` now describes what was asked
    for. It was published when this was done and its code was not there. To connect:
    - `record`: `confirm_on_keyboard` gives `Status.confirming` (keys, hold_seconds,
@@ -150,8 +179,8 @@ each size was looked at.
    - `plain_keys`: the same request; new is the mode `plain_keys` where this branch says
      `paused` (`look` in `host.ts`). The small version here (`3286d73c`) gives way to it.
    - `news` instead of asking every second; `running` with `on_trial` and `fingerprint`
-     instead of what the store remembers (`runningIn`), which does not see a file that
-     another program put to use.
+     instead of `known` in `host.ts`, which does not see a file that another program
+     put to use.
    - `rules` of `why` instead of `sureRule`; `facts` instead of `reason.ts` (item 1).
    - `set_app`: nobody tells the app in front yet; then the note goes.
 3. **`keyrx-config`**: an edit that keeps comments and order. Now writing loses them; the
