@@ -166,7 +166,7 @@ start, say the version and need no newer glibc than allowed.
 | unit running | `boot-smoke.sh`: Ubuntu 22.04 and Debian trixie with systemd as process 1 | starts, `keyrx status` finds it, in groups `input` `keyrx` `uinput`, holds the pretend keyboard with a kept profile, active and never restarted after 40 s; also with `/dev/uinput` owned by `uinput`; with a third group it does not start and the journal names it |
 | the round trip notices | purge changed to keep the state folder | it failed and named the files |
 | packaged `keyrx` | `KEYRX_BINARY=… scripts/uinput-tests.sh safety`, pretend keyboards | 14 of 14 with the `keyrx` of the final .deb; with `/usr/bin/false` in its place it fails. One earlier run, at load 12, failed `layer_1_escape_alone_for_five_seconds` (the test allows 50 ms); three reruns and the whole file passed |
-| packaged window | `app-smoke.sh`, looked at the picture | window up, title and keyboard drawn, connected ("はたらいています"), window class as in the desktop entry. With the pretend service as committed it shows one error line (see "Found"); with that line fixed in a copy it shows none |
+| packaged window | `app-smoke.sh`, looked at the picture | window up, title and keyboard drawn, connected ("はたらいています"), window class as in the desktop entry. No error line; the window finds the socket in `/run/keyrx-NAME` without a wrapper |
 | reproducible | `reproducible.sh` | all 11 files byte for byte the same from two folders (last run of this round) |
 
 ## Sizes
@@ -248,9 +248,6 @@ only one that may write). Actions pinned by commit SHA. `lint.sh` passes
 
 - `next/app/src-tauri/Cargo.lock` did not follow `keyrx-config`: a locked build
   failed. Fixed in its own commit.
-- `next/app/tests/shell/service.ts` does not answer `plain_keys` (its fake has
-  `plainKeys` beside `ask`), so the window shows "missing field `kind`". One
-  line: `request.ask === 'plain_keys' ? host.plainKeys(request.on) : host.ask(request)`.
 - `next/profile/src/apart.rs`: `SPACE_BYTES` is unused on Windows (a warning).
 - The app's own version says 0.1.0; packages use the workspace version.
 
