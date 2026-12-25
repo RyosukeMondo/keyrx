@@ -48,6 +48,12 @@ fn what_has_no_effect_is_no_mistake() {
 }
 
 #[test]
+fn a_file_may_hold_any_number_of_empty_statements() {
+    let text = format!("{}map(\"A\", \"VK_B\");", ";".repeat(200_000));
+    assert_eq!(keys(&text), ["A"]);
+}
+
+#[test]
 fn constant_expressions_cost_no_steps() {
     let ones = vec!["1"; 30].join(" + ");
     let text = format!("let n = 0; for i in 0..60000 {{ n = ({ones}); }}\nmap(\"A\", \"VK_B\");");

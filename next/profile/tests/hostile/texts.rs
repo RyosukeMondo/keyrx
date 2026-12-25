@@ -191,6 +191,9 @@ pub const SCRIPTS: &[(&str, &str, &str)] = &[
     ("constant texts add up", "$constant_texts", "constants of this file"),
     ("blocks side by side", "$empty_blocks", "too many statements and blocks"),
     ("blocks in blocks", "$deep_blocks", "too many statements and blocks"),
+    ("blocks of nothing", "$nothing_blocks", "too many statements and blocks"),
+    ("empty maps", "$empty_maps", ""),
+    ("empty statements", "$empty_statements", ""),
     ("most blocks", "$most_blocks", ""),
     ("many cases", "$cases", ""),
     ("large files without end", "loop { load(\"names.rhai\"); }", "steps"),
@@ -286,6 +289,9 @@ pub fn text(script: &str) -> String {
         }
         "$empty_blocks" => "{a}".repeat(80_000),
         "$deep_blocks" => format!("{}{}", "{a;".repeat(30), "}".repeat(30)).repeat(2_000),
+        "$nothing_blocks" => "{;}".repeat(80_000),
+        "$empty_maps" => "#{};".repeat(60_000),
+        "$empty_statements" => ";".repeat(1024 * 256 - 10),
         "$most_blocks" => "{a}".repeat(13_500),
         "$cases" => {
             let cases: String = (0..14_000).map(|n| format!("{n} => f(),\n")).collect();

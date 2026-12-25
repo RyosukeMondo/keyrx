@@ -21,6 +21,9 @@ use crate::limits::{
 struct Cost {
     blocks: u64,
     statements: u64,
+    /// Whether a `;` now would end nothing, as in `;;`: Rhai keeps no such
+    /// statement. After `}` it may end one, as in `#{};`.
+    nothing: bool,
     /// The size of each constant, with the constants it is made of; of two with
     /// the same name the larger.
     constants: BTreeMap<String, u64>,
@@ -35,7 +38,10 @@ struct Cost {
 impl Cost {
     fn word(&mut self, token: &Token) {
         let mut size = 16;
+        let nothing = self.nothing;
+        self.nothing = matches!(token, Token::SemiColon | Token::LeftBrace);
         match token {
+            Token::SemiColon if nothing => return,
             Token::LeftBrace => self.blocks += 1,
             Token::SemiColon => {
                 self.statements += 1;
