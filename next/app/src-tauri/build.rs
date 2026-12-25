@@ -10,6 +10,8 @@ fn main() {
         "create_profile",
         "open_in_editor",
         "save_recording",
+        "hold_window",
+        "leave",
     ]);
     let all = tauri_build::Attributes::new().app_manifest(commands);
     if let Err(e) = tauri_build::try_build(all) {

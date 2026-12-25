@@ -4,14 +4,19 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 use keyrx_app_core::{editor, script, Ask, Folders, Refusal, Shell, Text};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
 
 type Kept<'a> = State<'a, Arc<Shell>>;
+
+/// The window has changes that would be gone with it.
+#[derive(Default)]
+struct Unsaved(AtomicBool);
 
 // `async` runs each on a thread of its own: the window never waits.
 
@@ -65,6 +70,17 @@ fn save_recording(app: AppHandle, text: String) -> Result<PathBuf, Refusal> {
     keyrx_app_core::save_recording(&folder, &text)
 }
 
+#[tauri::command]
+fn hold_window(unsaved: State<Unsaved>, on: bool) {
+    unsaved.0.store(on, Ordering::Relaxed);
+}
+
+/// Somebody was asked, and closes it all the same.
+#[tauri::command]
+fn leave(app: AppHandle) {
+    app.exit(0);
+}
+
 /// Tells the window about profiles that were saved in an editor.
 fn watch(app: AppHandle, shell: Arc<Shell>) {
     std::thread::spawn(move || loop {
@@ -87,8 +103,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             read_script,
             create_profile,
             open_in_editor,
-            save_recording
+            save_recording,
+            hold_window,
+            leave
         ])
+        .manage(Unsaved::default())
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Closed at once if nobody is there to ask.
+                if window.state::<Unsaved>().0.load(Ordering::Relaxed)
+                    && window.emit("close-asked", ()).is_ok()
+                {
+                    api.prevent_close();
+                }
+            }
+        })
         .setup(move |app| {
             let handle = app.handle().clone();
             let tell = move |heard| {

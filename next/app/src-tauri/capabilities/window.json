@@ -1,6 +1,6 @@
 {
   "identifier": "window",
-  "description": "What the one window may call: the commands of this program and hearing its two events",
+  "description": "What the one window may call: the commands of this program and hearing its three events",
   "local": true,
   "windows": ["main"],
   "permissions": [
@@ -13,6 +13,8 @@
     "allow-read-script",
     "allow-create-profile",
     "allow-open-in-editor",
-    "allow-save-recording"
+    "allow-save-recording",
+    "allow-hold-window",
+    "allow-leave"
   ]
 }

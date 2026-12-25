@@ -118,7 +118,7 @@
     "recording": true,
     "recording_for": "/usr/bin/keyrx-app (1)",
     "recording_notice": false,
-    "recording_seconds_left": 599.999983,
+    "recording_seconds_left": 599.999945,
     "returns": null,
     "running": {
       "fingerprint": "90b7a6e586493cc6",
@@ -201,7 +201,7 @@
         "limit": null,
         "line": 5,
         "pressed": 0,
-        "released": 2,
+        "released": 5,
         "sent": [
           "Escape"
         ],
@@ -215,11 +215,11 @@
             "text": "Sent: Escape down."
           },
           {
-            "at": 2,
+            "at": 5,
             "text": "Released."
           },
           {
-            "at": 2,
+            "at": 5,
             "text": "Sent: Escape up."
           }
         ],
@@ -252,14 +252,14 @@
           "what": "sent"
         },
         {
-          "at": 2,
+          "at": 5,
           "key": "CapsLock",
           "n": 3,
           "press": false,
           "what": "input"
         },
         {
-          "at": 2,
+          "at": 5,
           "key": "CapsLock",
           "n": 4,
           "rule": {
@@ -269,7 +269,7 @@
           "what": "released_as_pressed"
         },
         {
-          "at": 2,
+          "at": 5,
           "key": "Escape",
           "n": 5,
           "press": false,

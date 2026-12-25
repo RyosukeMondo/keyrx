@@ -4,7 +4,7 @@ import { isModifier, keyFromCode } from '../model/keys.ts';
 import type { Card } from '../backend/types.ts';
 import { ruleRef, sameKeymap, switches, type KeyName } from '../model/keymap.ts';
 import { tryingOf } from '../store/inforce.ts';
-import { draftOf } from '../store/state.ts';
+import { draftOf, works } from '../store/state.ts';
 import type { Entry } from '../typing/log.ts';
 import { modifiersWith } from '../typing/together.ts';
 import type { Words } from '../words/words.ts';
@@ -129,8 +129,8 @@ function Rows({ entries }: { entries: Entry[] }) {
     if (s.openRow === null) (box.parentElement?.querySelector('.offer') ?? box.lastElementChild)?.scrollIntoView({ block: 'nearest' });
     if (s.openRow === null) box.scrollTop = box.scrollHeight;
     else box.querySelector('li.open')?.scrollIntoView({ block: 'nearest' });
-  }, [count, s.openRow, s.offer]);
-  if (!count) return <p className="empty">{s.source === 'try' ? <>{t.tryIt.empty}{t.tryIt.offScreen}</> : t.tryIt.emptyRecord}</p>;
+  }, [count, s.openRow, s.offer, s.recordedOffer]);
+  if (!count) return <p className="empty">{s.source === 'try' ? <>{t.tryIt.empty}{t.tryIt.offScreen}</> : s.restarted ? t.tryIt.emptyAgain : t.tryIt.emptyRecord}</p>;
   return (
     <>
       <div className="cells head" aria-hidden="true"><span>{t.tryIt.heads.key}</span><span>{t.tryIt.heads.got}</span><span>{t.tryIt.heads.why}</span><span>{t.tryIt.heads.time}</span></div>
@@ -152,6 +152,9 @@ export function TryIt() {
   const { t } = useWords();
   const recording = s.status.recording !== null;
   const entries = s.source === 'try' ? s.entries : s.recorded;
+  const offer = s.source === 'try' ? s.offer : s.recordedOffer;
+  // Nobody knows of a service that does not answer.
+  const stopped = !works(s) && s.status.mode !== 'offline' && s.status.mode !== 'unknown';
   return (
     <section className="try" aria-label={t.tryIt.label}>
       {recording && (
@@ -164,9 +167,11 @@ export function TryIt() {
         </div>
       )}
       {s.source === 'try' && <Pad />}
+      {s.source === 'try' && stopped && <p className="hint" data-stopped>{t.tryIt.stopped}</p>}
+      {s.source === 'record' && s.restarted && <p className="hint" id="restarted">{t.record.restarted}</p>}
       {s.source === 'record' && s.inTheMiddle && <p className="hint">{t.record.middle}</p>}
       <Rows entries={entries} />
-      {s.source === 'try' && s.offer && <Offered offer={s.offer} />}
+      {offer && <Offered offer={offer} />}
       <Said entries={entries} />
     </section>
   );

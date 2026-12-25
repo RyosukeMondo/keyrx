@@ -150,6 +150,16 @@ describe('after a hold that came of itself', () => {
     expect(ways()).toEqual(['pause 150', 'other_hand', 'ignored']);
   });
 
+  it('alone, with another key in it: only one much shorter than the limit was perhaps a roll', () => {
+    play([0, 'Space', true], [30, 'H', true], [60, 'H', false], [90, 'Space', false]);
+    expect(sent()).toEqual(['Left']);
+    expect(offer()).toMatchObject({ want: 'tap', held: 90 });
+    store.forget();
+    play([0, 'Space', true], [50, 'H', true], [90, 'H', false], [150, 'Space', false]);
+    expect(sent()).toEqual(['Left']);
+    expect(offer()).toBeNull();
+  });
+
   it('a hold on purpose is left alone', () => {
     play([0, 'Space', true], [300, 'H', true], [350, 'H', false], [500, 'Space', false]);
     expect(sent()).toEqual(['Left']);

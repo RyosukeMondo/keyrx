@@ -3,6 +3,7 @@
 // field that listens: like the service, it gets no keys then.
 import type { Keymap } from '../model/keymap.ts';
 import { emptyKeymap } from '../model/keymap.ts';
+import { shownLeft } from '../model/time.ts';
 import { keyFromCode, type Layout } from '../model/keys.ts';
 import { demoFiles, type DemoFile } from './demo-files.ts';
 import type { RunScript } from './scripts.ts';
@@ -155,13 +156,14 @@ export function createLab(options: LabOptions): LabBackend {
   }
 
   const status = (): Status => ({
+    full: false,
     mode: paused ? 'paused' : active ? 'remapping' : 'no_profile',
     profile: active,
     running: active !== null && rules && !paused ? { profile: active, keymap: rules, trial: trial !== null } : null,
     trialLeft: trial ? Math.max(0, (trial.until - performance.now()) / 1000) : null,
     keyboards: [
-      { name: 'Desk Keyboard', taken: true, problem: null },
-      { name: 'Travel Keyboard', taken: true, problem: null },
+      { name: 'Desk Keyboard', is: 'used', problem: null },
+      { name: 'Travel Keyboard', is: 'used', problem: null },
     ],
     recording: recorder ? count : null, recordingFor: null, ended,
     recordingLeft: recorder && Math.max(0, (recordUntil - performance.now()) / 1000),
@@ -204,13 +206,13 @@ export function createLab(options: LabOptions): LabBackend {
     recorder = keepTyping(recordedWith, 'Desk Keyboard', micros());
     count = 0;
     clearInterval(forgetting);
-    // The screen says how many are left.
-    const minutes = () => (recordUntil - performance.now()) / 60_000;
-    let shown = Math.ceil(minutes());
+    // The screen says how long it still goes on: the last minute in seconds.
+    const left = () => (recordUntil - performance.now()) / 1000;
+    let shown = shownLeft(left());
     forgetting = setInterval(() => {
       if (performance.now() >= recordUntil) erase('time');
-      else if (!counted() && Math.ceil(minutes()) === shown) return;
-      shown = Math.ceil(minutes());
+      else if (!counted() && shownLeft(left()) === shown) return;
+      shown = shownLeft(left());
       tell();
     }, FORGET);
   }
@@ -226,11 +228,17 @@ export function createLab(options: LabOptions): LabBackend {
   function askForKeys() {
     [refused, ended] = [null, null];
     confirming?.stop();
+    if (paused) {
+      confirming = null;
+      refused = 'no_keyboard';
+      return;
+    }
     const over = (held: boolean) => {
       confirming = null;
       refused = held ? null : 'time';
       if (held) recordUntil = performance.now() + RECORD * 1000;
-      if (held) startRecorder(rules ?? emptyKeymap());
+      // One that runs goes on, with all it has.
+      if (held && !recorder) startRecorder(rules ?? emptyKeymap());
       tell();
     };
     confirming = waitForKeys({ keys: CONFIRM, hold, wait }, [...down], tell, over);
@@ -354,7 +362,11 @@ export function createLab(options: LabOptions): LabBackend {
     typed: (code, press) => {
       if (press) down.add(code);
       else down.delete(code);
-      if (confirming) return confirming.key(code, press);
+      if (confirming) {
+        confirming.key(code, press);
+        // Other keys are typed as usual meanwhile.
+        if (CONFIRM.includes(code)) return;
+      }
       const key = keyFromCode(code, options.layout?.() ?? 'jis');
       if (plain) return;
       if (code === 'Pause' && press && recorder) {

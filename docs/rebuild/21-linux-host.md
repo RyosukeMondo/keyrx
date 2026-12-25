@@ -242,7 +242,7 @@ the same; one file is not read by the old compiler either.
 The commands try `/run/keyrx-USER/control.sock` (the unit), then
 `$XDG_RUNTIME_DIR/keyrx-next/control.sock` (`keyrx run` by hand); with `--socket` or
 `KEYRX_SOCKET` only that. In code: `Folders::sockets` with
-`Platform::installed_socket`; the app still has its own copy. Mode 0600, and the
+`Platform::installed_socket`; the app uses the same. Mode 0600, and the
 service asks the kernel for the user of every connection. One JSON object
 per line. `next/host/src/protocol.rs` is the only definition; use its types.
 The version stays 1 until the first release; a new field or a new word in a list
