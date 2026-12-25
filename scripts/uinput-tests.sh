@@ -11,6 +11,7 @@
 #   scripts/uinput-tests.sh --release latency  one file of tests, release build
 #   scripts/uinput-tests.sh in_front           desktops without a screen; the first
 #                                              time it builds an image for them
+#   scripts/uinput-tests.sh keyrx_os_linux     those inside the library
 #   scripts/uinput-tests.sh safety kill        only tests with "kill" in the name
 #
 # KEYRX_BINARY=FILE          test this `keyrx` (say, the one out of a package)
@@ -42,7 +43,7 @@ mapfile -t tests < <(python3 -c '
 import json, sys
 for line in sys.stdin:
     m = json.loads(line)
-    if m.get("executable") and m["target"]["kind"] == ["test"]:
+    if m.get("executable") and (m["target"]["kind"] == ["test"] or m["target"]["name"] == "keyrx_os_linux"):
         print(m["target"]["name"], m["executable"])' <<<"$built" | sort -u)
 
 owner=(-e "SHOW=${SHOW:-}" -e "ROUNDS=${ROUNDS:-}" -e "SEED=${SEED:-}")

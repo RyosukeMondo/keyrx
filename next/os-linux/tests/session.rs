@@ -34,7 +34,7 @@ fn next(heard: &Receiver<Presence>) -> Option<Presence> {
 
 #[test]
 fn it_follows_lock_switch_sleep_and_logout() {
-    let Some(bus) = bus() else { return };
+    let bus = bus();
     let mut logind = logind(&bus);
     logind.say(&format!("add mine {ME}"));
     logind.say("add other 77");
@@ -77,7 +77,7 @@ fn it_follows_lock_switch_sleep_and_logout() {
 
 #[test]
 fn without_an_answer_it_is_unknown_until_there_is_one() {
-    let Some(bus) = bus() else { return };
+    let bus = bus();
     let nowhere = watch("unix:path=/nonexistent/bus");
     assert_eq!(next(&nowhere), Some(Unknown));
     let heard = watch(&bus.address);
@@ -100,7 +100,7 @@ fn memory() -> u64 {
 /// Another program sends signals in the name of logind as fast as it can.
 #[test]
 fn what_other_programs_send_takes_no_memory_and_is_not_believed() {
-    let Some(bus) = bus() else { return };
+    let bus = bus();
     let mut logind = logind(&bus);
     logind.say(&format!("add mine {ME}"));
     let heard = watch(&bus.address);
@@ -118,6 +118,16 @@ fn what_other_programs_send_takes_no_memory_and_is_not_believed() {
     println!("sent {} MB, memory grew by {} kB", sent >> 20, grown >> 10);
     assert!(sent > 20 << 20, "too little to say anything: {sent}");
     assert!(grown < 8 << 20, "{grown} bytes");
+}
+
+/// Nobody has so many sessions. Whoever says so, it takes no memory here.
+#[test]
+fn an_answer_that_is_too_long_is_not_read() {
+    let bus = bus();
+    let mut logind = logind(&bus);
+    (0..1_200).for_each(|i| logind.say(&format!("add mine{i} {ME}")));
+    let news = watch(&bus.address).recv_timeout(Duration::from_secs(20));
+    assert_eq!(news, Ok(Unknown));
 }
 
 /// Only looks: the logind of this computer gives an answer of the right form.

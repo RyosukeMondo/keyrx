@@ -153,6 +153,50 @@ The mistakes were put back one by one: 19 of 19 in the host, the messages of
 logind and the notice were seen, and 4 of 4 with pretend keyboards (lock by device
 instead of name, last keys thrown away, hidden mark believed, no look after the grab).
 
+### Found by the third outside review (2026-12-25)
+
+Nothing blocking, and no key lost, doubled or stuck in the 6,860 taps of the review.
+
+| Finding | Now | Test |
+|---|---|---|
+| killed within 20 ms after the emergency keys, the next process took the keyboard again (8 of 8), also after a trial | the watchdog is told before a keyboard is free (`service/way_out.rs`) | `the_watchdog_knows_before_...`, `it_is_remembered_if_the_process_ends_...` |
+| emergency keys pressed while the loop hangs are forgotten | a last look, below | `it_counts_although_nobody_reads_the_keys` |
+| `keyrx record`, started by any program, asks in the name of keyrx | up to three programs that started it are named, too | `a_program_cannot_ask_in_the_name_of_keyrx` |
+| keys read together with the emergency keys were dropped | typed plain, without rules | `what_is_read_together_with_...`, `..._after_five_seconds_...` |
+| pulling out a second keyboard with a key down ended the wait for Escape | only the keyboard with Escape matters | `pulling_out_another_keyboard_...` |
+| a command talks to whoever has the socket | only to a service of the same user | `a_service_of_another_user_is_not_asked` |
+| tests of D-Bus passed without their tools | they fail | |
+
+**The last look** (`next/host/src/last_look.rs`, `next/os-linux/src/last_look.rs`).
+A dead keyboard makes people press the way out, so it has to count. What was
+typed during a hang waits in the kernel, in the queue of the open file that
+holds the keyboard, and is gone with the process. So a thread of the worker
+watches the sign of life. At seven eighths of the limit (1.75 of 2 s) it reads
+that queue through a second number of the same open file, tells the watchdog if the
+emergency keys are in it, and ends the process. It never reads while the loop
+lives. Starting plain after *every* hang was the other way: simpler, but a
+keyboard without its rules for a reason the user does not see. Its limits:
+
+- The kernel keeps about 64 events, some ten taps, or a second of a key that repeats.
+  If there were more, nobody knows what was pressed, and the plain keyboard stays.
+- A process that is stopped or gets no time from the computer cannot look. Then
+  the watchdog ends it after 2 s and keys pressed meanwhile are forgotten.
+- What is pressed when the keyboard is plain already and the next process
+  starts (about 1 s) is seen by nobody.
+- Escape alone for 5 s cannot be told: the limit is 2 s. The keyboard is plain by
+  then, and it is not taken again while a key is down.
+
+**Known, not changed:** programs of the same user that connect without a pause
+hold up `pause` and `stop` on the command line: about 1 s with 10 of them, and with 100 there
+can be an error (numbers of the review). One place is kept for these orders, but whoever connects
+waits in one row. The emergency keys do not need the socket.
+
+Four mistakes that no test had noticed have one now: no waiting for the kernel
+at the give-back (`no_key_is_doubled_when_the_witness_is_far_behind`, with 700
+open files in between), no question which keys are down (`a_release_that_is_lost_without_a_mark_is_found`), keys of a
+keyboard that is gone, and a limit of 128 MB for messages. These and ten more, put back: 14
+of 14 seen.
+
 ### Escape on a computer with too much to do (2026-12-25)
 
 The packaged program failed the test of the five seconds once, at load 12. That
