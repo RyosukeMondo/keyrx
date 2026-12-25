@@ -1,7 +1,5 @@
 //! Blocks of rules that only apply under a condition.
 
-use std::rc::Rc;
-
 use keyrx_engine::Term;
 use rhai::{Array, Engine, NativeCallContext};
 
@@ -14,20 +12,20 @@ use crate::state::{Refused, State};
 
 pub fn register(engine: &mut Engine, state: &Shared) {
     for (name, is) in [("when_start", true), ("when_not_start", false)] {
-        let s = Rc::clone(state);
+        let s = state.clone();
         engine.register_fn(name, move |ctx: NativeCallContext, text: &str| {
             call(&s, &ctx, |state, at| {
                 state.start_block(name, vec![names::condition(text, is)?], at)
             })
         });
     }
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn("when_start", move |ctx: NativeCallContext, all: Array| {
         call(&s, &ctx, |state, at| {
             state.start_block("when_start", several(&all)?, at)
         })
     });
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "when_device_start",
         move |ctx: NativeCallContext, pattern: &str| {
@@ -36,19 +34,19 @@ pub fn register(engine: &mut Engine, state: &Shared) {
                     let text = "when_device_start() needs a name, such as \"*numpad*\"";
                     return Err(Refused::Call(text.into()));
                 }
-                let term = Term::Device(names::name(pattern)?.to_owned());
+                let term = Term::Device(pattern.to_owned());
                 state.start_block("when_device_start", vec![term], at)
             })
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "when_app_start",
         move |ctx: NativeCallContext, app: &str| {
             call(&s, &ctx, |state, at| when_app(state, at, &[app.to_owned()]))
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "when_app_start",
         move |ctx: NativeCallContext, all: Array| {

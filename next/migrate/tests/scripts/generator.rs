@@ -72,9 +72,9 @@ pub struct Written {
 }
 
 pub struct Generator<'r> {
-    r: &'r mut Random,
+    pub(super) r: &'r mut Random,
     files: Vec<(String, String)>,
-    names: usize,
+    pub(super) names: usize,
 }
 
 const HEAD: &str = "const LAYER = \"MD_00\";
@@ -134,7 +134,7 @@ pub fn write(r: &mut Random) -> Written {
 }
 
 impl Generator<'_> {
-    fn one(&mut self, from: &[&'static str]) -> &'static str {
+    pub(super) fn one(&mut self, from: &[&'static str]) -> &'static str {
         self.r.pick(from).unwrap_or("A")
     }
 
@@ -236,12 +236,16 @@ impl Generator<'_> {
 
     /// Some rules, written in one of many ways.
     fn rules(&mut self, out: &mut String, keys: &mut Vec<&'static str>, depth: u32) {
+        if self.r.chance(25) {
+            let odd = self.odd();
+            out.push_str(&odd);
+        }
         let free = self.free(keys, 4);
         let list = |keys: &[&str]| {
             let quoted: Vec<_> = keys.iter().map(|k| format!("\"{k}\"")).collect();
             format!("[{}]", quoted.join(", "))
         };
-        match self.r.below(15) {
+        match self.r.below(18) {
             0..=2 => {
                 for key in free {
                     let rule = self.rule(&format!("\"{key}\""));
@@ -310,6 +314,13 @@ impl Generator<'_> {
                     "for (key, n) in {list} {{\nswitch n {{\n0 | 2 => {{\n{one};\n}}\n_ => \
                      {{\n{other};\n}}\n}}\n}}\n"
                 ));
+            }
+            12..=14 => {
+                let rules: Vec<_> = free
+                    .iter()
+                    .map(|key| self.rule(&format!("\"{key}\"")))
+                    .collect();
+                out.push_str(&self.under_conditions(&rules));
             }
             _ if depth < 3 => self.file(out, keys, depth),
             _ => {}
