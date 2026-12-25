@@ -162,12 +162,12 @@ Measured on version 1.1.0. Installed size is the deb's own figure.
 
 | File | Bytes | Installed |
 |---|---|---|
-| `keyrx-service_…_amd64.deb` | 1,979,200 | 9,744 KiB (`keyrx` 5.1 MB, `keyrx-lab` 4.2 MB) |
-| `keyrx-app_…_amd64.deb` | 2,084,004 | 7,087 KiB (program 6.3 MB), without WebKitGTK |
-| `keyrx-service-…-linux-x86_64.tar.gz` | 3,939,992 | |
-| `keyrx-app-…-linux-x86_64.tar.gz` | 2,695,227 | |
-| Windows `setup.exe` / `.zip` | 1,555,661 / 1,897,983 | `keyrx-lab.exe` 5.0 MB |
-| source archive | 12,317,356 | |
+| `keyrx-service_…_amd64.deb` | 2,059,804 | 9,974 KiB (`keyrx` 5.3 MB, `keyrx-lab` 4.2 MB) |
+| `keyrx-app_…_amd64.deb` | 2,053,004 | 6,830 KiB (program 6.1 MB), without WebKitGTK |
+| `keyrx-service-…-linux-x86_64.tar.gz` | 4,048,753 | |
+| `keyrx-app-…-linux-x86_64.tar.gz` | 2,644,473 | |
+| Windows `setup.exe` / `.zip` | 1,561,116 / 1,897,967 | `keyrx-lab.exe` 5.0 MB |
+| source archive | 12,463,656 | |
 
 Times on um690-01 (queue not counted): `all.sh` with downloads and a warm cache
 about 4 to 5 minutes, the second build of `reproducible.sh` about 5,
