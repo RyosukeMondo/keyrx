@@ -8,8 +8,9 @@ use std::process::ExitCode;
 
 use keyrx_engine::{Key, Micros};
 use keyrx_host::cli::{self, System};
+use keyrx_host::in_front::Where;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
-use keyrx_os_linux::{keyboards, prepare, show_notices, watch_session, Linux};
+use keyrx_os_linux::{keyboards, open_eye, prepare, show_notices, watch_session, Linux};
 
 struct Faulty(Linux);
 
@@ -60,6 +61,7 @@ fn main() -> ExitCode {
         prepare,
         session: watch_session,
         notices: show_notices,
+        in_front: Where::Apart(open_eye),
         platform: &keyrx_host::unix::Unix,
     })
 }

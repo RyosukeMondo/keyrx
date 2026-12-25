@@ -80,6 +80,15 @@ pub type TellNews = Box<dyn Fn(Status) + Send>;
 /// Who asked: a number for each connection.
 pub type Owner = u64;
 
+/// What a source says about the program in front.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct InFront {
+    /// Empty: no window has the keyboard, or it is not known.
+    pub names: Vec<String>,
+    /// Why it is not known.
+    pub because: Option<String>,
+}
+
 pub enum Order {
     Use {
         profile: Profile,
@@ -106,7 +115,7 @@ pub enum Order {
     /// Keys as they are printed, or not any more.
     PlainKeys(bool, Owner),
     /// The application in front. `false`: another program says that already.
-    App(Vec<String>, Owner, Sender<bool>),
+    App(InFront, Owner, Sender<bool>),
     /// Tells of the status now and after every change.
     News {
         owner: Owner,

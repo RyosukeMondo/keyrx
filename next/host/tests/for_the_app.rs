@@ -176,6 +176,7 @@ fn what_a_connection_began_ends_with_it() {
     r.keep("p");
     let app = |name: &str| Ask::SetApp {
         names: vec![name.to_owned()],
+        because: None,
     };
     let mut other = r.other_client();
     for ask in [app("editor"), Ask::PlainKeys { on: true }] {

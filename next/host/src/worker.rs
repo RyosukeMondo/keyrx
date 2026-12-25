@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::answers::Answers;
+use crate::in_front::{watch_inside, Where};
 use crate::load::Loader;
 use crate::notice::{Notices, Showing};
 use crate::options::{Folders, RunOptions};
@@ -38,6 +39,7 @@ pub struct Parts<O> {
     pub loader: Arc<dyn Loader>,
     pub session: Watching,
     pub notices: Showing,
+    pub in_front: Where,
 }
 
 pub fn work<O: Os>(
@@ -105,6 +107,7 @@ fn run<O: Os>(
         loader,
         session,
         notices,
+        in_front,
     } = parts;
     let choice = options.choice()?;
     let socket = folders.socket()?;
@@ -159,12 +162,17 @@ fn run<O: Os>(
     };
     let notices = Notices::start(notices, told).map_err(|e| e.to_string())?;
     let mut service = match Service::new(os, beat, orders, setup) {
-        Ok(service) => service.with_notices(notices),
+        Ok(service) => service
+            .with_notices(notices)
+            .with_in_front(in_front.before()),
         Err(error) => return Ok(Err(error.0)),
     };
     if !options.record_without_logind {
         let desk = desk.clone();
         session(Box::new(move |now| desk.give(Order::Session(now))));
+    }
+    if let Where::Inside(open) = in_front {
+        watch_inside(open, desk.clone()).map_err(|e| e.to_string())?;
     }
     watch_others(platform, desk.clone()).map_err(|e| e.to_string())?;
     let kept = Mutex::new(kept);

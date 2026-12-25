@@ -346,8 +346,8 @@ impl<O: Os> Remap<O> {
     }
 
     /// Another application is in front.
-    pub fn set_app(&mut self, names: Vec<String>) -> Result<(), OsError> {
-        let (at, mut out) = (self.os.now(), Vec::new());
+    pub fn set_app(&mut self, at: Micros, names: Vec<String>) -> Result<(), OsError> {
+        let mut out = Vec::new();
         self.engine.set_app(at, &names, &mut out, &mut Silent);
         self.app.clone_from(&names);
         let what = What::App(names);

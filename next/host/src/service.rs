@@ -1,5 +1,6 @@
 //! The loop that handles keys.
 
+mod in_front;
 mod orders;
 mod recording;
 mod status;
@@ -13,11 +14,11 @@ use crate::choice::Choice;
 use crate::confirm::{Confirm, Press, Rest};
 use crate::emergency::Emergency;
 use crate::notice::Notices;
-use crate::off::rules_off;
+use crate::off::{app_rules, rules_off};
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal, State};
 use crate::others::Others;
-use crate::protocol::{Ended, Mode, Refused, RulesOff, Status};
+use crate::protocol::{AppRulesOff, Ended, Mode, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
 use crate::trial::{Block, Trial};
@@ -85,8 +86,9 @@ pub struct Service<O, B> {
     swallow: Vec<Press>,
     /// Who wants to see keys as they are printed.
     plain: Vec<Owner>,
-    /// Who says which application is in front.
-    app: Option<Owner>,
+    in_front: in_front::Source,
+    /// Rules of the profile that ask for a program; the reason is empty.
+    app_rules: Option<AppRulesOff>,
     news: Vec<(Owner, TellNews)>,
     /// What the listeners know.
     told: Option<Status>,
@@ -126,7 +128,8 @@ impl<O: Os, B: Beat> Service<O, B> {
             noticed: None,
             swallow: Vec::new(),
             plain: Vec::new(),
-            app: None,
+            in_front: in_front::Source::default(),
+            app_rules: None,
             news: Vec::new(),
             told: None,
             used: false,
@@ -222,8 +225,11 @@ impl<O: Os, B: Beat> Service<O, B> {
             self.remap.deadline().filter(|_| kept.is_none()),
             self.recording.as_ref().map(|r| r.until),
             self.emergency.deadline(),
+            self.in_front.until(),
             trial,
             confirm,
+            // Not before the keys that are older were read.
+            (self.in_front.has_news() && kept.is_none()).then_some(0),
         ];
         let due = due.into_iter().flatten().min().unwrap_or(Micros::MAX);
         due.min(self.beat.next())
@@ -233,6 +239,9 @@ impl<O: Os, B: Beat> Service<O, B> {
         self.confirm_time(now)?;
         let kept = self.confirm.as_ref().and_then(Confirm::kept_since);
         self.remap.advance(kept.map_or(now, |kept| kept.min(now)))?;
+        if kept.is_none() {
+            self.in_front_time(now)?;
+        }
         if self.recording.as_ref().is_some_and(|r| r.until <= now) {
             self.stop_recording(Refused::Time)?;
         }
@@ -326,6 +335,8 @@ impl<O: Os, B: Beat> Service<O, B> {
         let off = self.profile.as_ref();
         let off = off.map(|p| rules_off(&p.loaded, |pattern| os.why_off(pattern)));
         self.rules_off = off.unwrap_or_default();
+        let loaded = self.profile.as_ref().map(|p| &p.loaded);
+        self.app_rules = loaded.and_then(app_rules);
     }
 
     fn try_out(&mut self, new: Profile, owner: Owner, tell: TellTrial) -> Result<(), OsError> {

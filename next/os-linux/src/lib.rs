@@ -9,6 +9,7 @@
 mod claim;
 mod clock;
 mod dbus;
+mod eye;
 mod find;
 mod handover;
 mod input;
@@ -22,6 +23,7 @@ mod rights;
 mod session;
 mod sync;
 
+pub use eye::open as open_eye;
 pub use find::keyboards;
 pub use keys::{code_of, key_of};
 pub use linux::Linux;

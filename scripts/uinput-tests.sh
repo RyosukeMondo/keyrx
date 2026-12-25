@@ -9,6 +9,8 @@
 #
 #   scripts/uinput-tests.sh                    all, debug build
 #   scripts/uinput-tests.sh --release latency  one file of tests, release build
+#   scripts/uinput-tests.sh in_front           desktops without a screen; the first
+#                                              time it builds an image for them
 #   scripts/uinput-tests.sh safety kill        only tests with "kill" in the name
 #
 # KEYRX_BINARY=FILE          test this `keyrx` (say, the one out of a package)
@@ -19,13 +21,13 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-image=python:3.13-slim # any image with glibc
+plain=python:3.13-slim # any image with glibc
 fail() { echo "uinput-tests: $*" >&2; exit 2; }
 
 [ -e /dev/uinput ] || fail "there is no /dev/uinput (sudo modprobe uinput)"
 [ -d /dev/input ] || fail "there is no /dev/input"
 docker info >/dev/null 2>&1 || fail "docker does not answer"
-docker image inspect "$image" >/dev/null 2>&1 || fail "docker has no image $image"
+docker image inspect "$plain" >/dev/null 2>&1 || fail "docker has no image $plain"
 
 profile=()
 [ "${1:-}" = --release ] && { profile=(--release); shift; }
@@ -43,7 +45,7 @@ for line in sys.stdin:
     if m.get("executable") and m["target"]["kind"] == ["test"]:
         print(m["target"]["name"], m["executable"])' <<<"$built" | sort -u)
 
-owner=(-e "ROUNDS=${ROUNDS:-}" -e "SEED=${SEED:-}")
+owner=(-e "SHOW=${SHOW:-}" -e "ROUNDS=${ROUNDS:-}" -e "SEED=${SEED:-}")
 if [ -n "${KEYRX_OWNER_CONFIG:-}" ]; then
   owner+=(-v "$KEYRX_OWNER_CONFIG:/owner-config:ro" -e KEYRX_OWNER_CONFIG=/owner-config)
 fi
@@ -61,6 +63,13 @@ for test in "${tests[@]}"; do
   [ -z "$only" ] || [ "$only" = "$name" ] || continue
   # Measuring needs the computer for itself: only when asked for by name.
   [ "$name" != latency ] || [ "$only" = latency ] || continue
+  # Desktops are in an image of their own, which has to be downloaded once.
+  image=$plain
+  if [ "$name" = in_front ]; then
+    [ "$only" = in_front ] || continue
+    image=keyrx-desktops
+    docker build -q -t "$image" next/os-linux/tests/desktop >/dev/null || fail "no image with desktops"
+  fi
   ran=$((ran + 1))
   echo "== $name"
   # An empty SHOW and filter are no words at all.
