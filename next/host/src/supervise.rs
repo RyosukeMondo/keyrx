@@ -211,6 +211,7 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
                 why = "another program with a keyboard hook was too slow";
                 say("another program that listens to all keys was too slow; this is not counted as a crash");
             }
+            let before_it = start.crashes;
             start.crashes = match (good, excused) {
                 (true, excused) => u32::from(!excused),
                 (false, true) => start.crashes,
@@ -219,6 +220,8 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
             let before = start.again.take().map_or(0, |(times, _)| times);
             start.again = Some((before.saturating_add(1), why.to_owned()));
             if asked_to_stop(&self.news, REST) {
+                // Everything ends, and the worker was the first: no crash.
+                self.remember(if good { 0 } else { before_it });
                 return Ok(0);
             }
         }

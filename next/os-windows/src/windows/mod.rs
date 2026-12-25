@@ -2,6 +2,7 @@
 //! without Windows.
 
 mod drivers;
+mod ending;
 mod eyes;
 pub mod fault;
 mod hook;

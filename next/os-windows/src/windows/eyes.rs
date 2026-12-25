@@ -1,6 +1,5 @@
 //! A window that nobody ever sees. Windows tells it when the screen is locked,
-//! another user takes over, the computer sleeps, keyboards come and go or the user
-//! signs out.
+//! another user takes over, the computer sleeps, or keyboards come and go.
 
 use std::ptr::{null, null_mut};
 use std::sync::mpsc::{sync_channel, SyncSender};
@@ -18,7 +17,7 @@ use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
     DBT_DEVNODES_CHANGED, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, MSG,
-    PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WINEVENT_OUTOFCONTEXT, WM_DEVICECHANGE, WM_ENDSESSION,
+    PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WINEVENT_OUTOFCONTEXT, WM_DEVICECHANGE,
     WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_POPUP, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
     WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
@@ -32,8 +31,6 @@ use crate::sight::{News, Sight};
 struct Eyes {
     front: Arc<Front>,
     wake: Waker,
-    /// Asks the service to end, and waits a moment for it.
-    end: Box<dyn Fn() + Send + Sync>,
     state: Mutex<State>,
 }
 
@@ -78,25 +75,15 @@ impl Eyes {
     }
 }
 
-/// Starts to watch what hides keys from the hook. `end` is called when the
-/// user signs out or the computer is switched off.
+/// Starts to watch what hides keys from the hook.
 ///
 /// # Errors
 ///
 /// When there is no thread or window for it. Keys could stay down then.
-pub fn watch_keys(
-    front: Arc<Front>,
-    wake: Waker,
-    end: Box<dyn Fn() + Send + Sync>,
-) -> Result<(), OsError> {
+pub fn watch_keys(front: Arc<Front>, wake: Waker) -> Result<(), OsError> {
     let failed = |e: String| OsError(format!("the lock screen cannot be watched: {e}"));
     let state = Mutex::default();
-    let eyes = Eyes {
-        front,
-        wake,
-        end,
-        state,
-    };
+    let eyes = Eyes { front, wake, state };
     if EYES.set(eyes).is_err() {
         return Err(failed("it is watched already".into()));
     }
@@ -158,8 +145,8 @@ unsafe fn window() -> std::io::Result<HWND> {
         class.hInstance = module;
         class.lpszClassName = name.as_ptr();
         RegisterClassW(&class);
-        // Never shown. Not one "for messages only": those are not told that the
-        // user signs out.
+        // Never shown. Not one "for messages only": those are not told of
+        // everything.
         let window = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             name.as_ptr(),
@@ -213,12 +200,6 @@ unsafe extern "system" fn on_message(
         }
         (WM_POWERBROADCAST, PBT_APMSUSPEND) => Some(News::Asleep(true)),
         (WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC) => Some(News::Asleep(false)),
-        (WM_ENDSESSION, 1..) => {
-            if let Some(eyes) = EYES.get() {
-                (eyes.end)();
-            }
-            None
-        }
         _ => None,
     };
     if let Some(news) = news {
