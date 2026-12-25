@@ -218,5 +218,6 @@ unsafe extern "system" fn on_event(
     _: u32,
     _: u32,
 ) {
+    super::eye::changed();
     look(&[]);
 }
