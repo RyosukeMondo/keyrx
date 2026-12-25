@@ -66,6 +66,8 @@ describe('what the real service answers', () => {
     const said = cards.map((card, id) => reasonText(card.because, { id, card, now: card, keymap, start: starts[id] ?? 0, setting: { profile: 'work', match: null, split: false, changed: false } }, words));
     expect(said).toEqual(['ルールどおり: 「Caps を押すと Esc になる」。']);
     p.say('record_ended');
+    // At once: the kept keys are gone, and the news come only later.
+    expect(p.now()).toMatchObject({ recording: null, ended: 'stopped' });
     p.news('news_on_trial');
     await p.until((s) => s?.recording === null && s.ended === 'stopped');
   });
@@ -79,6 +81,8 @@ describe('what the real service answers', () => {
     // This one was asked for: nothing to tell.
     expect(p.now()?.refused).toBeNull();
     p.wire.ask = () => Promise.reject(TOLD.not_recording as Error);
+    // It ended while its keys were asked for: there are none, and no failure.
+    expect((await p.backend.recorded()).cards).toEqual([]);
     await p.backend.record(true);
     expect(['no_keyboard', 'unknown'] satisfies Refused[]).toContain(p.now()?.refused);
   });

@@ -18,11 +18,11 @@ test('what is typed into the window is not in the recording, and Pause still end
   await page.click('#pad');
   for (const key of ['KeyS', 'KeyE', 'KeyC']) await page.keyboard.press(key);
   await expect(page.locator('#rows > li')).toHaveCount(3);
-  await expect(page.locator('#recording')).toContainText('（0キー）');
+  await expect(page.locator('#recording')).toContainText('（0キー、長くてあと10分）');
   await page.click('[data-source="record"]');
   await page.keyboard.press('KeyQ');
   await expect(page.locator('#rows > li')).toHaveCount(1);
-  await expect(page.locator('#recording')).toContainText('（1キー）');
+  await expect(page.locator('#recording')).toContainText('（1キー、');
   await page.click('[data-source="try"]');
   await page.click('#pad');
   await page.keyboard.press('Pause');

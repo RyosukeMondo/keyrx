@@ -264,11 +264,11 @@ Checks of 2026-12-25, after the third walk of a first-time user (`pnpm check`):
 
 | Check | Result |
 |---|---|
-| unit tests | 260 of 260; one takes 5,184 random steps (54 seeds, 48 steps, both backends) and asks after each whether every text is true, another 3,200 for what runs |
+| unit tests | 262 of 262; one takes 5,184 random steps (54 seeds, 48 steps, both backends) and asks after each whether every text is true, another 3,200 for what runs |
 | walks in a browser | 82 of 82; 38 of them ask axe, 0 violations |
 | engine for the page | 9 of 9 |
-| shell without a window | 39 of 39; some of them talk to the real service on a pretend computer |
-| parts broken on purpose, one at a time | 45 of 45 noticed by the unit tests |
+| shell without a window | 40 of 40; some of them talk to the real service on a pretend computer |
+| parts broken on purpose, one at a time | 45 of 45 noticed by the unit tests; of 16 more for the texts added since, 12, and all 16 after two tests were added and two made stricter |
 
 ## Needed from others
 

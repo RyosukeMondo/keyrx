@@ -101,6 +101,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await page.click('#apply');
     await page.click('#back');
   },
+  slip: async (page) => { for (const [ms, key, down] of [[0, 'KeyG', 1], [50, 'KeyG', 0], [60, 'Space', 1], [60, 'KeyH', 1], [50, 'KeyH', 0], [20, 'Space', 0]] as const) { if (ms === 0) { await MOMENTS['set']?.(page); await page.click('[data-view="usual"]'); await page.click('#pad'); } await sleep(ms); if (down) await page.keyboard.down(key); else await page.keyboard.up(key); } },
   record: async (page) => page.click('#record'),
   split: async (page) => {
     for (const [name, key] of [['Desk Keyboard', 'Escape'], ['Travel Keyboard', 'Delete']]) {

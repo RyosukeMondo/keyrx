@@ -1,9 +1,12 @@
 // The states that the random work of `truth.test.ts` does not come to, one by
 // one: what the service can tell, what a script says, what a recording keeps.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createLab } from '../../src/backend/lab.ts';
 import type { Backend, Refused, Status } from '../../src/backend/types.ts';
+import { usersOf } from '../../src/store/inforce.ts';
 import { draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
+import { runScript } from './engine.ts';
 import { random } from './random.ts';
 import { screenOf } from './spoken.ts';
 import { pass, prepare, Worker } from './worker.ts';
@@ -62,6 +65,30 @@ describe('what the window tells', () => {
     expect(html).toContain('「Desk*」だけのルール 2個（a.toml 7〜9行目）は、いま働きません:');
     expect(html).toContain('2台のキーボードの番号が同じ');
     expect(await told({ rulesOff: [{ match: 'Desk*', rules: 1, places: lines(7), because: 'news' }] })).toMatch(/（a\.toml 7行目）.*<span lang="en">news</);
+  });
+
+  it('rules that do not work are in force for no keyboard', async () => {
+    const who: string[][] = [];
+    const look = (store: Store) => who.push(usersOf(store.get()));
+    await told({}, look);
+    await told({ rulesOff: [{ match: '*', rules: 2, places: [], because: 'news' }] }, look);
+    expect(who[0]).not.toEqual([]);
+    expect(who[1]).toEqual([]);
+  });
+
+  it('the minutes that a recording has left, also if nobody types', async () => {
+    const lab = createLab({ runScript, confirm: { hold: 10, wait: 2000 } });
+    let last: Status | undefined;
+    lab.watch((s) => { last = s; });
+    await lab.record(true);
+    for (const key of ['Enter', 'Space']) lab.typed(key, true);
+    await pass(50);
+    for (const key of ['Enter', 'Space']) lab.typed(key, false);
+    const minutes = () => Math.ceil((last?.recordingLeft ?? 0) / 60);
+    expect(minutes()).toBe(10);
+    // Past the time after which old keys are forgotten: that is news as well.
+    await pass(7 * 60_000 + 5000);
+    expect(minutes()).toBe(3);
   });
 
   it.each<[Refused, string]>([
