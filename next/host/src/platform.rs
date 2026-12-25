@@ -135,6 +135,12 @@ pub trait Platform: Sync {
     /// is done here.
     fn cleared(&self);
 
+    /// Asked by the watchdog when a worker crashed or froze: whether another
+    /// program held it up. Such an end does not count as a crash.
+    fn held_up_by_another(&self) -> bool {
+        false
+    }
+
     /// The programs that change keys, too, and run now, by the names people
     /// know. `None`: the system sees to it that they do not disturb each other,
     /// as Linux does, where a keyboard is taken by one of them.

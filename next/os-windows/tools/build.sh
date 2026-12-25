@@ -36,7 +36,7 @@ mkdir -p "$out"
 cp "$made/keyrx-windows.exe" "$out/keyrx.exe"
 cp "$made/keyrx-background.exe" "$out/"
 if [ "$kind" = faults ]; then
-  cp "$made/examples/desk.exe" "$out/"
+  cp "$made/examples/desk.exe" "$made/examples/trial.exe" "$out/"
 else
   python3 "$here/tools/check_exe.py" "$out/keyrx.exe" "$out/keyrx-background.exe"
 fi

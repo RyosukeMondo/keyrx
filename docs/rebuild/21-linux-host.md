@@ -275,9 +275,12 @@ off (anything else is the error `busy`), until the next one comes, 0.1 s at leas
   records or asks to.
 - `session`: `present`, `away` (locked, or another user is in front), `unknown`
   (there is no logind to ask).
-- `rules_off` (missing when there are none): the blocks of the profile that name a
+- `rules_off` (missing when there are none): the blocks of the profile, and the rules with a condition, that name a
   keyboard on a system that cannot tell keyboards apart, as
   `{"match","rules","places":[{"file","line",..}],"because"}`. `notes` says each as a sentence.
+- `stuck_keys` (missing when there are none): names of keys such as `LCtrl` that stay down because
+  the system takes no release from keyrx now. Pressing and releasing the real key once
+  helps. Only Windows says this.
 - `other_remappers` (missing when there are none): programs that change keys, too,
   by the names people know. While one runs that the user did not allow, `mode` is
   `standing_by` and no keyboard is used; `resume` means "use it anyway". Only Windows

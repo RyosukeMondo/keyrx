@@ -147,6 +147,7 @@ const TABLE: &[(u16, u8, Key)] = &[
     (0xE037, 0x2C, Key(0x208)), // PrintScreen
     (0xE038, 0x00, Key(0x105)), // RAlt
     (0xE045, 0x90, Key(0x206)), // NumLock
+    (0xE046, 0x03, Key(0x209)), // Pause, while Ctrl is down
     (0xE047, 0x00, Key(0x20C)), // Home
     (0xE048, 0x00, Key(0x212)), // Up
     (0xE049, 0x00, Key(0x20E)), // PageUp
@@ -176,6 +177,11 @@ const TABLE: &[(u16, u8, Key)] = &[
     (0xF02F, 0x2F, Key(0x291)), // Help
 ];
 
+/// Together with Ctrl this key means "Break", and programs know that by another
+/// code.
+pub const PAUSE_KEY: Place = Place(PAUSE);
+pub const BREAK: Place = Place(0xE046);
+
 /// Names that mean nothing on Windows: it has no such keys.
 pub const NOT_ON_WINDOWS: [&str; 6] = ["Undo", "Redo", "Cut", "Copy", "Paste", "Find"];
 
@@ -199,6 +205,12 @@ impl Raw {
     pub fn is_made_up(&self) -> bool {
         const MADE_UP: u32 = 0x200;
         self.scan & MADE_UP != 0 || self.extended && self.scan == 0x2A
+    }
+
+    /// One of the two Shift keys.
+    #[must_use]
+    pub fn is_shift(&self) -> bool {
+        matches!(self.scan & 0xFF, 0x2A | 0x36)
     }
 
     /// The key it is about.
@@ -281,6 +293,12 @@ impl Place {
             scan: low,
             extended: self.0 & EXTENDED == EXTENDED,
         }
+    }
+
+    /// Whether it is on the number pad and changes with `NumLock`.
+    #[must_use]
+    pub fn is_on_the_pad(self) -> bool {
+        matches!(self.0, 0x47..=0x49 | 0x4B..=0x4D | 0x4F..=0x53)
     }
 
     /// Places have numbers below [`Place::NUMBERS`], for a table of bits.

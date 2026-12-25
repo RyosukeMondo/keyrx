@@ -66,6 +66,12 @@ Decided 2026-12-25, after the measurement:
 - Licence of `next/windows-driver`: MIT as well as AGPL, after a check that nobody else's code is in it.
 - Before the driver goes into the VM, somebody who did not write it reviews the code.
 
+- **Windows 11 evaluation edition: use it** (2026-12-25). The owner read sections 14.d, 2.b and 2.c(v) of its licence and decided that
+  this use is fine. Conditions: only for tests of keyrx, shown to nobody; the last day of the 90 is written down and never extended,
+  and then the machine and the ISO are deleted; a local user only, no Microsoft account; any other agreement that appears on the
+  screen goes to the owner first; optional diagnostic data is not sent; at least 4 GB of memory stay free on the host.
+- Order of the tests there: snapshot right after the installation, the version without a driver, then the test-signed driver.
+
 ## Proposed, not decided by the owner: yamy (2026-12-25)
 
 Reasons and numbers: `28-yamy.md`. Nothing here is built, and nothing was tried on Windows.

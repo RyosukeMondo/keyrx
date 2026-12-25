@@ -5,7 +5,7 @@
 /// Beginning of the file name in small letters, and the name people know. One
 /// that ends with `.exe` must be equal. Not checked against the programs
 /// themselves.
-const KNOWN: [(&str, &str); 19] = [
+const KNOWN: [(&str, &str); 18] = [
     ("yamy.exe", "yamy"),
     ("yamy32", "yamy"),
     ("yamy64", "yamy"),
@@ -25,10 +25,14 @@ const KNOWN: [(&str, &str); 19] = [
     ("capsicain", "capsicain"),
     ("dual-key-remap", "dual-key-remap"),
     ("rewasd", "reWASD"),
-    ("espanso", "espanso"),
     ("hidmacros", "HIDMacros"),
     ("luamacros", "LuaMacros"),
 ];
+
+/// Every running script of `AutoHotkey` has a hidden window of this class, also
+/// one that was made into a program with a name of its own (manual of
+/// `AutoHotkey`, "The Script's Main Window").
+pub const SCRIPT_WINDOW: (&str, &str) = ("AutoHotkey", "AutoHotkey");
 
 /// The name people know, if this program changes keys.
 #[must_use]
@@ -75,6 +79,8 @@ mod tests {
             ("keyrx.exe", None),
             ("keyrx-background.exe", None),
             ("explorer.exe", None),
+            // It types whole texts and leaves the keys alone.
+            ("espansod.exe", None),
         ] {
             assert_eq!(known(file), name, "{file}");
         }

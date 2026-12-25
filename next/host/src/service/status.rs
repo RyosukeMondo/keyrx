@@ -44,6 +44,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             session: self.session,
             crashes_in_a_row: self.crashes,
             other_remappers: self.others.running.clone(),
+            stuck_keys: self.stuck_keys(),
             rules_off: self.rules_off.clone(),
             notes: self.notes(),
         }
@@ -61,6 +62,12 @@ impl<O: Os, B: Beat> Service<O, B> {
             rules: blocks.map(|b| b.rules().len()).sum(),
             fingerprint: profile.loaded.fingerprint.clone(),
         })
+    }
+
+    fn stuck_keys(&self) -> Vec<String> {
+        let keys = self.remap.os.stuck();
+        let names = keys.into_iter().filter_map(keyrx_engine::Key::name);
+        names.map(str::to_owned).collect()
     }
 
     fn notes(&self) -> Vec<String> {

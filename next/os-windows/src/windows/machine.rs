@@ -19,6 +19,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 
 use super::hook::HookThread;
 use super::{last_error, now, why, wide, Handle};
+use crate::board::Board;
 use crate::front::{Front, OURS, QUESTION};
 use crate::keys::{Place, Raw};
 use crate::machine::{Machine, Press};
@@ -41,7 +42,7 @@ impl Real {
     /// # Errors
     ///
     /// When Windows gives no thread or timer.
-    pub fn open(front: &Arc<Front>) -> Result<Self, OsError> {
+    pub fn open(front: &Arc<Front>, board: &'static Board) -> Result<Self, OsError> {
         let failed = |e: std::io::Error| OsError(format!("keyrx cannot start: {e}"));
         // SAFETY: plain calls without names; every handle is closed once.
         let (bell, timer) = unsafe {
@@ -53,7 +54,7 @@ impl Real {
             (bell.map_err(failed)?, timer.map_err(failed)?)
         };
         let bell = Arc::new(Bell(bell));
-        let hook = HookThread::start(Arc::clone(front), ring(&bell))?;
+        let hook = HookThread::start(Arc::clone(front), ring(&bell), board)?;
         Ok(Self {
             front: Arc::clone(front),
             bell,
@@ -181,6 +182,10 @@ impl Machine for Real {
             super::fault::at("take");
         }
         self.hook.set(on)
+    }
+
+    fn look_around(&mut self) {
+        super::eyes::look(&[]);
     }
 
     fn send(&mut self, presses: &[Press]) -> usize {

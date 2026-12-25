@@ -33,6 +33,16 @@ for place in loop hook hook-thread; do
   rm $home/now; halt
 done
 rm -f $home/now; echo 0 > $home/state/crashes
+FAULT="KEYRX_FAULT=hang-drivers" start; good "drivers hang"
+check "a driver that does not answer: the rules work" rules; halt
+# The hook that was set before gets every key after keyrx.
+(cd $home && exec wine $home/trial.exe --slow-hook 900 > $home/slow.log 2>&1) & within 9 'grep -q ready $home/slow.log'
+start; front; w=$(worker); for i in 1 2 3 4 5 6; do xdotool key a; done; sleep 9
+check "a slow hook of another program: crashes counted: $(cat $home/state/crashes)" '[ "$(cat $home/state/crashes)" -le 1 ]'
+check "and the keyboard is still used: $(mode)" '[ "$(mode)" = remapping ]'
+[ "$w" = "$(worker)" ] && say "      the worker went on" || say "      the worker was started again"
+grep -a "too slow\|frozen\|hangs" $home/run.log | sort | uniq -c
+kill $(pgrep -f 'trial.exe --slow-hook' | tail -1); check "without it the rules are back" 'within 15 rules'; halt
 FAULT="KEYRX_FAULT=panic-take KEYRX_FAULT_WHEN=Z:$home/now" start; good "crashes"; echo 0 > $home/state/crashes; touch $home/now; kill -9 $(worker)
 check "crashes in a row: it stays off" 'within 20 "[ \"\$(mode)\" = pass_through ]"'; rm -f $home/now
 check "crashes in a row: plain keyboard" plain

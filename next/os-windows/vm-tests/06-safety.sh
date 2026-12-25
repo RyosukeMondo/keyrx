@@ -1,4 +1,5 @@
-# The worker is killed or frozen while it holds a key; the hook is lost.
+# The worker is killed or frozen while it holds a key. The hook that
+# Windows takes away: 12-hook-lost.sh.
 . "$(dirname "$0")/lib.sh"
 profile vm 'A = "B"
 CapsLock = "LShift"'

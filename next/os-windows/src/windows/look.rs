@@ -4,8 +4,8 @@ use std::ptr::null_mut;
 
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE};
 use windows_sys::Win32::Security::{
-    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel,
-    TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenElevationType,
+    TokenElevationTypeFull, TokenIntegrityLevel, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
 };
 use windows_sys::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW, WTS_CURRENT_SESSION,
@@ -76,18 +76,8 @@ pub fn desktop_is_there() -> bool {
 /// Whether the window in front belongs to a program with more rights than this
 /// one. Windows then hides its keys from keyrx.
 pub fn front_is_elevated() -> bool {
-    // SAFETY: only asks for numbers; the handle is closed by `Handle`.
-    let theirs = unsafe {
-        let mut process = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
-        if process == 0 {
-            return false;
-        }
-        let access = PROCESS_QUERY_LIMITED_INFORMATION;
-        match Handle::new(OpenProcess(access, 0, process)) {
-            Ok(process) => integrity(process.raw()),
-            Err(_) => Err(last_error()),
-        }
+    let Some(theirs) = trust_in_front() else {
+        return false;
     };
     // SAFETY: this process, by a handle that needs no closing.
     let ours = integrity(unsafe { GetCurrentProcess() });
@@ -96,6 +86,44 @@ pub fn front_is_elevated() -> bool {
         // It may not be asked: it has more rights.
         (Err(ERROR_ACCESS_DENIED), _) => true,
         _ => false,
+    }
+}
+
+/// How much the program in front is trusted, or the number of the error.
+/// `None`: no window is in front.
+pub fn trust_in_front() -> Option<Result<u32, u32>> {
+    // SAFETY: only asks for numbers; the handle is closed by `Handle`.
+    unsafe {
+        let mut process = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &mut process);
+        if process == 0 {
+            return None;
+        }
+        let access = PROCESS_QUERY_LIMITED_INFORMATION;
+        Some(match Handle::new(OpenProcess(access, 0, process)) {
+            Ok(process) => integrity(process.raw()),
+            Err(_) => Err(last_error()),
+        })
+    }
+}
+
+/// Whether this process has more rights than the other programs of the user,
+/// because somebody started it "as administrator".
+pub fn is_raised() -> bool {
+    let mut kind = 0;
+    // SAFETY: the number is as large as said; the token is closed by `Handle`.
+    unsafe {
+        let mut token = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+            return false;
+        }
+        let Ok(token) = Handle::new(token) else {
+            return false;
+        };
+        let (into, mut needed) = ((&raw mut kind).cast(), 0);
+        let size = size_of_val(&kind) as u32;
+        let done = GetTokenInformation(token.raw(), TokenElevationType, into, size, &mut needed);
+        done != 0 && kind == TokenElevationTypeFull
     }
 }
 

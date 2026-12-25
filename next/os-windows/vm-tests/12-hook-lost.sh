@@ -1,0 +1,22 @@
+# Windows takes the hook away and tells nobody. The hook is made slow for that,
+# and Windows waits for a short time only.
+. "$(dirname "$0")/lib.sh"
+profile vm 'A = "B"'
+limit() { admin "Set-ItemProperty 'HKCU:\\Control Panel\\Desktop' LowLevelHooksTimeout $1 -Type DWord"; restart; }
+limit 100
+admin "Remove-Item $there\\now -ErrorAction SilentlyContinue" > /dev/null
+FAULT="\$env:KEYRX_FAULT = 'slow-hook'; \$env:KEYRX_FAULT_WHEN = '$there\\now';" start vm
+window; clear; keys press kbd1 a; need "the rules work: $(typed)" '[ "$(typed)" = "+30 -30" ]'
+admin "New-Item $there\\now" > /dev/null
+KEYRX_KEY_MS=900 keys press kbd1 x x x x x x x x
+admin "Remove-Item $there\\now" > /dev/null; clear
+keys press kbd1 a; got_now=$(typed)
+if [ "$got_now" = "+1e -1e" ]; then
+  keys press kbd1 x; sleep 5; keys press kbd1 x; sleep 5
+  clear; keys press kbd1 a; got_now=$(typed)
+  check "the hook is set again by itself: $got_now" '[ "$got_now" = "+30 -30" ]'
+  check "status says so" 'k status | grep -q "set again"'
+elif k status | grep -q "set again"; then echo "ok    Windows took the hook away, and it was back before the first key"
+else limit 1000; skip "Windows did not take the hook away ($got_now)"; fi
+admin "Remove-ItemProperty 'HKCU:\\Control Panel\\Desktop' LowLevelHooksTimeout"
+test_ends
