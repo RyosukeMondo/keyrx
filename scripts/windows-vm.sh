@@ -110,6 +110,10 @@ start() {
   docker run -d --name "$CONTAINER" "${options[@]}" --stop-timeout 300 \
     --device /dev/kvm --group-add "$(stat -c %g /dev/kvm)" --network "$NETWORK" -p "127.0.0.1:$PORT:2222" \
     "$@" "$IMAGE" >/dev/null
+  # Only this short-lived helper may touch the network settings of the container, not QEMU.
+  docker run --rm --user 0 --cap-drop ALL --cap-add NET_ADMIN --network "container:$CONTAINER" "$IMAGE" \
+    nft -f /vm/fence.nft || { docker rm -f "$CONTAINER" >/dev/null; die "no fence around the VM, so no VM"; }
+  docker exec "$CONTAINER" touch /tmp/fenced
 }
 
 wait_ready() {
@@ -187,7 +191,7 @@ make_seed() {
   rm -rf "$seed" && mkdir -p "$seed"
   sed "s/@PASSWORD@/$password/" "$SOURCE/autounattend.xml" >"$seed/autounattend.xml"
   printf '%s\n' "$password" >"$seed/password.txt"
-  cp "$SOURCE/guest-setup.ps1" "$SOURCE/desktop.ps1" "$STATE/ssh/id_ed25519.pub" "$seed/"
+  cp "$SOURCE/guest-setup.ps1" "$SOURCE/desktop.ps1" "$SOURCE/whichkey.ps1" "$STATE/ssh/id_ed25519.pub" "$seed/"
   tool sh -c 'cp /opt/seed/openssh.msi /state/seed/ &&
     xorriso -as mkisofs -quiet -J -r -V KEYRXSEED -o /state/seed.iso /state/seed'
 }
@@ -203,28 +207,42 @@ install_windows() {
   echo "checking the ISO..."
   echo "$sum  $iso" | sha256sum -c --quiet - || die "this is not the expected ISO"
   build_image
-  rm -rf "$STATE/vagrant" "$STATE/efivars.fd" "$STATE/ssh/known_hosts"
+  rm -rf "$STATE/vagrant" "$STATE/efivars.fd" "$STATE/tpm" "$STATE/ssh/known_hosts"
   [ "$iso" -ef "$STATE/windows.iso" ] || cp --reflink=auto "$iso" "$STATE/windows.iso"
   make_seed
   tool qemu-img create -q -f qcow2 /state/blank.qcow2 64G
   start -e KEYRX_VM_INSTALL=1
   echo "installing Windows; to look: windows-vm.sh screenshot FILE.png"
   wait_ready 120
+  # The day that Windows itself names.
+  guest '(Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL" |
+    Where-Object Name -like "Windows*").EvaluationEndDate.ToString("yyyy-MM-dd")' | tr -d '\r' >"$STATE/last-day"
   stop
   rm -rf "$STATE/seed" "$STATE/seed.iso"
   touch "$STATE/installed"
   snapshot clean
-  echo "installed; snapshot: clean"
+  enable_test_signing
+  snapshot test-signing
+  echo "installed; snapshots: clean, test-signing"
+}
+
+enable_test_signing() {
+  up
+  guest 'bcdedit /set testsigning on'
+  stop
+  up
+  guest '(Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control).SystemStartOptions' | grep TESTSIGNING ||
+    die "Windows did not switch test signing on"
 }
 
 destroy() {
   [ "${1:-}" = --yes ] || die "this deletes the VM and its snapshots: destroy --yes"
   stop
-  rm -rf "$STATE/vagrant" "$STATE/nvram" "$STATE/blank.qcow2" "$STATE/efivars.fd" "$STATE/installed" \
-    "$STATE/ssh/known_hosts"
+  rm -rf "$STATE/vagrant" "$STATE/nvram" "$STATE/blank.qcow2" "$STATE/efivars.fd" "$STATE/tpm" \
+    "$STATE/installed" "$STATE/last-day" "$STATE/ssh/known_hosts"
 }
 
-# ---- snapshots: of the disk and the firmware variables, while Windows is off
+# ---- snapshots: of the disk, the firmware variables and the TPM, while Windows is off
 
 on_disk() { tool sh -c 'qemu-img snapshot "$@" /state/vagrant/machines/keyrx-test/qemu/vq_*/linked-box.img' - "$@"; }
 has_snapshot() {
@@ -238,8 +256,8 @@ snapshot() {
   installed || die "Windows is not installed"
   stop
   has_snapshot "$1" && die "there is a snapshot $1 already"
-  mkdir -p "$STATE/nvram"
-  cp "$STATE/efivars.fd" "$STATE/nvram/$1.fd"
+  mkdir -p "$STATE/nvram/$1"
+  cp -R "$STATE/efivars.fd" "$STATE/tpm" "$STATE/nvram/$1/"
   on_disk -c "$1"
 }
 
@@ -248,11 +266,16 @@ restore() {
   has_snapshot "$1" || die "no snapshot $1: windows-vm.sh snapshots"
   stop
   on_disk -a "$1"
-  cp "$STATE/nvram/$1.fd" "$STATE/efivars.fd"
+  rm -rf "$STATE/tpm"
+  cp -R "$STATE/nvram/$1/." "$STATE/"
 }
 
 status() {
-  if installed; then echo "Windows: installed $(date -r "$STATE/installed" +%F) (evaluation: 90 days)"
+  if installed; then
+    local last left
+    last=$(cat "$STATE/last-day")
+    left=$((($(date -d "$last" +%s) - $(date -d today +%s)) / 86400))
+    echo "Windows: installed $(date -r "$STATE/installed" +%F), evaluation until $last: $left days left"
   else echo "Windows: not installed"; fi
   if running; then docker stats --no-stream --format 'VM: running, {{.MemUsage}}, CPU {{.CPUPerc}}' "$CONTAINER"
   else echo "VM: off"; fi

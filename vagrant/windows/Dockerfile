@@ -3,8 +3,8 @@
 FROM debian:trixie-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl openssh-client ovmf procps python3 \
-      qemu-system-x86 qemu-utils xorriso \
+ && apt-get install -y --no-install-recommends 7zip ca-certificates curl nftables openssh-client ovmf \
+      procps python3 qemu-system-x86 qemu-utils swtpm wimtools xorriso \
  && rm -rf /var/lib/apt/lists/*
 
 # https://releases.hashicorp.com/vagrant/2.4.9/vagrant_2.4.9_SHA256SUMS

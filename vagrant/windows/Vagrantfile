@@ -10,10 +10,15 @@ def drive(id, file, bus, boot, cdrom: false)
   source + ["-device", "ide-#{cdrom ? 'cd' : 'hd'},drive=#{id},bus=ide.#{bus},bootindex=#{boot}"]
 end
 
-# OVMF without Secure Boot: test signing is refused with it.
+# What Windows 11 asks for: UEFI that can do Secure Boot, and a TPM 2.0 (swtpm, started by entry.sh). Secure Boot has no
+# keys enrolled, so it is off: with it on, Windows refuses test signing.
 firmware = [
-  "-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
-  "-drive", "if=pflash,format=raw,file=/state/efivars.fd",
+  "-global", "driver=cfi.pflash01,property=secure,value=on",
+  "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
+  "-drive", "if=pflash,format=raw,unit=1,file=/state/efivars.fd",
+  "-chardev", "socket,id=tpm-socket,path=/tmp/tpm.sock",
+  "-tpmdev", "emulator,id=tpm0,chardev=tpm-socket",
+  "-device", "tpm-crb,tpmdev=tpm0",
 ]
 drives = drive("disk0", nil, 0, 1)
 if INSTALL
@@ -38,7 +43,7 @@ Vagrant.configure("2") do |config|
 
   config.vm.provider "qemu" do |qe|
     qe.image_path = "/state/blank.qcow2"
-    qe.machine = "q35,accel=kvm"
+    qe.machine = "q35,accel=kvm,smm=on"
     # Without svm/vmx Windows cannot switch on memory integrity, which refuses test-signed drivers.
     qe.cpu = "host,-svm,-vmx,hv-relaxed,hv-vapic,hv-spinlocks=0x1fff,hv-time"
     qe.smp = "4,sockets=1,cores=4,threads=1"

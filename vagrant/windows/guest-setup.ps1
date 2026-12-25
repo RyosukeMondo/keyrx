@@ -50,16 +50,10 @@ function Set-QuietMachine {
     powercfg /setactive SCHEME_CURRENT
 }
 
-function Enable-TestSigning {
-    bcdedit /set testsigning on | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'bcdedit refused test signing: is Secure Boot on?' }
-}
-
 Assert-TestVm
-Copy-Item "$seed\desktop.ps1" $tools
+Copy-Item "$seed\desktop.ps1", "$seed\whichkey.ps1" $tools
 Set-AutoLogon
 Set-QuietMachine
-Enable-TestSigning
 Install-Ssh
 "keyrx test VM, made $(Get-Date -Format o). Scripts that install the keyrx driver refuse a machine without this file." |
     Set-Content C:\keyrx-test-vm

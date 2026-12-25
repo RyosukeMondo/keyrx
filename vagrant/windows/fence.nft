@@ -1,0 +1,11 @@
+# In the network of the container: Windows may reach the internet, but nothing in a private network: not the VM host, not
+# the home network, not other containers, not a tailnet. Answers to connections from outside (our ssh) may leave.
+table inet fence {
+  chain out {
+    type filter hook output priority 0; policy accept;
+    oifname "lo" accept
+    ct state established,related accept
+    ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } reject
+    ip6 daddr { fc00::/7, fe80::/10, ff00::/8 } reject
+  }
+}
