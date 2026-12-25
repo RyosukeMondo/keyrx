@@ -2,10 +2,9 @@
 // the button that matters in each state can be seen and clicked, and so can all
 // others, once it is scrolled there. What is typed and advised is not covered.
 import { expect, pace, test } from './page.ts';
-import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { startRecording } from './recording.ts';
-import { FOLDER } from './service/build.ts';
+import { serve } from './service/open.ts';
 
 /** Every ten pixels, and both sides of each width at which something changes. */
 const WIDTHS = [...Array.from({ length: 101 }, (_, i) => 480 + i * 10), 759, 761, 859, 861, 1099, 1101, 1239, 1241, 1399, 1401, 1479, 1481];
@@ -31,6 +30,11 @@ const STATES: Record<string, Reached> = {
   'a script': { main: '[data-copy-script]', go: async (page) => { await page.click('#profile'); await page.click('[data-profile="vim"]'); await page.click('.cap[data-key="Space"]'); } },
   'mistakes': { main: '.problems li button', go: async (page) => { await page.click('#profile'); await page.click('[data-profile="書きかけ"]'); } },
   'a question': { main: 'dialog[open] button.main', go: async (page) => { await change(page); await page.click('#start'); } },
+  'a file that was saved elsewhere': { main: '#seen', go: async (page) => { await change(page); await outside(page, 'B = "C" # by hand'); await page.waitForSelector('#news'); } },
+  'a file that was saved elsewhere in a trial': { main: '#keep', go: async (page) => { await change(page); await page.click('#apply'); await page.waitForSelector('#keep'); await outside(page, 'B = "C"'); await page.waitForSelector('#news'); } },
+  'a choice between here and the file': { main: '[data-take="here"]', go: async (page) => { await change(page); await outside(page, 'CapsLock = "Delete"'); await page.waitForSelector('#conflicts'); } },
+  'a service that is gone': { main: '#undo', service: true, go: async (page) => { await change(page); await page.evaluate(() => window.keyrxService?.wire.die()); await page.waitForSelector('[data-notice="offline"]'); } },
+  'keyrx beside another remapper': { main: '#pause', service: true, go: async (page) => { await page.evaluate(() => window.keyrxService?.wire.remappers(['PowerToys', 'AutoHotkey'])); await page.click('#anyway'); await page.waitForSelector('#also'); } },
   'another program that changes keys': { main: '#anyway', service: true, go: (page) => page.evaluate(() => window.keyrxService?.wire.remappers(['PowerToys', 'AutoHotkey'])) },
   'the recording of another program': { main: '#stop-other', service: true, go: async (page) => {
     // While a field listens nobody can record.
@@ -61,12 +65,10 @@ async function together(page: Page) {
   await page.click('[data-rule="J+K"]');
 }
 
-/** The page with the pretended service, from the disk: no other port. */
-const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm' };
-const serve = (page: Page) => page.route('**/service/**', (route) => {
-  const path = new URL(route.request().url()).pathname.replace('/service/', '') || 'index.html';
-  return route.fulfill({ body: readFileSync(`${FOLDER}${path}`), contentType: TYPES[path.split('.').at(-1) ?? ''] ?? 'application/octet-stream' });
-});
+const outside = (page: Page, line: string) => page.evaluate((more) => {
+  const lab = window.keyrxDemo?.lab;
+  lab?.editOutside('はじめて', `${lab.files.get('はじめて')?.text.trimEnd() ?? ''}\n${more}\n`);
+}, line);
 
 async function change(page: Page) {
   await page.click('.cap[data-key="CapsLock"]');
