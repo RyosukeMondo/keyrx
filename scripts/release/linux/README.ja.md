@@ -71,6 +71,17 @@ tar の場合は、service の書庫にある system/README.md を見てくだ�
 名前が表示されるので、ルールに書く名前を調べられます。このルールが無効なときは
 `keyrx status` が知らせます。
 
+前面のプログラムが分からない間は、プログラムを条件にしたルールはどれも働きません。
+「それ以外のプログラム」のルール（`app = "!game"`）も同じです。ゲーム以外のどこでも
+働かせたいキーは、ふつうのルールとして書き、ゲームの時だけ元に戻します:
+
+    [keyboard.keys]
+    CapsLock = "LCtrl"
+    [[keyboard.when]]
+    app = "game"
+    [keyboard.when.keys]
+    CapsLock = "CapsLock"
+
 パッケージは、このコンピューターのすべてのユーザーで、サインイン時にこれを起動
 します（`/etc/xdg/autostart/keyrx-apps.desktop`）。X11、KDE、Wayland の sway、
 labwc、Hyprland、river、Wayfire、niri で動きます。**Wayland の GNOME は対応して

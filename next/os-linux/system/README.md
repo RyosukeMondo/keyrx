@@ -54,8 +54,8 @@ NAME (a build is `cargo build --release -p keyrx-os-linux`):
   `exec keyrx apps`. `keyrx apps --show` prints the name of each window you go to.
   With `--without-kde` in `Exec` it does not use the protocol of KDE, which can break
   with an update of KDE.
-  GNOME on Wayland tells it to nobody; there these rules are off, and `keyrx status`
-  says so.
+  GNOME on Wayland tells it to nobody; there these rules are off, those with
+  `app = "!firefox"`, too, and `keyrx status` says so.
 - To run it by hand without the unit the same two rights are needed.
 
 ## Away with it again

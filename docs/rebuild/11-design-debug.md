@@ -32,10 +32,11 @@ the main format: larger, and it stores the output text too, which is private.
 A header, then one line per event: key, input method switched, application changed, keyboard unplugged.
 
 ```
-{"keyrx_recording":2,"masked":true,"keyboards":[["*"]],"start":{"layers":["nav"],"input_method":{"on":false,"language":"ja"},"app":["code*"],"in_the_middle":false}}
+{"keyrx_recording":3,"masked":true,"keyboards":[["*"]],"start":{"layers":["nav"],"input_method":{"on":false,"language":"ja"},"app":["code*"],"in_the_middle":false}}
 [0,0,"Space",1]
 [90000,0,"#0",1]
 [400000,"app",[]]
+[900000,"app",null]
 ```
 
 The number is the format. A file of another one is refused with a clear message, not guessed at.

@@ -70,6 +70,18 @@ name of the front window's program. **Only the class name leaves it**, never a
 window title, and it writes no file. `keyrx apps --show` prints the names, to
 find the one for a rule; `keyrx status` says when such rules are off.
 
+While the program in front is not known, no rule that asks for it works, not
+even one for all programs but some (`app = "!game"`). For a key that shall do
+something everywhere but in the game, write the rule for all programs and take
+it back for the game:
+
+    [keyboard.keys]
+    CapsLock = "LCtrl"
+    [[keyboard.when]]
+    app = "game"
+    [keyboard.when.keys]
+    CapsLock = "CapsLock"
+
 The package starts it at sign-in (`/etc/xdg/autostart/keyrx-apps.desktop`), for
 every user of this computer. It works on X11, KDE, and the Wayland compositors
 sway, labwc, Hyprland, river, Wayfire and niri. **GNOME on Wayland does not

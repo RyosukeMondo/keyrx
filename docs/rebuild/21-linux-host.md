@@ -488,7 +488,7 @@ happened; a fact about two keys is in both lists with the same `n`. The words of
 | `waits` | key, press, behind, keyboard, chord: whether `behind` waits for a chord |
 | `still_counts` | key, keyboard, chord_of: the first key of its chord, or null if it was down before; in the list of the key it counts for |
 | `in_time_for` | modifier, keyboard: of a one-shot key whose time ended while this key waited |
-| `skipped` | rule, term (number of the condition that does not hold) |
+| `skipped` | rule, term (number of the condition that does not hold), unknown: true if nobody knew whether it holds, because the program in front was not known |
 | `matched` | rule |
 | `passed_through` | key, was_tap: null, or the key that would have switched the layer on: key, keyboard, why and other as for `decided`, rule and term (not used because of it) |
 | `released_as_pressed` | key, rule or null |
@@ -555,8 +555,8 @@ that ask for it, never a title. `keyrx apps` says it; the app does not have to.
 - The first connection that says it is the only one until it closes or is silent
   for 10 s; another gets the error `busy`.
 - `status` has `app_rules_off` while the profile has such rules and the program is
-  not known: `{"rules","places","everywhere","because"}`. `rules` are off;
-  `everywhere` counts those for all programs but some, which apply in those, too.
+  not known: `{"rules","places","because","reason"}`. `rules` are off: all that ask for
+  the program, those for all programs but some (`app = "!x"`), too.
   `notes` says it as a sentence, so `keyrx status` shows it. Without such rules nothing is said.
 
 ### Sentences
@@ -598,7 +598,7 @@ can come at any time.
 | `kept_changed` | `profile` | its file is another now; the kept version is in use |
 | `kept_unusable` | `profile`, `because` | the same, the file cannot be used; `because` is a reason |
 | `rules_off` | `match`, `rules`, `places`, `because` | rules for one keyboard are off; `because` is a reason |
-| `program_unknown` | `rules`, `places`, `everywhere`, `because` | rules for single programs are off; `because` is a reason |
+| `program_unknown` | `rules`, `places`, `because` | rules that ask for the program are off; `because` is a reason |
 | **the program in front is not known** | | |
 | `apps_not_running` | | `keyrx apps` does not run in the desktop session |
 | `apps_ended` | | it has ended |
@@ -611,6 +611,7 @@ can come at any time.
 | `desktop_silent` | | the desktop does not answer |
 | `no_window_manager` | | X11: none runs that tells it |
 | `window_manager_silent` | | X11: it does not tell it |
+| `program_without_name` | | the window in front does not say whose it is |
 | **a request failed** | | |
 | `service_ends` | | the service is ending |
 | `keys_do_not_answer` | | the part that handles keys does not answer |
@@ -676,8 +677,10 @@ the accessibility bus (it would have to be switched on and shows far more).
   again and repeats it every 3 s, each time after an answer of the desktop. If the
   process dies, hangs, or the desktop does not answer, the program is not known.
 - **Not known**: rules with `app = "x"` are off, and `status` says how many, where
-  and why. A rule with only `app = "!x"` then applies everywhere, as decided in
-  `22-changed-behaviour.md`; that is said, too.
+  and why. So are rules with `app = "!x"`: a rule may not act where it is not known to
+  be allowed (decided 2026-12-26; how to write each wish: `22-changed-behaviour.md`, D).
+  A window that does not say its name is not known either (`program_without_name`). **No
+  window in front** is known: there `!x` applies.
 - **The interface for every system** is `keyrx_host::in_front`: an `Eye` with one
   function, `look`. A system says where it runs: in a process of its own
   (`keyrx apps`), or on a thread of the service, which is right for Windows, where
@@ -812,10 +815,16 @@ KDE. Next: the package brings `keyrx-apps.desktop` into its two folders; the app
 drops its note that nobody knows the program and shows `app_rules_off`; Windows
 brings an `Eye` with `Where::Inside`; and a first try on a spare keyboard by the owner.
 Decided until the owner says otherwise: no extension for GNOME on Wayland; the protocol of
-KDE is used, with its own switch-off. Open for the owner: whether a rule for all programs
-but some (`app = "!x"`) should apply while the program is not known; today it does.
+KDE is used, with its own switch-off.
 
 2026-12-26: a recording goes on when the rules change, and every sentence has a kind.
 Next for the app: read `before` and `rules_of` (its texts still say that other rules erase
 a recording, `record.restarted`, `record.goesWithTrial`, `bar.recordGoes` and the line "How to
 erase it" of the consent), and say `reason` in Japanese.
+
+2026-12-26, later: a rule with `app = "!x"` is off while the program in front is not known.
+One place decides it, the engine (`Computer::app` is `None`), so it is the same here, in the
+page and on Windows, where nothing tells the program yet. A recording says it with `null`
+(format 3; older files are refused), and `why` says "application not known". `app_rules_off`
+has no `everywhere` any more. Next for the app: show `app_rules_off`, and drop its note
+(`view.appNote`) and the "not working yet" where the program is known.

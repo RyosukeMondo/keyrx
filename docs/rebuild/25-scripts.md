@@ -141,8 +141,10 @@ Numpad0 = "Space"
 
 `when_app_start(name)`, `when_app_end()`: only while this application is in front. A list
 means one of them; a name with `!` in front, none of those. Together with a layer or a
-lock, write one application as `"APP_..."` in the list of `when_start`. It needs a host that
-tells the application; until then no application is known.
+lock, write one application as `"APP_..."` in the list of `when_start`. While nobody knows the
+application in front, none of these rules applies, not even one with `!`. For a rule that works
+everywhere but in one application, map the key as usual and take it back in a block for that
+application (`22-changed-behaviour.md`, D).
 
 ```rhai
 map("CapsLock", "MD_00");
