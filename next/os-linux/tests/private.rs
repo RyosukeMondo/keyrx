@@ -73,10 +73,8 @@ fn what_is_typed_is_in_no_file_and_no_answer_until_somebody_saves_it() {
     let mut out = service.output();
     let status = service.ok(&["status"]);
     assert_eq!(status["recording"], false, "off after a start");
-    let refused = service.ask(&["why"]);
-    assert!(!refused.status.success());
 
-    service.record(&mut k);
+    let mut recording = service.record(&mut k);
     k.tap("Space");
     SECRET.iter().for_each(|n| k.tap(n));
     pause(100);
@@ -87,10 +85,11 @@ fn what_is_typed_is_in_no_file_and_no_answer_until_somebody_saves_it() {
         &["devices"],
         &["profiles", "list"],
         &["profiles", "check", "first"],
-        &["why"],
-        &["explain", "--ja"],
     ] {
         answers += &String::from_utf8(service.ask(words).stdout).unwrap();
+    }
+    for line in ["", "why --ja"] {
+        answers += &recording.ok(line).to_string();
     }
     assert!(answers.contains("Space"), "why names keys that decide");
     assert!(!tells(&answers), "{answers}");
@@ -99,18 +98,24 @@ fn what_is_typed_is_in_no_file_and_no_answer_until_somebody_saves_it() {
     // Space can type and stays readable: nothing is written without a yes.
     let file = service.folder.path().join("saved");
     let name = file.to_str().unwrap();
-    let asked = service.ask(&["save", name]);
-    assert!(!asked.status.success() && !file.exists());
-    assert!(String::from_utf8(asked.stdout).unwrap().contains("Space"));
-    service.ok(&["save", name, "--yes"]);
+    let asked = recording.ok(&format!("save {name}"));
+    assert_eq!(asked["is"], "confirm");
+    assert!(!file.exists() && asked.to_string().contains("Space"));
+    recording.ok(&format!("save {name} --yes"));
     let saved = std::fs::read_to_string(&file).unwrap();
     assert!(saved.contains("Space") && !tells(&saved), "{saved}");
     let mode = std::fs::metadata(&file).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
+    let again = recording.ask(&format!("save {name} --yes"));
+    assert_eq!(again["error"]["kind"], "files", "never over an old file");
     std::fs::remove_file(&file).unwrap();
-    service.ok(&["save", name, "--yes", "--all-keys"]);
+    recording.ok(&format!("save {name} --yes --all-keys"));
     assert!(tells(&std::fs::read_to_string(&file).unwrap()));
     std::fs::remove_file(&file).unwrap();
+
+    // It is forgotten when the program that records is killed.
+    recording.kill();
+    wait_until("the end", || service.ok(&["status"])["recording"] == false);
 
     service.stop();
     assert!(!tells(&all_files(service.folder.path())), "nor at the end");
@@ -138,7 +143,7 @@ fn recording_writes_nothing() {
     };
     typing(&mut k);
     let off = typing(&mut k);
-    service.record(&mut k);
+    let _recording = service.record(&mut k);
     let on = typing(&mut k);
     // 400 events, each with its report: 24 bytes each. A sign of life is two.
     println!("bytes written while typing: {off} without, {on} with recording");
@@ -150,7 +155,7 @@ fn recording_writes_nothing() {
 fn there_is_no_network_and_the_socket_is_private() {
     let mut k = Pretend::new("socket");
     let service = Service::start(&k, &rules("A = \"B\""));
-    service.record(&mut k);
+    let _recording = service.record(&mut k);
     let socket = service.folder.path().join("run/control.sock");
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode(&socket), 0o600);

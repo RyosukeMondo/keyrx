@@ -1,9 +1,7 @@
 //! The [`Os`] of Linux.
 
-use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,15 +10,16 @@ use std::time::Duration;
 use keyrx_engine::Micros;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use nix::errno::Errno;
-use nix::fcntl::OFlag;
 use nix::poll::{ppoll, PollFd, PollFlags};
 use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
 use nix::sys::time::TimeSpec;
 
+use crate::claim::Claims;
 use crate::clock;
 use crate::find::{find, Found};
-use crate::input::{signal, Input, Read};
+use crate::input::{signal, Grab, Input, Read};
 use crate::output::Output;
+use crate::sync::Raw;
 
 const NODES: &str = "/dev/input";
 
@@ -34,6 +33,8 @@ pub struct Linux {
     changes: Inotify,
     waker: Arc<UnixStream>,
     woken: UnixStream,
+    /// Names of keyboards that no other keyrx may use, plugged in or not.
+    claims: Claims,
     /// Every keyboard seen, by its place in sysfs.
     known: Vec<Known>,
     next_id: u32,
@@ -45,8 +46,7 @@ struct Known {
     id: KeyboardId,
     device: PathBuf,
     node: PathBuf,
-    /// Locked, as long as this process uses the keyboard.
-    claim: Option<File>,
+    name: String,
 }
 
 fn failed(what: &str) -> impl Fn(Errno) -> OsError + '_ {
@@ -72,12 +72,14 @@ impl Linux {
         };
         let (waker, woken) = pair().map_err(|e| OsError(e.to_string()))?;
         let output = Output::create()?;
+        let claims = Claims::open().map_err(|e| OsError(format!("/dev/uinput: {e}")))?;
         std::thread::sleep(SETTLE);
         Ok(Self {
             output,
             changes,
             waker: Arc::new(waker),
             woken,
+            claims,
             known: Vec::new(),
             next_id: 0,
             inputs: Vec::new(),
@@ -91,12 +93,11 @@ impl Linux {
         }
         let id = KeyboardId(self.next_id);
         self.next_id += 1;
-        let (device, node) = (found.device.clone(), found.node.clone());
         self.known.push(Known {
             id,
-            device,
-            node,
-            claim: None,
+            device: found.device.clone(),
+            node: found.node.clone(),
+            name: found.names.first().cloned().unwrap_or_default(),
         });
         id
     }
@@ -164,25 +165,11 @@ impl Os for Linux {
         Ok(keyboards.collect())
     }
 
-    /// The lock is on the device file, so it holds for every keyrx of the
-    /// computer, whoever started it, and goes with the process.
     fn claim(&mut self, id: KeyboardId) -> Result<bool, OsError> {
-        let known = self.known.iter_mut().find(|k| k.id == id);
+        let known = self.known.iter().find(|k| k.id == id);
         let known = known.ok_or_else(|| OsError("it is gone".into()))?;
-        let said = |e: std::io::Error| OsError(format!("{}: {e}", known.node.display()));
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(OFlag::O_NONBLOCK.bits())
-            .open(&known.node)
-            .map_err(said)?;
-        match file.try_lock() {
-            Ok(()) => {
-                known.claim = Some(file);
-                Ok(true)
-            }
-            Err(TryLockError::WouldBlock) => Ok(false),
-            Err(TryLockError::Error(e)) => Err(said(e)),
-        }
+        let claimed = self.claims.claim(&known.name);
+        claimed.map_err(|e| OsError(format!("a keyboard cannot be locked: {e}")))
     }
 
     fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {
@@ -194,15 +181,30 @@ impl Os for Linux {
             Some(at) => self.inputs.swap_remove(at),
             None => Input::open(id, &node)?,
         };
-        let taken = input.take(&node)?;
+        let grab = input.take(&node)?;
         self.inputs.push(input);
-        Ok(taken)
+        match grab {
+            Grab::Yes => return Ok(Taken::Yes),
+            Grab::KeysDown => {}
+            Grab::Missed(codes) => {
+                // As plain as the keyboard is. The others see the releases.
+                let tap = |&code: &u16| [1, 0].map(|value| Raw::Key { code, value });
+                let taps = codes.iter().flat_map(tap).filter_map(signal);
+                self.send(&taps.collect::<Vec<_>>())?;
+            }
+        }
+        Ok(Taken::KeysDown)
     }
 
-    fn let_go(&mut self, id: KeyboardId) {
+    fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
+        let mut last = Vec::new();
         if let Some(at) = self.inputs.iter().position(|i| i.id == id) {
-            self.inputs.swap_remove(at).let_go();
+            self.inputs.swap_remove(at).let_go(&mut last);
         }
+        let named = last.into_iter();
+        named
+            .filter_map(|(at, raw)| Some((at, signal(raw)?)))
+            .collect()
     }
 
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {

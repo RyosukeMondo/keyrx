@@ -4,6 +4,7 @@
 //! types straight into the desktop, a taken one only into the host. What the
 //! desktop got, and which keys it believes to be down, can be asked.
 
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -214,6 +215,39 @@ impl World {
     }
 }
 
+/// Ends the whole test program when it is not dropped within some minutes. A
+/// test that waits for something that never comes would else stop every other.
+#[derive(Debug)]
+pub struct Limit {
+    _until_dropped: Sender<()>,
+}
+
+/// The longest test measures for a bit more than a minute.
+const TEST: Duration = Duration::from_secs(240);
+
+impl Default for Limit {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Limit {
+    #[must_use]
+    pub fn new() -> Self {
+        let test = std::thread::current().name().map(str::to_owned);
+        let (guard, dropped) = channel::<()>();
+        std::thread::spawn(move || {
+            if dropped.recv_timeout(TEST) == Err(RecvTimeoutError::Timeout) {
+                eprintln!("the test {test:?} takes longer than {TEST:?}");
+                std::process::abort();
+            }
+        });
+        Self {
+            _until_dropped: guard,
+        }
+    }
+}
+
 /// What the desktop believes to be down after `typed`.
 #[must_use]
 pub fn left_down(typed: &[(Micros, Signal)]) -> Vec<Signal> {
@@ -277,15 +311,24 @@ impl Os for Computer {
         })
     }
 
-    fn let_go(&mut self, id: KeyboardId) {
+    fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
         let mut world = self.world();
-        // What was not read yet is lost, as it is in a kernel.
-        world
-            .events
-            .retain(|e| !matches!(e, Event::Input { keyboard, .. } if *keyboard == id));
+        let mut last = Vec::new();
+        world.events.retain(|event| match *event {
+            Event::Input {
+                at,
+                keyboard,
+                signal,
+            } if keyboard == id => {
+                last.push((at, signal));
+                false
+            }
+            _ => true,
+        });
         if let Some(p) = world.plugged.iter_mut().find(|p| p.keyboard.id == id) {
             (p.taken, p.awaited) = (false, false);
         }
+        last
     }
 
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {

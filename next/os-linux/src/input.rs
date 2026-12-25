@@ -1,18 +1,19 @@
 //! One keyboard: `/dev/input/eventN`.
 
 use std::io::ErrorKind;
-use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::fd::BorrowedFd;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use evdev::raw_stream::RawDevice;
-use evdev::{EventType, InputEvent, InputEventKind, Synchronization};
+use evdev::{InputEvent, InputEventKind, Synchronization};
 use keyrx_engine::Micros;
-use keyrx_host::os::{KeyboardId, OsError, Signal, State, Taken};
-use nix::fcntl::{fcntl, FcntlArg, OFlag};
+use keyrx_host::os::{KeyboardId, OsError, Signal, State};
 
 use crate::clock;
+use crate::handover::{grab, is_key, left_down, missed_by_others, ungrab};
 use crate::keys::key_of;
+use crate::node::Node;
 use crate::sync::{Raw, Sync};
 
 /// Reads in a row before other work gets its turn.
@@ -22,12 +23,17 @@ const READS: usize = 64;
 /// it, but only when a keyboard is taken.
 const QUIET: Duration = Duration::from_millis(2);
 
+/// How often a keyboard is read while the kernel gives it back.
+const MEANWHILE: Duration = Duration::from_micros(500);
+
 /// While a key is down, the kernel is asked this often whether it still is.
 const CHECK: Micros = 500_000;
 
 pub struct Input {
     pub id: KeyboardId,
-    device: RawDevice,
+    device: Node,
+    /// Sees what all other programs see: see [`crate::handover`].
+    witness: Node,
     pub taken: bool,
     /// A key went down just before the grab: try again even if nothing more
     /// is said.
@@ -36,6 +42,16 @@ pub struct Input {
     early: Vec<InputEvent>,
     sync: Sync,
     checked: Micros,
+}
+
+/// How [`Input::take`] ended.
+pub enum Grab {
+    Yes,
+    /// Not taken: the others would not see the release of a key.
+    KeysDown,
+    /// The same, and these presses came to nobody else. They have to be typed
+    /// for the others.
+    Missed(Vec<u16>),
 }
 
 /// How reading ended.
@@ -62,17 +78,11 @@ fn refused(path: &Path, error: &std::io::Error) -> OsError {
 
 impl Input {
     pub fn open(id: KeyboardId, path: &Path) -> Result<Self, OsError> {
-        let open = || -> std::io::Result<RawDevice> {
-            let device = RawDevice::open(path)?;
-            let flags = fcntl(device.as_raw_fd(), FcntlArg::F_GETFL)?;
-            let flags = OFlag::from_bits_retain(flags) | OFlag::O_NONBLOCK;
-            fcntl(device.as_raw_fd(), FcntlArg::F_SETFL(flags))?;
-            clock::stamp_with_it(&device)?;
-            Ok(device)
-        };
+        let open = || Node::open(path).map_err(|e| refused(path, &e));
         Ok(Self {
             id,
-            device: open().map_err(|e| refused(path, &e))?,
+            device: open()?,
+            witness: open()?,
             taken: false,
             try_again: false,
             early: Vec::new(),
@@ -86,7 +96,7 @@ impl Input {
     pub fn fd(&self) -> BorrowedFd<'_> {
         // SAFETY: `device` keeps the file open for as long as `self` is
         // borrowed.
-        unsafe { BorrowedFd::borrow_raw(self.device.as_raw_fd()) }
+        unsafe { BorrowedFd::borrow_raw(self.device.fd()) }
     }
 
     /// Takes it if no key is down and nobody types.
@@ -94,44 +104,42 @@ impl Input {
     /// The others must have seen the release of every key: from the grab on
     /// they see nothing. The kernel says that a key is up a moment before it
     /// hands the release out, so nothing may happen for a while after looking.
-    /// A key can still go down just before the grab. This file gets the same
-    /// events as theirs, so one from before the grab gives that away.
-    pub fn take(&mut self, path: &Path) -> Result<Taken, OsError> {
-        let wrong = |e: &std::io::Error| refused(path, e);
-        self.try_again = false;
-        if !keys_down(&self.device).map_err(|e| wrong(&e))?.is_empty() {
-            return Ok(Taken::KeysDown);
-        }
-        std::thread::sleep(QUIET);
-        let mut early = Vec::new();
-        self.read_all(&mut early).map_err(|e| wrong(&e))?;
-        if early.iter().any(is_key) {
-            self.try_again = true;
-            return Ok(Taken::KeysDown);
-        }
-        self.device.grab().map_err(|e| wrong(&e))?;
-        let grabbed = clock::now();
-        let read = self.read_all(&mut early);
-        let too_early = |e: &InputEvent| is_key(e) && clock::stamp(e.timestamp()) <= grabbed;
-        self.try_again = early.iter().any(too_early);
-        if self.try_again || read.is_err() {
-            let _ = self.device.ungrab();
-            return read.map(|()| Taken::KeysDown).map_err(|e| wrong(&e));
-        }
-        self.taken = true;
-        self.sync = Sync::default();
-        self.early = early;
-        Ok(Taken::Yes)
+    /// A key can still go down just before the grab. The witness tells.
+    pub fn take(&mut self, path: &Path) -> Result<Grab, OsError> {
+        let taken = self.try_to_take();
+        taken.map_err(|e| refused(path, &e))
     }
 
-    fn read_all(&mut self, into: &mut Vec<InputEvent>) -> std::io::Result<()> {
-        loop {
-            match self.device.fetch_events() {
-                Ok(events) => into.extend(events),
-                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
-                Err(e) => return Err(e),
-            }
+    fn try_to_take(&mut self) -> std::io::Result<Grab> {
+        self.try_again = false;
+        self.witness.read_all(&mut Vec::new())?;
+        if !self.device.keys_down()?.is_empty() {
+            return Ok(Grab::KeysDown);
         }
+        std::thread::sleep(QUIET);
+        let (mut mine, mut theirs) = (Vec::new(), Vec::new());
+        self.device.read_all(&mut mine)?;
+        self.witness.read_all(&mut theirs)?;
+        if mine.iter().chain(&theirs).any(is_key) {
+            self.try_again = true;
+            return Ok(Grab::KeysDown);
+        }
+        grab(self.device.fd())?;
+        self.device.settle();
+        let read = self.witness.read_all(&mut theirs);
+        let read = read.and_then(|()| self.device.read_all(&mut mine));
+        if read.is_ok() && left_down(&theirs).is_some_and(|down| down.is_empty()) {
+            self.taken = true;
+            self.sync = Sync::default();
+            self.early = missed_by_others(mine, &theirs);
+            return Ok(Grab::Yes);
+        }
+        self.ungrab(&mut mine, &mut theirs);
+        read?;
+        self.try_again = true;
+        let missed = missed_by_others(mine, &theirs);
+        let missed = missed.iter().filter(|e| is_key(e) && e.value() == 1);
+        Ok(Grab::Missed(missed.map(InputEvent::code).collect()))
     }
 
     /// There is something to do without waiting for it.
@@ -144,8 +152,8 @@ impl Input {
         let early = std::mem::take(&mut self.early);
         self.understand(&early, out);
         for _ in 0..READS {
-            let fetched = self.device.fetch_events().map(Iterator::collect);
-            let events: Vec<InputEvent> = match fetched {
+            let fetched = self.device.fetch();
+            let events = match fetched {
                 Ok(events) => events,
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     self.check(now, out);
@@ -164,8 +172,9 @@ impl Input {
         for event in events {
             let at = clock::stamp(event.timestamp());
             if let Some(raw) = understand(event) {
-                let device = &self.device;
-                self.sync.take(at, raw, || keys_down(device).ok(), out);
+                // Asking the witness keeps the queue of the device.
+                let witness = &self.witness;
+                self.sync.take(at, raw, || witness.keys_down().ok(), out);
             }
         }
     }
@@ -175,36 +184,65 @@ impl Input {
         if !self.sync.any_down() {
             self.checked = now;
         } else if now >= self.checked.saturating_add(CHECK) {
-            self.checked = now;
-            if let Ok(down) = keys_down(&self.device) {
-                self.sync.compare_when_idle(now, &down, out);
+            if let Ok(down) = self.witness.keys_down() {
+                // What came since the last read may be in the answer already.
+                let mut newer = Vec::new();
+                let read = self.device.read_all(&mut newer);
+                if !newer.is_empty() {
+                    self.understand(&newer, out);
+                } else if read.is_ok() {
+                    self.checked = now;
+                    self.sync.compare_when_idle(now, &down, out);
+                }
             }
         }
     }
 
     /// Whether [`Input::take`] can be tried again.
     pub fn is_ready(&mut self) -> bool {
-        while self.device.fetch_events().is_ok_and(|e| e.count() > 0) {}
-        self.try_again || keys_down(&self.device).is_ok_and(|down| down.is_empty())
+        let _ = self.device.read_all(&mut Vec::new());
+        self.try_again || self.device.keys_down().is_ok_and(|down| down.is_empty())
     }
 
     /// Gives it back. Closing the file would do it as well, but the kernel
-    /// takes its time with that.
-    pub fn let_go(&mut self) {
-        // If this fails, the file is closed next.
-        let _ = self.device.ungrab();
-        self.taken = false;
+    /// takes its time with that. What was typed until this moment and not read
+    /// yet goes to `last`: nobody else got it.
+    pub fn let_go(&mut self, last: &mut Vec<(Micros, Raw)>) {
+        if !std::mem::take(&mut self.taken) {
+            return;
+        }
+        let (mut mine, mut theirs) = (std::mem::take(&mut self.early), Vec::new());
+        self.ungrab(&mut mine, &mut theirs);
+        // It may be gone. What was read before that counts.
+        self.understand(&missed_by_others(mine, &theirs), last);
     }
-}
 
-fn is_key(event: &InputEvent) -> bool {
-    event.event_type() == EventType::KEY
-}
-
-/// Asking also drops the key events that were not read yet.
-fn keys_down(device: &RawDevice) -> std::io::Result<Vec<u16>> {
-    let keys = device.get_key_state()?;
-    Ok(keys.iter().map(|k| k.code()).collect())
+    /// The keyboard is free at once, but the call takes the kernel many
+    /// milliseconds, and it keeps only 64 events for each file. So another
+    /// thread reads both meanwhile. The call itself does not wait for a thread:
+    /// a key that others saw go down has to come up for them, too.
+    fn ungrab(&mut self, mine: &mut Vec<InputEvent>, theirs: &mut Vec<InputEvent>) {
+        let (device, witness) = (&mut self.device, &mut self.witness);
+        let (fd, done) = (device.fd(), AtomicBool::new(false));
+        std::thread::scope(|scope| {
+            let read = || {
+                while !done.load(Ordering::Acquire) {
+                    let read = device.read_all(mine);
+                    if read.and_then(|()| witness.read_all(theirs)).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(MEANWHILE);
+                }
+            };
+            // Without it only a flood of keys would get lost.
+            let _ = std::thread::Builder::new().spawn_scoped(scope, read);
+            ungrab(fd);
+            done.store(true, Ordering::Release);
+        });
+        let _ = self.device.read_all(mine);
+        self.device.settle();
+        let _ = self.witness.read_all(theirs);
+    }
 }
 
 /// `None`: scan codes, lamps and the like, which mean nothing for the others.

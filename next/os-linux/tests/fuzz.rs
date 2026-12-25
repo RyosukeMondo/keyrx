@@ -84,7 +84,7 @@ fn happen(random: &mut Random, service: &Service, running: &mut Vec<Child>) -> &
         5 => ask(&["profiles", "keep"]),
         6 => ask(&["profiles", "back"]),
         7 => ask(&["record", "on"]),
-        8 => ask(&["why", "--all-keys"]),
+        8 => ask(&["record", "off"]),
         9 => {
             // It may be between two workers, and too many crashes are a crash
             // less to look for.
