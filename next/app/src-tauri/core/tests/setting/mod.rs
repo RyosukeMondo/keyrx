@@ -66,7 +66,14 @@ pub fn setting() -> Setting {
         others: Others::default(),
     };
     let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
+    #[cfg(not(target_os = "macos"))]
     let listener = control::open(&folders.sockets[0]).unwrap();
+    #[cfg(target_os = "macos")]
+    let listener = {
+        use keyrx_host::platform::Platform;
+        let mac = keyrx_os_macos::macos::THE_MAC;
+        mac.listen(&folders.sockets[0]).unwrap()
+    };
     let profiles = Profiles::new(folders.profiles.clone(), loader(), Duration::from_secs(5));
     let kept = Mutex::new(Kept::new(&at("host"), loader()));
     control::serve(
