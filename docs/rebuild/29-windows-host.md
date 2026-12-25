@@ -15,6 +15,7 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
    +- hook thread     only the hook: queue the key, answer. Highest priority
    +- loop            Os trait: queue -> engine -> SendInput
    +- eyes            hidden window: lock, user switch, sleep, desktop, window in front, keyboards come and go
+   +- eye             the name of the program in front, for rules that ask for one
    +- drivers         asks the drivers that mark keys, if there are any
    +- parent          waits for the end of the watchdog
    +- ending          hidden window: the user signs out, the computer is switched off
@@ -53,6 +54,18 @@ ordinary desktop is back, keyrx releases it by itself.
 It cannot be repaired fully: Windows takes nothing from an ordinary program there. keyrx does not ask for the rights of an administrator and
 does not go around that wall.
 
+## Rules for one program
+
+`[[keyboard.when]] app = "firefox"` works. A thread of the worker looks (`Where::Inside`); no second program is needed.
+
+- **The name** is that of the program file without `.exe`; capitals do not matter. `keyrx apps --show` prints it for each window that comes to the front.
+  Never the title of a window, and it is written nowhere.
+- A program of the Microsoft Store runs in a window of `ApplicationFrameHost`; keyrx gives the name of the program inside (`CalculatorApp`) *(real)*.
+- **Windows does not tell of every change** *(real)*: a program that starts and is not let to the front causes the notice then; when the user clicks its window later, no
+  notice comes, not of the window, the focus or the mouse. So keyrx takes the notices and also asks 10 times a second. A key within 0.1 s after such a
+  click can still get the rules of the program before.
+- On the lock screen and in the question for rights no program is in front.
+
 ## CapsLock on a Japanese layout
 
 *(real)* The Japanese layout tells a hook that `CapsLock` (英数) went down, as code `F0`, and never that it went up; Raw Input is told nothing either. So a rule
@@ -76,7 +89,7 @@ When keyrx sends CapsLock itself (no rule for it, or a rule that gives it), the 
 
 半角/全角 and ひらがな/カタカナ never tell a release, with no modifier *(real)*: they stay taps.
 
-**CapsLock at the lock screen.** If CapsLock is still held, as the last key pressed, when the screen locks, it goes on repeating there, where no program can stop it,
+**CapsLock at the lock screen.** If CapsLock is still held, as the last key pressed, when the screen locks or a window of an administrator comes to the front, it goes on repeating there, where no program can stop it,
 and switches CapsLock on. The password is then refused *(real)*; Windows writes "CapsLock is on" below the field. The notice of the lock comes after the
 fact and nothing can be sent to that screen, so keyrx cannot prevent it. What helps: press CapsLock (Shift+CapsLock on a Japanese keyboard) once. With Win+L from the
 same keyboard it does not happen, because L is the last key then.
@@ -145,6 +158,7 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
 
 ## Known limits
 
+- **A recording of keys shows no notice of Windows.** The app and `keyrx status` say that one runs; nothing appears on the screen without them (`notice::nowhere`).
 - 半角/全角 held for longer than half a second arrives twice, not more: nothing tells a repeat from a second press.
 - CapsLock held while the screen locks can switch CapsLock on: see above.
 - If keyrx is stopped while a window of an administrator is in front and a key is held, nobody releases it later: press the real key once.
@@ -216,6 +230,10 @@ Both facts that only Windows tells are on the screen (`next/app/src/ui/Top.tsx`,
   It does not say that every key is as printed: NAME changes them. The names are those of `other_remappers`.
 - **`stuck_keys`** (names such as `LCtrl`): "キーボードの本物の 左Ctrl を一度押して離してください。Windows の中で押されたままです。" / "Press and release the real left Ctrl once: Windows still holds it."
 
+**Wish**: a sentence beside a rule that makes CapsLock a key to hold, only on Windows. "画面をロックするときは、先に CapsLock を離してください。押したままだと CapsLock がオンになり、パスワードが通らないことがあります。そのときは
+Shift+CapsLock を一度押します。" / "Let go of CapsLock before the screen locks. If it is held, it can switch CapsLock on, and the password is refused. Then press CapsLock once
+(Shift+CapsLock on a Japanese keyboard)."
+
 ## Keyboard numbers
 
 Supported source: `kbdaddid`; our driver only in the test Windows (`17-decisions.md`, table in `24-windows-keyboards.md`). Nothing of kbdaddid was downloaded,
@@ -234,8 +252,8 @@ built or run: **all of this is tried with pretend drivers only.**
 
 ## Progress
 
-2026-12-25: stages 1 to 5, the Wine trials, keyboard numbers, and the repairs after two outside reviews. Not run on real Windows. Next: `vm-tests/run.sh` as soon as the
-VM is up. Open: the two programs in the release list, a sign in the tray.
+2026-12-26: all of `vm-tests` ran on real Windows, see "Results on real Windows"; rules for one program. Before: stages 1 to 5, the Wine trials, keyboard numbers, the
+repairs after two outside reviews. Open: the two programs in the release list, a sign in the tray, a real PC, the text about CapsLock in the app.
 
 Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 70 checks):
 

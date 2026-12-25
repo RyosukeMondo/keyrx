@@ -55,6 +55,13 @@ scripts/windows-vm.sh restore clean
 - The tests in `next/os-windows/vm-tests` that lock the screen need the password, without showing it:
   `KEYRX_VM_PASSWORD=$(secret get login/keyrx-winvm --field password) next/os-windows/vm-tests/run.sh`
 
+What tests have to know (learned on 2026-12-26):
+
+- A window that a script starts is behind the others: `keys click X Y` on it first. Else keys go to the program before.
+- A key that a test leaves down stays down in Windows after the program that sent it has ended.
+- Each `run` opens a connection, 17 s when the machine is busy. `next/os-windows/vm-tests/quick-vm.py` keeps one open.
+- `run` with `--admin-desktop` can bring a console of an administrator to the front, where no hook sees a key.
+
 ## Keyboards
 
 `keys list` shows them: `ps2`, and `kbd1`, `kbd2`, `kbd3` on USB, all of the same model. `kbd1` and `kbd2` have serial
@@ -77,6 +84,7 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
   build number and add it with the time to `builds.log` in the state folder. Write it into every test record, and compare two
   runs only with the same number; `restore` brings the older build back until the next update.
 - The user `tester` is signed in at the start. Its password is in the vault and inside the VM, nowhere else.
+- Between the first and the second day of use Windows went from 26300.9457 to 26300.10251 by itself, at a shutdown.
 - Fast startup is off, so that a shutdown really ends the kernel. Script files are allowed (`RemoteSigned`).
 - No Bluetooth. Of the sleep states Windows offers only hibernation (`powercfg /a`); not tried (test 6).
 
