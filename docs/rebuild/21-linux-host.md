@@ -372,9 +372,9 @@ the watchdog of keyrx freezes.
   keyboard themselves.
 - Rules that share a layer between two keyboards were only tested with the fake.
 - Real keyboards, suspend, and days of use: **not checked**.
-- Windows and macOS: `keyrx-host` compiles for both (`cargo check --target
-  x86_64-pc-windows-msvc`, `aarch64-apple-darwin`); its watchdog and socket are
-  for Unix only, and nothing was run there.
+- Windows: `29-windows-host.md`. What a system brings beside the keys (two processes
+  that watch each other, the line to the CLI and the app) is the trait
+  `platform::Platform`; the part for Unix is `keyrx_host::unix`. macOS: nothing was run.
 
 ## Progress
 

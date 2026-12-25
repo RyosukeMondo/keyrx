@@ -9,42 +9,35 @@
 //! layers that see to it are listed in `docs/rebuild/21-linux-host.md`.
 #![forbid(unsafe_code)]
 
-#[cfg(unix)]
 pub mod answers;
 pub mod beat;
 mod board;
 pub mod choice;
-#[cfg(unix)]
 pub mod cli;
-#[cfg(unix)]
 pub mod client;
 mod confirm;
-#[cfg(unix)]
 pub mod control;
 mod emergency;
 pub mod facts;
 pub mod fake;
 mod files;
 pub mod load;
-#[cfg(unix)]
-mod notify;
 pub mod options;
 pub mod orders;
 pub mod os;
-#[cfg(unix)]
+pub mod platform;
 mod print;
 pub mod profiles;
 pub mod protocol;
 mod remap;
-#[cfg(unix)]
 mod say;
 mod sent;
 mod service;
 pub mod session;
-#[cfg(unix)]
 pub mod supervise;
 pub mod trial;
 #[cfg(unix)]
+pub mod unix;
 mod worker;
 
 pub use os::Os;

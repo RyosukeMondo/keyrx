@@ -1,7 +1,8 @@
 //! The program `keyrx`. A backend calls [`main`] with its system.
 
-use std::io::{BufRead, IsTerminal, Write};
-use std::path::{Path, PathBuf};
+mod long;
+
+use std::path::PathBuf;
 use std::process::{Command as Program, ExitCode};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,6 +14,7 @@ use crate::files::lock;
 use crate::load::{read_for_another, Loader, ProfileFiles, READER};
 use crate::options::{Folders, RunOptions};
 use crate::os::{Keyboard, Os, OsError};
+use crate::platform::Platform;
 use crate::print;
 use crate::profiles::Profiles;
 use crate::protocol::{
@@ -29,19 +31,23 @@ pub struct System<O> {
     pub open: fn() -> Result<O, OsError>,
     /// The keyboards, without opening anything.
     pub list: fn() -> Result<Vec<Keyboard>, OsError>,
-    /// Called first in the two processes of the service: whatever keeps them
-    /// alive, together and private.
+    /// Called first in every process that has a [`Role`]: whatever keeps it
+    /// alive, together with the other and private.
     pub prepare: fn(Role),
     /// Watches whether the user is there.
     pub session: Watching,
+    /// Everything that is not about keys.
+    pub platform: &'static dyn Platform,
 }
 
-/// The two processes of the service.
+/// The processes of the service.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role {
     Watchdog,
     /// It handles the keys.
     Worker,
+    /// It reads one profile, which can be a program, and ends.
+    Reader,
 }
 
 /// Gives keys new meanings. Nothing is changed until `keyrx run` is told which
@@ -144,11 +150,14 @@ pub fn main<O: Os>(system: &System<O>) -> ExitCode {
     // Whatever is written is for this user only.
     #[cfg(unix)]
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_retain(0o077));
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    if cli.folders.socket.is_none() {
+        cli.folders.socket = system.platform.usual_socket();
+    }
     match cli.command {
         Command::Run(ref options) => {
             (system.prepare)(Role::Watchdog);
-            supervise(&cli.folders, options).unwrap_or_else(|error| {
+            supervise(system.platform, &cli.folders, options).unwrap_or_else(|error| {
                 say(&error);
                 ExitCode::from(2)
             })
@@ -158,6 +167,7 @@ pub fn main<O: Os>(system: &System<O>) -> ExitCode {
             work(system, &start, &settings)
         }
         Command::ReadProfile { limit_ms, file } => {
+            (system.prepare)(Role::Reader);
             let limit = Duration::from_millis(limit_ms);
             println!("{}", read_for_another(&file, limit));
             ExitCode::SUCCESS
@@ -183,9 +193,16 @@ fn work<O: Os>(system: &System<O>, start: &str, settings: &str) -> ExitCode {
     let (Ok((folders, options)), Ok(start)) = (settings, serde_json::from_str(start)) else {
         return ExitCode::from(2);
     };
-    let (open, session) = (system.open, system.session);
     match loader() {
-        Ok(loader) => worker::work(open, loader, session, &folders, &options, &start),
+        Ok(loader) => {
+            let parts = worker::Parts {
+                open: system.open,
+                platform: system.platform,
+                loader,
+                session: system.session,
+            };
+            worker::work(parts, &folders, &options, &start)
+        }
         Err(error) => {
             say(&error);
             ExitCode::FAILURE
@@ -200,7 +217,11 @@ fn loader() -> Result<Arc<dyn Loader>, String> {
     Ok(Arc::new(ProfileFiles::apart(program)))
 }
 
-fn supervise(folders: &Folders, options: &RunOptions) -> Result<ExitCode, String> {
+fn supervise(
+    platform: &'static dyn Platform,
+    folders: &Folders,
+    options: &RunOptions,
+) -> Result<ExitCode, String> {
     options.choice()?;
     let folders = Folders {
         socket: Some(folders.socket()?),
@@ -220,7 +241,7 @@ fn supervise(folders: &Folders, options: &RunOptions) -> Result<ExitCode, String
         worker
     };
     let good = Duration::from_millis(options.good_ms);
-    let mut supervisor = Supervisor::new(command, options.freeze(), good, &state)?;
+    let mut supervisor = Supervisor::new(command, options.freeze(), good, &state, platform)?;
     supervisor.run().map(ExitCode::from)
 }
 
@@ -284,7 +305,8 @@ impl<O> Asking<'_, O> {
     fn connect(&self) -> Result<Client, Fault> {
         let none = |message: String| Fault::new(FaultKind::NoService, message);
         let socket = self.folders.socket().map_err(none)?;
-        Client::connect(&socket).map_err(|e| {
+        let stream = self.system.platform.connect(&socket);
+        stream.map(Client::over).map_err(|e| {
             let socket = socket.display();
             none(format!("no service answers on {socket}: {e}"))
         })
@@ -321,79 +343,6 @@ impl<O> Asking<'_, O> {
         };
         let profiles = self.profiles()?.list()?.into_iter().map(listed).collect();
         Ok(self.show(Answer::Profiles { profiles }))
-    }
-
-    /// Stays until the trial is over: the service goes back when this
-    /// connection closes.
-    fn try_out(&self, profile: &str) -> Result<ExitCode, Fault> {
-        let mut client = self.connect()?;
-        let profile = profile.to_owned();
-        let begun = answer_of(client.ask(Ask::Use { profile }))?;
-        print::body(&Body::Ok(begun), self.json);
-        if !self.json && std::io::stdin().is_terminal() {
-            print!("Keep it? [y/N] ");
-            let _ = std::io::stdout().flush();
-            let mut other = self.connect()?;
-            std::thread::spawn(move || {
-                let mut line = String::new();
-                let read = std::io::stdin().lock().read_line(&mut line);
-                let yes = matches!(line.trim(), "y" | "Y" | "yes");
-                // The outcome is read by the thread that waits for it.
-                if read.is_ok() {
-                    let _ = other.ask(if yes { Ask::Keep } else { Ask::Back });
-                }
-            });
-        }
-        let ended = answer_of(client.hear(None))?;
-        let kept = matches!(ended, Answer::TrialEnded { kept: true, .. });
-        print::body(&Body::Ok(ended), self.json);
-        Ok(ExitCode::from(u8::from(!kept)))
-    }
-
-    /// Prints the status after every change until the service ends.
-    fn follow(&self) -> Result<ExitCode, Fault> {
-        let mut client = self.connect()?;
-        let mut news = answer_of(client.ask(Ask::News))?;
-        loop {
-            self.show(news);
-            news = answer_of(client.hear(None))?;
-        }
-    }
-
-    /// Stays until somebody confirmed it on the keyboard, or nobody did.
-    fn record(&self) -> Result<ExitCode, Fault> {
-        let mut client = self.connect()?;
-        let mut answer = answer_of(client.ask(Ask::Record { on: true }))?;
-        if matches!(answer, Answer::ConfirmOnKeyboard { .. }) {
-            self.show(answer);
-            answer = answer_of(client.hear(None))?;
-        }
-        let began = matches!(answer, Answer::RecordBegan);
-        self.show(answer);
-        Ok(ExitCode::from(u8::from(!began)))
-    }
-
-    fn save(&self, file: &Path, all_keys: bool, confirmed: bool) -> Result<ExitCode, Fault> {
-        let failed = |e: std::io::Error| {
-            let message = format!("{}: {e}", file.display());
-            Fault::new(FaultKind::Files, message)
-        };
-        let answer = self.ask(Ask::Save {
-            all_keys,
-            confirmed,
-        })?;
-        let Answer::Saved { recording, .. } = &answer else {
-            print::body(&Body::Ok(answer), self.json);
-            return Ok(ExitCode::FAILURE);
-        };
-        // Never over an old file. The umask makes it private.
-        let mut out = std::fs::File::create_new(file).map_err(failed)?;
-        out.write_all(recording.as_bytes()).map_err(failed)?;
-        if self.json {
-            return Ok(self.show(Answer::Done));
-        }
-        println!("Written to {}", file.display());
-        Ok(ExitCode::SUCCESS)
     }
 }
 
