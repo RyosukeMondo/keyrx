@@ -81,6 +81,20 @@ fn is_dotted(value: &Value) -> bool {
     value.as_inline_table().is_some_and(InlineTable::is_dotted)
 }
 
+/// The conditions of a `[[keyboard.when]]` in a file that was read before.
+pub fn terms_of(block: &dyn TableLike, layers: &mut Layers) -> Vec<Term> {
+    let mut reader = Reader {
+        lines: Lines::new(""),
+        layers: std::mem::take(layers),
+        problems: Vec::new(),
+        rules: 0,
+        full: false,
+    };
+    let terms = reader.terms(block);
+    *layers = reader.layers;
+    terms
+}
+
 impl Reader<'_> {
     fn problem(&mut self, line: u32, message: impl Into<String>) {
         let message = message.into();

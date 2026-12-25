@@ -8,7 +8,7 @@ use crate::suggest::closest;
 use crate::syntax::Lines;
 use crate::Problem;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Layer {
     pub name: String,
     /// Line of the first `when` that asks for it to be on.
@@ -16,13 +16,21 @@ pub struct Layer {
     pub switched: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Layers {
     all: Vec<Layer>,
     known: HashMap<String, u16>,
 }
 
 impl Layers {
+    pub fn known(names: &[String]) -> Self {
+        let mut layers = Self::default();
+        for name in names {
+            layers.named(name);
+        }
+        layers
+    }
+
     /// The layer called `name`, new or known.
     pub fn named(&mut self, name: &str) -> (LayerId, Option<&mut Layer>) {
         let next = u16::try_from(self.all.len()).unwrap_or(u16::MAX);
