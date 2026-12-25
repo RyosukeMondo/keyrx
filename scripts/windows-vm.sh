@@ -155,7 +155,9 @@ stop() {
 
 # ---- Windows
 
+# One connection for everything: the sshd of Windows (10.4) takes no new one while two others last.
 SSH_OPTIONS=(-i "$STATE/ssh/id_ed25519" -o IdentitiesOnly=yes -o ConnectTimeout=5 -o LogLevel=ERROR
+  -o ControlMaster=auto -o "ControlPath=$STATE/run/ssh-%C" -o ControlPersist=600 -o ServerAliveInterval=5
   -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$STATE/ssh/known_hosts")
 
 encoded() { printf '%s' "$1" | iconv -t UTF-16LE | base64 -w0; }
@@ -191,7 +193,7 @@ session() {
   need_running
   copy "$SOURCE/session.ps1" vm:C:/keyrx-tools/ </dev/null
   guest "& C:\\keyrx-tools\\session.ps1 -At $1" </dev/null >&2
-  ssh -p "$PORT" "${SSH_OPTIONS[@]}" -o ServerAliveInterval=5 -W "127.0.0.1:$port" tester@127.0.0.1
+  ssh -p "$PORT" "${SSH_OPTIONS[@]}" -W "127.0.0.1:$port" tester@127.0.0.1
 }
 
 copy() {
