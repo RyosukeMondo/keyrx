@@ -128,10 +128,11 @@ impl Generator<'_> {
         let mut out = String::new();
         for rule in rules {
             let test = self.one(CONDITIONS);
-            let kind = self.r.below(9);
+            let kind = self.r.below(10);
             let wrong = matches!(kind, 2 | 3) && self.r.chance(50);
             let odd = self.one(if wrong { WRONG } else { USELESS });
             let odd = self.named(odd);
+            let first = self.r.below(2);
             out.push_str(&match kind {
                 0 => format!("if {test} {{\n{rule};\n}}\n"),
                 1 => format!("if {test} {{ }} else {{\n{rule};\n}}\n"),
@@ -141,6 +142,11 @@ impl Generator<'_> {
                 5 => format!("switch {test} {{\ntrue => {{\n{rule};\n}}\n_ => {{ {odd} }}\n}}\n"),
                 6 => format!("{{\n{odd}\n{rule};\n}}\n"),
                 7 => format!("let run = || {{\n{odd}\n{rule};\n}};\nrun.call();\n"),
+                // Rhai forgets `a` and takes `turn`, see `dropped.rs`.
+                8 => format!(
+                    "for turn in {first}..5 {{\nlet go = {{ let a = 1; switch a {{ 1 => true, _ => \
+                     false }} }};\nif go {{\n{rule};\n}}\nbreak;\n}}\n"
+                ),
                 _ => format!("if {test} {{ {odd} }}\n{rule};\n"),
             });
         }

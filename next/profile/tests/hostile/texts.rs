@@ -1,6 +1,13 @@
 //! The scripts.
 
 /// Name, script, and a part of the message it must end with; empty: it is
+/// Each is two times the one before.
+fn constants(before: &str, after: &str) -> String {
+    let twice = |n| format!("const a{n} = {before}a{0}, a{0}{after};\n", n - 1);
+    let all: String = (1..40).map(twice).collect();
+    format!("const a0 = [\"x\"];\n{all}")
+}
+
 /// allowed to succeed.
 pub const SCRIPTS: &[(&str, &str, &str)] = &[
     ("endless loop", "loop {}", "steps"),
@@ -182,12 +189,49 @@ pub const SCRIPTS: &[(&str, &str, &str)] = &[
         "a list grows",
     ),
     (
+        "pads with a function that keeps a list",
+        "let l = []; l.pad(9999, 1); let f = Fn(\"abs\").curry(l); let a = []; a.pad(9999, f);",
+        "pad() would copy a function",
+    ),
+    (
+        "pads with a map of such functions",
+        "let l = []; l.pad(9999, 1); let f = #{ a: Fn(\"abs\").curry(l) }; let a = []; \
+         a.pad(3000, f);",
+        "pad() would copy a function",
+    ),
+    (
+        "writes such a function many times",
+        "$keeping",
+        "",
+    ),
+    (
+        "copies a list for every entry",
+        "let l = []; l.pad(9999, 1); let e = []; for n in 0..9999 { e.push([]); } \
+         let a = e.map(Fn(\"+\").curry(l));",
+        "",
+    ),
+    (
         "sort that contradicts itself",
         "let c = #{n: 0}; let b = []; for i in 0..5000 { b.push(i); }\n\
          b.sort(|x, y| { c.n = (c.n * 7 + 3) % 11; if c.n > 5 { 1 } else { -1 } });",
         "",
     ),
     ("constants double", "$constants", "constants of this file"),
+    (
+        "constants double in blocks",
+        "$constants_in_blocks",
+        "constants of this file",
+    ),
+    (
+        "constants double in if",
+        "$constants_in_if",
+        "constants of this file",
+    ),
+    (
+        "constants double in switch",
+        "$constants_in_switch",
+        "constants of this file",
+    ),
     ("constant texts add up", "$constant_texts", "constants of this file"),
     ("blocks side by side", "$empty_blocks", "too many statements and blocks"),
     ("blocks in blocks", "$deep_blocks", "too many statements and blocks"),
@@ -277,10 +321,15 @@ pub fn text(script: &str) -> String {
         "$both" => both(""),
         "$braces" => "{".repeat(200_000),
         "$large" => "a;".repeat(1024 * 1024),
-        "$constants" => {
-            let twice = |n| format!("const a{n} = [a{}, a{}];\n", n - 1, n - 1);
-            let all: String = (1..40).map(twice).collect();
-            format!("const a0 = [\"x\"];\n{all}")
+        "$constants" => constants("[", "]"),
+        "$constants_in_blocks" => constants("{ 1; [", "] }"),
+        "$constants_in_if" => constants("(if true { 1; [", "] } else { 0 })"),
+        "$constants_in_switch" => constants("switch 7 { 1 => 2, _ => { const b = 1; [", "] } }"),
+        "$keeping" => {
+            let many = "f,".repeat(9_999);
+            format!(
+                "let l = []; l.pad(9999, 1); let f = Fn(\"abs\").curry(l); let a = [{many}];"
+            )
         }
         "$constant_texts" => {
             let long = "x".repeat(32_000);

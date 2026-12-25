@@ -449,6 +449,22 @@ can never apply are left out and noted: hidden behind another rule, for a layer
 no key switches on, for a language no computer reports, or in a block whose keyboards
 an earlier one takes.
 
+### A mistake of Rhai
+
+If a block gives a value and ends with a `switch` or an `if`, Rhai can forget a `let` with a fixed value
+in the same block:
+
+```text
+let key = { let hand = 1; switch hand { 1 => "VK_A", _ => "VK_B" } };
+```
+
+`hand` is then another variable or none; the old compiler chose a wrong branch or crashed. Scripts keep
+the rules they had, and get a note with the line; where there is no variable at all, it is an error.
+Write the `let` in front of the block. One case has no note: if the other variable has the same
+name. `dropped.rs` has the details. Rhai 1.27.0
+does it right (tried on 28 small scripts), the 1.23.6 used here does not. We stay with it for now: the old crates
+share one version with the new ones, and such scripts would get other rules.
+
 ## Limits
 
 | | Limit | Defined by |
@@ -485,8 +501,8 @@ What bounds what:
   55 MB of stack at 32 MB. A script runs in its own thread with 256 MB of stack.
 - **Inside one step** nothing can stop a script from within its own process. Built-in functions
   that could make something huge in one step are replaced (`bounded.rs`): `replace` and
-  `to_json` stop at the size of a text, `sort` never panics. The others make at most what the
-  limits for values allow. That no other is missing was looked for by hand and with the scripts below;
+  `to_json` stop at the size of a text, `pad` at 4 MB of copies (Rhai's limits for values do not see
+  what a function keeps), `sort` never panics. The others copy a value once. That no other is missing was looked for by hand and with the scripts below;
   it is evidence and not a proof. The *time* of one step has no bound here: a search in a long text
   can take long, and is only noticed afterwards.
 - **Leaving out what has no effect** (`CapsLock;`, `if nosuch {}`) is done by Rhai before the script
@@ -502,7 +518,8 @@ What bounds what:
   enforced; a job object belongs into `os-windows`.
 - **In a web page** there is no other process, no clock for the 10 s, no thread, and about 1 MB of stack.
   What holds there: the steps, all limits for sizes, the bounded functions, and
-  the memory gauge. What does not: a script made to fill the stack ends the
+  the memory gauge. The gauge looks only every 4 to 16 steps, and one step can copy all a script
+  has, so the page can need several times the 32 MB for a moment. What does not: a script made to fill the stack ends the
   instance of the module ("Maximum call stack size exceeded" or "memory access out of bounds"),
   and the page must load it again. The app should let the host run scripts.
 
@@ -592,6 +609,7 @@ deliberate mistakes in that code: 16 of 16 caught.
 | more than 16 conditions, 10,000 rules, 500 `device_start`, 256 KB, values over the limits above | allowed | error | memory |
 | more than 1,000 variables at once; very many blocks or files (see Limits) | allowed | error | time and memory |
 | text of an error that `catch` gets | Rhai's | the messages of this document, for our functions and limits | they say what to do |
+| `e.source` of a caught error inside a function of an `import`ed file | the path | not there | it named files as the computer does, and `"" + e` changed with it |
 | line of an error that `catch` gets (`e.line`), inside a function of an `import`ed file | line in that file | a higher number | the lines of all files are numbered through, so that a message always names the right file |
 | how often and in which order `sort` calls its function | Rust's sort | another | one that contradicts itself must not panic |
 | 2 to 2.5 million steps in one file | error | allowed | the steps are now for all files together |

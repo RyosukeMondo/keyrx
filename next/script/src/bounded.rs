@@ -3,14 +3,14 @@
 //!
 //! The memory of a script is looked at between its steps, so a single call must
 //! not need much more than the values there are. Rhai's other functions give at
-//! most a few times that, or ask for the limits first, like `pad`.
+//! most a few times that, or ask for the limits first.
 
 use std::cmp::Ordering;
 
 use rhai::{Array, Dynamic, Engine, EvalAltResult, FnPtr, ImmutableString, Map, NativeCallContext};
 
 use crate::api::Answer;
-use crate::limits::TEXT_BYTES;
+use crate::limits::{COPIES_BYTES, LIST_ENTRIES, MAP_ENTRIES, TEXT_BYTES};
 
 pub fn register(engine: &mut Engine) {
     engine.register_fn("replace", |t: &mut ImmutableString, a: &str, b: &str| {
@@ -31,13 +31,17 @@ pub fn register(engine: &mut Engine) {
         json.map(map)?;
         Ok(json.0)
     });
+    engine.register_fn("pad", pad);
     engine.register_fn("sort", sort_by);
     engine.register_fn("sort", sort);
 }
 
 fn too_large() -> Box<EvalAltResult> {
-    let what = "Length of string".into();
-    EvalAltResult::ErrorDataTooLarge(what, rhai::Position::NONE).into()
+    larger("Length of string")
+}
+
+fn larger(what: &str) -> Box<EvalAltResult> {
+    EvalAltResult::ErrorDataTooLarge(what.into(), rhai::Position::NONE).into()
 }
 
 fn replace(text: &mut ImmutableString, from: &str, to: &str) -> Answer {
@@ -50,6 +54,81 @@ fn replace(text: &mut ImmutableString, from: &str, to: &str) -> Answer {
         return Err(too_large());
     }
     *text = text.replace(from, to).into();
+    Ok(())
+}
+
+/// What a value holds, with all values in it.
+#[derive(Default)]
+struct Size {
+    /// As Rhai counts for its limits: not what a function keeps.
+    list: usize,
+    map: usize,
+    text: usize,
+    /// What a copy takes, about, with what functions keep. Texts and shared
+    /// values are not copied.
+    bytes: usize,
+}
+
+impl Size {
+    fn add(&mut self, value: &Dynamic, kept: bool) {
+        self.bytes += size_of::<Dynamic>();
+        if value.is_shared() {
+            return;
+        }
+        let counted = usize::from(!kept);
+        if let Some(list) = value.read_lock::<Array>() {
+            self.list += list.len() * counted;
+            list.iter().for_each(|value| self.add(value, kept));
+        } else if let Some(map) = value.read_lock::<Map>() {
+            self.map += map.len() * counted;
+            // The name of an entry and its share of the tree.
+            self.bytes += map.len() * 2 * size_of::<ImmutableString>().max(24);
+            map.values().for_each(|value| self.add(value, kept));
+        } else if let Some(bytes) = value.read_lock::<rhai::Blob>() {
+            self.list += bytes.len() * counted;
+            self.bytes += bytes.len();
+        } else if let Some(text) = value.read_lock::<ImmutableString>() {
+            self.text += text.len() * counted;
+        } else if let Some(function) = value.read_lock::<FnPtr>() {
+            self.bytes += size_of::<FnPtr>();
+            function
+                .iter_curry()
+                .for_each(|value| self.add(value, true));
+        }
+    }
+}
+
+/// `list.pad(length, value)`: the only function that copies a value many
+/// times. The one of Rhai does not see what a function keeps.
+fn pad(list: &mut Array, length: i64, value: Dynamic) -> Answer {
+    let missing = usize::try_from(length).unwrap_or(0);
+    let missing = missing.saturating_sub(list.len());
+    if missing == 0 {
+        return Ok(());
+    }
+    let (mut now, mut one) = (Size::default(), Size::default());
+    now.list = list.len();
+    list.iter().for_each(|value| now.add(value, false));
+    one.add(&value, false);
+    let all = |now: usize, one: usize| one.saturating_mul(missing).saturating_add(now);
+    if all(now.text, one.text) > TEXT_BYTES {
+        return Err(too_large());
+    }
+    if all(now.list, one.list.saturating_add(1)) > LIST_ENTRIES {
+        return Err(larger("Size of array/BLOB"));
+    }
+    if all(now.map, one.map) > MAP_ENTRIES {
+        return Err(larger("Size of object map"));
+    }
+    if all(0, one.bytes) > COPIES_BYTES {
+        let text = format!(
+            "pad() would copy a function with all it keeps {missing} times, more than {} MB; put \
+             a smaller one into the list",
+            COPIES_BYTES / 1024 / 1024
+        );
+        return Err(EvalAltResult::ErrorRuntime(text.into(), rhai::Position::NONE).into());
+    }
+    list.resize(list.len() + missing, value);
     Ok(())
 }
 

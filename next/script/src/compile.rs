@@ -29,26 +29,64 @@ struct Cost {
     constants: BTreeMap<String, u64>,
     /// Constants that begin before the current word, and whether the name of
     /// the last one comes next.
-    open: Vec<(String, u64)>,
+    open: Vec<Constant>,
     name_next: bool,
+    /// Brackets of any kind that are open.
+    deep: usize,
     /// What constants need, each time one is used.
     bytes: u64,
 }
 
+/// A constant whose end is not read yet.
+struct Constant {
+    name: String,
+    size: u64,
+    /// Brackets around it. Only a `;` or the end there ends it, not one in
+    /// `const A = { 1; [2] };`.
+    deep: usize,
+}
+
 impl Cost {
+    /// Ends the constants with at least `deep` brackets around them. Each is
+    /// also a part of the one around it.
+    fn end_constants(&mut self, deep: usize) {
+        while self.open.last().is_some_and(|last| last.deep >= deep) {
+            let Some(Constant { name, size, .. }) = self.open.pop() else {
+                return;
+            };
+            self.add(size);
+            let known = self.constants.entry(name).or_default();
+            *known = size.max(*known);
+        }
+    }
+
+    /// Something of `size` stands in the innermost constant.
+    fn add(&mut self, size: u64) {
+        if let Some(around) = self.open.last_mut() {
+            around.size = around.size.saturating_add(size);
+        }
+    }
+
     fn word(&mut self, token: &Token) {
         let mut size = 16;
         let nothing = self.nothing;
         self.nothing = matches!(token, Token::SemiColon | Token::LeftBrace);
         match token {
             Token::SemiColon if nothing => return,
-            Token::LeftBrace => self.blocks += 1,
+            Token::LeftBrace => {
+                self.blocks += 1;
+                self.deep += 1;
+            }
+            Token::MapStart | Token::LeftBracket | Token::QuestionBracket | Token::LeftParen => {
+                self.deep += 1
+            }
+            Token::RightBrace | Token::RightBracket | Token::RightParen => {
+                self.end_constants(self.deep);
+                self.deep = self.deep.saturating_sub(1);
+            }
             Token::SemiColon => {
                 self.statements += 1;
-                if let Some((name, size)) = self.open.pop() {
-                    let known = self.constants.entry(name).or_default();
-                    *known = size.max(*known);
-                }
+                self.end_constants(self.deep);
                 return;
             }
             Token::Const => {
@@ -57,7 +95,11 @@ impl Cost {
             }
             Token::Identifier(name) if self.name_next => {
                 self.name_next = false;
-                self.open.push((name.to_string(), 0));
+                self.open.push(Constant {
+                    name: name.to_string(),
+                    size: 0,
+                    deep: self.deep,
+                });
                 return;
             }
             Token::Identifier(name) => {
@@ -69,9 +111,7 @@ impl Cost {
             }
             _ => {}
         }
-        if let Some((_, whole)) = self.open.last_mut() {
-            *whole = whole.saturating_add(size);
-        }
+        self.add(size);
     }
 
     /// How long leaving out takes: Rhai moves all statements for every block
