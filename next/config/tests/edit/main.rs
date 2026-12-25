@@ -155,6 +155,20 @@ fn edited(text: &str, list: &Changes) -> Result<Option<String>, TestCaseError> {
     prop_assert!(again.is_ok(), "{again:?}\n{text}\n---\n{}", done.text);
     let same = says(&again.unwrap()) == says(&goal);
     prop_assert!(same, "says something else\n{text}\n---\n{}", done.text);
+    let whole = |c: &Change| matches!(c, Change::Keyboard { .. });
+    for gone in &done.removed {
+        // With an empty line below it a comment belongs to nothing.
+        let mut lines = text.lines().skip(gone.line as usize - 1);
+        let own = lines.next().unwrap();
+        let own = own.trim_start().starts_with('#') && !own.starts_with("    ");
+        let alone = own && lines.next().is_none_or(|l| l.trim().is_empty());
+        let whole = list.list.iter().any(whole);
+        prop_assert!(
+            !alone || whole,
+            "{gone:?} stood alone\n{text}\n---\n{}",
+            done.text
+        );
+    }
     let mut there = comments(&done.text);
     for gone in &done.removed {
         prop_assert!(text

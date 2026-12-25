@@ -1,8 +1,6 @@
 //! What becomes of a file written by hand, one example for each rule.
 
-use keyrx_config::{
-    apply, changes, edit, parse, rebase, Change, Changes, EditError, Edited, There,
-};
+use keyrx_config::{apply, changes, edit, parse, rebase, Changes, EditError, Edited, There};
 
 const FILE: &str = r##"# My keys.
 version = 1
