@@ -20,10 +20,7 @@ impl<O: Os, B: Beat> Service<O, B> {
     /// `rest` was typed after the emergency keys and is read already: it is
     /// plain, too.
     pub(super) fn emergency(&mut self, rest: &[Event]) -> Result<(), OsError> {
-        self.block = Some(Block::Emergency);
-        if let Some(trial) = &mut self.trial {
-            trial.block_before = self.block;
-        }
+        self.decided(Some(Block::Emergency));
         let typed = self.before_letting_go();
         let released = typed.and(self.remap.let_go_plain(rest));
         self.go_back(Ended::Emergency)?;
@@ -31,9 +28,18 @@ impl<O: Os, B: Beat> Service<O, B> {
     }
 
     pub(super) fn pause(&mut self) -> Result<(), OsError> {
-        self.block = Some(Block::Paused);
+        self.decided(Some(Block::Paused));
         let typed = self.before_letting_go();
         typed.and(self.remap.let_go_of_all())
+    }
+
+    /// The user wants it so from now on, also after a trial that runs, and
+    /// after a crash.
+    pub(super) fn decided(&mut self, block: Option<Block>) {
+        self.block = block;
+        if let Some(trial) = &mut self.trial {
+            trial.block_before = block;
+        }
     }
 
     fn before_letting_go(&mut self) -> Result<(), OsError> {

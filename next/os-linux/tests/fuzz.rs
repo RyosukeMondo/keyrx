@@ -14,6 +14,7 @@ mod pretend;
 
 use std::collections::BTreeSet;
 use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
 
 use nix::sys::signal::Signal;
 use nix::unistd::Pid;
@@ -119,6 +120,21 @@ fn follow(service: &Service, worker: &mut Pid, outputs: &mut Vec<Down>) {
     outputs.push(Down::of(service.output()));
 }
 
+/// It has the keyboard, or was told to pause meanwhile.
+fn wait_for_keyboard(service: &Service, story: &str) {
+    let start = Instant::now();
+    loop {
+        let status = service.ask(&["status"]).stdout;
+        let status = String::from_utf8(status).unwrap();
+        if status.contains("\"keyboards_held\":1") || status.contains("\"paused\"") {
+            return;
+        }
+        let late = start.elapsed() > Duration::from_secs(5);
+        assert!(!late, "no keyboard and no pause: {status}\n{story}");
+        pause(5);
+    }
+}
+
 fn round(seed: u64) -> (usize, usize, usize) {
     let mut random = Random(seed);
     let mut k = Pretend::new("fuzz");
@@ -139,11 +155,7 @@ fn round(seed: u64) -> (usize, usize, usize) {
             held.iter().for_each(|key| k.up(key));
             held.clear();
             wait_until("an answer", || service.ask(&["resume"]).status.success());
-            wait_until("the keyboard, or a pause", || {
-                let status = service.ask(&["status"]).stdout;
-                let status = String::from_utf8(status).unwrap();
-                status.contains("\"keyboards_held\":1") || status.contains("\"paused\"")
-            });
+            wait_for_keyboard(&service, &format!("seed {seed}, step {step}: {story:?}"));
             follow(&service, &mut worker, &mut outputs);
         }
         // The emergency chord is there, but not all the time.

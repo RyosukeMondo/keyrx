@@ -257,6 +257,12 @@ keyboard does not end it either. **One tap of that key on the plain keyboard doe
 A possible repair, not built: write a press and a release of that key into the keyboard's own
 device after giving it back. All programs would see them, and some could type the key twice.
 
+**What the user decides in a trial stays after it.** `fuzz` with seed 9029 failed in 11 of 14 runs: after
+the emergency keys a trial began, `keyrx resume` came during it, and when the trial ended the keyboard was
+left alone again, as it had been when the trial began. In the same way a pause in a trial was not told to
+the watchdog, so after a crash the keyboard would have been taken. Emergency keys, pause and resume now go through one
+function (`Service::decided`; `what_the_user_decides_in_a_trial_stays_after_it`).
+
 ### Escape on a computer with too much to do (2026-12-25)
 
 The packaged program failed the test of the five seconds once, at load 12. That

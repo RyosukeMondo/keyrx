@@ -371,7 +371,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             return Ok(());
         };
         self.profile = trial.before;
-        self.block = self.block.or(trial.block_before);
+        self.block = trial.block_before;
         self.use_rules(Changed::TrialEnded)
     }
 
@@ -383,7 +383,7 @@ impl<O: Os, B: Beat> Service<O, B> {
 
     fn resume(&mut self) {
         self.others.allow_all();
-        self.block = None;
+        self.decided(None);
         self.why_blocked.clear();
         self.remap.claim_again();
         self.look_again = true;
