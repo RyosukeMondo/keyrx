@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use keyrx_host::beat::Beat;
+use keyrx_host::fake::Limit;
 use keyrx_host::platform::{Listener, Platform, Stop, Stream};
 use keyrx_host::supervise::{Start, Supervisor, CANNOT_START};
 use keyrx_host::trial::Block;
@@ -39,6 +40,7 @@ fn supervise_on(
     scripts: &[&str],
     good: u64,
 ) -> Told {
+    let _limit = Limit::new();
     let starts = RefCell::new(Vec::new());
     let command = |start: &Start| {
         let script = scripts[starts.borrow().len()];

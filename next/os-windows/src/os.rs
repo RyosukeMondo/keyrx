@@ -186,8 +186,11 @@ impl<M: Machine> Os for Windows<M> {
         Ok(Taken::Yes)
     }
 
-    fn let_go(&mut self, id: KeyboardId) {
+    /// The strokes that were not fetched yet could be returned here; now they
+    /// are lost: see [`crate::gate::Gate::let_go`].
+    fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
         self.front.lock().gate.let_go(Slot(id.0));
+        Vec::new()
     }
 
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {

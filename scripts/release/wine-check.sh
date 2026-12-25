@@ -12,7 +12,7 @@ setup=$DIST_DIR/keyrx-$(version)-windows-x86_64-setup.exe
 tag=keyrx-release-wine:$(sha256sum "$RELEASE_DIR/wine.Dockerfile" | cut -c1-12)
 docker image inspect "$tag" >/dev/null 2>&1 ||
     docker build -q -t "$tag" - <"$RELEASE_DIR/wine.Dockerfile" >&2
-programs=$(products | awk '{print $2}' | tr '\n' ' ')
+programs=$(product_lines windows | awk '{print $2}' | tr '\n' ' ')
 
 docker run --rm -i --network none -e PROGRAMS="$programs" -e VERSION="$(version)" \
     -e WINEDEBUG=-all -v "$setup:/setup.exe:ro" "$tag" bash -eu <<'INSIDE'

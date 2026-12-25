@@ -72,8 +72,7 @@ impl Sync {
     /// Nothing is left to read, and the kernel says these keys are down.
     ///
     /// Under a flood of events the kernel was seen to lose the last ones
-    /// without a mark. Asking also empties the queue of key events, so what is
-    /// missing here has to be said in both directions.
+    /// without a mark, presses as well as releases.
     pub fn compare_when_idle(
         &mut self,
         at: Micros,

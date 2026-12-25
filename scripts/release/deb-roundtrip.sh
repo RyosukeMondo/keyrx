@@ -1,36 +1,25 @@
 #!/usr/bin/env bash
-# Usage: deb-roundtrip.sh [IMAGE]   (default: debian:bookworm-slim)
-# Installs the .deb with apt in a throwaway container, runs the programs, purges
-# it, and requires that only the user's own files are left over.
+# Usage: deb-roundtrip.sh [IMAGE...]   (default: ubuntu:22.04 debian:stable-slim)
+# In throwaway containers: installs both .deb files with apt, checks that nothing
+# was enabled, verifies the unit, upgrades, removes, purges, and compares the
+# whole system with what it was. Once on a clean system and once beside a set-up
+# of the old keyrx_daemon, which must stay as it was.
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 need docker "the round trip runs in a container"
 
-image=${1:-debian:bookworm-slim}
-deb=$DIST_DIR/keyrx_$(version)_amd64.deb
-[ -f "$deb" ] || die "no $deb"
-programs=$(products | awk '{print $2}' | tr '\n' ' ')
+images=("$@")
+[ ${#images[@]} -gt 0 ] || images=(ubuntu:22.04 debian:stable-slim)
+ver=$(version)
+for bundle in service app; do
+    [ -f "$DIST_DIR/keyrx-${bundle}_${ver}_amd64.deb" ] || die "no keyrx-$bundle .deb in $DIST_DIR"
+done
 
-docker run --rm -i -e PROGRAMS="$programs" -v "$deb:/keyrx.deb:ro" "$image" sh -eu <<'INSIDE'
-# Everything on the system, but what changes by itself.
-list() {
-    find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /tmp -o -path /run \
-        -o -path /var/lib/dpkg -o -path /var/lib/apt -o -path /var/cache -o -path /var/log \
-        -o -path /etc/ld.so.cache \) -prune -o -print | sort
-}
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-# The dependencies first, so that only keyrx's own files differ afterwards.
-apt-get install -y -qq libgcc-s1 >/dev/null
-mkdir -p /root/.config/keyrx
-echo "the user's settings" >/root/.config/keyrx/profile.toml
-list >/tmp/before
-apt-get install -y -qq /keyrx.deb >/dev/null
-dpkg -s keyrx | grep -E '^(Version|Depends)'
-for p in $PROGRAMS; do "$p" --help >/dev/null; echo "installed and started: $(command -v "$p")"; done
-apt-get purge -y -qq keyrx >/dev/null
-list >/tmp/after
-if ! diff /tmp/before /tmp/after; then echo "FAIL: left over (or removed) files"; exit 1; fi
-grep -q settings /root/.config/keyrx/profile.toml
-echo "purged: nothing left over, the user's settings are still there"
-INSIDE
+for image in "${images[@]}"; do
+    for old in 0 1; do
+        echo "=== $image, $([ $old = 1 ] && echo beside the old keyrx_daemon || echo clean)"
+        docker run --rm -i -e VERSION="$ver" -e OLD="$old" -v "$DIST_DIR:/dist:ro" \
+            -v "$RELEASE_DIR/roundtrip:/scripts:ro" -v "$REPO/keyrx_daemon:/old:ro" \
+            "$image" sh /scripts/inside.sh
+    done
+done

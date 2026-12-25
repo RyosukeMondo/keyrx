@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::answers::Answers;
 use crate::load::Loader;
+use crate::notice::{Notices, Showing};
 use crate::options::{Folders, RunOptions};
 use crate::orders::{Desk, Order};
 use crate::others::Others;
@@ -36,6 +37,7 @@ pub struct Parts<O> {
     pub platform: &'static dyn Platform,
     pub loader: Arc<dyn Loader>,
     pub session: Watching,
+    pub notices: Showing,
 }
 
 pub fn work<O: Os>(
@@ -102,6 +104,7 @@ fn run<O: Os>(
         platform,
         loader,
         session,
+        notices,
     } = parts;
     let choice = options.choice()?;
     let socket = folders.socket()?;
@@ -154,8 +157,13 @@ fn run<O: Os>(
         },
         record_without_session: options.record_without_logind,
     };
+    let to = desk.clone();
+    let told = move |number, shown| {
+        to.give(Order::Noticed(number, shown));
+    };
+    let notices = Notices::start(notices, told).map_err(|e| e.to_string())?;
     let mut service = match Service::new(os, beat, orders, setup) {
-        Ok(service) => service,
+        Ok(service) => service.with_notices(notices),
         Err(error) => return Ok(Err(error.0)),
     };
     if !options.record_without_logind {

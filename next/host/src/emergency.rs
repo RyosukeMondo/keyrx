@@ -25,8 +25,18 @@ pub struct Emergency {
 }
 
 impl Emergency {
-    /// A key went down or up. `true` if it completes the chord.
+    /// Whether Escape had been held long enough at this time. An event asks
+    /// before it changes anything: on a busy computer the release is read
+    /// before anybody looked at the clock.
+    fn is_due(&self, at: Micros) -> bool {
+        self.deadline().is_some_and(|due| due <= at)
+    }
+
+    /// A key went down or up. `true` if the plain keyboard has to come back.
     pub fn see(&mut self, at: Micros, keyboard: KeyboardId, key: Key, press: bool) -> bool {
+        if self.is_due(at) {
+            return true;
+        }
         let this = (keyboard, key);
         if !press {
             self.down.retain(|d| *d != this);
@@ -43,9 +53,12 @@ impl Emergency {
         CHORD.contains(&key) && CHORD.iter().all(is_down)
     }
 
-    /// A key without a name was used, so Escape is not alone.
-    pub fn see_other(&mut self) {
+    /// A key without a name was used, so Escape is not alone. `true` as for
+    /// [`Emergency::see`].
+    pub fn see_other(&mut self, at: Micros) -> bool {
+        let is_due = self.is_due(at);
         self.alone_since = None;
+        is_due
     }
 
     /// The other keyboards are not read any more.
@@ -111,5 +124,19 @@ mod tests {
         e.see(11, ONE, A, true);
         e.see(12, ONE, ESCAPE, true);
         assert_eq!(e.deadline(), Some(12 + HOLD), "a stuck key does not matter");
+    }
+
+    #[test]
+    fn what_comes_after_five_seconds_does_not_undo_them() {
+        for (at, expected) in [(HOLD - 1, false), (HOLD, true), (HOLD + 9, true)] {
+            for (key, press) in [(ESCAPE, false), (A, true), (A, false)] {
+                let mut e = Emergency::default();
+                assert!(!e.see(0, ONE, ESCAPE, true));
+                assert_eq!(e.see(at, ONE, key, press), expected, "{key:?} {at}");
+            }
+            let mut e = Emergency::default();
+            e.see(0, ONE, ESCAPE, true);
+            assert_eq!(e.see_other(at), expected);
+        }
     }
 }

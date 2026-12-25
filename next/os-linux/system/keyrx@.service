@@ -27,7 +27,9 @@ RestartSec=1
 RestartPreventExitStatus=2 78
 
 User=%i
-SupplementaryGroups=input keyrx
+# `uinput`: an older keyrx or a guide may have given /dev/uinput to that group,
+# and the later rule wins. The file keyrx.sysusers makes both groups.
+SupplementaryGroups=input keyrx uinput
 # KEYRX_KEYBOARD="the exact name of the keyboard". Without it keyrx refuses.
 EnvironmentFile=-/etc/keyrx/%i.conf
 Environment=KEYRX_SOCKET=/run/keyrx-%i/control.sock KEYRX_STATE=/var/lib/keyrx-%i
@@ -85,7 +87,7 @@ SystemCallErrorNumber=EPERM
 # service must not pay for one that takes all of it.
 MemoryMax=1536M
 OOMPolicy=continue
-# About 25 threads at most: 8 connections with 2 each, and a reader of a profile.
+# About 25 threads at most: 9 connections with 2 each, and a reader of a profile.
 TasksMax=64
 
 [Install]

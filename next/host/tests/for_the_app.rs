@@ -5,7 +5,7 @@
 #[path = "common/running.rs"]
 mod running;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use keyrx_host::load::{Loader, ProfileFiles};
 use keyrx_host::protocol::{Answer, Ask, Body, FaultKind, Mode};
@@ -98,25 +98,75 @@ fn ids_of_rules_are_the_same_everywhere() {
     assert!(what(1).ends_with(&["sent"]));
 }
 
+/// Programs that asked one thing and stay for ever take all places.
 #[test]
-fn a_program_too_many_is_told_so() {
+fn with_too_many_programs_the_user_can_still_pause_and_resume() {
     let mut r = Running::new();
+    r.profile("p.toml", &rules(r#"A = "B""#));
+    r.keep("p");
     let mut others: Vec<_> = (0..7).map(|_| r.other_client()).collect();
-    assert_eq!(r.status().mode, Mode::NoProfile);
     for other in &mut others {
         other.ask(Ask::Status).unwrap();
     }
-    let refused = |r: &Running| {
-        let hear = r.other_client().hear(Some(Duration::from_secs(1)));
-        match hear.map(|r| r.body) {
-            Ok(Body::Error(fault)) => fault.kind == FaultKind::Busy,
-            _ => false,
-        }
+    let mut spare = r.other_client();
+    let body = spare.ask(Ask::Devices).unwrap().body;
+    let Body::Error(fault) = body else {
+        panic!("{body:?}")
     };
-    assert!(refused(&r));
+    assert_eq!(fault.kind, FaultKind::Busy);
+    assert!(fault.message.contains("too many"), "{fault:?}");
+    let on = true;
+    let japanese = false;
+    let record = spare.ask(Ask::Record { on, japanese }).unwrap().body;
+    assert!(matches!(record, Body::Error(_)), "{record:?}");
+    // That one stays, too, and more come all the time.
+    let _more: Vec<_> = (0..5).map(|_| r.other_client()).collect();
+    for (ask, mode) in [(Ask::Pause, Mode::Paused), (Ask::Resume, Mode::Remapping)] {
+        let start = Instant::now();
+        let done = r.other_client().ask(ask).unwrap().body;
+        assert_eq!(done, Body::Ok(Answer::Done));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert_eq!(r.status().mode, mode);
+    }
+    assert!(spare.ask(Ask::Status).is_err(), "it had its time");
     drop(others.pop());
     std::thread::sleep(Duration::from_millis(100));
-    r.other_client().ask(Ask::Status).unwrap();
+    let body = r.other_client().ask(Ask::Devices).unwrap().body;
+    assert!(matches!(body, Body::Ok(_)), "{body:?}");
+}
+
+#[test]
+fn only_the_connection_that_records_reads_and_its_end_forgets() {
+    let mut r = Running::new();
+    r.profile("p.toml", &rules(r#"A = "B""#));
+    r.keep("p");
+    r.record();
+    r.tap("A");
+    let (all_keys, japanese, confirmed) = (true, false, true);
+    let why = || Ask::Why { all_keys, japanese };
+    assert!(matches!(r.ok(why()), Answer::Why { .. }));
+    let mut other = r.other_client();
+    let save = Ask::Save {
+        all_keys,
+        confirmed,
+    };
+    for ask in [why(), save] {
+        let body = other.ask(ask).unwrap().body;
+        let Body::Error(fault) = body else {
+            panic!("{body:?}")
+        };
+        assert_eq!(fault.kind, FaultKind::NotRecording);
+    }
+    // Who records is this test.
+    let me = format!("({})", std::process::id());
+    let status = r.status();
+    assert!(status.recording_for.unwrap().ends_with(&me));
+    assert!(status.recording_seconds_left.unwrap() > 590.0);
+    r.client = r.other_client();
+    let start = Instant::now();
+    while r.status().recording {
+        assert!(start.elapsed() < Duration::from_secs(5), "it goes on");
+    }
 }
 
 #[test]
@@ -150,4 +200,28 @@ fn what_a_connection_began_ends_with_it() {
     assert_eq!(r.tap("A"), keys(&["B"]));
     let mut other = r.other_client();
     assert_eq!(other.ask(app("game")).unwrap().body, Body::Ok(Answer::Done));
+}
+
+#[test]
+fn a_key_whose_keyboard_is_pulled_out_does_not_wait_any_more() {
+    let mut r = Running::new();
+    let space = r#"Space = { tap = "Space", hold = "LCtrl", after = 60000 }"#;
+    r.profile("p.toml", &rules(space));
+    r.keep("p");
+    r.record();
+    r.press("Space", true);
+    std::thread::sleep(Duration::from_millis(50));
+    let (all_keys, japanese) = (true, false);
+    let last = |r: &mut Running| {
+        let Answer::Why { cards, facts, .. } = r.ok(Ask::Why { all_keys, japanese }) else {
+            panic!("no answer");
+        };
+        let what = facts[0].last().unwrap()["what"].clone();
+        (cards[0]["kind"].clone(), what)
+    };
+    assert_ne!(last(&mut r).1, "unplugged");
+    r.computer.unplug(r.keyboard);
+    std::thread::sleep(Duration::from_millis(50));
+    let (undecided, unplugged) = ("undecided".into(), "unplugged".into());
+    assert_eq!(last(&mut r), (undecided, unplugged));
 }

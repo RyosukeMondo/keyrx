@@ -7,6 +7,7 @@
 pub mod service;
 pub mod typing;
 
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -18,6 +19,7 @@ use evdev::raw_stream::RawDevice;
 use evdev::uinput::{VirtualDevice, VirtualDeviceBuilder};
 use evdev::{AttributeSet, EventType, InputEvent, InputEventKind, Key as Code, RelativeAxisType};
 use keyrx_engine::{Key, KEY_NAMES};
+use keyrx_host::fake::Limit;
 use keyrx_os_linux::{code_of, key_of};
 use nix::fcntl::{fcntl, FcntlArg, OFlag};
 use std::os::fd::AsRawFd;
@@ -73,6 +75,7 @@ pub fn node(name: &str) -> Option<PathBuf> {
 pub struct Pretend {
     pub name: String,
     device: VirtualDevice,
+    _limit: Limit,
 }
 
 impl Pretend {
@@ -105,7 +108,12 @@ impl Pretend {
         let device = build().expect("a uinput device: run scripts/uinput-tests.sh");
         wait_until("the node of a pretend keyboard", || node(name).is_some());
         let name = name.to_owned();
-        Self { name, device }
+        let _limit = Limit::new();
+        Self {
+            name,
+            device,
+            _limit,
+        }
     }
 
     pub fn raw(&mut self, code: u16, value: i32) {
@@ -172,7 +180,10 @@ impl Eyes {
     /// else, so that it does nothing to the computer the test runs on.
     pub fn on(name: &str, alone: bool) -> Self {
         wait_until("a device to look at", || node(name).is_some());
-        let mut device = reader(name);
+        Self::with(reader(name), alone)
+    }
+
+    fn with(mut device: RawDevice, alone: bool) -> Self {
         if alone {
             device.grab().unwrap();
         }
@@ -237,7 +248,9 @@ fn read(mut device: RawDevice, tell: &Sender<Seen>, close: &AtomicBool) {
                             let _ = tell.send((event.timestamp(), key.code(), event.value()));
                         }
                         InputEventKind::Synchronization(s) if s.0 == 3 => {
-                            eprintln!("the test was too slow and missed events");
+                            // Not `eprintln`: a test keeps that to itself.
+                            let words = b"the test was too slow and missed events\n";
+                            let _ = std::io::stderr().write_all(words);
                             std::process::abort();
                         }
                         _ => {}

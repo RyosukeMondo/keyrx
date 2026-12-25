@@ -58,11 +58,15 @@ fn layer_1_escape_alone_for_five_seconds() {
     let service = Service::start(&k, &rules(HOSTILE));
     let mut out = service.output();
     k.down("Escape");
+    let start = Instant::now();
     pause(4_900);
     assert_eq!(service.held(), 1);
     assert_eq!(out.typed(), "+A");
-    pause(150);
-    assert_eq!(out.typed(), "-A");
+    wait_until("the release", || !out.look().is_empty());
+    let time = start.elapsed();
+    println!("Escape held to release: {time:?} (limit 5 s)");
+    assert!(time < Duration::from_millis(5_200), "{time:?}");
+    out.expect("-A");
     k.up("Escape");
     until_plain(&mut k, &mut plain, Instant::now());
     assert_eq!(service.mode(), "emergency");

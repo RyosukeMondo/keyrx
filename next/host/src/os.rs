@@ -118,8 +118,9 @@ pub trait Os {
     fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError>;
 
     /// Makes sure that no other keyrx uses this keyboard as long as this
-    /// process lives, also while it is given back: the other one would take it
-    /// in the moment the emergency keys free it. `false`: another one does.
+    /// process lives, also while it is given back (the other one would take it
+    /// in the moment the emergency keys free it) and while it is pulled out and
+    /// plugged in again. `false`: another one does.
     ///
     /// # Errors
     ///
@@ -136,7 +137,10 @@ pub trait Os {
 
     /// Gives it back, or stops waiting for its keys to go up. Unknown ids are
     /// ignored.
-    fn let_go(&mut self, keyboard: KeyboardId);
+    ///
+    /// Returns what was typed on it before that moment and not reported yet,
+    /// with the times: no other program got it, so it would be lost.
+    fn let_go(&mut self, keyboard: KeyboardId) -> Vec<(Micros, Signal)>;
 
     /// Sleeps until something happens, the time is `until`, or it is woken,
     /// and adds what happened to `events`, ordered by time.

@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.argv, folder = sys.argv[:1], sys.argv[1]
 source = (Path(folder) / "notices.py").read_text()
-namespace = {"__name__": "notices"}
+namespace = {"__name__": "notices", "__file__": str(Path(folder) / "notices.py")}
 exec(compile(source.removesuffix("main()\n"), "notices.py", "exec"), namespace)
 
 with tempfile.TemporaryDirectory() as tmp:

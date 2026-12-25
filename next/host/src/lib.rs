@@ -22,6 +22,7 @@ pub mod facts;
 pub mod fake;
 mod files;
 pub mod load;
+pub mod notice;
 mod off;
 pub mod options;
 pub mod orders;
@@ -40,6 +41,7 @@ pub mod supervise;
 pub mod trial;
 #[cfg(unix)]
 pub mod unix;
+mod unplugged;
 mod worker;
 
 pub use os::Os;
