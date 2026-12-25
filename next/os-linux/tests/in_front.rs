@@ -78,6 +78,24 @@ fn sway() {
     windows_come_and_go(&mut Desktop::sway());
 }
 
+/// While a session starts, the desktop can have its socket long before it
+/// answers. `keyrx apps` starts then, once, so it must not give up.
+#[test]
+#[ignore = "needs a container: scripts/uinput-tests.sh in_front"]
+fn a_desktop_that_is_only_starting_is_waited_for() {
+    let mut x11 = Desktop::x11(64);
+    x11.start("openbox", &[]);
+    x11.watch().hears("(no window)");
+    for desktop in [Desktop::sway(), x11] {
+        desktop.signal(Signal::SIGSTOP);
+        let mut watcher = desktop.watch();
+        watcher.hears("(not known: the desktop does not answer)");
+        pause(5_000);
+        desktop.signal(Signal::SIGCONT);
+        watcher.hears("(no window)");
+    }
+}
+
 #[test]
 #[ignore = "needs a container: scripts/uinput-tests.sh in_front"]
 fn kde_with_and_without_the_desktop_file() {

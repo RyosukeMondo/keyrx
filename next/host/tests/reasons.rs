@@ -115,6 +115,7 @@ fn examples() -> Vec<Reason> {
 /// The table in the document, each kind with its facts.
 fn documented() -> Vec<(String, Vec<String>)> {
     let begin = DOCUMENT.find("### Sentences").unwrap();
+    let begin = begin + DOCUMENT[begin..].find("| kind | facts |").unwrap();
     let section = &DOCUMENT[begin..];
     let end = section[3..].find("\n##").unwrap();
     let rows = section[..end].lines().filter(|l| l.starts_with("| `"));

@@ -145,7 +145,7 @@ impl X11 {
         }
         line.send(&hello)?;
         let greeting = line.message(Instant::now() + PATIENCE, setup_length)?;
-        let greeting = greeting.ok_or_else(|| silent())?;
+        let greeting = greeting.ok_or_else(silent)?;
         if greeting.first() != Some(&1) {
             return Err(bad("the server refuses this program (see XAUTHORITY)"));
         }
@@ -218,7 +218,7 @@ impl X11 {
         self.send(INTERN_ATOM, &[u32::from_ne_bytes(length)], name.as_bytes())?;
         let atom = self.answer()?.flatten();
         let atom = atom.and_then(|a| word(&a, 8));
-        atom.ok_or_else(|| silent())
+        atom.ok_or_else(silent)
     }
 
     /// What is written on a window; nothing if it is not there.
@@ -288,7 +288,7 @@ impl Eye for X11 {
         while !self.changed && self.next(until)?.is_some() {}
         self.changed = false;
         let seen = self.ask()?;
-        Ok(seen.unwrap_or_else(|| Seen::Unknown(Reason::DesktopSilent)))
+        Ok(seen.unwrap_or(Seen::Unknown(Reason::DesktopSilent)))
     }
 }
 

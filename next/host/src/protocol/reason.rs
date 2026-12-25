@@ -256,8 +256,8 @@ impl Reason {
                  X11 does"
             }
             Self::KdeDesktopFile => {
-                "KDE tells it only to a program with a desktop file: keyrx-apps.desktop has to \
-                 be in /usr/share/applications"
+                "KDE tells it only to a program with a desktop file, so keyrx-apps.desktop has \
+                 to be in /usr/share/applications; or this version of KDE tells it no more"
             }
             Self::KdeSwitchedOff => {
                 "`keyrx apps` was told not to ask KDE (--without-kde or KEYRX_WITHOUT_KDE)"

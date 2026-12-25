@@ -16,7 +16,8 @@ use crate::pretend::service::KEYRX;
 pub const TITLE: &str = "private-title";
 
 /// Starting a program takes a while on a busy computer, above all if it comes
-/// from the disk. That is no fault of keyrx, so the
+/// from the disk. A program that starts in the first 0.3 s of Openbox needs 5 s,
+/// without keyrx, too. That is no fault of keyrx, so the
 /// tests wait for the program first and measure keyrx from then on.
 pub const LIMIT: Duration = Duration::from_secs(60);
 
@@ -271,9 +272,7 @@ impl Watcher {
     #[track_caller]
     pub fn next(&mut self, seconds: u64) -> String {
         let line = self.lines.recv_timeout(Duration::from_secs(seconds));
-        let Ok(line) = line else {
-            panic!("nothing new after {:?}", self.said);
-        };
+        let line = line.unwrap_or_else(|why| panic!("{why}: nothing new after {:?}", self.said));
         self.said.push(line.clone());
         line
     }

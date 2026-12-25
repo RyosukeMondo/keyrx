@@ -180,7 +180,7 @@ fn it_watches_until_the_desktop_is_gone() {
 
 #[test]
 fn every_place_says_why_nothing_is_known_yet() {
-    let open = |_| Err(String::new());
+    let open = |_| Err(Reason::DesktopSilent);
     assert!(Where::Apart(open).before() == Reason::AppsNotRunning);
     assert!(Where::Inside(open).before() == Reason::NotAskedYet);
     assert_eq!(Where::Nowhere("no").before(), Reason::other("no"));

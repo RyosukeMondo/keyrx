@@ -50,8 +50,10 @@ pub struct May {
     pub ask_kde: bool,
 }
 
-/// Finds the desktop. An error is for the user.
-pub type Open = fn(May) -> std::result::Result<Box<dyn Eye>, String>;
+/// Finds the desktop. After [`Reason::DesktopSilent`] it is worth another try:
+/// while a session starts, the desktop can take longer than the patience of an
+/// eye.
+pub type Open = fn(May) -> std::result::Result<Box<dyn Eye>, Reason>;
 
 /// Where the eye is.
 #[derive(Clone, Copy)]
@@ -109,11 +111,11 @@ pub(crate) fn watch_inside(open: Open, desk: Desk) -> Result<()> {
             let why = match open(May { ask_kde: true }) {
                 Ok(mut eye) => match watch(&mut *eye, say) {
                     Ok(()) => return,
-                    Err(e) => e.to_string(),
+                    Err(e) => Reason::other(e.to_string()),
                 },
                 Err(why) => why,
             };
-            if !say(Seen::Unknown(Reason::other(why))) {
+            if !say(Seen::Unknown(why)) {
                 return;
             }
             std::thread::sleep(AGAIN);

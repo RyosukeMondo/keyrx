@@ -19,7 +19,7 @@ const PATIENCE: Duration = Duration::from_secs(4);
 /// # Errors
 ///
 /// When there is none, or it does not let this program in.
-pub fn open(may: May) -> std::result::Result<Box<dyn Eye>, String> {
+pub fn open(may: May) -> std::result::Result<Box<dyn Eye>, Reason> {
     let set = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
     // X11 is there on most Wayland desktops, too, but it knows only the
     // programs that use it.
@@ -27,18 +27,26 @@ pub fn open(may: May) -> std::result::Result<Box<dyn Eye>, String> {
         let folder = set("XDG_RUNTIME_DIR").unwrap_or_default();
         let desktop = set("XDG_CURRENT_DESKTOP").unwrap_or_default();
         let eye = wayland::Wayland::open(&std::path::Path::new(&folder).join(&name), &desktop, may);
-        let eye = eye.map_err(|e| format!("Wayland ({name}): {e}"))?;
+        let eye = eye.map_err(|e| failed(&format!("Wayland ({name})"), &e))?;
         return Ok(Box::new(eye));
     }
     if let Some(name) = set("DISPLAY") {
-        let eye = x11::X11::open(&name).map_err(|e| format!("X11 ({name}): {e}"))?;
+        let eye = x11::X11::open(&name).map_err(|e| failed(&format!("X11 ({name})"), &e))?;
         return Ok(Box::new(eye));
     }
-    Err("this is no desktop session: neither WAYLAND_DISPLAY nor DISPLAY is set".into())
+    let why = "this is no desktop session: neither WAYLAND_DISPLAY nor DISPLAY is set";
+    Err(Reason::other(why))
+}
+
+fn failed(desktop: &str, error: &Error) -> Reason {
+    match error.kind() {
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => Reason::DesktopSilent,
+        _ => Reason::other(format!("{desktop}: {error}")),
+    }
 }
 
 fn silent() -> Error {
-    bad(&Reason::DesktopSilent.to_string())
+    ErrorKind::TimedOut.into()
 }
 
 fn bad(what: &str) -> Error {

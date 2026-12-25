@@ -605,7 +605,7 @@ can come at any time.
 | `apps_silent` | | it does not answer |
 | `not_asked_yet` | | the desktop was not asked yet |
 | `gnome_wayland` | | GNOME on Wayland tells it to no program without an extension |
-| `kde_desktop_file` | | `keyrx-apps.desktop` has to be in `/usr/share/applications` |
+| `kde_desktop_file` | | `keyrx-apps.desktop` has to be in `/usr/share/applications`, or this version of KDE tells it no more |
 | `kde_switched_off` | | `--without-kde` |
 | `desktop_tells_nobody` | | this desktop does not tell it |
 | `desktop_silent` | | the desktop does not answer |
@@ -702,11 +702,17 @@ goes on, and is killed; KWin with and without the desktop file; Mutter gives the
 reason. On X11 also with the service and a pretend keyboard: the rule follows the
 window, is off 9.6 s after `keyrx apps` was stopped and 3 ms after it was killed, and comes
 back when the service itself starts again. No title and no name was in any file.
-**Not explained for certain**: 2 of 42 runs failed because a window was not named within 5 or
-6 s. It did not happen again beside 48 endless loops (6 runs), nor with the files of the desktops
-thrown out of memory (4 runs, 4 s slower each). Most likely the program of the
-window started too slowly from a busy disk; the test now gives programs 20 s to start and
-`keyrx apps` 6 s for a change without a new program.
+**The 2 of 42 late runs of 2026-12-25 have two causes**, both seen again on 2026-12-26:
+
+- `keyrx apps` gave up when the desktop did not answer within 4 s **at its start**, and nothing
+  starts it again: on a slow sign-in the rules for single programs would have been off for the
+  whole session. That was a fault of keyrx (seen with sway, 1 of 3 runs with cold files and six
+  writers on the disk). Now it goes on asking and says `desktop_silent` meanwhile; a test stops
+  sway and Xvfb for 9 s before it starts.
+- A program that opens its window in the first 0.3 s of Openbox needs 5.03 s (`xterm` alone,
+  without keyrx: 0.01 to 0.1 s after Openbox 5.03 s, before and after that 0.03 s), and the test
+  waited 5 s. The tests now wait for the program first and measure keyrx from then on.
+
 **Not checked**: a real desktop with a person in front, Hyprland, river, niri, Wayfire, KDE 6.4 and later,
 GNOME Shell itself (Mutter alone was asked), several screens, programs in a sandbox.
 
