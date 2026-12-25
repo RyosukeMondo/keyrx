@@ -80,3 +80,41 @@ fn every_function_has_a_section_with_an_example() {
     }
     assert_eq!(names, 25);
 }
+
+/// The examples of this repository as settings files, each with a slip:
+/// always an answer.
+#[test]
+fn a_slip_in_a_real_file_gets_an_answer() {
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut files = 0;
+    for entry in std::fs::read_dir(examples).unwrap() {
+        let path = entry.unwrap().path();
+        if Form::of(&path) != Some(Form::Script) {
+            continue;
+        }
+        files += 1;
+        let text = keyrx_profile::editable_copy(&keyrx_profile::load(&path).unwrap(), "x").unwrap();
+        let host = Host::only(Arc::new(Files));
+        let answers = |text: &str| {
+            if let Err(problems) = load_text("x", text, Form::Settings, &host) {
+                let lines = text.split('\n').count();
+                let inside = |line: u32| line as usize <= lines;
+                assert!(problems.iter().all(|p| inside(p.place.line)), "{text}");
+            }
+        };
+        // Whole files take longer than their beginnings, so not every place.
+        let places = text.char_indices().map(|(at, _)| at);
+        for at in places.step_by(1 + text.len() / 1500) {
+            let (before, after) = text.split_at(at);
+            answers(before);
+            let mut words = after.splitn(3, ' ');
+            let [Some(a), Some(b), Some(rest)] = [(); 3].map(|()| words.next()) else {
+                continue;
+            };
+            answers(&format!("{before}{b} {rest}"));
+            answers(&format!("{before}{a} {a} {b} {rest}"));
+            answers(&format!("{before}{b} {a} {rest}"));
+        }
+    }
+    assert!(files >= 9);
+}

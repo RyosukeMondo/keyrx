@@ -417,4 +417,14 @@ mod tests {
         assert!(cards.contains("[line 3]"), "{cards}");
         assert_eq!(readable_keys(&json).unwrap(), r#"["Space"]"#);
     }
+
+    /// A panic would end the engine of the page for good.
+    #[test]
+    fn a_typo_is_a_problem_with_its_line() {
+        let text = LAYOUT.replace("\", hold = \"LCtrl\"", "\" hold = ");
+        assert_ne!(text, LAYOUT);
+        let said = super::problems(&text);
+        assert!(said.contains("\"line\":5"), "{said}");
+        assert!(Lab::new(&text, "test", false).is_err());
+    }
 }

@@ -50,6 +50,14 @@ All problems of a file are reported together (except an error in the TOML
 itself, which is reported alone), each with its line and a guess at
 what was meant: `line 7: there is no key "Escpae"; did you mean "Escape"?`
 
+The text goes through a check of the grammar first (`next/config/src/syntax.rs`). Only a text without a
+mistake reaches `toml_edit`: that library goes on building around a mistake, and version 0.23.10 panicked
+there on a missing comma. `next/config/tests/broken.rs` cuts, removes, doubles and swaps.
+
+At most 10,000 rules and conditions, 1,000 layers, 500 `[[keyboard]]` and 100 names in one condition
+(`next/config/src/limits.rs`; scripts share the first and third). Reading, writing and
+reading again a file at the limit took up to 1.6 s on a busy machine.
+
 A rule that can never apply is a problem, too: a second rule for the same key
 and conditions, a `[[keyboard]]` behind one that takes the same keyboards, a
 condition without keys, a layer no key switches on. What is odd but harmless (a
