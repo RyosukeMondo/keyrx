@@ -1,6 +1,7 @@
 #!/bin/sh
-# Everything that can be checked on Linux without the WDK. Needs a C compiler
-# and rustc. Writes only into a new temporary folder.
+# SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
+# Everything that can be checked on Linux without the WDK. Needs a C compiler,
+# rustc and python3. Writes only into a new temporary folder.
 set -eu
 unset LD_PRELOAD # the memory checker must come first
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +22,21 @@ done
 # shellcheck disable=SC2086
 ${CC:-cc} $warn -I "$work" -I "$here/test" -o "$work/driver" "$here/test/test_driver.c"
 "$work/driver"
+"$here/test/pageable.sh" "$here/driver.c"
 "$here/test/mistakes.sh" "$work"
+
+python3 -I -B "$here/test/test_catalog.py"
+
+# The scripts of the VM: a stray letter beyond ASCII breaks them in PowerShell 5.1.
+if LC_ALL=C grep -n '[^ -~]' "$here"/vm/*.ps1; then echo "only ASCII in vm/*.ps1"; exit 1; fi
+image=mcr.microsoft.com/powershell:latest
+if command -v pwsh >/dev/null; then
+    pwsh -NoProfile -File "$here/test/test_vm.ps1"
+elif docker image inspect $image >/dev/null 2>&1; then
+    docker run --rm --network none -v "$here:/src:ro" $image pwsh -NoProfile -File /src/test/test_vm.ps1
+else
+    echo "NOT CHECKED: vm scripts, neither pwsh nor the image $image is here"
+fi
 
 # One version in two files.
 version=$(sed -n 's/.*VERSION_TEXT "\(.*\)".*/\1/p' "$here/version.h")

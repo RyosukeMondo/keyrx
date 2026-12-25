@@ -40,6 +40,7 @@ Docker), then `scripts/release/release-draft.sh --make-draft` (needs `gh`).
 | `deb-roundtrip.sh [IMAGE]`, `lintian.sh` | install, start, purge in a container; lintian |
 | `wine-check.sh` | Windows installer under Wine: install, upgrade, start, uninstall |
 | `deny.sh` (`deny.toml`) | licences, advisories, sources of `next/*` |
+| `own-licences.sh` (`own-licences`) | folders with a second licence: text there, SPDX line in every file; run by `deny.sh` |
 | `verify.sh`, `ui-walk.sh`, `lint.sh` | fmt/clippy/tests; page walks; shellcheck and actionlint |
 | `build-app.sh linux\|windows` | the Tauri app, in a container image (separate step) |
 | `notes.sh`, `release-draft.sh` | release notes; the GitHub draft |

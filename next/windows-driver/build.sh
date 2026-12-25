@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 # Compiles keyrxmark.sys on Linux. It is not signed, so no normal Windows loads
 # it, and nothing here installs it.
 #
