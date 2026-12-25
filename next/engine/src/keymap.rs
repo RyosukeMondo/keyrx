@@ -108,6 +108,16 @@ impl Action {
 }
 
 impl Term {
+    /// Whether both say the same, in small or large letters.
+    fn alike(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Language(a, is), Self::Language(b, too)) => {
+                is == too && a.eq_ignore_ascii_case(b)
+            }
+            _ => self.same_as(other),
+        }
+    }
+
     /// Whether both always hold together, however they are written.
     #[must_use]
     pub fn same_as(&self, other: &Self) -> bool {
@@ -305,7 +315,11 @@ fn insert(tried: &mut Vec<RuleId>, id: RuleId, rules: &[Rule]) {
     tried.insert(at, id);
 }
 
-/// `general` holds whenever `specific` does, and not the other way round.
-fn more_general(general: &[Term], specific: &[Term]) -> bool {
-    general.iter().all(|t| specific.contains(t)) && !specific.iter().all(|t| general.contains(t))
+/// `general` holds whenever `specific` does, and not the other way round. Of two
+/// rules for the same keys the one with the more general conditions is tried
+/// later; otherwise the order written is kept.
+#[must_use]
+pub fn more_general(general: &[Term], specific: &[Term]) -> bool {
+    let within = |a: &[Term], b: &[Term]| a.iter().all(|t| b.iter().any(|u| t.alike(u)));
+    within(general, specific) && !within(specific, general)
 }

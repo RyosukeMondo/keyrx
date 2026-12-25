@@ -3,12 +3,14 @@
 //!
 //! Structured results are JSON text. Times are microseconds.
 
+mod edit;
 mod files;
 mod keeper;
 #[cfg(feature = "scripts")]
 pub mod script;
 pub mod shape;
 
+pub use edit::{apply, changes, edit, inverse, rebase};
 pub use files::{
     action_kinds, fits, key_names, keymap_of, notes, problems, readable_keys, text_of,
 };
