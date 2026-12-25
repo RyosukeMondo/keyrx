@@ -50,12 +50,19 @@ fn written(pid: i32) -> (u64, Vec<String>) {
     let line = io.lines().find_map(|l| l.strip_prefix("wchar: "));
     let mut files = Vec::new();
     for entry in std::fs::read_dir(format!("/proc/{pid}/fd")).unwrap() {
+        let entry = entry.unwrap();
+        let number = entry.file_name().into_string().unwrap();
         // A connection of another thread can be closed meanwhile.
-        let Ok(target) = std::fs::read_link(entry.unwrap().path()) else {
+        let target = std::fs::read_link(entry.path());
+        let info = std::fs::read_to_string(format!("/proc/{pid}/fdinfo/{number}"));
+        let (Ok(target), Ok(info)) = (target, info) else {
             continue;
         };
+        // It reads files of /sys whenever a keyboard comes or goes anywhere.
+        let flags = info.lines().find_map(|l| l.strip_prefix("flags:")).unwrap();
+        let writes = u32::from_str_radix(flags.trim(), 8).unwrap() & 0b11 != 0;
         let name = target.display().to_string();
-        if target.is_file() && !name.ends_with("/said") {
+        if target.is_file() && writes && !name.ends_with("/said") {
             files.push(name);
         }
     }
