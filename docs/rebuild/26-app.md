@@ -57,7 +57,9 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/close.sh /work/t
 | Rules of its own for a keyboard | begin as a copy of what this keyboard uses now, never of what is on view | |
 | Going back without "これで使う" | rules are kept at once, without a trial to confirm, **only if they are known to be livable: no rules at all, or rules somebody kept earlier in this session**. Everything else is on trial | the trial protects from rules one cannot type with; these were typed with, or are the bare keyboard |
 | Mending a slip | up to three settings that would have read the same press the other way: the limit, what another key does, a pause in the middle of text. The engine judges the whole field again for each; each says its price and every other try that changes, before its button. A tap less than 300 ms after another key is taken as text and nothing is offered (`src/typing/advice.ts`, `tests/unit/advice.test.ts`) | each of them has a price, and only the user knows what was meant |
-| Chords, `chord_within`, `hands`, `app` | shown (list, picture, "why?"), not editable; the panel says in which file and line they are written. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
+| Rules for keys pressed together | made from a key or from the list: the keys are chosen with real keys or on the picture (2 to 10), then what they do, as for one key. Their keys can be changed in one step, and the rule removed. Keys that have such a rule already lead to it, never over it. Tap or hold and one-shot are not offered, as the engine has none for them (`src/store/chord-edit.ts`, `src/ui/Gather.tsx`) | the same sentence, blanks and ways as for one key |
+| Their time, `chord_within` | one number for all such rules of a keyboard, changed beside each of them, with the price: each of these keys waits that long, also alone. It is a change of its own in the list. A key a moment too late, or two letters of a text that became one, offer another time (20 to 200 ms), if the engine then reads the same typing the other way (`src/typing/chord-advice.ts`) | nobody would see why a key became slow |
+| `hands`, `app` | shown (list, picture, "why?"), not editable. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
 | Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until somebody tells the service with `set_app`; it is said on the tab, above the picture and in the list |
 | What a recording keeps | the latest two minutes, for ten at most; not what is typed into the two fields. The demo has the recorder of the service itself (`Keeper` in `next/web`), and a test compares the limits | |
 | A real key for a blank | a click on a blank gives the field for choosing the focus, so the next key fills it. With Tab and Enter the list below is next, and it says how to use a real key | |
@@ -184,7 +186,12 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `script.opened` `script.shown` | the editor, or the page, was asked to show it | the last note |
 | `problems.draftStays` | so many changes in this window wait until the file is mended | `store/pending.ts` |
 | `problems.title` `problems.others` `problems.itself` `problems.printed` | mistakes in the file; what the keyboards do meanwhile | the file, `Status` |
-| `chords.within` | the time of this block | the picture |
+| `chords.within` | the engine makes one of keys within this time, and not after it | the picture |
+| `chords.price` `chords.longer` | so long each key waits alone, or all of them for a longer rule: undecided a millisecond before, decided one after | the picture |
+| `chords.all` `chords.exists` `chords.tooFew` | so many rules have this time; the chosen keys have a rule; one key is no chord | the picture |
+| `chords.late` `chords.rolled` | these keys were typed with this time between them, more or less than the limit | `State.offer` |
+| `chords.priceMore` `chords.priceLess` | the same as the price, with the time that is offered | `State.offer` |
+| `chords.changed` `chords.was` | the time in the picture is another one than in the file, or on trial | `store/pending.ts` |
 | `demo.keeps` `demo.keepsNot` | the browser can store the rules for this tab, or not | `Backend.keeps` |
 
 The note beside the buttons is kept as what happened, not as a text (`store/notes.ts`).
@@ -348,4 +355,4 @@ Checks of 2026-12-25, after the fourth walk of a first-time user (`pnpm check`, 
    list of changes says so before.
 3. **`scripts/release/build-app.sh`** was not tried with this app.
 
-Not built: editing chords, hands and conditions on applications.
+Not built: editing hands and conditions on applications.

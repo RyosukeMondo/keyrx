@@ -13,7 +13,7 @@ export const LABELS = [
   'panel.label', 'panel.start', 'panel.startIn', 'panel.purpose', 'panel.steps.', 'panel.find*', 'panel.what', 'panel.choose.', 'panel.withModifiers', 'panel.mainKey', 'panel.list*', 'panel.removeLast',
   'panel.toSet*', 'panel.noTap', 'panel.ms', 'panel.sooner', 'panel.later', 'panel.enter', 'panel.noLimit', 'panel.limit', 'panel.timeOff', 'panel.timeOn', 'panel.pauseNote', 'panel.hands', 'panel.hand.', 'panel.openSet*',
   'panel.groups.', 'panel.moreKeys', 'panel.usual', 'panel.meterIdle',
-  'chords.title', 'chords.fixed', 'chords.written', 'chords.open', 'chords.mark', 'running.who', 'running.show',
+  'chords.title', 'chords.mark', 'chords.make', 'chords.makeAny', 'chords.gather', 'chords.chosen', 'chords.leave', 'chords.openIt', 'chords.decide', 'chords.change', 'chords.remove', 'chords.time', 'chords.setTo', 'running.who', 'running.show',
   'bar.label', 'bar.undoOne', 'bar.drop', 'bar.toStart', 'bar.inBlock', 'bar.canTry', 'bar.redoOne', 'bar.applying', 'trial.keep', 'trial.back', 'start.title', 'start.apply',
   'tryIt.badge', 'tryIt.label', 'tryIt.ask*', 'tryIt.idle', 'tryIt.withTab', 'tryIt.heads.', 'tryIt.empty', 'tryIt.emptyRecord', 'tryIt.why*', 'tryIt.steps', 'tryIt.toRule', 'tryIt.forget', 'tryIt.source*',
   'demo.title', 'demo.points.', 'record.start', 'record.startTitle', 'record.saveTitle', 'record.saveButton', 'record.holdCancel', 'record.stop', 'record.save', 'record.lead', 'record.what', 'record.warning', 'record.next', 'record.holdTitle', 'record.holdWhy',
@@ -62,6 +62,8 @@ export const ELSEWHERE: Record<string, string> = {
   'record.saveHand': 'walk/more.spec.ts',
   'record.saveRhythm': 'walk/more.spec.ts',
   'leave.lead': 'unit/drafts.test.ts',
+  'chords.lead': 'unit/chords.test.ts',
+  'chords.noHold': 'unit/chords.test.ts',
   'start.undoLater': 'unit/store.test.ts',
 };
 

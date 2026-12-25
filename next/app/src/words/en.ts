@@ -130,6 +130,7 @@ export const en: Texts = {
     askTap: (key) => `Press the key that a tap of ${key} should give`,
     askHold: (key) => `Press the key for holding ${key}, or choose one from the list`,
     askList: 'Press the keys one by one, in order',
+    askTogether: 'Press the keys that go together',
     askModifier: 'Press Shift, Ctrl, Alt or Win',
     idle: 'Click here to choose with the real keys',
     on: 'Listening here. Tab moves on',
@@ -224,15 +225,6 @@ export const en: Texts = {
     setPause: (ms) => `Tap in the middle of text (${ms} ms)`,
     setTyping: { decides: 'Hold when another key is typed', ignored: 'Let only the time decide', other_hand: 'Only the other hand makes it a hold early' },
     anyway: (does) => `${does} all the same`,
-  },
-
-  chords: {
-    title: 'Keys pressed together',
-    within: (ms) => `This works when all of them go down within ${ms} ms of the first.`,
-    fixed: 'It cannot be changed here yet.',
-    written: (where) => `Written in: ${where}`,
-    open: 'Open the file',
-    mark: 'chord',
   },
 
   running: {

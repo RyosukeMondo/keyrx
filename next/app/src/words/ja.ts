@@ -138,6 +138,7 @@ export const ja = {
     askTap: (key: string) => `${key} を軽く押した時に出すキーを押してください`,
     askHold: (key: string) => `${key} を押し続けた時のキーを押すか、一覧から選んでください`,
     askList: '打ちたい順に、1つずつ押してください',
+    askTogether: '一緒に押すキーを押してください',
     askModifier: 'Shift・Ctrl・Alt・Win のどれかを押してください',
     idle: 'ここをクリックすると、実物のキーで選べます',
     on: 'この欄で受付中。Tab で次へ',
@@ -233,15 +234,6 @@ export const ja = {
     setPause: (ms: number) => `文章の途中は「軽く」にする（${ms} ミリ秒）`,
     setTyping: { decides: '別のキーを打ち終えたら「押し続け」にする', ignored: '時間だけで決める', other_hand: '反対の手のキーだけで早める' } as Record<Typing, string>,
     anyway: (does: string) => `それでも、${does}`,
-  },
-
-  chords: {
-    title: '一緒に押すルール',
-    within: (ms: number) => `最初のキーから ${ms} ミリ秒以内に全部を押した時に働きます。`,
-    fixed: 'ここではまだ変えられません。',
-    written: (where: string) => `書いてある所: ${where}`,
-    open: 'ファイルを開く',
-    mark: '同時',
   },
 
   running: {

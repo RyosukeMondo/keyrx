@@ -1,9 +1,10 @@
 // Every text that says something about the state, and when it is true. The judge
 // asks the world (engine, files, service, keyboards), not the state that the text was made of. What is not here is in `texts.ts`.
-import { countRules, numbered, type Keymap } from '../../src/model/keymap.ts';
+import { countRules, numbered, pressed, type Keymap, type Rule } from '../../src/model/keymap.ts';
 import { draftOf, type State } from '../../src/store/state.ts';
 import type { Truth } from '../../src/backend/lab.ts';
-import { asFile, KEYBOARDS, KEYS, press, pressAll, pressesIn, reaches, type World } from './world.ts';
+import { CHORD_CLAIMS, missingOfChord } from './chord-claims.ts';
+import { asFile, KEYBOARDS, KEYS, press, pressAll, pressesIn, reaches, together, type World } from './world.ts';
 
 /** What the test did itself, and saw before. */
 export interface Log {
@@ -25,8 +26,12 @@ export interface Log {
   recorded: number | null;
   /** What each key in the try-it field was judged by, the latest last. */
   tries: { name: string; changed: boolean }[];
+  /** Keys pressed together there, with the milliseconds from each to the next. */
+  hits: { keys: string[]; step: number }[];
   /** The screen was locked when the last recording ended. */
   away: boolean;
+  /** It was locked at some time. */
+  everAway: boolean;
   /** The recorder forgot all when other rules came. */
   restarted: boolean;
   /** Files with changes that are nowhere but in this window. */
@@ -119,6 +124,7 @@ const only = (keymap: Keymap | null, match: string) => ({ keyboards: keymap?.key
 
 /** What has to be said, and is not. */
 export const missing = (c: Case): string[] => [
+  ...missingOfChord(c),
   ...(lives(c) && !works(c) && c.s.status.mode !== 'unknown' && c.html.includes('id="pad"') && !c.html.includes('data-stopped') ? ['NOT SAID: that no rules work, at the try-it field'] : []),
   ...(lives(c) ? c.world.desk() : []).filter((d) => d.state === 'failed' && !c.html.includes(`data-failed="${d.name}"`)).map((d) => `NOT SAID: that ${d.name} cannot be used`),
 ];
@@ -217,7 +223,7 @@ export const CLAIMS: Record<string, Judge> = {
 
   'panel.all': (c, [n]: [number]) => n === (draft(c).keyboards.find((b) => b.match === c.s.match)?.rules.length ?? 0),
   'panel.none': (c) => !draft(c).keyboards.find((b) => b.match === c.s.match)?.rules.length,
-  'panel.notYet': (c) => !hasBlock(base(c), c.s.match) || marks(c, KEYS, (k) => `data-rule="${k}"`, '>未反映<', (key) => !sameRule(c, key)),
+  'panel.notYet': (c) => !hasBlock(base(c), c.s.match) || marks(c, draft(c).keyboards.find((b) => b.match === c.s.match)?.rules.filter((r) => !r.when.length) ?? [], (r) => `data-rule="${pressed(r).join('+')}"`, '>未反映<', (rule) => !sameRule(c, rule)),
   'panel.pressOr': (c) => c.s.listening === 'ear' && getsKeys(c),
   'panel.pickOnly': (c) => c.s.listening !== 'ear',
 
@@ -225,7 +231,7 @@ export const CLAIMS: Record<string, Judge> = {
   'record.others': (c, [program]: [string]) => c.truth.recordingFor === program,
   'record.stopOther': (c) => c.truth.recordingFor !== null,
   'record.because.away': (c) => c.log.away,
-  'record.refused.away': (c) => c.world.service?.wire.session === 'away',
+  'record.refused.away': (c) => c.log.everAway,
   'record.refused.no_keyboard': (c) => !works(c),
   'record.because.time': (c) => c.truth.recording === null && c.log.recorded !== null && c.log.recorded >= 599_000,
   'record.holdNotice': (c) => c.truth.waits && c.world.service !== null,
@@ -294,10 +300,15 @@ export const CLAIMS: Record<string, Judge> = {
   'notices.off': (c, [match, rules]: [string, number]) => c.world.off().includes(match) && c.truth.rules?.keyboards.find((b) => b.match === match)?.rules.length === rules,
   'notices.stuck': (c, [keys]: [string[]]) => keys.length > 0 && keys.length === c.world.service?.held().length,
 
-  'chords.within': (c, [ms]: [number]) => draft(c).keyboards.find((b) => b.match === c.s.match)?.chord_within === ms,
+  ...CHORD_CLAIMS,
+  'chords.changed': (c, [ms]: [number]) => draft(c).keyboards.some((b) => b.chord_within === ms && timeOf(base(c), b.match) !== ms),
+  'chords.was': (c, [ms]: [number]) => draft(c).keyboards.some((b) => b.chord_within !== ms && timeOf(base(c), b.match) === ms),
   'demo.keeps': (c) => c.truth.next !== null,
   'demo.keepsNot': (c) => c.truth.next === null,
 };
+
+/** The time for a chord, as the file or the trial has it for these keyboards. */
+const timeOf = (keymap: Keymap | null, match: string) => (keymap?.keyboards.find((b) => b.match === match) ?? keymap?.keyboards.find((b) => b.match === '*'))?.chord_within ?? 50;
 
 /** Who looks at the record is told that it began anew. */
 const tellsOfRestart = (c: Case) => c.s.source !== 'record' || !c.html.includes('class="try"') || c.html.includes('id="restarted"') === c.log.restarted;
@@ -350,16 +361,16 @@ function pendingKeys(c: Case): boolean {
   return KEYS.every((key) => {
     const cap = c.html.split('<button').find((part) => part.includes(`data-key="${key}"`)) ?? '';
     const marked = /class="was">(未反映|今 )/.test(cap);
-    const other = all.some((k) => [20, 150, 300].some((ms) => press(rules, k, key, ms) !== press(draft(c), k, key, ms)));
+    const other = all.some((k) => [20, 150, 300].some((ms) => press(rules, k, key, ms) !== press(draft(c), k, key, ms)) || together(rules, k, key) !== together(draft(c), k, key));
     return !marked || other;
   });
 }
 
-/** What the file, or the trial, says of a key in this block. */
-function sameRule(c: Case, key: string): boolean {
+/** What the file, or the trial, says of a key, or of several, in this block. */
+function sameRule(c: Case, rule: Rule): boolean {
   const from = base(c);
   // A keyboard that is new begins with the rules it had: that is another test.
   if (!hasBlock(from, c.s.match)) return true;
-  const say = (keymap: Keymap | null) => JSON.stringify(keymap?.keyboards.find((b) => b.match === c.s.match)?.rules.find((r) => r.key === key && !r.when.length && !r.with.length)?.action);
+  const say = (keymap: Keymap | null) => JSON.stringify(keymap?.keyboards.find((b) => b.match === c.s.match)?.rules.find((r) => pressed(r).sort().join() === pressed(rule).sort().join() && !r.when.length)?.action);
   return say(from) === say(draft(c));
 }

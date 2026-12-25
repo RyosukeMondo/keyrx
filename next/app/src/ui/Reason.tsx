@@ -73,7 +73,7 @@ export function Reason({ said, entry }: { said: Said[]; entry: Entry }) {
         if ('text' in piece) return <Fragment key={i}>{piece.text}</Fragment>;
         if ('key' in piece) return <b key={i}>{words.key(piece.key)}</b>;
         const { at } = piece;
-        return <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusRule(at); }}>{piece.rule}</a>;
+        return <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusRule(); }}>{piece.rule}</a>;
       })}
     </Fragment>
   ));

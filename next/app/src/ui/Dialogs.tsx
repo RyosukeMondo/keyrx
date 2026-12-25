@@ -102,8 +102,8 @@ function Keyboards() {
   const keymap = draftOf(s);
   const say = (match: string) => words.keyboards(match, keymap.keyboards.length > 1);
   const connected = s.status.keyboards;
-  const { changes, added } = pendingOf(s);
-  const pending = new Set([...added, ...changes.map((c) => c.match)]);
+  const { changes, added, within } = pendingOf(s);
+  const pending = new Set([...added, ...[...changes, ...within].map((c) => c.match)]);
   return (
     <Dialog title={t.keyboards.title}>
       <ul className="choices">

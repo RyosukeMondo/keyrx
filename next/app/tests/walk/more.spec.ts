@@ -137,13 +137,11 @@ test('chords, hands, pauses and applications are read, and what can be changed c
   await open(page, '同時押し');
   const chord = page.locator('[data-rule="J+K"]');
   await expect(chord).toContainText('一緒に押すと');
-  await expect(chord).toContainText('9行目');
   await expect(page.locator('.cap[data-key="K"]')).toContainText('+J');
   await chord.click();
-  await expect(page.locator('#chords')).toContainText('同時押し.toml の 9行目');
-  await expect(page.locator('#chords')).toContainText('ここではまだ変えられません');
-  await expect(page.locator('#chords')).toContainText('60 ミリ秒以内');
-  await expect(page.locator('.cap.lit')).toHaveCount(2);
+  await expect(page.locator('#within')).toContainText('60 ミリ秒以内');
+  await expect(page.locator('#within')).toContainText('J・K は、1つだけ押した時も、残りのキーを最大 60 ミリ秒待ってから届きます');
+  await expect(page.locator('.cap.selected')).toHaveCount(2);
   await page.click('#pad');
   await pace(page, [['+J', 0], ['+K', 10], ['-J', 60], ['-K', 10]]);
   await expect(page.locator('#rows > li[data-key="K"] .why')).toContainText('J との同時押し。働いたルール: 「J + K を一緒に押すと Esc になる」');

@@ -1,14 +1,15 @@
 // Every rule of this keyboard in words. A sentence leads to its key.
 import { useState } from 'react';
-import { addressId, addressIn, blockOf, isChord, pressed, viewOf, viewsOf, type Address, type Rule } from '../model/keymap.ts';
+import { addressId, addressIn, blockOf, pressed, viewOf, viewsOf, type Address, type Rule } from '../model/keymap.ts';
 import { pendingOf } from '../store/pending.ts';
-import { docOf, draftOf, isScript, listLine, placeOf } from '../store/state.ts';
+import { canEdit, docOf, draftOf, isScript, listLine, placeOf } from '../store/state.ts';
 import { Mistake } from './Mistake.tsx';
 import { sentence } from '../words/sentence.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { focusRule } from './focus.ts';
 import { AppNote } from './AppNote.tsx';
 import { ScriptBand } from './ScriptBand.tsx';
+import { ToGather } from './Gather.tsx';
 import { Sentence } from './Sentence.tsx';
 
 /** Fewer rules than this are seen at a glance. */
@@ -32,7 +33,7 @@ export function RuleList() {
     .filter((g) => g.rules.length);
   const go = (at: Address) => {
     store.lookAt(at);
-    focusRule(at);
+    focusRule();
   };
   return (
     <>
@@ -58,7 +59,7 @@ export function RuleList() {
           <ul className="rules">
             {some.map((rule) => {
               const at = addressIn(s.match, rule);
-              const place = isScript(s) || isChord(rule) ? placeOf(doc, at) : null;
+              const place = isScript(s) ? placeOf(doc, at) : null;
               const list = listLine(doc, place, rule.key);
               return (
                 <li key={addressId(at)}>
@@ -74,6 +75,7 @@ export function RuleList() {
           </ul>
         </section>
       ))}
+      {canEdit(s) && <ToGather text={t.chords.makeAny} />}
       {doc && doc.loaded.notes.length > 0 && (
         <section className="notes" aria-label={t.problems.notes}>
           <h3>{t.problems.notes}</h3>

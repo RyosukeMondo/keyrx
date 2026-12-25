@@ -4,6 +4,7 @@ const port = Number(process.env['PORT'] ?? 8941);
 
 export default defineConfig({
   testDir: 'tests/walk',
+  globalSetup: './tests/walk/service/build.ts',
   outputDir: 'test-results',
   fullyParallel: true,
   workers: 2,

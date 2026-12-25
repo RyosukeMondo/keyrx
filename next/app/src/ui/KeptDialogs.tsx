@@ -1,7 +1,7 @@
 // Dialogs before something is kept: a copy of a script, a recording, a file.
 import { useEffect, useRef, useState } from 'react';
 import { goodName, type Confirming } from '../backend/types.ts';
-import { docOf } from '../store/state.ts';
+import { docOf, works } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
 import { focusOn } from './focus.ts';
@@ -39,9 +39,11 @@ export function CopyScript() {
 }
 
 function AboutRecording() {
-  const { status, asked } = useApp();
+  const s = useApp();
+  const { status, asked } = s;
   // Of another window or another time: that is no news here.
-  const refused = asked ? status.refused : null;
+  // And there can be a keyboard again since.
+  const refused = asked && !(status.refused === 'no_keyboard' && works(s)) ? status.refused : null;
   const store = useStore();
   const { t } = useWords();
   const start = useRef<HTMLButtonElement>(null);

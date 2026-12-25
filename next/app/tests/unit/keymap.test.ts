@@ -41,9 +41,15 @@ describe('the keymap on the screen', () => {
   });
 
   it('gives a layer a name of its own for each key', () => {
-    expect(layerNameFor(withLayer(), 'Space')).toBe('hold_Space');
+    expect(layerNameFor(withLayer(), { key: 'Space', with: [] })).toBe('hold_Space');
     const stolen = withRule(withLayer(), { match: '*', when: [], key: 'F12', with: [] }, { do: 'toggle', layer: 'hold_CapsLock' });
-    expect(layerNameFor(stolen, 'CapsLock')).toBe('hold_CapsLock_2');
+    expect(layerNameFor(stolen, { key: 'CapsLock', with: [] })).toBe('hold_CapsLock_2');
+    const chord = { match: '*', when: [], key: 'J', with: ['K'] };
+    const both = withRule(withLayer(), chord, { do: 'layer', layer: layerNameFor(withLayer(), chord) });
+    expect(layerNameFor(both, { key: 'K', with: ['J'] })).toBe('hold_K_J');
+    expect(layerNameFor(both, chord)).toBe('hold_J_K');
+    // The same name for J alone would be another set than that of both.
+    expect(layerNameFor(withRule(both, { ...chord, key: 'J', with: [] }, { do: 'layer', layer: 'hold_J_K' }), chord)).toBe('hold_J_K_2');
   });
 
   it('puts a keyboard with its own rules before "all keyboards", which would take it', () => {

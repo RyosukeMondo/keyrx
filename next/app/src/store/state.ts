@@ -1,13 +1,13 @@
 // The one state of the app, and what is worked out from it.
 import type { BadProfile, GoodProfile, Keyboard, Place, ProfileInfo, Status } from '../backend/types.ts';
 import {
-  addressId, countRules, effective, emptyKeymap, numbered, ruleAt, sameAction, sameKeymap,
-  type Address, type Keymap, type KeyName, type Term,
+  addressId, countRules, effective, emptyKeymap, numbered, ruleAt, sameKeymap,
+  type Action, type Address, type Keymap, type KeyName, type Term,
 } from '../model/keymap.ts';
 import type { Layout } from '../model/keys.ts';
 import type { Entry } from '../typing/log.ts';
 import type { Before, Note } from './notes.ts';
-import type { OfferAt } from './offers.ts';
+import type { AnyOffer } from './offers.ts';
 import type { Kind, SlotName, Values } from '../words/sentence.ts';
 import type { Language } from '../words/words.ts';
 
@@ -62,6 +62,10 @@ export interface State {
   match: string;
   when: Term[];
   selected: KeyName | null;
+  /** The keys pressed together with it, if the rule is about a chord. */
+  mates: KeyName[];
+  /** The keys chosen so far for a chord, while they are being chosen. */
+  gathering: KeyName[] | null;
   editing: Editing | null;
   /** Keys pointed at by a reason or a chord. */
   lit: KeyName[];
@@ -74,9 +78,9 @@ export interface State {
   /** Other rules began meanwhile: then the recorder began anew. */
   restarted: boolean;
   openRow: number | null;
-  offer: OfferAt | null;
+  offer: AnyOffer | null;
   /** The same about what was recorded. */
-  recordedOffer: OfferAt | null;
+  recordedOffer: AnyOffer | null;
   readable: KeyName[];
   dialog: DialogName | null;
   /** What happened last; `notes.ts` says whether it is still true. */
@@ -97,7 +101,7 @@ export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: n
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
-  selected: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try', restarted: false,
+  selected: null, mates: [], gathering: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try', restarted: false,
   openRow: null, offer: null, recordedOffer: null, readable: [], dialog: null, note: null, trial: null, saved: null, asked: false, listening: null, listed: false, busy: false,
 });
 
@@ -123,6 +127,18 @@ export const addressOf = (s: State, key: KeyName, when = s.when): Address => ({ 
 
 export const actionAt = (s: State, key: KeyName, when = s.when) => ruleAt(draftOf(s), addressOf(s, key, when))?.action ?? null;
 
+/** What the panel is about: the selected key, or a chord with it. */
+export const subjectOf = (s: State): Address | null => (s.selected === null ? null : { ...addressOf(s, s.selected), with: s.mates });
+
+/** What the rule on the panel does. */
+export function subjectAction(s: State): Action | null {
+  const at = subjectOf(s);
+  return at && (ruleAt(draftOf(s), at)?.action ?? null);
+}
+
+/** The keys that the picture shows as chosen. */
+export const chosenKeys = (s: State): KeyName[] => s.gathering ?? (s.selected === null ? [] : [s.selected, ...s.mates]);
+
 /** The rules of a profile that are on trial, whoever began it. */
 export function triedOf(s: State, profile: string | null): Keymap | null {
   if (s.status.trialLeft === null) return null;
@@ -143,10 +159,6 @@ export function orphansOf(doc: Doc | null): number {
   const lost = (k: Keymap) => count(k) - count(effective(k));
   return Math.max(0, lost(doc.draft) - lost(doc.applied));
 }
-
-/** Whether the sentence on screen says something else than the rule does. */
-export const unfinished = (s: State, built: ReturnType<typeof actionAt>): boolean =>
-  s.selected !== null && !sameAction(built, actionAt(s, s.selected));
 
 /** Where the file or script says it; nothing for what is only on the screen. */
 export function placeOf(doc: Doc | null, at: Address): Place | null {

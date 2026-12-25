@@ -92,10 +92,13 @@ describe('what the window tells', () => {
   });
 
   it.each<[Refused, string]>([
-    ['away', '画面がロックされているか'], ['busy', '別のプログラム'], ['unknown', 'logind'], ['no_keyboard', '使っているキーボードが無い'],
+    ['away', '画面がロックされていたか'], ['busy', '別のプログラム'], ['unknown', 'logind'], ['no_keyboard', '使っているキーボードが無い'],
   ])('a recording refused: %s', async (refused, text) => {
     const ask = async (store: Store) => { store.dialog('record'); void store.record(true); await pass(50); };
-    expect(await told({ refused, confirming: null }, ask)).toContain(text);
+    const none = refused === 'no_keyboard' ? { keyboards: [] } : {};
+    expect(await told({ refused, confirming: null, ...none }, ask)).toContain(text);
+    // There is one again.
+    if (refused === 'no_keyboard') expect(await told({ refused, confirming: null }, ask)).not.toContain(text);
     // Of another window it is no news.
     expect(await told({ refused }, (store) => store.dialog('record'))).not.toContain(text);
   });

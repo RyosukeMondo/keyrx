@@ -11,6 +11,7 @@ import * as edit from './edit.ts';
 import { fileRuns, tryingOf, type Trying } from './inforce.ts';
 import { wouldLose } from './leaving.ts';
 import { beforeOf } from './notes.ts';
+import * as chords from './chord-edit.ts';
 import { offerForRecorded, offerForTry, type OfferAt } from './offers.ts';
 import { pendingBetween, pendingOf } from './pending.ts';
 import { canEdit, docOf, draftOf, firstState, isSafe, triedOf, type DialogName, type Doc, type Prefs, type State } from './state.ts';
@@ -103,6 +104,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     const doc: Doc = { loaded, applied: loaded.keymap, draft: changed ? old.draft : loaded.keymap, proven, past, future };
     docs[loaded.name] = doc;
     put({ docs, bad });
+    // The rules on view can be gone with the file of before.
+    if (loaded.name === state.open) put(edit.settled(state));
   }
 
   async function open(name: string) {
@@ -129,12 +132,15 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     written = null;
     const trial = await begin();
     put({ trial: onTrial });
+    // While somebody wants plain keys, no news would say so.
+    if (state.status.recording !== null) recorderBeganAnew();
     // Nobody is asked to keep what is known to be livable. Should that fail,
     // the question appears after all.
     if (safe) await keep();
     else put({ busy: false });
     await refresh();
     const how = await trial.ended;
+    if (how !== 'kept' && state.status.recording !== null) recorderBeganAnew();
     put(state.trial === onTrial ? { busy: false, trial: null } : { busy: false });
     if (how === 'kept') {
       // Somebody else can keep it, too: then nobody here knows the rest.
@@ -179,6 +185,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
   }
 
   let recordedUnder: Keymap | null = null;
+  const recorderBeganAnew = () => put({ recorded: [], recordedOffer: null, openRow: null, restarted: true });
 
   function onStatus(status: Status) {
     const before = state.status;
@@ -194,7 +201,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     // The recorder begins anew with other rules, as the service does it.
     const under = status.running?.keymap ?? recordedUnder;
     if (before.recording === null) put({ restarted: false });
-    else if (status.recording !== null && under !== recordedUnder) put({ recorded: [], recordedOffer: null, openRow: null, restarted: true });
+    else if (status.recording !== null && under !== recordedUnder) recorderBeganAnew();
     recordedUnder = under;
     // It can end without this window: at the Pause key, or with a pause.
     if (before.recording !== null && status.recording === null) {
@@ -293,7 +300,13 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     },
 
     // Changing
-    hear: (key: KeyName, modifiers: KeyName[]) => change((s) => edit.hear(s, key, modifiers)),
+    hear: (key: KeyName, modifiers: KeyName[]) => change((s) => (s.gathering ? chords.gatherAll(s, [...modifiers, key]) : edit.hear(s, key, modifiers))),
+    /** A key of the picture. */
+    pick: (key: KeyName) => change((s) => (s.gathering ? chords.gatherKey(s, key) : edit.select(s, key))),
+    /** Chooses the keys of a chord, or gives up doing so. */
+    gather: (on: boolean) => change((s) => (on ? chords.gather(s) : { gathering: null })),
+    gathered: () => change(chords.gathered),
+    within: (match: string, ms: number) => change((s) => chords.setWithin(s, match, ms)),
     kind: (kind: Kind) => change((s) => edit.chooseKind(s, kind)),
     slot: (slot: SlotName | null) => change((s) => edit.chooseSlot(s, slot)),
     fill: (slot: SlotName, value: Value, stay = false) => change((s) => edit.fillSlot(s, slot, value, stay)),

@@ -14,7 +14,7 @@ function Changes() {
   const words = useWords();
   const { t } = words;
   const doc = docOf(s);
-  const { changes, added, removed } = pendingOf(s);
+  const { changes, added, removed, within } = pendingOf(s);
   const base = baseOf(s);
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -36,6 +36,12 @@ function Changes() {
       <ul>
         {added.map((name) => <li key={`+${name}`}><span>{t.bar.addedBlock(name)}</span><button type="button" className="link" onClick={() => store.dropKeyboard(name)}>{t.undo}</button></li>)}
         {removed.map((name) => <li key={`-${name}`}><span>{t.bar.removedBlock(name)}</span><button type="button" className="link" onClick={() => store.restoreKeyboard(name)}>{t.undo}</button></li>)}
+        {within.map(({ match, was, now }) => (
+          <li key={`ms ${match}`} data-within={now}>
+            <span>{whose(match)}{t.chords.changed(now)}<small>{t.chords.was(was)}</small></span>
+            <button type="button" className="link" aria-label={`${t.undo}: ${whose(match)}${t.chords.changed(now)}`} onClick={() => store.within(match, was)}>{t.undo}</button>
+          </li>
+        ))}
         {changes.map((c) => (
           <li key={addressId(c)}>
             <span>{say(c)}{c.was && <small>{`← ${words.rule(base, { ...c, when: [] }, c.was)}`}</small>}</span>

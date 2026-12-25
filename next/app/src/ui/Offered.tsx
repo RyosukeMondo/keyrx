@@ -2,9 +2,9 @@
 // everything that comes with each of them, before its button and not after.
 import { Fragment } from 'react';
 import type { Effect, Offer, Way } from '../typing/advice.ts';
-import type { OfferAt } from '../store/offers.ts';
+import { isOfChord, type AnyOffer, type ChordOfferAt, type OfferAt } from '../store/offers.ts';
 import { canEdit, docOf, placeOf } from '../store/state.ts';
-import type { KeyName } from '../model/keymap.ts';
+import { pressed, type KeyName } from '../model/keymap.ts';
 import type { Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, focusField, PAD } from './focus.ts';
@@ -29,6 +29,18 @@ function priceOf({ set }: Way, { key, want, action }: Offer, words: Words): stri
   return want === 'hold' ? advice.priceLower(name, set.ms, action.tap === null ? null : words.key(action.tap)) : advice.priceHigher(set.ms);
 }
 
+function Worse({ others, name }: { others: Effect[]; name: string }) {
+  const words = useWords();
+  const { advice: say } = words.t;
+  if (!others.length) return null;
+  return (
+    <div className="worse" data-worse={others.length}>
+      <dt>{say.others}</dt>
+      <dd>{others.map((other, i) => <span key={i} className="other">{other.held !== null && `${say.otherHeld(name, other.held)}: `}<Turns effect={other} words={words} /></span>)}</dd>
+    </div>
+  );
+}
+
 function One({ way, offer, own }: { way: Way; offer: OfferAt; own: boolean }) {
   const editable = canEdit(useApp());
   const store = useStore();
@@ -46,19 +58,14 @@ function One({ way, offer, own }: { way: Way; offer: OfferAt; own: boolean }) {
       <dl>
         {own && <div><dt>{say.thisTry}</dt><dd><Turns effect={effect} words={words} /></dd></div>}
         <div><dt>{say.price}</dt><dd>{priceOf(way, offer, words)}</dd></div>
-        {others.length > 0 && (
-          <div className="worse" data-worse={others.length}>
-            <dt>{say.others}</dt>
-            <dd>{others.map((other, i) => <span key={i} className="other">{other.held !== null && `${say.otherHeld(key, other.held)}: `}<Turns effect={other} words={words} /></span>)}</dd>
-          </div>
-        )}
+        <Worse others={others} name={key} />
       </dl>
     </li>
   );
 }
 
 /** A script is only read here: where it says so is all that can be offered. */
-function InScript({ offer }: { offer: OfferAt }) {
+function InScript({ offer }: { offer: AnyOffer }) {
   const s = useApp();
   const store = useStore();
   const { t } = useWords();
@@ -73,7 +80,40 @@ function InScript({ offer }: { offer: OfferAt }) {
   );
 }
 
-export function Offered({ offer }: { offer: OfferAt }) {
+/** Another time for keys pressed together. */
+function OfChord({ offer }: { offer: ChordOfferAt }) {
+  const editable = canEdit(useApp());
+  const store = useStore();
+  const words = useWords();
+  const { advice: say, chords } = words.t;
+  const { want, gap, within, to, effect, others } = offer;
+  const keys = words.chord(pressed(offer.at));
+  const does = chords.setTo(to);
+  return (
+    <div className="offer" data-want={want}>
+      <p>{want === 'together' ? chords.late(keys, gap, within) : chords.rolled(keys, gap)}</p>
+      <ul>
+        <li data-way="within">
+          {editable ? (
+            <button type="button" data-offer onClick={(e) => { store.within(offer.at.match, to); if (!byKeyboard(e)) focusField(PAD); }}>{others.length > 0 ? say.anyway(does) : does}</button>
+          ) : <b className="does">{does}</b>}
+          <dl>
+            <div><dt>{say.thisTry}</dt><dd><Turns effect={effect} words={words} /></dd></div>
+            <div><dt>{say.price}</dt><dd>{want === 'together' ? chords.priceMore(keys, to) : chords.priceLess(keys, to)}</dd></div>
+            <Worse others={others} name={keys} />
+          </dl>
+        </li>
+      </ul>
+      <InScript offer={offer} />
+    </div>
+  );
+}
+
+export function Offered({ offer }: { offer: AnyOffer }) {
+  return isOfChord(offer) ? <OfChord offer={offer} /> : <OfKey offer={offer} />;
+}
+
+function OfKey({ offer }: { offer: OfferAt }) {
   const words = useWords();
   const { advice: say } = words.t;
   const { want, held, ways } = offer;

@@ -108,6 +108,35 @@ export function press(keymap: Keymap, keyboard: string, key: KeyName, ms: number
   return sent;
 }
 
+/** Every way to press some of the keys at once: with these milliseconds between
+ * them, on both sides of each time for a chord that is used here. */
+const TOGETHER: [KeyName[], number[]][] = [
+  [['CapsLock', 'A'], [20, 40, 70]], [['A', 'S'], [20, 40, 70]], [['CapsLock', 'S'], [20, 40, 70]], [KEYS, [10, 20, 40]],
+];
+
+/** The keys go down one after the other and are held on for a moment. */
+export function hit(keymap: Keymap, keyboard: string, keys: KeyName[], gaps: number[], hold = 20) {
+  const typed = typeWith(keymap, keyboard);
+  let at = 1000;
+  keys.forEach((key, i) => {
+    at += i ? (gaps[i - 1] ?? 0) * 1000 : 0;
+    typed.key(at, key, true);
+  });
+  typed.advance(at + hold * 1000);
+  const held = typed.cards();
+  keys.forEach((key) => typed.key(at + hold * 1000, key, false));
+  typed.advance(at + hold * 1000 + 9_000_000);
+  const cards = typed.cards();
+  typed.free();
+  return { held, cards };
+}
+
+/** What comes of these keys when they are pressed at once; `about`: only of
+ * those with this key. */
+export const together = (keymap: Keymap, keyboard: string, about?: KeyName): string =>
+  TOGETHER.filter(([keys]) => about === undefined || keys.includes(about))
+    .flatMap(([keys, all]) => all.map((gap) => hit(keymap, keyboard, keys, keys.slice(1).map(() => gap)).cards.map((c) => `${c.kind} ${c.sent.join('+')}`).join('/'))).join();
+
 const answers = new Map<string, string>();
 
 /** All that these keys can give on this keyboard. */
@@ -115,7 +144,7 @@ export function pressAll(keymap: Keymap, keyboard: string): string {
   const id = `${keyboard} ${JSON.stringify(keymap)}`;
   const known = answers.get(id);
   if (known !== undefined) return known;
-  const all = KEYS.flatMap((key) => PRESSES.map((ms) => press(keymap, keyboard, key, ms))).join();
+  const all = KEYS.flatMap((key) => PRESSES.map((ms) => press(keymap, keyboard, key, ms))).join() + together(keymap, keyboard);
   answers.set(id, all);
   return all;
 }

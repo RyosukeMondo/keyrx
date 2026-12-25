@@ -3,6 +3,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLab } from '../../src/backend/lab.ts';
 import { actionAt } from '../../src/store/state.ts';
+import { keyOffer } from '../../src/store/offers.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { withSetting, type Setting, type TapHold } from '../../src/typing/advice.ts';
 import { handClock } from './clock.ts';
@@ -28,7 +29,7 @@ beforeEach(async () => {
 
 const rule = () => actionAt(store.get(), 'Space', []) as TapHold;
 const sent = (which: 'card' | 'now' = 'now') => store.get().entries.flatMap((e) => e[which].sent);
-const offer = () => store.get().offer;
+const offer = () => keyOffer(store.get().offer);
 const ways = () => offer()?.ways.map(({ set }) => (set.is === 'typing' ? set.typing : `${set.is} ${set.ms}`));
 
 /** Goes on with the rule changed like this. */

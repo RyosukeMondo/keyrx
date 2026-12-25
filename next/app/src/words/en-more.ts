@@ -3,6 +3,36 @@ import { leftOf } from '../model/time.ts';
 import type { jaMore } from './ja-more.ts';
 
 export const enMore: typeof jaMore = {
+  chords: {
+    title: 'Keys pressed together',
+    within: (ms) => `This works when all of them go down within ${ms} ms of the first.`,
+    mark: 'chord',
+    make: 'Make a rule for this key together with others',
+    makeAny: 'Make a rule for two or more keys pressed together',
+    gather: 'Choose the keys to press together',
+    lead: 'Press the real keys one by one (or together), or click keys in the picture. From 2 to 10 keys.',
+    chosen: 'Chosen keys',
+    leave: (key) => `Take ${key} away`,
+    tooFew: 'Choose at least one more.',
+    exists: (keys) => `There is a rule for ${keys} already.`,
+    openIt: 'Open that rule',
+    decide: 'Use these keys',
+    change: 'Change the keys to press together',
+    remove: 'Remove this rule',
+    noHold: '“Tap or hold” and “for the next key only” are for rules of a single key.',
+    time: 'Time to press all of them',
+    price: (keys, ms) => `In return, ${keys.join(', ')} wait up to ${ms} ms for the other keys, also when pressed alone, before anything arrives (sooner if you let go).`,
+    longer: (keys, others, ms) => `There is a rule for ${others.join(', ')}, too, so ${keys} waits up to ${ms} ms for the rest even when complete.`,
+    all: (n) => `This time is used for all ${n} rules for keys pressed together in this set.`,
+    late: (keys, gap, within) => `${keys} took ${gap} ms to press, so they did not count as pressed together (the limit is ${within} ms). If you meant them together, you can change this.`,
+    rolled: (keys, gap) => `${keys} went down within ${gap} ms, so they counted as pressed together. If you meant one after the other, you can change this.`,
+    setTo: (ms) => `Make the time to press all of them ${ms} ms`,
+    priceMore: (keys, ms) => `${keys} typed one after the other count as together within ${ms} ms, too. Pressed alone, each waits up to ${ms} ms before anything arrives`,
+    priceLess: (keys, ms) => `${keys} count as together only when all go down within ${ms} ms`,
+    changed: (ms) => `Time to press keys together: ${ms} ms`,
+    was: (ms) => `← ${ms} ms`,
+  },
+
   demo: {
     title: 'This is a demo',
     points: [
@@ -57,7 +87,7 @@ export const enMore: typeof jaMore = {
     holdCancel: 'On the keyboard, Esc cancels.',
     refused: {
       time: 'The two keys were not held, so nothing is being recorded.',
-      away: 'The screen is locked or somebody else is using the computer, so nothing is being recorded.',
+      away: 'The screen was locked or somebody else was using the computer, so nothing is being recorded.',
       stopped: 'keyrx was paused or its settings changed meanwhile, so nothing is being recorded. You can start again.',
       busy: 'Not possible now: another program records, or the last question was not confirmed. Wait a moment and try again.',
       unknown: 'Nothing on this computer tells whether the screen is locked (there is no logind), so nothing can be recorded.',

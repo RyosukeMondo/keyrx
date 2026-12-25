@@ -1,7 +1,7 @@
 // What is not on the keyboard yet: the picture against the rules it began
 // with. While the rules of a profile are on trial, those are the beginning:
 // what is being tried is no longer "not applied".
-import { blocksChanged, changesBetween, EVERY_KEYBOARD, withOwnBlock, type Change, type Keymap } from '../model/keymap.ts';
+import { blockOf, blocksChanged, changesBetween, EVERY_KEYBOARD, USUAL_CHORD_WITHIN, withOwnBlock, type Change, type Keymap } from '../model/keymap.ts';
 import { blockFor } from './inforce.ts';
 import { baseOf, type State } from './state.ts';
 
@@ -10,10 +10,12 @@ export interface Pending {
   /** Keyboards that get rules of their own, or lose them. */
   added: string[];
   removed: string[];
+  /** Another time in which keys count as pressed together. */
+  within: { match: string; was: number; now: number }[];
   count: number;
 }
 
-const NOTHING: Pending = { changes: [], added: [], removed: [], count: 0 };
+const NOTHING: Pending = { changes: [], added: [], removed: [], within: [], count: 0 };
 
 /** As if these keyboards had rules of their own already: the ones they get. */
 const apart = (keymap: Keymap, names: string[]): Keymap =>
@@ -22,7 +24,12 @@ const apart = (keymap: Keymap, names: string[]): Keymap =>
 export function pendingBetween(was: Keymap, now: Keymap): Pending {
   const { added, removed } = blocksChanged(was, now);
   const changes = changesBetween(apart(was, added), apart(now, removed));
-  return { changes, added, removed, count: changes.length + added.length + removed.length };
+  const within = now.keyboards.flatMap(({ match, chord_within: ms }) => {
+    // One of its own begins with the time that this keyboard had.
+    const before = (blockOf(was, match) ?? blockFor(was, match) ?? blockOf(was, EVERY_KEYBOARD))?.chord_within ?? USUAL_CHORD_WITHIN;
+    return before === ms ? [] : [{ match, was: before, now: ms }];
+  });
+  return { changes, added, removed, within, count: changes.length + added.length + removed.length + within.length };
 }
 
 /** The changes of a profile, the open one by default. */

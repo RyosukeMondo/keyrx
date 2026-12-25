@@ -41,14 +41,18 @@ const OPENINGS = [
   ['split', 'edit', 'apply', 'keep', 'drop', 'list', 'between'],
   ['vim', 'apply', 'keep', 'copyAsk', 'copy', 'resume', 'vim', 'file'],
   ['record', 'desk', 'ten', 'record', 'save', 'ten'],
-  ['recording', 'desk', 'near', 'renewAsk', 'renewLate', 'near', 'renew', 'near', 'desk', 'renew'],
+  ['recording', 'desk', 'near', 'renewLate', 'renewAsk', 'near', 'renew', 'near', 'desk', 'renew'],
   ['recording', 'desk', 'away'],
   ['onlyDesk', 'view', 'apply', 'keep', 'deskFails'],
   ['edit', 'apply', 'keep', 'outside', 'outside', 'pause'],
   ['stop', 'theirs', 'theirs', 'theirs', 'stopTheirs'],
-  ['layer', 'pad', 'pad', 'pause', 'pad', 'ask'],
+  ['layer', 'pad', 'pad', 'pad', 'pad', 'pause', 'pad', 'ask'],
   ['work', 'pause', 'edit', 'apply'],
-  ['onlyDesk', 'keyboards', 'apply', 'keep', 'keyboards'],
+  ['onlyDesk', 'keyboards', 'apply', 'keep', 'keyboards', 'alikeOn'],
+  ['pair', 'pairOpen', 'within', 'list', 'apply', 'keep', 'pairMove', 'undo', 'pairOff', 'list'],
+  ['pairLate', 'hit', 'pairAll', 'pairOpen', 'gather', 'apply'],
+  ['pairRolled', 'hit', 'pairAll', 'hit', 'pairOpen', 'gather', 'gather', 'gather'],
+  ['edit', 'noneWorks', 'spoil', 'whole', 'outside', 'noneIn', 'keyboards'],
   ['pause', 'edit', 'remapper', 'keyboards', 'apply', 'keyboards', 'stuck'],
 ];
 
@@ -58,9 +62,8 @@ const NOT_IN: Record<string, string[]> = {
     'top.standingBy', 'top.anyway', 'top.resumeWith', 'running.standingBy', 'bar.useEnds', 'bar.useWaits', 'keyboards.nowStandingBy', 'problems.standingBy', 'notices.stuck'],
   service: ['trial.lasts.page', 'trial.lasts.nothing', 'demo.keeps', 'demo.keepsNot', 'script.shown'],
 };
-/** A dialog that cannot be opened without rules, and keys together, which this
- * work does not have: tested below. */
-const SELDOM = ['start.leadNone', 'chords.within'];
+/** A dialog that cannot be opened without rules: tested below. */
+const SELDOM = ['start.leadNone'];
 
 /** Where to write all that is found, instead of failing at the first. */
 const REPORT = process.env['KEYRX_REPORT'];

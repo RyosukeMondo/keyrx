@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
 import { actionAt } from '../../src/store/state.ts';
+import { keyOffer } from '../../src/store/offers.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import type { TapHold } from '../../src/typing/advice.ts';
 import { handClock } from './clock.ts';
@@ -113,7 +114,7 @@ describe('advice', () => {
 
   it('is there for what was recorded, and changes the rule it was typed with', async () => {
     await rollOnDesk(155);
-    const offer = now().recordedOffer;
+    const offer = keyOffer(now().recordedOffer);
     expect(offer).toMatchObject({ key: 'Space', want: 'hold', held: 155 });
     expect(html()).toContain('data-offer');
     const way = offer?.ways.find(({ set }) => set.is === 'after');
@@ -158,7 +159,7 @@ it('a pause that was accepted has a way back: a hold on purpose offers a shorter
   store.select('Space');
   store.fill('pause', { ms: 150 });
   inText(400);
-  const { offer } = now();
+  const offer = keyOffer(now().offer);
   expect(offer).toMatchObject({ key: 'Space', want: 'hold', ways: [{ set: { is: 'pause' } }, { set: { is: 'pause' } }] });
   const none = offer?.ways.find(({ set }) => set.is === 'pause' && set.ms === 0);
   if (!offer || !none) throw new Error('no way back');

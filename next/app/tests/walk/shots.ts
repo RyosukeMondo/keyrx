@@ -79,6 +79,32 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await MOMENTS['together']?.(page);
     await page.click('[data-rule="J+K"]');
   },
+  gather: async (page) => {
+    await MOMENTS['chord']?.(page);
+    await page.click('[data-slot="key"]');
+    await page.click('.cap[data-key="L"]');
+  },
+  time: async (page) => {
+    await MOMENTS['chord']?.(page);
+    await page.fill('#within input', '90');
+    await page.press('#within input', 'Enter');
+    await page.click('#list');
+  },
+  tooLate: async (page) => {
+    await MOMENTS['chord']?.(page);
+    await page.click('#pad');
+    await page.evaluate(() => {
+      const store = window.keyrxDemo?.store;
+      store?.tryKey('J', true);
+      const until = performance.now() + 75;
+      while (performance.now() < until);
+      for (const [key, down] of [['K', true], ['J', false], ['K', false]] as const) store?.tryKey(key, down);
+    });
+  },
+  one: async (page) => {
+    await MOMENTS['together']?.(page);
+    await page.click('.cap[data-key="J"]');
+  },
   pauses: async (page) => {
     await MOMENTS['together']?.(page);
     await page.click('[data-key="F"]');

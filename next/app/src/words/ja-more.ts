@@ -2,6 +2,36 @@
 import { leftOf } from '../model/time.ts';
 
 export const jaMore = {
+  chords: {
+    title: '一緒に押すルール',
+    within: (ms: number) => `最初のキーから ${ms} ミリ秒以内に全部を押した時に働きます。`,
+    mark: '同時',
+    make: 'ほかのキーと一緒に押すルールを作る',
+    makeAny: '2つ以上のキーを一緒に押すルールを作る',
+    gather: '一緒に押すキーを選ぶ',
+    lead: '実物のキーを1つずつ（または一緒に）押すか、絵のキーをクリックします。2個から 10個まで選べます。',
+    chosen: '選んだキー',
+    leave: (key: string) => `${key} を外す`,
+    tooFew: 'あと1つ以上選んでください。',
+    exists: (keys: string) => `${keys} には、もうルールがあります。`,
+    openIt: 'そのルールを開く',
+    decide: 'このキーに決める',
+    change: '一緒に押すキーを変える',
+    remove: 'このルールを消す',
+    noHold: '「軽く／押し続け」と「次の1キーだけ」は、1つのキーだけのルールで使えます。',
+    time: '全部を押し終えるまでの時間',
+    price: (keys: string[], ms: number) => `その代わり、${keys.join('・')} は、1つだけ押した時も、残りのキーを最大 ${ms} ミリ秒待ってから届きます（早く離せば、その時に届きます）。`,
+    longer: (keys: string, others: string[], ms: number) => `${others.join('、')} のルールもあるので、${keys} を押し終えても、最大 ${ms} ミリ秒まで続きのキーを待ちます。`,
+    all: (n: number) => `この時間は、この割り当ての、一緒に押すルール ${n}個すべてに使われます。`,
+    late: (keys: string, gap: number, within: number) => `${keys} は、押し終えるまでに ${gap} ミリ秒かかり、同時押しになりませんでした（境目は ${within} ミリ秒）。一緒に押したつもりなら、こう変えられます。`,
+    rolled: (keys: string, gap: number) => `${keys} は、${gap} ミリ秒で押し終えたので、同時押しになりました。続けて打ったつもりなら、こう変えられます。`,
+    setTo: (ms: number) => `押し終えるまでの時間を ${ms} ミリ秒にする`,
+    priceMore: (keys: string, ms: number) => `続けて打ったつもりの ${keys} も、${ms} ミリ秒以内なら同時押しになります。1つだけ押した時も、最大 ${ms} ミリ秒待ってから届きます`,
+    priceLess: (keys: string, ms: number) => `${keys} を ${ms} ミリ秒以内に押し終えないと、同時押しになりません`,
+    changed: (ms: number) => `一緒に押すルールの、押し終えるまでの時間: ${ms} ミリ秒`,
+    was: (ms: number) => `← ${ms} ミリ秒`,
+  },
+
   demo: {
     title: 'これはお試し版です',
     points: [
@@ -60,7 +90,7 @@ export const jaMore = {
     /** Why it did not start. */
     refused: {
       time: '2つのキーが押されなかったので、記録は始めていません。',
-      away: '画面がロックされているか、別の人が使っているので、記録は始めていません。',
+      away: '画面がロックされていたか、別の人が使っていたので、記録は始めていません。',
       stopped: '待っている間に keyrx が止まったか、設定が変わったので、記録は始めていません。もう一度始められます。',
       busy: 'いまは始められません。別のプログラムが記録しているか、前の確かめが終わらなかったためです。少し待って、もう一度押してください。',
       unknown: '画面がロックされたかを調べる仕組み（logind）がこのパソコンに無いので、記録は始められません。',

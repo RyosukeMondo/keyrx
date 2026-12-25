@@ -311,7 +311,7 @@ describe('what the sentence does not show', () => {
     const at = k && addressAt(k.keymap, k.card.rule);
     expect(at).toMatchObject({ key: 'J', with: ['K'] });
     if (at) store.lookAt(at);
-    expect(store.get()).toMatchObject({ selected: 'J', lit: ['J', 'K'], editing: { slot: null } });
+    expect(store.get()).toMatchObject({ selected: 'J', mates: ['K'], editing: { slot: null } });
   });
 });
 

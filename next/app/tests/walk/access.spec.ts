@@ -18,6 +18,8 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'many rules': async (page) => { await page.click('#profile'); await page.click('[data-profile="仕事"]'); },
   'one-shot': async (page) => { await page.click('#profile'); await page.click('[data-profile="仕事"]'); await page.click('[data-key="RShift"]'); await page.click('[data-slot="within"]'); },
   'chords': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); },
+  'choosing keys to press together': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); await page.click('[data-slot="key"]'); await page.click('.cap[data-key="L"]'); },
+  'the time for keys together': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); await page.fill('#within input', '90'); await page.press('#within input', 'Enter'); await page.click('#list'); },
   'hands and pauses': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-key="F"]'); await page.click('[data-slot="pause"]'); },
   'an application': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-view*="code"]'); },
   'an offer': async (page) => { await page.keyboard.press('Space'); await page.click('[data-kind="tap_hold"]'); await page.click('[data-set="own"]'); await page.keyboard.press('KeyH'); await page.keyboard.press('ArrowLeft'); await page.click('#pad'); await nearHold(page); },

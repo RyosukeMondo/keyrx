@@ -6,7 +6,7 @@
 // block that fits its name, so a block is about the connected keyboards that
 // get it, and about nobody if each of them has rules of its own.
 import { fits } from '../backend/engine.ts';
-import { effective, emptyKeymap, ruleAt, sameBlock, sameKeymap, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import { blockOf, chordsOf, effective, emptyKeymap, ruleAt, sameBlock, sameKeymap, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import type { Setting } from '../typing/log.ts';
 import { baseOf, docOf, draftOf, failedOf, usedOf, type State } from './state.ts';
 
@@ -101,14 +101,28 @@ export function getsOf(s: State, keyboard: string): Gets {
   };
 }
 
-/** What the key does on the desk now, where the picture is wrong about it. */
-export function runningAction(s: State, key: KeyName): { action: Action | null } | null {
+/** The rules on the desk now, where the picture is wrong about them. */
+function otherRules(s: State): Block | 'none' | null {
   const how = standing(s);
   const { running } = s.status;
   if (!running || !('who' in how) || how.is === 'same' || how.is === 'trial') return null;
-  const block = blockFor(effective(live(s, running.keymap)), how.who[0] ?? s.match);
-  const at = { match: block?.match ?? s.match, when: s.when, key, with: [] };
-  return { action: (block && ruleAt({ keyboards: [block] }, at)?.action) ?? null };
+  return blockFor(effective(live(s, running.keymap)), how.who[0] ?? s.match) ?? 'none';
+}
+
+/** What the key does there. */
+export function runningAction(s: State, key: KeyName): { action: Action | null } | null {
+  const block = otherRules(s);
+  if (!block || block === 'none') return block && { action: null };
+  return { action: ruleAt({ keyboards: [block] }, { match: block.match, when: s.when, key, with: [] })?.action ?? null };
+}
+
+/** Whether the key is in other chords there, or has another time for them. */
+export function chordsWait(s: State, key: KeyName): boolean {
+  const other = otherRules(s);
+  if (!other) return false;
+  const now = other === 'none' ? undefined : other;
+  const own = (of: Block | undefined) => of && { ...of, hands: [], rules: chordsOf({ keyboards: [of] }, of.match, s.when, key) };
+  return !sameBlock(own(now), own(blockOf(effective(draftOf(s)), s.match)));
 }
 
 /** Whether the keyboards do what the file of the open profile says. */
@@ -135,7 +149,8 @@ export function tryingOf(s: State): Trying {
   // What this keyboard gets now, whichever block that is in; without one, the
   // block itself, also if it cannot work here.
   const base = effective(baseOf(s) ?? emptyKeymap());
-  const applied = user === undefined ? base.keyboards.find((b) => b.match === match) : blockFor(live(s, base), user);
+  // One that is new here goes on from what its keyboard had.
+  const applied = user === undefined ? base.keyboards.find((b) => b.match === match) ?? blockFor(base, match) : blockFor(live(s, base), user);
   return {
     keymap: { keyboards: block ? [block] : [] },
     keyboard,

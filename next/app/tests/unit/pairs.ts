@@ -1,5 +1,6 @@
 // The way into each kind of state, so that every two of them can be made to
 // meet: random work comes to most pairs, but nobody could say to which not.
+import { pair } from './chord-work.ts';
 import { DESK } from './fake-host.ts';
 import { KINDS } from './states.ts';
 import type { Worker } from './worker.ts';
@@ -59,6 +60,8 @@ export const WAYS: Record<string, Way | undefined> = {
   'file changed': save(good),
   'file broken': save(broken),
   'file repaired': all(save(broken), save(good)),
+  // Kept, so that it can be there without a change.
+  'together yes': all(act('pair', (w) => pair(w, ['A', 'S'], 'Delete')), apply, act('keep')),
   'use another': act('open', (w) => w.store.open('仕事')),
   'view one keyboard': act('split', (w) => w.store.ownKeyboard('Desk Keyboard')),
   'recording ours': all(act('record', (w) => w.record()), event('hold', (w) => w.holdBoth())),
@@ -66,7 +69,7 @@ export const WAYS: Record<string, Way | undefined> = {
 };
 
 /** All that is looked at after such a pair: what one does with a mouse. */
-export const LOOKS: Way[] = [act('pad'), act('keyboards'), act('profiles')];
+export const LOOKS: Way[] = [act('pad'), act('pairOpen'), act('keyboards'), act('profiles')];
 
 /** `[first, then]`: both orders of every two states. */
 export function pairs(): [string, string][] {

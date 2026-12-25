@@ -15,6 +15,7 @@ export const KINDS: Record<string, string[]> = {
   desk: ['ok', 'none', 'failed', 'mixed', 'unplugged', 'none chosen'],
   draft: ['none', 'some'],
   file: ['as it was', 'changed', 'broken', 'repaired'],
+  together: ['no', 'yes'],
   use: ['this profile', 'another'],
   view: ['all keyboards', 'one keyboard'],
   recording: ['no', 'ours', 'theirs'],
@@ -42,6 +43,7 @@ export function stateOf(worker: Worker): State {
     desk: service ? deskOf(world.desk()) : 'ok',
     draft: worker.hasDraft ? 'some' : 'none',
     file: files.get(s.open ?? '') ?? 'as it was',
+    together: (s.docs[s.open ?? '']?.draft.keyboards ?? []).some((b) => b.rules.some((r) => r.with.length > 0)) ? 'yes' : 'no',
     use: truth.active === s.open ? 'this profile' : 'another',
     view: s.match === '*' ? 'all keyboards' : 'one keyboard',
     recording: truth.recording !== null ? 'ours' : truth.recordingFor !== null ? 'theirs' : 'no',
@@ -49,9 +51,13 @@ export function stateOf(worker: Worker): State {
 }
 
 /** Pairs that cannot be: it is one state that rules out the other. */
+/** The service leaves a recording on when a trial goes back into a pause: it
+ * can be, and need not. */
+const SELDOM = new Set(['paused', 'emergency', 'pass_through'].map((m) => `works ${m} + recording ours`));
+
 const NEVER: [string, string][] = [
   // Without a service, or stopped, or with every keyboard gone, nothing records.
-  ...['paused', 'emergency', 'pass_through', 'standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording ours']),
+  ...['standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording ours']),
   ...['gone', 'full'].map((m): [string, string] => [`service ${m}`, 'recording ours']),
   // It ends another's recording as well.
   ...['paused', 'emergency', 'pass_through', 'standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording theirs']),
@@ -79,7 +85,7 @@ export class Together {
   report(): { pairs: number; missed: string[]; impossible: string[] } {
     const kinds = Object.entries(KINDS);
     const pairs = kinds.flatMap(([kind, values], i) => kinds.slice(i + 1).flatMap(([other, others]) => values.flatMap((v) => others.map((o) => `${kind} ${v} + ${other} ${o}`))));
-    const can = pairs.filter((pair) => !never.has(pair));
+    const can = pairs.filter((pair) => !never.has(pair) && !SELDOM.has(pair));
     return { pairs: can.length, missed: can.filter((pair) => !this.seen.has(pair)), impossible: pairs.filter((pair) => never.has(pair) && this.seen.has(pair)) };
   }
 }

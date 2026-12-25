@@ -6,13 +6,14 @@ import type { Keymap } from '../../src/model/keymap.ts';
 import { draftOf, isScript } from '../../src/store/state.ts';
 import { wouldLose } from '../../src/store/leaving.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
+import { chordActs } from './chord-work.ts';
 import { CLAIMS, missing, type Case, type Log } from './claims.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 import { listenToTexts, screenOf, type Screen } from './spoken.ts';
 import { DESK as PLUGS } from './fake-host.ts';
 import { asFile, KEYBOARDS, KEYS, keymapIn, PRESSES, reaches, WORLDS, type World } from './world.ts';
 
-const OUTS = ['Escape', 'Delete', 'Tab'];
+export const OUTS = ['Escape', 'Delete', 'Tab'];
 const LIMITS = [100, 200];
 const PROFILES = ['はじめて', '仕事', 'vim', '書きかけ'];
 /** What is typed elsewhere: never into a field of the window. */
@@ -47,7 +48,7 @@ export class Worker {
   wasGone = false;
   /** Drafts with changes, which only this person may take away. */
   private drafts = new Map<string, string>();
-  private readonly next: () => number;
+  readonly next: () => number;
   private last: Truth;
 
   constructor(world: World, next: () => number) {
@@ -55,7 +56,7 @@ export class Worker {
     this.next = next;
     this.store = createStore({ backend: world.backend, prefs: { language: 'ja', theme: 'auto', layout: 'jis' } });
     this.last = world.truth();
-    this.log = { calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, recorded: null, tries: [], restarted: false, away: false, unsaved: [], shown: false };
+    this.log = { calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, recorded: null, tries: [], hits: [], restarted: false, away: false, everAway: false, unsaved: [], shown: false };
   }
 
   pick<T>(all: readonly T[]): T { return all[Math.floor(this.next() * all.length)] as T; }
@@ -114,6 +115,7 @@ export class Worker {
   }
 
   readonly acts: Record<string, () => unknown> = {
+    ...chordActs(this),
     split: () => this.store.ownKeyboard(this.pick(KEYBOARDS)),
     drop: () => {
       const own = draftOf(this.s).keyboards.filter((b) => b.match !== '*');
@@ -236,6 +238,10 @@ export class Worker {
     bare: () => (this.next() < 0.5 ? this.world.service?.wire.bare() : null),
     lock: () => this.world.service?.wire.lock(this.next() < 0.4),
     deskFails: () => this.world.service?.wire.plug(PLUGS.map((k, i) => (i === 0 ? { ...k, state: 'failed' } : k))),
+    alikeOn: () => this.world.service?.wire.alike(true),
+    noneIn: () => this.world.service?.wire.plug([]),
+    noneWorks: () => this.world.service?.wire.plug(PLUGS.map((k) => (k.state === 'ok' ? { ...k, state: 'failed' } : k))),
+    spoil: () => this.saveOutside(this.s.open ?? 'はじめて', 'version = 1\n[[keyboard]]\n[keyboard.keys]\nS = "Nothing"\n'),
     away: () => this.world.service?.wire.lock(true),
     alike: () => this.world.service?.wire.alike(this.next() < 0.5),
     ten: () => pass(605_000),
@@ -246,10 +252,10 @@ export class Worker {
   };
 
   /** These go on whatever is on the screen, and move no focus. */
-  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away'];
+  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
 
   /** What the next key in the try-it field is judged by. */
-  private judgedBy(): { name: string; changed: boolean } {
+  judgedBy(): { name: string; changed: boolean } {
     const { s, world } = this;
     const { until, active, set } = world.truth();
     const from = until !== null && active === s.open ? set : this.onDisk(s.open ?? '');
@@ -258,7 +264,9 @@ export class Worker {
     // The rules that this keyboard gets, in whichever block they are.
     const gets = (keymap: Keymap | null) => {
       const block = keymap?.keyboards.find((b) => (keyboard === undefined ? b.match === s.match : reaches(keymap, b.match, keyboard)));
-      return block?.rules.length ? asFile({ keyboards: [{ ...block, match: '*' }] }) : '';
+      // The time for a chord is nothing without one.
+      const chord_within = block?.rules.some((r) => r.with.length) ? block.chord_within : 50;
+      return block?.rules.length ? asFile({ keyboards: [{ ...block, match: '*', chord_within }] }) : '';
     };
     return { name: s.open ?? '', changed: gets(from) !== gets(draft) };
   }
@@ -332,6 +340,7 @@ export class Worker {
     const { log, world } = this;
     const now = world.truth();
     this.last = now;
+    log.everAway ||= world.service?.wire.session === 'away';
     // Another moment of beginning, although it went on all the while.
     if (now.recording === null && before.recording !== null) log.away = world.service?.wire.session === 'away';
     const anew = before.recording !== null ? log.restarted || now.since !== before.since : (now.since ?? 0) > (now.recordUntil ?? 0) - 600_000 + 5;

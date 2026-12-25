@@ -2,15 +2,26 @@
 // the button that matters in each state can be seen and clicked, and so can all
 // others, once it is scrolled there. What is typed and advised is not covered.
 import { expect, pace, test } from './page.ts';
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { startRecording } from './recording.ts';
+import { FOLDER } from './service/build.ts';
 
 /** Every ten pixels, and both sides of each width at which something changes. */
 const WIDTHS = [...Array.from({ length: 101 }, (_, i) => 480 + i * 10), 759, 761, 859, 861, 1099, 1101, 1239, 1241, 1399, 1401, 1479, 1481];
 const HEIGHTS = [480, 600, 800, 1000];
 
-/** After each page: `main` is what one wants to press there. */
-const STATES: Record<string, { main: string; go: (page: Page) => Promise<void> }> = {
+interface Reached {
+  /** What one wants to press there. */
+  main: string;
+  go: (page: Page) => Promise<unknown>;
+  /** In front of a pretended service: the demo cannot be in this state. */
+  service?: true;
+  /** With a clock that can be put forward. */
+  clock?: true;
+}
+
+const STATES: Record<string, Reached> = {
   'a change': { main: '#apply', go: (page) => change(page) },
   'a trial': { main: '#keep', go: async (page) => { await change(page); await page.click('#apply'); await page.waitForSelector('#keep'); } },
   'a pause': { main: '#resume', go: async (page) => { await change(page); await page.click('#pause'); await page.waitForSelector('#resume'); } },
@@ -20,7 +31,42 @@ const STATES: Record<string, { main: string; go: (page: Page) => Promise<void> }
   'a script': { main: '[data-copy-script]', go: async (page) => { await page.click('#profile'); await page.click('[data-profile="vim"]'); await page.click('.cap[data-key="Space"]'); } },
   'mistakes': { main: '.problems li button', go: async (page) => { await page.click('#profile'); await page.click('[data-profile="書きかけ"]'); } },
   'a question': { main: 'dialog[open] button.main', go: async (page) => { await change(page); await page.click('#start'); } },
+  'another program that changes keys': { main: '#anyway', service: true, go: (page) => page.evaluate(() => window.keyrxService?.wire.remappers(['PowerToys', 'AutoHotkey'])) },
+  'the recording of another program': { main: '#stop-other', service: true, go: async (page) => {
+    // While a field listens nobody can record.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await expect.poll(() => page.evaluate(() => window.keyrxService?.wire.mode())).toBe('remapping');
+    await page.evaluate(() => window.keyrxService?.wire.theirs('/usr/bin/python3 (4711)'));
+    await page.waitForSelector('#stop-other');
+  } },
+  'a recording that soon ends': { main: '#renew', clock: true, go: async (page) => {
+    await page.click('#record');
+    await startRecording(page);
+    await page.clock.fastForward('07:05');
+  } },
+  'keys to press together': { main: '[data-gathered]', go: async (page) => { await together(page); await page.click('[data-slot="key"]'); await page.click('.cap[data-key="L"]'); } },
+  'a rule for keys together': { main: '[data-slot="out"]', go: async (page) => { await together(page); await page.click('[data-slot="out"]'); } },
+  'the time for keys together': { main: '#within input', go: async (page) => { await together(page); await page.fill('#within input', '90'); await page.press('#within input', 'Enter'); } },
+  'advice for keys together': { main: '[data-offer]', go: async (page) => {
+    await together(page);
+    await page.click('#pad');
+    await pace(page, [['+J', 0], ['+K', 75], ['-J', 30], ['-K', 5]]);
+    await page.waitForSelector('[data-offer]');
+  } },
 };
+
+async function together(page: Page) {
+  await page.click('#profile');
+  await page.click('[data-profile="同時押し"]');
+  await page.click('[data-rule="J+K"]');
+}
+
+/** The page with the pretended service, from the disk: no other port. */
+const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm' };
+const serve = (page: Page) => page.route('**/service/**', (route) => {
+  const path = new URL(route.request().url()).pathname.replace('/service/', '') || 'index.html';
+  return route.fulfill({ body: readFileSync(`${FOLDER}${path}`), contentType: TYPES[path.split('.').at(-1) ?? ''] ?? 'application/octet-stream' });
+});
 
 async function change(page: Page) {
   await page.click('.cap[data-key="CapsLock"]');
@@ -65,15 +111,17 @@ const covered = (page: Page, main: string) => page.evaluate((selector) => {
 for (const language of ['ja', 'en'] as const) {
   test.describe(language, () => {
     test.use({ locale: language === 'ja' ? 'ja-JP' : 'en-US' });
-    for (const [name, { main, go }] of Object.entries(STATES)) {
+    for (const [name, { main, go, service, clock }] of Object.entries(STATES)) {
       test(`${name}: what one wants to press is in reach at every width`, async ({ user: { page } }) => {
         test.setTimeout(240_000);
         const wrong: string[] = [];
+        if (service) await serve(page);
+        if (clock) await page.clock.install();
         for (const height of HEIGHTS) {
           await page.evaluate(() => sessionStorage.clear());
           await page.setViewportSize({ width: 1440, height: 900 });
           await page.goto('about:blank');
-          await page.goto('./?trial=900');
+          await page.goto(service ? './service/' : './?trial=900');
           await page.waitForSelector('body[data-ready="yes"]');
           await page.waitForSelector('#ear:focus');
           await go(page);
