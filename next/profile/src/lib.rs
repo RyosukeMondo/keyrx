@@ -19,7 +19,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub use copy::{editable_copy, same_meaning, write_editable_copy, CopyError};
-pub use files::{here, Files};
+pub use files::{beside, here, Files};
 use keyrx_engine::{Keymap, RuleId};
 pub use keyrx_script::{Host, Imported, Importer, Limits, NoFiles, Place, Places, Problem};
 
@@ -72,7 +72,9 @@ pub struct Loaded {
     pub places: Places,
 }
 
-/// Loads the profile in the file `path`.
+/// Loads the profile in the file `path`, in this process. Nothing stops a
+/// script for sure here: a program reads a file of somebody else with
+/// [`apart::load`].
 ///
 /// # Errors
 ///
@@ -84,7 +86,7 @@ pub fn load(path: &Path) -> Result<Loaded, Vec<Problem>> {
         problem(&name, format!("the name of a profile ends in .{a} or .{b}"))
     })?;
     let most = Limits::default().file_bytes;
-    let text = files::read(path, most).map_err(|message| problem(&name, message))?;
+    let text = files::profile(path, form, most).map_err(|message| problem(&name, message))?;
     load_text(&name, &text, form, &here(Arc::new(Files::new())))
 }
 

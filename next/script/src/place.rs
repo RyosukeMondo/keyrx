@@ -49,6 +49,14 @@ pub(crate) struct At {
     pub line: u32,
 }
 
+impl At {
+    /// No file has this number.
+    pub const NOWHERE: Self = Self {
+        file: u16::MAX,
+        line: 0,
+    };
+}
+
 /// The place of every rule of a keymap.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Places {
@@ -65,13 +73,18 @@ impl Places {
         Self { files, rules }
     }
 
-    /// Where the rule `rule` of the block number `block` was written.
+    /// Where the rule `rule` of the block number `block` was written; empty if
+    /// that is not known for sure.
     #[must_use]
     pub fn of(&self, block: usize, rule: RuleId) -> Option<Place> {
         let at = self.rules.get(block)?.get(rule.0 as usize)?;
         let (file, line) = *at;
         Some(Place {
-            file: self.files.get(usize::from(file))?.clone(),
+            file: self
+                .files
+                .get(usize::from(file))
+                .cloned()
+                .unwrap_or_default(),
             line,
         })
     }

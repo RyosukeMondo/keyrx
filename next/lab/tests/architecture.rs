@@ -194,6 +194,28 @@ fn only_one_crate_knows_scripts_and_one_knows_both_forms() {
     }
 }
 
+/// A script can end the process it runs in, so the programs run it in another.
+#[test]
+fn programs_do_not_run_scripts_themselves() {
+    // The first has it for tests, by the name `in_this_process`; the page has
+    // no other process.
+    let known = ["host/src/load.rs", "web/src/script.rs"];
+    let mut files = Vec::new();
+    rust_files(&next(), &mut files);
+    let source = |f: &&PathBuf| f.components().any(|c| c.as_os_str() == "src");
+    for file in files.iter().filter(source) {
+        let name = file.strip_prefix(next()).unwrap();
+        let ours = ["profile", "script"].iter().any(|c| name.starts_with(c));
+        if ours || known.iter().any(|k| name == Path::new(k)) {
+            continue;
+        }
+        let text = std::fs::read_to_string(file).unwrap();
+        for call in ["keyrx_profile::load", "load_text("] {
+            assert!(!text.contains(call), "{} has {call}", name.display());
+        }
+    }
+}
+
 /// The form of the configuration is not final, so only one crate knows it.
 #[test]
 fn only_the_config_crate_knows_the_form_of_the_file() {
