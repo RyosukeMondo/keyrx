@@ -32,6 +32,13 @@ pub enum Verdict {
     Stop,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Around {
+    /// The modifiers that the programs know to be down without keyrx.
+    pub passing: u64,
+    pub layout: i64,
+}
+
 /// A key that is down, and where its press went.
 #[derive(Clone, Copy, Debug)]
 struct Held {
@@ -47,6 +54,8 @@ pub struct Gate {
     taken: Vec<Slot>,
     down: Vec<Held>,
     fn_is_down: bool,
+    /// Of the keyboard used last.
+    layout: i64,
     /// The loop was late, so the keys pass.
     gave_up: bool,
     queue: VecDeque<Stroke>,
@@ -88,7 +97,10 @@ impl Gate {
 
     /// Releases may have been missed: nothing is known any more.
     pub fn forget(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            layout: self.layout,
+            ..Self::default()
+        };
     }
 
     #[must_use]
@@ -117,7 +129,15 @@ impl Gate {
         self.queue.drain(..).collect()
     }
 
-    /// The modifiers that the other programs know to be down without keyrx.
+    /// What an event of keyrx has to say besides its key.
+    #[must_use]
+    pub fn around(&self) -> Around {
+        Around {
+            passing: self.passing(),
+            layout: self.layout,
+        }
+    }
+
     #[must_use]
     pub fn passing(&self) -> u64 {
         let passed = self.down.iter().filter(|held| held.went == Verdict::Pass);
@@ -135,6 +155,7 @@ impl Gate {
         let Some((place, kind)) = raw.read(meaning) else {
             return Verdict::Pass;
         };
+        self.layout = raw.layout;
         let oldest = self.queue.front().map(|stroke| stroke.at);
         if oldest.is_some_and(|oldest| at > oldest + LOOP_IS_LATE) {
             self.taken.clear();

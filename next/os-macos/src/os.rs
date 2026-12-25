@@ -7,7 +7,7 @@ use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, State, Ta
 
 use crate::board::Board;
 use crate::front::Front;
-use crate::gate::Stroke;
+use crate::gate::{Around, Stroke};
 use crate::keys::Place;
 use crate::machine::Machine;
 use crate::output::Output;
@@ -19,7 +19,7 @@ const LOOK: Micros = 250_000;
 /// The same while it does: the rules should be back soon after a password.
 const LOOK_BLIND: Micros = 100_000;
 
-pub struct MacOs<M> {
+pub struct MacOs<M: Machine> {
     machine: M,
     front: Arc<Front>,
     output: Output,
@@ -55,8 +55,8 @@ impl<M: Machine> MacOs<M> {
         (stroke.at, signal)
     }
 
-    fn passing(&self) -> u64 {
-        self.front.lock().gate.passing()
+    fn around(&self) -> Around {
+        self.front.lock().gate.around()
     }
 
     /// The clicks of the mouse need to know, too.
@@ -124,6 +124,8 @@ impl<M: Machine> MacOs<M> {
         let gone = if inner.lost_sight || inner.gate.gave_up() {
             inner.lost_sight = false;
             inner.gate.forget();
+            // Perhaps the tap is off: it is looked at before the next key.
+            self.look_at = 0;
             inner.roster.renew()
         } else if inner.plugged && !inner.gate.has_strokes() {
             inner.plugged = false;
@@ -146,6 +148,13 @@ impl<M: Machine> MacOs<M> {
     fn is_news(&self) -> bool {
         let inner = self.front.lock();
         inner.gate.has_strokes() || inner.lost_sight || inner.gate.gave_up() || inner.plugged
+    }
+}
+
+/// The host has released every key by then.
+impl<M: Machine> Drop for MacOs<M> {
+    fn drop(&mut self) {
+        let _ = self.tap(false);
     }
 }
 
@@ -172,7 +181,10 @@ impl<M: Machine> Os for MacOs<M> {
             return Err(OsError("it is gone".into()));
         }
         self.tap(true)?;
-        let down = self.machine.down();
+        // What keyrx itself holds is not held by a hand.
+        let ours = self.output.board();
+        let down = self.machine.down().into_iter();
+        let down = down.filter(|place| !ours.is_held(*place));
         self.front.lock().gate.take(Slot(id.0), down);
         Ok(Taken::Yes)
     }
@@ -202,8 +214,8 @@ impl<M: Machine> Os for MacOs<M> {
             (self.machine.now(), inner.gate.fetch())
         };
         if strokes.is_empty() {
-            let passing = self.passing();
-            self.output.again(&mut self.machine, passing);
+            let around = self.around();
+            self.output.again(&mut self.machine, around);
         }
         for stroke in strokes {
             let keyboard = KeyboardId(stroke.from.0);
@@ -218,9 +230,9 @@ impl<M: Machine> Os for MacOs<M> {
     }
 
     fn send(&mut self, signals: &[Signal]) -> Result<(), OsError> {
-        let passing = self.passing();
+        let around = self.around();
         let keys = signals.iter().filter_map(|signal| place_of(*signal));
-        self.output.send(&mut self.machine, passing, keys);
+        self.output.send(&mut self.machine, around, keys);
         self.say_what_is_held();
         Ok(())
     }

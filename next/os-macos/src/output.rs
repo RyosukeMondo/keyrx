@@ -7,6 +7,7 @@
 use keyrx_engine::Micros;
 
 use crate::board::Board;
+use crate::gate::Around;
 use crate::keys::{Place, CAPS_LOCK, CAPS_LOCK_IS_ON};
 use crate::machine::{Machine, Press};
 
@@ -41,6 +42,11 @@ impl Output {
         }
     }
 
+    #[must_use]
+    pub const fn board(&self) -> &'static Board {
+        self.board
+    }
+
     /// The modifiers that are down for the programs. `passing`: those that
     /// keyrx has not stopped.
     #[must_use]
@@ -53,7 +59,7 @@ impl Output {
     pub fn send(
         &mut self,
         machine: &mut impl Machine,
-        passing: u64,
+        around: Around,
         keys: impl IntoIterator<Item = (Place, bool)>,
     ) {
         let mut presses = Vec::new();
@@ -65,7 +71,8 @@ impl Output {
                 place,
                 down,
                 again: false,
-                flags: self.flags(passing) | place.own_flags(),
+                flags: self.flags(around.passing) | place.own_flags(),
+                layout: around.layout,
             });
         }
         if presses.is_empty() {
@@ -126,9 +133,9 @@ impl Output {
     }
 
     /// Sends it again if it is time.
-    pub fn again(&mut self, machine: &mut impl Machine, passing: u64) {
+    pub fn again(&mut self, machine: &mut impl Machine, around: Around) {
         let now = machine.now();
-        let flags = self.flags(passing);
+        let flags = self.flags(around.passing);
         let Some(repeat) = self.repeat.as_mut().filter(|r| r.due <= now) else {
             return;
         };
@@ -140,6 +147,7 @@ impl Output {
             down: true,
             again: true,
             flags: flags | place.own_flags(),
+            layout: around.layout,
         }]);
     }
 
@@ -163,6 +171,7 @@ pub fn release(board: &Board, keys: &[Place], send: impl FnOnce(&[Press])) {
             down: false,
             again: false,
             flags: others.fold(place.own_flags(), |all, one| all | one),
+            layout: 0,
         }
     };
     let presses: Vec<Press> = keys.iter().map(up).collect();

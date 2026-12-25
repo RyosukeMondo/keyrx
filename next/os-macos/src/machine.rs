@@ -16,6 +16,8 @@ pub struct Press {
     pub again: bool,
     /// The modifiers that are down with it, by their bits.
     pub flags: u64,
+    /// Of the keyboard whose key it was, see [`crate::events::Raw::layout`].
+    pub layout: i64,
 }
 
 pub trait Machine {

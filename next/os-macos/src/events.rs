@@ -10,6 +10,9 @@ pub struct Raw {
     pub what: What,
     /// The modifiers that are down on all keyboards, by their bits.
     pub flags: u64,
+    /// The kind of the keyboard (American, Japanese and so on), as macOS
+    /// numbers it. It decides what a code types.
+    pub layout: i64,
     /// A program made it: this one, or another.
     pub by_program: bool,
 }
@@ -109,6 +112,7 @@ mod tests {
             sender: 0,
             what,
             flags,
+            layout: 0,
             by_program: false,
         };
         raw.read(Meaning::default())

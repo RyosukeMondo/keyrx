@@ -25,6 +25,7 @@ pub struct Typed {
     pub down: bool,
     pub again: bool,
     pub flags: u64,
+    pub layout: i64,
 }
 
 #[derive(Debug)]
@@ -200,6 +201,7 @@ impl Mac {
             sender: if world.nameless { 0 } else { sender },
             what,
             flags: world.flags() | place.own_flags(),
+            layout: sender.cast_signed(),
             by_program: false,
         };
         let hidden = world.view.is_blind() || !world.view.tap_works;
@@ -212,6 +214,7 @@ impl Mac {
                 down,
                 again,
                 flags: raw.flags,
+                layout: raw.layout,
             });
         }
     }
@@ -311,6 +314,7 @@ impl Machine for Mac {
                 down: press.down,
                 again: press.again,
                 flags: press.flags,
+                layout: press.layout,
             });
         }
     }

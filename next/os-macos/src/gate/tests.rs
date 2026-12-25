@@ -9,6 +9,7 @@ fn key(code: u16, down: bool, again: bool) -> Raw {
         sender: 0,
         what: What::Key { code, down, again },
         flags: 0,
+        layout: 0,
         by_program: false,
     }
 }

@@ -264,30 +264,38 @@ impl Place {
     /// The bits that an event of this key always has.
     #[must_use]
     pub const fn own_flags(self) -> u64 {
-        match self.0 {
+        let Some(code) = self.code() else {
+            return 0;
+        };
+        match code {
             0x7B..=0x7E => FN_IS_DOWN | NUMBER_PAD,
             0x72 => FN_IS_DOWN | HELP,
-            0x41 | 0x43 | 0x45 | 0x47 | 0x4B | 0x4C | 0x4E | 0x51..=0x59 | 0x5B | 0x5C => {
-                NUMBER_PAD
-            }
+            0x41 | 0x43 | 0x45 | 0x4B | 0x4C | 0x4E | 0x51..=0x59 | 0x5B | 0x5C => NUMBER_PAD,
             0x40
+            | 0x47
             | 0x4F
             | 0x50
-            | 0x5A
             | 0x60..=0x65
             | 0x67
             | 0x69..=0x6B
-            | 0x6D..=0x6F
+            | 0x6D
+            | 0x6F
             | 0x71
             | 0x73..=0x7A => FN_IS_DOWN,
             _ => 0,
         }
     }
 
+    /// Whether macOS says it by its flags only, not as a key.
+    #[must_use]
+    pub fn is_flag(self) -> bool {
+        self.modifier().is_some() || matches!(self, CAPS_LOCK | FN)
+    }
+
     /// Whether a keyboard repeats it while it is held.
     #[must_use]
     pub fn repeats(self) -> bool {
-        self.modifier().is_none() && !matches!(self, CAPS_LOCK | FN)
+        !self.is_flag()
     }
 
     /// Places have numbers below [`Place::NUMBERS`], for a table of bits.

@@ -6,7 +6,11 @@
 #[must_use]
 pub fn application(file: &str) -> &str {
     let mut parts = file.split('/');
-    let app = parts.find_map(|part| part.strip_suffix(".app"));
+    // Chrome runs from a copy of itself in "Google Chrome.app.bundle".
+    let app = parts.find_map(|part| {
+        let copy = part.strip_suffix(".bundle").unwrap_or(part);
+        copy.strip_suffix(".app")
+    });
     app.unwrap_or_else(|| file.rsplit('/').next().unwrap_or(file))
 }
 
@@ -21,6 +25,10 @@ mod tests {
             (
                 "/Applications/Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/x",
                 "Code",
+            ),
+            (
+                "/x/Google Chrome.app.bundle/Contents/MacOS/x",
+                "Google Chrome",
             ),
             ("/usr/bin/login", "login"),
             ("", ""),
