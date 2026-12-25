@@ -136,7 +136,7 @@ mod tests {
     fn a_thread_of_the_service_is_a_source_like_any_other() {
         let (desk, orders) = Desk::new(Arc::new(|| {}));
         watch_inside(|| Ok(Box::new(Once(false))), desk).unwrap();
-        let mut next = || match orders.recv_timeout(Duration::from_secs(10)) {
+        let next = || match orders.recv_timeout(Duration::from_secs(10)) {
             Ok(Order::App(InFront { names, because }, INSIDE, _)) => (names, because),
             _ => panic!("nothing was said"),
         };
