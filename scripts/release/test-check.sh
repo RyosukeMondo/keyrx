@@ -14,7 +14,8 @@ export KEYRX_ALLOW_DIRTY=1
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 failures=0
-linux=keyrx-$ver-linux-x86_64
+linux=keyrx-service-$ver-linux-x86_64
+appdeb=keyrx-app_${ver}_amd64.deb
 windows=keyrx-$ver-windows-x86_64
 
 fresh() {
@@ -50,13 +51,17 @@ retar() {
     tar -C "$tmp/x" -czf "$tmp/dist/$linux.tar.gz" "$linux"
     sums
 }
+# redeb FILE COMMAND...: change what is inside a .deb.
 redeb() {
+    local deb=$1
+    shift
     fresh
-    dpkg-deb -R "$tmp/dist/keyrx_${ver}_amd64.deb" "$tmp/x/deb"
+    dpkg-deb -R "$tmp/dist/$deb" "$tmp/x/deb"
     (cd "$tmp/x/deb" && "$@")
-    dpkg-deb --root-owner-group --build "$tmp/x/deb" "$tmp/dist/keyrx_${ver}_amd64.deb" >/dev/null
+    dpkg-deb --root-owner-group --build "$tmp/x/deb" "$tmp/dist/$deb" >/dev/null
     sums
 }
+servicedeb=keyrx-service_${ver}_amd64.deb
 # An installer built without one of its files.
 resetup() {
     fresh
@@ -76,20 +81,48 @@ echo "untouched files pass"
 retar rm LICENSE && expect "no LICENSE in the tarball" "tar.gz: no LICENSE"
 retar rm THIRD-PARTY-LICENSES && expect "no licence list" "no THIRD-PARTY-LICENSES"
 retar truncate -s 0 SOURCE && expect "no offer of source" "no SOURCE"
-redeb rm usr/share/doc/keyrx/LICENSE && expect "no LICENSE in the deb" "deb: no LICENSE"
+redeb "$servicedeb" rm usr/share/doc/keyrx-service/LICENSE &&
+    expect "no LICENSE in the deb" "deb: no LICENSE"
 resetup LICENSE && expect "no LICENSE in the installer" "setup.exe: no LICENSE"
 retar sed -i "1s/keyrx $ver/keyrx 9.9.9/" SOURCE && expect "wrong version in SOURCE" "another version"
-redeb sed -i 's/^Version: .*/Version: 9.9.9/' DEBIAN/control && expect "wrong deb version" "version is not"
+redeb "$servicedeb" sed -i 's/^Version: .*/Version: 9.9.9/' DEBIAN/control && expect "wrong deb version" "version is not"
 fresh && cp "$tmp/dist/$windows.zip" "$tmp/dist/keyrx-9.9.9-windows-x86_64.zip" && sums &&
     expect "a file of another version" "unexpected file"
 fresh && sed -i "s/\"version\": \"$ver\"/\"version\": \"9.9.9\"/" "$tmp/dist/$linux.cdx.json" &&
     sums && expect "wrong SBOM version" "cdx.json: wrong version"
+# The packages of the service and the window.
+redeb "$servicedeb" sh -c 'echo "systemctl enable keyrx@x" >>DEBIAN/postinst' &&
+    expect "a postinst that enables the service" "starts or enables"
+redeb "$servicedeb" sed -i 's|^ExecStart=.*|ExecStart=/usr/local/bin/keyrx run|' \
+    usr/lib/systemd/system/keyrx@.service && expect "a unit with another path" "no unit that starts"
+redeb "$servicedeb" sh -c 'echo "# changed" >>usr/lib/udev/rules.d/70-keyrx.rules' &&
+    expect "another udev rule" "udev rule"
+redeb "$servicedeb" rm usr/share/doc/keyrx-service/README.ja.md && expect "no Japanese README" "no README"
+redeb "$appdeb" rm usr/share/applications/org.keyrx.app.desktop && expect "no desktop entry" "no usr/share/applications"
+redeb "$appdeb" sed -i '/^  npm /d' usr/share/doc/keyrx-app/THIRD-PARTY-LICENSES &&
+    expect "npm packages not listed" "npm packages"
+redeb "$appdeb" sed -i 's/keyrx-service (= [^)]*), //' DEBIAN/control &&
+    expect "an app without its service" "does not depend"
+retar sh -c 'echo "# changed" >>"system/keyrx@.service"' && expect "another unit in the tarball" "is not the repository's"
+fresh && rm "$tmp/dist/$appdeb" && sums && expect "no app package" "missing $appdeb"
+
+# Our test driver, or anything like a driver, in a package.
+retar touch keyrxmark.sys && expect "the test driver" "driver or certificate"
+retar touch keyrxmark.inf && expect "the driver's setup file" "driver or certificate"
+retar touch test.cer && expect "a test certificate" "driver or certificate"
+# A driver under another name: the subsystem of the Windows program set to native.
+python3 -I -c 'import struct, sys
+data = bytearray(open(sys.argv[1], "rb").read())
+struct.pack_into("<H", data, struct.unpack_from("<I", data, 0x3C)[0] + 92, 1)
+open(sys.argv[2], "wb").write(data)' "$BUILD_DIR/stage/windows/keyrx-lab.exe" "$tmp/helper.dll"
+retar cp "$tmp/helper.dll" helper.dll && expect "a driver by another name" "a Windows driver inside"
+
 retar sh -c 'echo "/home/somebody/src/x.rs" >note' && expect "a home path" "private paths"
-retar sh -c 'printf "\0\0/Users/somebody/x\0" >>keyrx-lab' && expect "a path in a program" "private paths"
+retar sh -c 'printf "\0\0/Users/somebody/x\0" >>keyrx' && expect "a path in a program" "private paths"
 retar sh -c "echo built by $(id -un)@$(uname -n) >note" && expect "user and machine name" "private paths"
 retar sh -c 'echo "C:\\Users\\somebody\\x" >note' && expect "a Windows home path" "private paths"
 retar sed -i 's/^  commit:  .*/  commit:  0000000/' SOURCE && expect "two commits" "different commits"
-retar cp /bin/false keyrx-lab && expect "a program that does not start" "help fails"
+retar cp /bin/false keyrx && expect "a program that does not start" "help fails"
 fresh && echo x >>"$tmp/dist/$windows.zip" && expect "a changed file" "checksum differs"
 fresh && rm "$tmp/dist/$windows.zip" && sums && expect "a missing package" "missing $windows.zip"
 fresh && rm "$tmp/dist/SHA256SUMS" && expect "no checksums" "no SHA256SUMS"

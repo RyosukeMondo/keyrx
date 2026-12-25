@@ -43,17 +43,6 @@ unpack() {
     esac || fail "cannot unpack $(basename "$file")"
 }
 
-# folder_of PACKAGE: where its LICENSE and friends are.
-folder_of() {
-    local u=$tmp/$1
-    case $1 in
-        *.tar.gz) echo "$u/keyrx-$ver-linux-x86_64" ;;
-        *.deb) echo "$u/root/usr/share/doc/keyrx" ;;
-        *.zip) echo "$u/keyrx-$ver-windows-x86_64" ;;
-        *.exe) echo "$u" ;; # 7z puts the installer's files at the top
-    esac
-}
-
 check_checksums
 mapfile -t expected < <(expected_files "$dir" "$ver")
 [ ${#expected[@]} -gt 0 ] || fail "no packages in $dir"
@@ -78,6 +67,7 @@ done
 check_sboms
 check_one_commit
 check_private
+check_no_driver
 
 if [ $problems -gt 0 ]; then
     echo "check: $problems problem(s) in $dir"
