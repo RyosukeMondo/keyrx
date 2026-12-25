@@ -15,6 +15,7 @@ use keyrx_host::fake::{Computer, Limit};
 use keyrx_host::load::{Loaded, Loader, Problem, ProfileFiles};
 use keyrx_host::orders::Desk;
 use keyrx_host::os::KeyboardId;
+use keyrx_host::others::Others;
 use keyrx_host::profiles::{Kept, Profiles};
 use keyrx_host::protocol::{Answer, Ask, Body, Fault, Status};
 use keyrx_host::{Os, Service, Setup};
@@ -77,6 +78,7 @@ impl Running {
             notes,
             why_blocked: Vec::new(),
             record_without_session: true,
+            others: Others::default(),
         };
         let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
         let _ = std::fs::remove_file(place.join("socket"));

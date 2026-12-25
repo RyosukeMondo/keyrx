@@ -13,9 +13,11 @@ use crate::choice::Choice;
 use crate::confirm::{Confirm, Press, Rest};
 use crate::emergency::Emergency;
 use crate::notice::Notices;
+use crate::off::rules_off;
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal, State};
-use crate::protocol::{Ended, Mode, Refused, Status};
+use crate::others::Others;
+use crate::protocol::{Ended, Mode, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
 use crate::trial::{Block, Trial};
@@ -39,6 +41,8 @@ pub struct Setup {
     pub notes: Vec<String>,
     /// Why it is blocked, as long as it is.
     pub why_blocked: Vec<String>,
+    /// Other programs that change keys.
+    pub others: Others,
     /// Record although nobody can say whether the screen is locked.
     pub record_without_session: bool,
 }
@@ -57,6 +61,8 @@ pub struct Service<O, B> {
     orders: Receiver<Order>,
     choice: Choice,
     profile: Option<Profile>,
+    /// Rules of the profile that cannot apply on this system.
+    rules_off: Vec<RulesOff>,
     block: Option<Block>,
     trial: Option<Trial>,
     trial_time: Micros,
@@ -65,6 +71,7 @@ pub struct Service<O, B> {
     notes: Vec<String>,
     why_blocked: Vec<String>,
     session: Presence,
+    others: Others,
     record_without_session: bool,
     /// Somebody asked to record.
     confirm: Option<Confirm>,
@@ -101,6 +108,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             orders,
             choice: setup.choice,
             profile: setup.profile,
+            rules_off: Vec::new(),
             block: setup.block,
             trial: None,
             trial_time: setup.trial,
@@ -109,6 +117,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             notes: setup.notes,
             why_blocked: setup.why_blocked,
             session: Presence::default(),
+            others: setup.others,
             record_without_session: setup.record_without_session,
             confirm: None,
             rest: Rest::default(),
@@ -301,6 +310,10 @@ impl<O: Os, B: Beat> Service<O, B> {
     fn use_keymap(&mut self) -> Result<(), OsError> {
         self.refuse(Refused::Stopped)?;
         self.look_again = true;
+        let why = self.remap.os.one_for_all();
+        let off = self.profile.as_ref().zip(why);
+        let off = off.map(|(profile, why)| rules_off(&profile.loaded, why));
+        self.rules_off = off.unwrap_or_default();
         let keymap = self.profile.as_ref().map(|p| p.loaded.keymap.clone());
         self.remap.set_keymap(keymap.unwrap_or_default())
     }
@@ -349,6 +362,7 @@ impl<O: Os, B: Beat> Service<O, B> {
     }
 
     fn resume(&mut self) {
+        self.others.allow_all();
         self.block = None;
         self.why_blocked.clear();
         self.remap.claim_again();

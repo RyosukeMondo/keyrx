@@ -2,8 +2,9 @@
 // in memory, for development, tests and the demo page) and `host.ts` (the
 // service, through the shell). `tests/unit/backend.contract.ts` runs the same
 // expectations against both.
-import type { Address, Keymap, KeyName } from '../model/keymap.ts';
-import type { Language } from '../words/words.ts';
+import type { Keymap, KeyName } from '../model/keymap.ts';
+import type { Why } from '../typing/why.ts';
+import type { Fact } from './facts.ts';
 
 export type Form = 'toml' | 'script';
 
@@ -63,7 +64,8 @@ export interface BadProfile {
 
 export type LoadedProfile = GoodProfile | BadProfile;
 
-export type Mode = 'remapping' | 'no_profile' | 'paused' | 'emergency' | 'pass_through' | 'offline';
+/** `plain_keys`: another program wants to see the keys as they are printed. */
+export type Mode = 'remapping' | 'no_profile' | 'paused' | 'emergency' | 'pass_through' | 'plain_keys' | 'offline';
 
 export interface Keyboard {
   name: string;
@@ -72,9 +74,19 @@ export interface Keyboard {
   problem: string | null;
 }
 
+/** The rules that every key goes through now. */
+export interface Running {
+  profile: string;
+  keymap: Keymap;
+  /** They go away again unless somebody keeps them. */
+  trial: boolean;
+}
+
 export interface Status {
   mode: Mode;
   profile: string | null;
+  /** Null while every key is as printed, and until it is known. */
+  running: Running | null;
   /** Seconds until the profile on trial is dropped; told several times a second. */
   trialLeft: number | null;
   keyboards: Keyboard[];
@@ -82,7 +94,14 @@ export interface Status {
   recording: number | null;
   /** A recording was asked for and starts when these keys are held together. */
   confirming: Confirming | null;
+  /** Why the last wish for a recording came to nothing. */
+  refused: Refused | null;
 }
+
+/** Nobody held the keys in time; the screen is locked; the keyboards were let
+ * go meanwhile; another program waits for the keys; nothing tells whether the
+ * screen is locked; there is no keyboard to record. */
+export type Refused = 'time' | 'away' | 'stopped' | 'busy' | 'unknown' | 'no_keyboard';
 
 export interface Confirming {
   keys: KeyName[];
@@ -93,7 +112,7 @@ export interface Confirming {
 }
 
 /** One key, from press to release: `Card` in `next/journal/src/explain.rs`. */
-export interface Card {
+export interface RawCard {
   key: KeyName;
   keyboard: number;
   pressed: number;
@@ -101,23 +120,24 @@ export interface Card {
   waited: number;
   kind: 'undecided' | 'tap' | 'hold' | 'nothing' | 'rule' | 'unchanged' | 'hidden';
   limit: number | null;
-  because: string;
-  line: number | null;
   sent: KeyName[];
-  steps: { at: number; text: string }[];
+  /** What the engine decided, in order. */
+  facts: Fact[];
+}
+
+/** With what can be worked out from the facts. */
+export interface Card extends RawCard, Why {
+  /** Modifiers that were down when it was sent. */
+  under: KeyName[];
 }
 
 export interface Recorded {
   cards: Card[];
-  /** Which rule the line in each card means; not there if it is not sure. */
-  rules: Record<number, Address>[];
   /** What the keys were judged by. */
   keymap: Keymap;
   /** A key was down when it began, so reasons can be wrong until its release. */
   inTheMiddle: boolean;
 }
-
-export type PlainKeys = 'plain' | 'recording' | 'trial';
 
 export type TrialEnd = 'kept' | 'time' | 'asked' | 'other';
 
@@ -147,20 +167,19 @@ export interface Backend {
   /** Writes what a script results in as a new profile beside it. */
   copyOfScript: (name: string, copy: string) => Promise<EditableProfile>;
   openInEditor: (name: string, place: Place | null) => Promise<void>;
+  /** Whether that is an editor; the demo page only shows the file. */
+  readonly hasEditor: boolean;
 
   pause: () => Promise<void>;
   resume: () => Promise<void>;
-  /**
-   * A field of this window wants the keys as they are printed, or no longer.
-   * Answers whether it gets them, or what is in the way.
-   */
-  plainKeys: (wanted: boolean) => Promise<PlainKeys>;
+  /** A field of this window wants the keys as they are printed, or no longer.
+   * A trial and a recording go on meanwhile. */
+  plainKeys: (wanted: boolean) => Promise<void>;
 
-  /** A recording starts only after two keys were held on the keyboard. */
-  readonly confirmsRecording: boolean;
-  /** Asks to start, or stops and forgets. `Status` says when it runs. */
+  /** Asks to start, or stops and forgets. It starts only after two keys were
+   * held on the keyboard: `Status` says when it runs, or why it does not. */
   record: (on: boolean) => Promise<void>;
-  recorded: (language: Language) => Promise<Recorded>;
+  recorded: () => Promise<Recorded>;
   /** Keys that would stay readable in a saved recording. */
   readable: () => Promise<KeyName[]>;
   /** Saves with the other keys hidden; answers where. */

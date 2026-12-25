@@ -59,6 +59,8 @@ mistake "number of another copy kept" 's/= KeyrxMarkOver(event->ExtraInformation
 mistake "failed connection kept" 's/^        RtlZeroMemory(&keyboard->Class.*//'
 mistake "failed connection left in the request" 's/^        \*keyboard->Asked = .*//'
 mistake "connection sent and forgotten" 's/^    WdfRequestSetCompletionRoutine(.*//'
+mistake "connection held back by a stopped target" 's/WDF_REQUEST_SEND_OPTION_IGNORE_TARGET_STATE/0/'
+mistake "connection sent without options" '/^static VOID KeyrxConnect(/,/^}/s/, &options))/, WDF_NO_SEND_OPTIONS))/'
 mistake "connection not formatted" 's/^    WdfRequestFormatRequestUsingCurrentType(.*//'
 mistake "answer to the connection lost" 's/Params->IoStatus.Status, Params->IoStatus.Information/STATUS_SUCCESS, 0/'
 

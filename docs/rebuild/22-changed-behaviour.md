@@ -18,8 +18,13 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
   undecided key. If that key becomes a hold, both are down for a moment in the
   order they were pressed (Shift, Ctrl, then Shift up).
 - **In the file:** nothing.
-- A combination such as `LCtrl+C` counts as a modifier key, since undoing it changes Ctrl.
-  Unplugging the keyboard ends such a release at once.
+- Only actions made purely of modifiers (`LShift`, `LCtrl+LAlt`) and layers wait. A combination
+  that types a key (`F1 = "LCtrl+C"`) is released at once as before: its modifier belongs to its own
+  key, and waiting made Ctrl+F of an F rolled after it.
+- Unplugging the keyboard ends such a release at once.
+- **A possible later improvement, not built:** the modifiers of a combination could end with the next
+  key press. Today a key pressed while `F1 = "LCtrl+C"` is down gets the Ctrl, if it is
+  a plain key or is decided before F1 goes up. The old engine does the same.
 
 ## 2. A one-shot modifier counts for a key pressed in time (`OneShotOutlasts`)
 
@@ -99,6 +104,7 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
 |---|---|
 | of the other hand, pressed and released | hold, as with `"decides"` |
 | of the same hand, and it only types something | A is a **tap at once**, so slow rolls stay letters |
+| of the same hand, after a key of the other hand that is still down | waits: the **first** key pressed says which hand it is. A down, J down, S down, J up gives Shift+J, Shift+S; A let go before J is a rolled word and types `ajs` |
 | of the same hand, but a modifier, layer, one-shot or tap-hold key | waits: both may be held together; typed on its own it makes A a tap |
 | thumb key (Space, Alt, Meta, Muhenkan, Henkan, Katakana/Hiragana), media or unknown key | goes with both hands: decides like the other hand |
 | none before the limit | hold: Shift and a mouse click still work |
@@ -183,6 +189,28 @@ Everything above is built, in settings files and in scripts (`25-scripts.md`).
 | Scripts for the old compiler | `KEYRX_EVENTS=300000 KEYRX_SCRIPTS=30000 cargo test --release -p keyrx-migrate --test scripts` | 30,000 random scripts, 2,486,970 key events, 0 differences |
 | Speed, owner's profile | `keyrx-migrate speed`, the engine before and after in turn, 5 times | median 60 to 101 ns before, 70 ns after, on a busy machine: not slower |
 | The three pages | `next/ui-lab/*/walk.test.mjs` | pass. The walk of page b holds a key for 230 ms of real time and failed twice while the machine was overloaded |
+
+After an outside review (25 December 2026) the same was run again, since the review changed rule 1, table A
+and the reader of settings files:
+
+| Finding | Now | Test |
+|---|---|---|
+| A typo in `{ ... }` ended the program (and the page) | the grammar is checked first; a problem with its line | `next/config/tests/broken.rs`: files cut anywhere, tokens removed, doubled, swapped |
+| `F1 = "LCtrl+C"` rolled into a tap-hold key made a shortcut of it | rule 1 is for pure modifiers and layers | `a_combination_that_types_does_not_color_the_next_key` |
+| A, J, S with the other hand first was `ajs` | the first key says which hand | `the_first_key_that_follows_says_which_hand_it_is` |
+| 70,000 layers took over 100 s | refused with a line in 0.6 s; limits in `next/config/src/limits.rs` | `broken.rs` |
+| A press that a chord used up could stay in the queue unnoticed by tests | the code was right; the mistake only shows as a false "repeats" in the explanation | `only_a_repeated_key_is_said_to_repeat` |
+| A release that waited could end a **later** press of its key: LShift up and down again while a chord with it was forming, and the chord ended as soon as it began (found by the test above with another seed) | events are numbered; a release ends the latest press before it | `a_release_never_ends_a_later_press` |
+| Another configuration while typing was only read | 4,000 random changes with undecided, layer, one-shot and chord keys down: nothing stuck or doubled, then like a fresh start | `next/host/tests/changes.rs` |
+
+Old against new: 294,100,992 events (seeds 101 and 202), **0 differences**, 800,000 of 800,000 streams to their
+end. 30,000 random scripts: 0 differences. Nine deliberate mistakes in what the review touched: all caught.
+After the last repair (events have an order) the comparison and the scripts were run again with the same
+result, and every property test of engine, journal, config and host ran 200,000 cases without a failure.
+**Many cases alone prove little:** 200,000 did not find that fault either. The made-up typing now uses few
+keys and short gaps (`next/engine/tests/common`), finds it after 1,432 cases, and passes 200,000 with the repair.
+The walks of pages a and explain pass; that of page b holds keys in real time and is **not settled**: at a
+load of 26 to 41 it passed 2 of 6 times, and with the engine before the review 1 of 6. Speed was not measured again.
 
 - **What the comparison does not cover.** A stream is led around the changed rules (309,396 steps,
   0.1% of the events), so the rules themselves, and all of A to D, rest on the

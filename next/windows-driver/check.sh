@@ -26,6 +26,7 @@ ${CC:-cc} $warn -I "$work" -I "$here/test" -o "$work/driver" "$here/test/test_dr
 "$here/test/mistakes.sh" "$work"
 
 python3 -I -B "$here/test/test_catalog.py"
+"$here/test/test_sign.sh"
 
 # The scripts of the VM: a stray letter beyond ASCII breaks them in PowerShell 5.1.
 if LC_ALL=C grep -n '[^ -~]' "$here"/vm/*.ps1; then echo "only ASCII in vm/*.ps1"; exit 1; fi

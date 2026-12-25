@@ -1,7 +1,7 @@
 // Puts names into the texts: keys as they are printed on this keyboard, layers
 // as the keys that switch to them. A layer's own name is never shown.
 import type { Address, Action, Keymap, KeyName, Term } from '../model/keymap.ts';
-import { pressed, switchers } from '../model/keymap.ts';
+import { EVERY_KEYBOARD, pressed, switchers } from '../model/keymap.ts';
 import { LAYOUTS, type Layout } from '../model/keys.ts';
 import { en } from './en.ts';
 import { ja, type Texts } from './ja.ts';
@@ -25,6 +25,8 @@ export interface Words {
   phrase: (keymap: Keymap, when: Term[]) => string;
   /** "Keys while Space is held" */
   set: (keymap: Keymap, when: Term[]) => string;
+  /** The keyboards a block is for, as a name; `split`: others have their own. */
+  keyboards: (match: string, split: boolean) => string;
   value: (keymap: Keymap, value: Value | null, about?: KeyName) => string;
   /** What stands in a blank: the same number says other things in others. */
   slot: (keymap: Keymap, slot: SlotName, value: Value | null, about?: KeyName) => string;
@@ -66,6 +68,11 @@ export function createWords(language: Language, layout: Layout): Words {
   const phrase = (keymap: Keymap, when: Term[]) => when.map((one) => term(keymap, one)).join(t.view.and);
   const set = (keymap: Keymap, when: Term[]) => (when.length ? t.view.set(phrase(keymap, when)) : t.view.usual);
 
+  function keyboards(match: string, split: boolean): string {
+    if (match !== EVERY_KEYBOARD) return t.view.quote(match);
+    return split ? t.keyboards.rest : t.keyboards.every;
+  }
+
   function value(keymap: Keymap, v: Value | null, about?: KeyName): string {
     if (!v) return t.blank;
     if ('keys' in v) return v.inTurn ? v.keys.map(key).join(t.inTurn) : chord(v.keys);
@@ -88,7 +95,7 @@ export function createWords(language: Language, layout: Layout): Words {
     parts.map((p) => ('text' in p ? p.text : slot(keymap, p.slot, p.value, about))).join('');
 
   return {
-    t, language, layout, key, spokenKey, chord, phrase, set, value, slot, text,
+    t, language, layout, key, spokenKey, chord, phrase, set, keyboards, value, slot, text,
     rule: (keymap, at, action) => {
       const parts = sentence(t, at, action);
       const said = text(keymap, parts, at.key);

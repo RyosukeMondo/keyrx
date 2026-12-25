@@ -99,6 +99,7 @@ fn status(status: &Status) {
         Mode::PassThrough => {
             "it crashed too often, or crashes cannot be counted; the keyboards are untouched"
         }
+        Mode::StandingBy => "standing by; the keyboards are untouched",
         Mode::PlainKeys => "a program wants to see keys as they are printed",
     };
     println!("{mode}");

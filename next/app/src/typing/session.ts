@@ -3,13 +3,13 @@
 import type { Card } from '../backend/types.ts';
 import { typeWith, type Typed } from '../backend/engine.ts';
 import type { Keymap, KeyName } from '../model/keymap.ts';
-import type { Language } from '../words/words.ts';
+
 
 export interface Session {
   key: (key: KeyName, press: boolean) => void;
   releaseAll: () => void;
-  /** Other rules, another keyboard or another language; typing is kept. */
-  use: (keymap: Keymap, keyboard: string, language: Language) => void;
+  /** Other rules or another keyboard; typing is kept. */
+  use: (keymap: Keymap, keyboard: string) => void;
   /** The same typing under other rules. */
   compare: (keymap: Keymap) => Card[];
   forget: () => void;
@@ -34,8 +34,8 @@ export const realClock: Clock = {
   },
 };
 
-export function startSession(start: { keymap: Keymap; keyboard: string; language: Language }, heard: (h: Heard) => void, clock = realClock): Session {
-  let typed: Typed = typeWith(start.keymap, start.keyboard, start.language);
+export function startSession(start: { keymap: Keymap; keyboard: string }, heard: (h: Heard) => void, clock = realClock): Session {
+  let typed: Typed = typeWith(start.keymap, start.keyboard);
   let stop: (() => void) | null = null;
   const down = new Set<KeyName>();
   // Whole microseconds that never go back.
@@ -64,11 +64,11 @@ export function startSession(start: { keymap: Keymap; keyboard: string; language
       changed();
     },
     releaseAll: () => [...down].forEach((key) => session.key(key, false)),
-    use(keymap, keyboard, language) {
+    use(keymap, keyboard) {
       session.releaseAll();
       const recording = typed.recording(false);
-      const next = typeWith(keymap, keyboard, language);
-      next.load(recording, now());
+      const next = typeWith(keymap, keyboard);
+      next.goOn(recording, now());
       typed.free();
       typed = next;
       changed();

@@ -156,3 +156,42 @@ proptest! {
         }
     }
 }
+
+/// The release of a key can wait while the key goes down again and completes a
+/// chord. It belongs to the press before, seen or not, and the chord stays.
+#[test]
+fn a_release_never_ends_a_later_press() {
+    let shift = 0x100;
+    for seen in [false, true] {
+        let mut engine = Engine::new(keymap(&[vec![1, shift]], 50));
+        let keyboard = engine.attach(vec!["k".into()]);
+        let (mut out, mut repeats) = (Vec::new(), 0);
+        let mut note = |_: Micros, _: DeviceId, decision: Decision| {
+            repeats += usize::from(matches!(decision, Decision::Repeat { .. }));
+        };
+        let events = [
+            (0, shift, true),
+            (100, 1, true),
+            (105, shift, false),
+            (110, shift, true),
+            (400, shift, true),
+        ];
+        for &(at, key, press) in &events[usize::from(!seen)..] {
+            engine.key(at, keyboard, Key(key), press, &mut out, &mut note);
+        }
+        let emit = |key, press| Emit {
+            key: Key(key),
+            press,
+        };
+        let mut expected = vec![emit(CHORD, true), emit(shift, false)];
+        if seen {
+            expected.insert(0, emit(shift, true));
+        }
+        assert_eq!(out, expected);
+        engine.key(500, keyboard, Key(shift), false, &mut out, &mut note);
+        assert_eq!(out.pop(), Some(emit(CHORD, false)));
+        engine.key(510, keyboard, Key(1), false, &mut out, &mut note);
+        assert_eq!((out, repeats), (expected, 1));
+        assert!(engine.at_rest());
+    }
+}

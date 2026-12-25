@@ -5,8 +5,19 @@ use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{Error, ErrorKind, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+
+/// A new file. `mode` is for Unix; on Windows a file has the rights of its
+/// folder, and the folders of keyrx are the user's own.
+fn new_file(path: &Path, mode: u32) -> Result<File, Error> {
+    let mut how = OpenOptions::new();
+    how.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut how, mode);
+    #[cfg(not(unix))]
+    let _ = mode;
+    how.open(path)
+}
 
 const TRIES: usize = 16;
 
@@ -23,12 +34,7 @@ fn beside(path: &Path) -> Result<(PathBuf, File), Error> {
             RandomState::new().build_hasher().finish()
         ));
         let new = path.with_file_name(name);
-        match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&new)
-        {
+        match new_file(&new, 0o600) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             opened => return opened.map(|file| (new, file)),
         }
@@ -57,11 +63,7 @@ pub fn replace(path: &Path, text: &str) -> Result<(), Error> {
 
 /// Writes a file that must not be there yet. A half-written one is removed.
 pub fn create(path: &Path, text: &str, mode: u32) -> Result<(), Error> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(path)?;
+    let mut file = new_file(path, mode)?;
     let written = file.write_all(text.as_bytes());
     written.inspect_err(|_| drop(std::fs::remove_file(path)))
 }

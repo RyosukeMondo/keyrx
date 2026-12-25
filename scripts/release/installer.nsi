@@ -10,6 +10,7 @@
 Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
 
 !define APP "keyrx"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP}"
@@ -47,7 +48,7 @@ FunctionEnd
 Section "keyrx"
   ; An older version removes itself first, so none of its files stay behind.
   IfFileExists "$INSTDIR\uninstall.exe" 0 fresh
-    ExecWait '"$INSTDIR\uninstall.exe" /S _?=$INSTDIR' $0
+    ExecWait '"$INSTDIR\uninstall.exe" /S /UPDATE _?=$INSTDIR' $0
     StrCmp $0 0 fresh
     MessageBox MB_ICONSTOP "The installed keyrx could not be removed. Close keyrx and try again." /SD IDOK
     Abort
@@ -66,6 +67,20 @@ Section "keyrx"
 SectionEnd
 
 Section "Uninstall"
+  ; The service gives the plain keyboard back and ends. Neither the start at
+  ; sign-in nor what the service remembers is a setting of the user: both go.
+  ; An update keeps them.
+  IfFileExists "$INSTDIR\keyrx.exe" 0 stopped
+    nsExec::Exec '"$INSTDIR\keyrx.exe" stop'
+    Pop $0
+    ${GetParameters} $1
+    ClearErrors
+    ${GetOptions} $1 "/UPDATE" $0
+    IfErrors 0 stopped
+      nsExec::Exec '"$INSTDIR\keyrx.exe" autostart off'
+      Pop $0
+      RMDir /r "$LOCALAPPDATA\keyrx-next"
+  stopped:
   ClearErrors
   !include "remove-files.nsh"
   IfErrors 0 removed

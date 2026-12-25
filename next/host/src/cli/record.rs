@@ -65,7 +65,7 @@ impl<O> Asking<'_, O> {
             println!("{}", Line::command().render_help());
         }
         let files = Files::default();
-        let twin = client.twin().map_err(|e| broken(&e))?;
+        let twin = client.twin();
         let theirs = Arc::clone(&files);
         std::thread::spawn(move || ask_lines(twin, &theirs, japanese));
         loop {

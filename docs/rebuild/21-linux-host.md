@@ -85,7 +85,7 @@ tests notice, each layer was switched off once (2026-12-25):
 
 Also: no check of the user (`another_user_gets_no_answer` fails); time never
 passes for the engine (`same_as_before` fails); no look after the grab
-(`whoever_else_reads_it_...` fails). Without the 2 ms of quiet before the grab
+(`no_key_is_lost_or_left_down_...` fails). Without the 2 ms of quiet before the grab
 that last test fails only in 1 of 5 runs: the moment is hard to hit.
 A script read in the service itself, and a reader without an end:
 `a_hostile_script_does_not_disturb_typing` fails.
@@ -109,6 +109,40 @@ a key (0 of 1,871 times wrong; before, 4 of 1,455).
 | two services on one keyboard | the lock above | `a_second_service_never_...` |
 | nobody says that the screen is locked | logind | `next/os-linux/tests/session.rs` |
 | Esc for 3 s in a game | 5 s, with a message and a note | `escape_works_with_a_stuck_key_...` |
+
+### Found by the second outside review (2026-12-25)
+
+| Finding | Now | Test |
+|---|---|---|
+| a flood of signals took 554 MB in 6 s, from any program | only the bus and logind's own connection are read; a mark instead of a queue | `what_other_programs_send_takes_no_memory_...` |
+| an empty struct never ends the parser | refused, and every step has to go forward | `dbus/wire/tests.rs` |
+| a recording outlives its program and everybody reads it | it belongs to one connection, for 10 minutes | `only_the_connection_that_records_...`, `it_ends_after_ten_minutes_...` |
+| a program can give a false reason for the two keys | a notice of keyrx itself | `keyrx_says_itself_...`, `next/os-linux/tests/notice.rs` |
+| after unplugging, the second service took the keyboard (4 of 8) | a lock by name | `a_keyboard_that_was_pulled_out_...` (20 rounds) |
+| Space held 250 to 400 ms gave a tap during a question | the real press counts | `a_kept_key_counts_from_...` |
+| questions can be repeated without end | a growing pause | `after_each_refusal_...` |
+| Esc does nothing while a nameless key repeats | repeats do not count | `escape_works_while_a_nameless_key_repeats` |
+| presence ignores the seat | `seat0` only | `it_follows_lock_...` |
+| eight connections block `resume` | one more place for those orders | `with_too_many_programs_...` |
+| a test of typing failed once in 10 runs | below | `taking_in_the_middle_of_...` |
+
+**The lost key was real.** On the version that was reviewed that test failed 11
+times in 100 (8 at once), and nearly each time one key of 1,200 was missing. There
+were two causes, and a third mistake came in with the first repair:
+
+1. Keys typed between the last read and the call that gives the keyboard back
+   went to nobody. They are now read and typed.
+2. The clock of an open file is set after opening. If a key was typed between the
+   two, the kernel leaves the mark of a loss, but hides it until the next key
+   comes. The mark says "throw the next events away", so the first key after the
+   grab was lost. Marks as old as the open file do not count now (`node.rs`).
+3. The library remembers "taken" and does not take a second time. After the new
+   give-back every key was typed twice. The kernel is now called directly.
+
+Reading the state of the keys also emptied the queue, which could lose a tap once
+in 500 ms while another key is down; now the second open file is asked.
+
+Now: @@TAKING@@
 
 `tests/fuzz.rs`: random typing with crashes, frozen workers, pauses, trials and
 killed clients. 30 rounds
@@ -241,6 +275,13 @@ off (anything else is the error `busy`), until the next one comes, 0.1 s at leas
   records or asks to.
 - `session`: `present`, `away` (locked, or another user is in front), `unknown`
   (there is no logind to ask).
+- `rules_off` (missing when there are none): the blocks of the profile that name a
+  keyboard on a system that cannot tell keyboards apart, as
+  `{"match","rules","places":[{"file","line",..}],"because"}`. `notes` says each as a sentence.
+- `other_remappers` (missing when there are none): programs that change keys, too,
+  by the names people know. While one runs that the user did not allow, `mode` is
+  `standing_by` and no keyboard is used; `resume` means "use it anyway". Only Windows
+  says this: Linux gives a keyboard to one program.
 
 ### plain_keys
 
@@ -421,13 +462,15 @@ the watchdog of keyrx freezes.
   keyboard themselves.
 - Rules that share a layer between two keyboards were only tested with the fake.
 - Real keyboards, suspend, and days of use: **not checked**.
-- Windows and macOS: `keyrx-host` compiles for both (`cargo check --target
-  x86_64-pc-windows-msvc`, `aarch64-apple-darwin`); its watchdog and socket are
-  for Unix only, and nothing was run there.
+- Windows: `29-windows-host.md`. What a system brings beside the keys (two processes
+  that watch each other, the line to the CLI and the app) is the trait
+  `platform::Platform`; the part for Unix is `keyrx_host::unix`. macOS: nothing was run.
 
 ## Progress
 
 2026-12-25: stage 1 of the host is complete, with `keyrx-profile` for both forms;
-the findings of the outside review are repaired; news, plain keys, rule ids and
-the application in front are on the socket. Next: the app uses them, and a first
+the findings of both outside reviews are repaired; news, plain keys, rule ids and
+the application in front are on the socket. Next: the app uses the new messages
+(a recording belongs to its connection), Windows returns the last keys in
+`Os::let_go` (it still loses what was not fetched) and shows a notice, and a first
 try on a spare keyboard by the owner.

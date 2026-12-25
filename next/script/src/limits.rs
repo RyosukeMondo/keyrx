@@ -23,7 +23,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             steps: 2_500_000,
-            rules: 10_000,
+            rules: keyrx_config::MOST_RULES,
             file_bytes: 256 * 1024,
             time: Duration::from_secs(10),
             memory: 32 * 1024 * 1024,
@@ -47,6 +47,8 @@ pub const TEXT_BYTES: usize = 64 * 1024;
 pub const LIST_ENTRIES: usize = 10_000;
 /// Entries of one object map, with the maps in it.
 pub const MAP_ENTRIES: usize = 4_000;
+/// Bytes that one `pad` may fill with copies.
+pub const COPIES_BYTES: usize = 4 * 1024 * 1024;
 pub const VARIABLES: usize = 1_000;
 pub const FUNCTIONS: usize = 1_000;
 /// Bytes of the names of all `device_start` together.
@@ -61,7 +63,7 @@ pub const BLOCK_WORK: u64 = 200_000_000;
 /// The part of it that costs as much as a step.
 pub const STEP_WORK: u64 = 200;
 /// Blocks for keyboards.
-pub const DEVICES: usize = 500;
+pub const DEVICES: usize = keyrx_config::MOST_KEYBOARDS;
 /// Conditions of one block, without repetitions.
 pub const CONDITIONS: usize = 16;
 /// Notes kept from `print` and `debug`, and bytes of each.

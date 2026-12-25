@@ -137,9 +137,12 @@ VOID KeyrxConnectDone(_In_ WDFREQUEST Request, _In_ WDFIOTARGET Target, _In_ PWD
     WdfRequestCompleteWithInformation(Request, Params->IoStatus.Status, Params->IoStatus.Information);
 }
 
-/* The only request whose answer we wait for. */
+/* The only request whose answer we want to know. It goes down whatever state the
+ * target is in, as the others do: held back by a stopped target it would hang
+ * kbdclass while Windows builds the stack, perhaps while it starts. */
 static VOID KeyrxConnect(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
 {
+    WDF_REQUEST_SEND_OPTIONS options;
     NTSTATUS status = KeyrxTakeConnection(Device, Request);
 
     if (!NT_SUCCESS(status)) {
@@ -148,7 +151,8 @@ static VOID KeyrxConnect(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
     }
     WdfRequestFormatRequestUsingCurrentType(Request);
     WdfRequestSetCompletionRoutine(Request, KeyrxConnectDone, Device);
-    if (!WdfRequestSend(Request, WdfDeviceGetIoTarget(Device), WDF_NO_SEND_OPTIONS)) {
+    WDF_REQUEST_SEND_OPTIONS_INIT(&options, WDF_REQUEST_SEND_OPTION_IGNORE_TARGET_STATE);
+    if (!WdfRequestSend(Request, WdfDeviceGetIoTarget(Device), &options)) {
         status = WdfRequestGetStatus(Request);
         KeyrxConnectionAnswered(Device, status);
         WdfRequestComplete(Request, status);

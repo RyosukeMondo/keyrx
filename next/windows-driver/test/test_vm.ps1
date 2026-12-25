@@ -12,7 +12,7 @@ function New-World {
     $script:W = @{
         Maker = 'QEMU'; Model = 'Standard PC'; Marker = 'U-1'; Elevated = $true; SecureBoot = $false
         TestSigningNow = $true; TestSigningNext = $true; Certificates = 1; Signed = $true
-        Packages = @(); Service = $false; ServiceBreaks = $false; WriteFails = $false; Told = @(); Verifier = $false; Class = @('kbdclass'); Log = @()
+        Packages = @(); Service = $false; ServiceBreaks = $false; Leaving = $false; LeavesOnAdd = $false; BootFails = $false; WriteFails = $false; Told = @(); Verifier = $false; Class = @('kbdclass'); Log = @()
         Filters = [ordered]@{ 'HID\OLD\1' = @('other') }
         Keyboards = @(
             [pscustomobject]@{ Id = 'ACPI\PNP0303\0'; Name = 'ps2'; Container = 'PC'; BuiltIn = $true; Problem = 0 }
@@ -25,7 +25,7 @@ function New-World {
 function Step([string] $What) {
     $script:W.Log += $What
     $named = @($W.Filters.Keys | Where-Object { $W.Filters[$_] -contains 'keyrxmark' })
-    if ($named.Count -gt 0 -and -not ($W.Service -and $W.TestSigningNext -and $W.Certificates)) {
+    if ($named.Count -gt 0 -and -not ($W.Service -and -not $W.Leaving -and $W.TestSigningNext -and $W.Certificates)) {
         throw "DEAD KEYBOARD after '$What': $named"
     }
 }
@@ -48,9 +48,12 @@ function Add-TestCertificate($Path) { $W.Certificates = 1; Step 'certificate in'
 function Remove-TestCertificates($Subject) { $W.Certificates = 0; $script:W.Log += 'certificate out' }
 function Get-InstalledPackages { $W.Packages }
 function Test-Service { $W.Service }
+function Test-ServiceLeaving { $W.Leaving }
+function Test-TestSigningValue { $W.TestSigningNext }
 function Get-WindowsFacts { [pscustomobject]@{ Windows = 'pretend 1'; CrashesIn14Days = 0 } }
 function Set-DeviceFilters([string] $Id, [byte[]] $Data) {
     if ($W.WriteFails) { throw 'access denied' }
+    Check ($null -ne $Data -and ($Data.Length -eq 0 -or $Data.Length -gt 4)) 'no names means no bytes, not an empty list'
     $text = if ($Data) { [Text.Encoding]::Unicode.GetString($Data) } else { "`0" }
     Check ($text.EndsWith("`0")) 'the list of names ends with a zero'
     $W.Filters[$Id] = @($text -split "`0" | Where-Object { $_ })
@@ -59,8 +62,14 @@ function Set-DeviceFilters([string] $Id, [byte[]] $Data) {
 function Invoke-Tool([string] $Name, [string[]] $Arguments, [int[]] $Good = @(0)) {
     switch -Wildcard ("$Name $Arguments") {
         'bcdedit.exe /set testsigning on' { $W.TestSigningNext = $true }
-        'bcdedit.exe /deletevalue testsigning' { $W.TestSigningNext = $false }
-        'pnputil.exe /add-driver *keyrxmark.inf /install' { $W.Packages = @('oem7.inf'); $W.Service = -not $W.ServiceBreaks }
+        'bcdedit.exe /deletevalue testsigning' {
+            if ($W.BootFails -or -not $W.TestSigningNext) {
+                if ($Good -contains 1) { return 1 }
+                throw 'bcdedit.exe ended with 1'
+            }
+            $W.TestSigningNext = $false
+        }
+        'pnputil.exe /add-driver *keyrxmark.inf /install' { $W.Packages = @('oem7.inf'); $W.Service = -not $W.ServiceBreaks; $W.Leaving = $W.LeavesOnAdd }
         'pnputil.exe /delete-driver oem7.inf /uninstall' { $W.Packages = @(); $W.Service = $false }
         default { throw "unexpected: $Name $Arguments" }
     }
@@ -105,6 +114,10 @@ try {
     foreach ($pair in ('QEMU', 'x'), ('innotek GmbH', 'VirtualBox'), ('VMware, Inc.', 'VMware7,1'), ('Microsoft Corporation', 'Virtual Machine')) {
         Check (Test-VirtualHardware $pair[0] $pair[1]) "$pair is virtual"
     }
+
+    # The bytes for Windows.
+    foreach ($none in @(), $null, @('')) { Check ((ConvertTo-MultiString $none).Length -eq 0) 'nothing is no bytes' }
+    Check ([Text.Encoding]::Unicode.GetString((ConvertTo-MultiString @('a', 'bc'))) -ceq "a`0bc`0`0") 'two names'
 
     # The whole way, every step twice.
     New-World; $W.TestSigningNow = $false; $W.TestSigningNext = $false; $W.Certificates = 0
@@ -158,6 +171,11 @@ try {
     New-World; $W.ServiceBreaks = $true
     try { Install-Mark $folder @('HID\K1\1') | Out-Null; throw 'FAILED: no service' } catch { Check ("$_" -match 'No keyboard was changed') "$_" }
     Check (-not $W.Filters.Contains('HID\K1\1')) 'no name without a service'
+    New-World; $W.Leaving = $true; Refuses $all.install 'Restart the VM, then install'
+    New-World; $W.LeavesOnAdd = $true
+    try { Install-Mark $folder @('HID\K1\1') | Out-Null; throw 'FAILED: leaving service' } catch { Check ("$_" -match 'No keyboard was changed') "$_" }
+    Check (-not $W.Filters.Contains('HID\K1\1')) 'no name for a service that goes'
+    New-World; $W.BootFails = $true; Refuses $all.unprepare 'ended with 1'
     New-World; $W.Service = $true; $W.Packages = @('oem7.inf'); $W.Filters['HID\K1\1'] = @('keyrxmark'); $W.WriteFails = $true
     Refuses $all.remove 'access denied' # and the package stays
     New-World; $W.Service = $true; $W.Packages = @('oem7.inf'); $W.Class = @('kbdclass', 'keyrxmark')

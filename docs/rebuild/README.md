@@ -40,6 +40,7 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `24-windows-keyboards.md` | how Windows can tell keyboards apart; test for the Dell |
 | `27-windows-driver.md` | our own marking driver: design, signing, cost; only built if the measurement asks for it |
 | `28-yamy.md` | living beside yamy and moving from it: proposal, not decided |
+| `29-windows-host.md` | keyrx on Windows without a driver: processes, layers of safety, what cannot work |
 | `20-roadmap.md` | state, stages, pass conditions, parallel work |
 | `21-linux-host.md` | the Linux service: design, safety tests, numbers, socket for the app |
 | `22-changed-behaviour.md` | what the new engine does differently on purpose, its new features, how it was checked |

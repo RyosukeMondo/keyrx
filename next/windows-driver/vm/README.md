@@ -12,7 +12,7 @@ build.sh PACKAGES BUILT              needs the three NuGet packages, see build.s
 vm/sign.sh BUILT KEYS OUT            KEYS: a folder outside every repository
 ```
 
-`OUT` is the folder for the VM: driver, INF, catalog, certificate, these scripts. The key stays in `KEYS`; it is never copied.
+`OUT` is the folder for the VM: driver, INF, catalog, certificate, these scripts. The key stays in `KEYS`; it is never copied. Neither folder may be inside the other.
 
 ## In the VM, PowerShell as administrator
 
@@ -40,4 +40,5 @@ powershell -ExecutionPolicy Bypass -File keyrx-vm.ps1 prepare      then restart
   `Doubled` lists keyboards with the name twice; `install` repairs them.
 - `remove` takes the name off every keyboard first, unplugged ones too. If one name stays, the driver stays as well: a name
   without a driver is a dead keyboard.
+- After `remove`, restart before the next `install`: until then Windows may still be deleting the old driver, and `install` refuses.
 - If no keyboard works: the snapshot, or "The way back" in `docs/rebuild/27-windows-driver.md`.

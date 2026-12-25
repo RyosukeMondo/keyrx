@@ -60,5 +60,6 @@ fn main() -> ExitCode {
         prepare,
         session: watch_session,
         notices: show_notices,
+        platform: &keyrx_host::unix::Unix,
     })
 }

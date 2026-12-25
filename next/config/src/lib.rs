@@ -29,12 +29,16 @@
 
 mod action;
 mod check;
+mod layers;
+mod limits;
 mod notes;
 mod parse;
 mod suggest;
+mod syntax;
 mod write;
 
-pub use check::{check, MOST_KEYS};
+pub use check::check;
+pub use limits::{MOST_KEYBOARDS, MOST_KEYS, MOST_LAYERS, MOST_RULES};
 pub use notes::notes;
 pub use parse::{is_language, parse};
 pub use suggest::closest;

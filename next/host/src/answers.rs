@@ -369,13 +369,3 @@ pub fn check(profiles: &Profiles, name: &str) -> Result<Answer, Fault> {
         notes: loaded.notes,
     })
 }
-
-impl Fault {
-    pub fn new(kind: FaultKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-            problems: Vec::new(),
-        }
-    }
-}

@@ -56,22 +56,24 @@ function HoldKeys({ keys, holdSeconds, left }: Confirming) {
   );
 }
 
-function AboutRecording() {
-  const { unconfirmed } = useApp();
+/** `asked`: in this window. An old refusal is no news. */
+function AboutRecording({ asked, ask }: { asked: boolean; ask: () => void }) {
+  const { status } = useApp();
+  const refused = asked ? status.refused : null;
   const store = useStore();
   const { t } = useWords();
   const start = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (unconfirmed) start.current?.focus(); }, [unconfirmed]);
+  useEffect(() => { if (refused) start.current?.focus(); }, [refused]);
   return (
     <>
-      <p role="status" id="unconfirmed">{unconfirmed ? t.record.unconfirmed : ''}</p>
+      <p role="status" id="refused">{refused ? t.record.refused[refused] : ''}</p>
       <p>{t.record.lead}</p>
       <dl className="facts">{t.record.facts.map(([what, how]) => <div key={what}><dt>{what}</dt><dd>{how}</dd></div>)}</dl>
       <p><strong>{t.record.warning}</strong></p>
-      {store.backend.confirmsRecording && <p>{t.record.next}</p>}
+      <p>{t.record.next}</p>
       {store.backend.kind === 'lab' && <p className="hint">{t.record.demo}</p>}
       <p className="ways">
-        <button type="button" id="record-start" ref={start} className="main" onClick={() => void store.record(true)}>{t.record.start}</button>
+        <button type="button" id="record-start" ref={start} className="main" onClick={() => { ask(); void store.record(true); }}>{t.record.start}</button>
         <button type="button" onClick={() => store.dialog(null)}>{t.cancel}</button>
       </p>
     </>
@@ -83,12 +85,13 @@ export function StartRecording() {
   const store = useStore();
   const { t } = useWords();
   const waiting = status.confirming !== null;
+  const [asked, setAsked] = useState(false);
   // The button that opened this is gone when the recording runs, and the held
   // keys are still down: so not to another button.
   useEffect(() => () => { if (store.get().status.recording !== null) focusOn('#recording'); }, [store]);
   return (
     <Dialog title={waiting ? t.record.holdTitle : t.record.startTitle} keysHeld={waiting} onClose={() => { if (waiting) void store.record(false); else store.dialog(null); }}>
-      {status.confirming ? <HoldKeys {...status.confirming} /> : <AboutRecording />}
+      {status.confirming ? <HoldKeys {...status.confirming} /> : <AboutRecording asked={asked} ask={() => setAsked(true)} />}
     </Dialog>
   );
 }
@@ -101,7 +104,7 @@ export function SaveRecording() {
   const [agreed, setAgreed] = useState(false);
   const { readable } = s;
   // Which hand a hidden key belongs to is needed to judge such a rule again.
-  const used = s.docs[s.status.profile ?? '']?.running.keyboards.flatMap((b) => b.rules) ?? [];
+  const used = s.status.running?.keymap.keyboards.flatMap((b) => b.rules) ?? [];
   const hands = used.some(({ action }) => action.do === 'tap_hold' && action.typing === 'other_hand');
   const keys = readable.map(words.key).join(words.language === 'ja' ? '、' : ', ');
   return (

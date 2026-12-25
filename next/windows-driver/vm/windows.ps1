@@ -88,6 +88,14 @@ function Test-TestSigning {
     [bool]($control.SystemStartOptions -match '(^|\s)TESTSIGNING(\s|$)')
 }
 
+# What is set for the next start. The name of the value is the same in every language.
+function Test-TestSigningValue {
+    $ErrorActionPreference = 'Continue'
+    $output = & (Join-Path $env:SystemRoot 'System32\bcdedit.exe') '/enum' '{current}' 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "bcdedit /enum ended with $LASTEXITCODE`: $output" }
+    [bool]($output -match '(?mi)^testsigning\s')
+}
+
 function Invoke-Tool([string] $Name, [string[]] $Arguments, [int[]] $Good = @(0)) {
     $ErrorActionPreference = 'Continue' # 5.1 takes a line on stderr for an error
     $output = & (Join-Path $env:SystemRoot "System32\$Name") @Arguments 2>&1 | Out-String
@@ -132,7 +140,7 @@ function Get-ToldNumbers {
 
 function Set-DeviceFilters([string] $Id, [byte[]] $Data) {
     Import-NativeCode
-    if ($Data.Length -eq 0) { $Data = $null }
+    if (-not $Data) { $Data = $null } # no names: delete the value
     [KeyrxSetup]::SetUpperFilters($Id, $Data)
 }
 
@@ -187,6 +195,13 @@ function Test-Service {
     $path = $service.ImagePath -replace '^\\SystemRoot', $env:SystemRoot
     if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $env:SystemRoot $path }
     Test-Path -LiteralPath $path
+}
+
+# Removed, but still in use until a restart. Windows then drops the service, and
+# with it whatever was written to it since.
+function Test-ServiceLeaving {
+    $service = Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Services\keyrxmark' -ErrorAction SilentlyContinue
+    [bool]($service -and $service.GetValue('DeleteFlag'))
 }
 
 # KMDF's own checks, read when the driver is loaded. Only a test machine wants this.

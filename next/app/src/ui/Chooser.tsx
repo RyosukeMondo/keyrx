@@ -6,6 +6,7 @@ import { draftOf } from '../store/state.ts';
 import type { SlotName, Value } from '../words/sentence.ts';
 import { named } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
+import { NumberField } from './NumberField.tsx';
 import { byKeyboard, EAR, focusField, focusOn, PAD } from './focus.ts';
 
 type Pick = (key: KeyName, event: MouseEvent) => void;
@@ -118,16 +119,18 @@ function Sets({ now }: { now: string | undefined }) {
   );
 }
 
-/** A time, or none. `first` is offered when there was none. */
-function Time({ slot, ms, first, none }: { slot: 'within' | 'pause'; ms: number; first: number; none: string }) {
+/** Off, or on with a time; `first` is offered when it was off. */
+function Time({ slot, ms, first, off, on }: { slot: 'within' | 'pause'; ms: number; first: number; off: string; on: string }) {
   const { t } = useWords();
   const store = useStore();
   const set = (next: number) => store.fill(slot, { ms: next }, true);
   return (
     <p className="line">
-      <input type="number" min={0} max={9999} step={first / 10} defaultValue={ms || first} key={ms} aria-label={`${t.panel.choose[slot]}（${t.panel.ms}）`} onChange={(e) => { const n = Number(e.target.value); if (n > 0) set(n); }} />
+      <button type="button" data-time="off" aria-pressed={ms === 0} onClick={() => set(0)}>{off}</button>
+      <button type="button" data-time="on" aria-pressed={ms !== 0} onClick={() => { if (!ms) set(first); }}>{on}</button>
+      <NumberField value={ms || first} most={9999} step={first / 10} label={`${t.panel.choose[slot]}（${t.panel.ms}）`} onDone={set} />
       {t.panel.ms}
-      <button type="button" aria-pressed={ms === 0} onClick={() => set(0)}>{none}</button>
+      <span className="hint">{t.panel.enter}</span>
     </p>
   );
 }
@@ -179,8 +182,8 @@ export function Chooser({ slot }: { slot: SlotName }) {
       case 'layer': return <Sets now={value && 'layer' in value ? value.layer : undefined} />;
       case 'list': return <List keys={keys} />;
       case 'modifier': return <div className="chips">{MODIFIERS.map((k) => <Chip key={k} name={k} pressed={keys[0] === k} pick={one} />)}</div>;
-      case 'within': return <Time slot="within" ms={ms} first={1000} none={t.panel.noLimit} />;
-      case 'pause': return <><Time slot="pause" ms={ms} first={150} none={t.panel.noPause} /><p className="hint">{t.panel.pauseNote}</p></>;
+      case 'within': return <Time slot="within" ms={ms} first={1000} off={t.panel.noLimit} on={t.panel.limit} />;
+      case 'pause': return <><Time slot="pause" ms={ms} first={150} off={t.panel.timeOff} on={t.panel.timeOn} /><p className="hint">{t.panel.pauseNote}</p></>;
       case 'typing':
         return <>{TYPING.map((typing) => (
           <button key={typing} type="button" className="wide" aria-pressed={value !== null && 'typing' in value && value.typing === typing} onClick={(e) => fill(e, 'typing', { typing })}>{t.typing[typing]}</button>

@@ -137,3 +137,23 @@ fn a_pause_is_measured_between_presses_even_if_a_key_waited() {
     let sent = k.types("0 +J, 200 +F, 400 -J, 410 -F");
     assert_eq!(sent, "+J -J +LCtrl -LCtrl");
 }
+
+#[test]
+fn the_first_key_that_follows_says_which_hand_it_is() {
+    let mut k = keyboard(HOME);
+    // Shift with a K, rolling on to D: K was pressed first, by the other hand.
+    let sent = k.types("0 +A, 120 +K, 150 +D, 170 -K, 180 -D, 400 -A");
+    assert_eq!(sent, "+LShift +K +D -K -D -LShift");
+    // D goes up first: K still says nothing, so A stays undecided until then.
+    assert_eq!(k.types("1000 +A, 1050 +K, 1080 +D, 1100 -D"), "");
+    assert_eq!(k.types("1120 -K, 1190 -A"), "+LShift +K +D -D -K -LShift");
+    // A word rolled over both hands: A goes up first and is a letter.
+    let sent = k.types("2000 +A, 2060 +K, 2110 +D, 2130 -A, 2160 -K, 2200 -D");
+    assert_eq!(sent, "+A -A +K +D -K -D");
+    // A tap-hold key of the other hand counts, too.
+    let sent = k.types("3000 +A, 3050 +J, 3080 +D, 3100 -J, 3190 -A, 3195 -D");
+    assert_eq!(sent, "+LShift +J -J +D -LShift -D");
+    // The same hand first: a letter at once, whatever follows.
+    let sent = k.types("4000 +A, 4060 +D, 4100 +K, 4120 -K, 4130 -D, 4140 -A");
+    assert_eq!(sent, "+A +D +K -K -D -A");
+}

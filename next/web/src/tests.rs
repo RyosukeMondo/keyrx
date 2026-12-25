@@ -1,0 +1,155 @@
+//! What a page gets from the engine.
+#![allow(clippy::unwrap_used)]
+use super::{action_kinds, fits, keymap_of, readable_keys, shape, text_of, Lab};
+
+const LAYOUT: &str = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n\
+    Space = { tap = \"Space\", hold = \"LCtrl\" }\nCapsLock = { toggle = \"nav\" }\n\
+    [[keyboard.when]]\nlayer = \"nav\"\n[keyboard.when.keys]\nH = \"Left\"\n";
+
+#[test]
+fn typing_goes_on_after_a_change_of_configuration() {
+    let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
+    lab.key(5_000_000.0, "CapsLock", true).unwrap();
+    lab.key(5_050_000.0, "CapsLock", false).unwrap();
+    let recording = lab.recording(false).unwrap();
+
+    let mut next = Lab::new(LAYOUT, "test", false).unwrap();
+    next.load(&recording, 9_000_000.0).unwrap();
+    assert_eq!(next.layers_on(), r#"["nav"]"#);
+    assert_eq!(
+        next.key(9_000_500.0, "H", true).unwrap(),
+        r#"[["Left",true]]"#
+    );
+    next.key(9_100_000.0, "H", false).unwrap();
+    next.key(9_200_000.0, "Space", true).unwrap();
+    assert_eq!(next.next_deadline(), Some(9_400_000.0));
+
+    let text = next.recording(false).unwrap();
+    let times = text.lines().skip(1).map(|line| {
+        let first = line.trim_start_matches('[').split(',').next().unwrap();
+        first.parse::<u64>().unwrap()
+    });
+    assert!(times.is_sorted(), "{text}");
+}
+
+#[test]
+fn a_recording_can_be_longer_than_the_page_is_open() {
+    let head = r#"{"keyrx_recording":2,"masked":true,"keyboards":[["k"]]}"#;
+    let old = format!("{head}\n[0,0,\"#0\",1]\n[60000000,0,\"#0\",0]\n");
+    let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
+    lab.load(&old, 5_000_000.0).unwrap();
+    lab.key(5_000_000.0, "Space", true).unwrap();
+    assert_eq!(lab.next_deadline(), Some(5_200_000.0));
+    assert_eq!(lab.advance(5_200_000.0), r#"[["LCtrl",true]]"#);
+    // Now it names keys.
+    let text = lab.recording(false).unwrap();
+    assert!(text.contains(r#""masked":false"#), "{text}");
+}
+
+#[test]
+fn typing_goes_on_with_the_rules_of_this_keyboard() {
+    let two = "version = 1\n[[keyboard]]\nmatch = \"Travel*\"\n[keyboard.keys]\nA = \"B\"\n\
+        [[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nA = \"C\"\n";
+    let mut desk = Lab::new(two, "Desk", false).unwrap();
+    assert_eq!(desk.key(0.0, "A", true).unwrap(), r#"[["C",true]]"#);
+    desk.key(1000.0, "A", false).unwrap();
+    let typed = desk.recording(false).unwrap();
+    let press = |go_on: bool| {
+        let mut lab = Lab::new(two, "travel 2", false).unwrap();
+        let done = if go_on {
+            lab.go_on(&typed, 5000.0)
+        } else {
+            lab.load(&typed, 5000.0)
+        };
+        done.unwrap();
+        lab.key(9000.0, "A", true).unwrap()
+    };
+    assert_eq!(press(true), r#"[["B",true]]"#);
+    assert_eq!(press(false), r#"[["C",true]]"#);
+    assert!(fits("travel 2", "Travel*") && !fits("Desk", "Travel*"));
+}
+
+#[test]
+fn what_was_sent_is_told_in_order() {
+    let once =
+        "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nA = { once = \"LShift\" }\n";
+    let mut lab = Lab::new(once, "test", false).unwrap();
+    for (at, key, press) in [
+        (0.0, "A", true),
+        (1e4, "A", false),
+        (2e4, "S", true),
+        (3e4, "S", false),
+    ] {
+        lab.key(at, key, press).unwrap();
+    }
+    let sent = lab.sent();
+    assert!(sent.starts_with(r#"[["LShift",true],["S",true]"#), "{sent}");
+    assert!(sent.contains(r#"["LShift",false]"#), "{sent}");
+    let plain = r#"{"keyboards":[]}"#;
+    assert!(lab.sent_of(plain).unwrap().starts_with(r#"[["A",true]"#));
+}
+
+const EVERYTHING: &str = "version = 1\n[[keyboard]]\nmatch = \"HHKB*\"\nchord_within = 70\n[keyboard.hands]\nleft = [\"Y\"]\neither = [\"B\"]\n[keyboard.keys]\n\
+    A = \"LCtrl+C\"\nB = { type = [\"A\", \"A\"] }\nC = { layer = \"x\" }\n\
+    D = { toggle = \"y\" }\nE = { hold = \"LCtrl\", after = 150, typing = \"ignored\" }\n\
+    F = { tap = \"F\", hold_layer = \"x\" }\nG = { once = \"LShift\", within = 900, after = 300 }\n\
+    I = { tap = \"I\", hold = \"LAlt\", typing = \"other_hand\", pause = 120 }\n\
+    \"J+K\" = \"Escape\"\n\
+    [[keyboard.when]]\nlayer = [\"x\", \"!y\"]\nime = true\nlanguage = [\"ja\", \"!en\"]\n\
+    device = \"*7\"\napp = [\"code*\", \"!*private*\"]\n[keyboard.when.keys]\nH = \"Left\"\n";
+
+#[test]
+fn a_screen_gets_and_gives_back_every_kind_of_rule() {
+    let json = keymap_of(EVERYTHING).unwrap();
+    let text = text_of(&json).unwrap();
+    let again = keymap_of(&text).unwrap();
+    let without_lines = |json: &str| {
+        let mut shape: shape::KeymapShape = serde_json::from_str(json).unwrap();
+        let rules = shape.keyboards.iter_mut().flat_map(|b| &mut b.rules);
+        rules.for_each(|r| r.line = 0);
+        shape
+    };
+    assert_eq!(without_lines(&json), without_lines(&again));
+    let block = without_lines(&json).keyboards.remove(0);
+    assert_eq!((block.chord_within, block.hands.len()), (70, 2));
+    for kind in serde_json::from_str::<Vec<String>>(&action_kinds()).unwrap() {
+        assert!(json.contains(&format!("\"do\":\"{kind}\"")), "{kind}");
+    }
+}
+
+#[test]
+fn explanations_name_the_number_of_the_rule() {
+    let json = keymap_of(LAYOUT).unwrap();
+    let mut lab = Lab::of(&json, "test", false).unwrap();
+    lab.key(0.0, "CapsLock", true).unwrap();
+    lab.key(50_000.0, "CapsLock", false).unwrap();
+    lab.key(90_000.0, "H", true).unwrap();
+    let cards = lab.cards().unwrap();
+    assert!(cards.contains("[line 3]"), "{cards}");
+    assert_eq!(readable_keys(&json).unwrap(), r#"["Space"]"#);
+}
+
+/// A panic would end the engine of the page for good.
+#[test]
+fn a_typo_is_a_problem_with_its_line() {
+    let text = LAYOUT.replace("\", hold = \"LCtrl\"", "\" hold = ");
+    assert_ne!(text, LAYOUT);
+    let said = super::problems(&text);
+    assert!(said.contains("\"line\":5"), "{said}");
+    assert!(Lab::new(&text, "test", false).is_err());
+}
+
+#[test]
+fn every_card_has_what_the_engine_decided() {
+    let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
+    lab.key(0.0, "Space", true).unwrap();
+    lab.advance(300_000.0);
+    lab.key(400_000.0, "Space", false).unwrap();
+    let cards: serde_json::Value = serde_json::from_str(&lab.cards().unwrap()).unwrap();
+    let facts = cards.pointer("/0/facts").unwrap().as_array().unwrap();
+    let is = |f: &serde_json::Value, field: &str, value: &str| f.get(field).unwrap() == value;
+    let hold = facts.iter().find(|f| is(f, "what", "decided")).unwrap();
+    assert!(is(hold, "outcome", "hold") && is(hold, "why", "time_up"));
+    let rule = serde_json::json!({"block": 0, "rule": 0});
+    assert_eq!(hold.get("rule").unwrap(), &rule);
+}

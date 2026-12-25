@@ -1,7 +1,7 @@
 // The backend of the demo page: the real engine, files in memory, two made-up
 // keyboards. "Recording" sees only what is typed into this page.
 import type { Keymap } from '../model/keymap.ts';
-import { emptyKeymap, numbered } from '../model/keymap.ts';
+import { emptyKeymap } from '../model/keymap.ts';
 import { keyFromCode, type Layout } from '../model/keys.ts';
 import { demoFiles, type DemoFile } from './demo-files.ts';
 import type { RunScript } from './scripts.ts';
@@ -9,7 +9,7 @@ import { waitForKeys, type HeldKeys } from './held-keys.ts';
 import { readableKeys, readFile, typeWith, writeFile, type Typed } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
-  type Backend, type EditableProfile, type LoadedProfile, type Status, type Trial, type TrialEnd,
+  type Backend, type EditableProfile, type LoadedProfile, type Refused, type Status, type Trial, type TrialEnd,
 } from './types.ts';
 
 export interface LabOptions {
@@ -36,7 +36,7 @@ export interface LabBackend extends Backend {
 }
 
 interface OnTrial {
-  before: { active: string | null; name: string; text: string | undefined; keymap: Keymap };
+  before: { active: string | null; name: string; text: string | undefined; rules: Keymap | null };
   until: number;
   timer: ReturnType<typeof setTimeout>;
   ticking: ReturnType<typeof setInterval>;
@@ -55,11 +55,14 @@ export function createLab(options: LabOptions): LabBackend {
   const fileWatchers = new Set<(name: string) => void>();
   let active: string | null = options.active ?? files.keys().next().value ?? null;
   let paused = false;
+  /** What every key goes through, whatever the file says by now. */
+  let rules: Keymap | null = null;
   let trial: OnTrial | null = null;
   let recorder: Typed | null = null;
   let count = 0;
   const { hold, wait } = options.confirm ?? { hold: 1000, wait: 15_000 };
   let confirming: HeldKeys | null = null;
+  let refused: Refused | null = null;
   const down = new Set<string>();
   let recordedWith: Keymap = emptyKeymap();
 
@@ -92,6 +95,7 @@ export function createLab(options: LabOptions): LabBackend {
   const status = (): Status => ({
     mode: paused ? 'paused' : active ? 'remapping' : 'no_profile',
     profile: active,
+    running: active !== null && rules && !paused ? { profile: active, keymap: rules, trial: trial !== null } : null,
     trialLeft: trial ? Math.max(0, (trial.until - performance.now()) / 1000) : null,
     keyboards: [
       { name: 'Desk Keyboard', taken: true, problem: null },
@@ -99,27 +103,41 @@ export function createLab(options: LabOptions): LabBackend {
     ],
     recording: recorder ? count : null,
     confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left() },
+    refused,
   });
   const tell = () => watchers.forEach((w) => w(status()));
 
-  async function activeKeymap(): Promise<Keymap> {
-    const now = active ? await load(active) : null;
-    return now?.good ? now.keymap : emptyKeymap();
+  const ready = (async () => {
+    const first = active !== null && files.has(active) ? await load(active) : null;
+    rules = first?.good ? first.keymap : emptyKeymap();
+    tell();
+  })();
+
+  /** Like the service: also on a pause and at the Pause key. */
+  function erase() {
+    if (confirming) refused = 'stopped';
+    confirming?.stop();
+    confirming = null;
+    recorder?.free();
+    recorder = null;
+    count = 0;
   }
 
   function startRecorder(keymap: Keymap) {
     recorder?.free();
     recordedWith = keymap;
-    recorder = typeWith(recordedWith, 'Desk Keyboard', 'ja');
+    recorder = typeWith(recordedWith, 'Desk Keyboard');
     count = 0;
   }
 
   function askForKeys() {
+    refused = null;
     confirming?.stop();
     const over = (held: boolean) => {
       confirming = null;
-      if (held) void activeKeymap().then(startRecorder).then(tell);
-      else tell();
+      refused = held ? null : 'time';
+      if (held) startRecorder(rules ?? emptyKeymap());
+      tell();
     };
     confirming = waitForKeys({ keys: CONFIRM, hold, wait }, [...down], tell, over);
   }
@@ -134,16 +152,19 @@ export function createLab(options: LabOptions): LabBackend {
       const file = files.get(before.name);
       if (file && before.text !== undefined) files.set(before.name, { ...file, text: before.text });
       active = before.active;
-      if (recorder) startRecorder(before.keymap);
+      rules = before.rules;
+      if (recorder) startRecorder(rules ?? emptyKeymap());
     }
     end(how);
     tell();
   }
 
   async function beginTrial(name: string, text?: string): Promise<Trial> {
-    const file = fileOf(name);
+    await ready;
+    // First: it puts the old text of the file back.
     endTrial('other');
-    const before = { active, name, text: text === undefined ? undefined : file.text, keymap: await activeKeymap() };
+    const file = fileOf(name);
+    const before = { active, name, text: text === undefined ? undefined : file.text, rules };
     if (text !== undefined) {
       mustBeEditable({ name, form: file.form });
       files.set(name, { ...file, text });
@@ -154,6 +175,7 @@ export function createLab(options: LabOptions): LabBackend {
       throw new BackendError('the profile has mistakes', found.problems);
     }
     active = name;
+    rules = found.keymap;
     paused = false;
     if (recorder) startRecorder(found.keymap);
     const ended = new Promise<TrialEnd>((end) => {
@@ -175,7 +197,7 @@ export function createLab(options: LabOptions): LabBackend {
 
   return {
     kind: 'lab',
-    confirmsRecording: true,
+    hasEditor: false,
     files,
     watch: (w) => {
       watchers.add(w);
@@ -204,31 +226,27 @@ export function createLab(options: LabOptions): LabBackend {
         return make(copy, found.copy ?? writeFile(found.keymap));
       }),
     openInEditor: (name, place) => later(() => options.show?.(fileOf(name), place?.line ?? 0)),
-    pause: () => later(() => { paused = true; tell(); }),
+    pause: () => later(() => { erase(); paused = true; tell(); }),
     resume: () => later(() => { paused = false; tell(); }),
-    plainKeys: () => later(() => 'plain' as const),
+    plainKeys: () => later(() => undefined),
     record: (on) =>
       later(() => {
         if (on) askForKeys();
         else {
-          confirming?.stop();
-          confirming = null;
-          recorder?.free();
-          recorder = null;
-          count = 0;
+          erase();
+          refused = null;
         }
         tell();
       }),
-    recorded: (language) =>
+    recorded: () =>
       later(() => {
-        if (!recorder) return { cards: [], rules: [], keymap: emptyKeymap(), inTheMiddle: false };
+        if (!recorder) return { cards: [], keymap: emptyKeymap(), inTheMiddle: false };
         recorder.advance(micros());
-        const copy = typeWith(recordedWith, 'Desk Keyboard', language);
+        const copy = typeWith(recordedWith, 'Desk Keyboard');
         copy.load(recorder.recording(false), micros());
         const cards = copy.cards();
         copy.free();
-        const rules = Object.fromEntries(numbered(recordedWith).map((at, i) => [i + 1, at]));
-        return { cards, rules: cards.map(() => rules), keymap: recordedWith, inTheMiddle: false };
+        return { cards, keymap: recordedWith, inTheMiddle: false };
       }),
     readable: () => later(() => readableKeys(recordedWith)),
     saveRecording: () =>
@@ -243,6 +261,10 @@ export function createLab(options: LabOptions): LabBackend {
       else down.delete(code);
       if (confirming) return confirming.key(code, press);
       const key = keyFromCode(code, options.layout?.() ?? 'jis');
+      if (code === 'Pause' && press && recorder) {
+        erase();
+        return tell();
+      }
       if (!recorder || !key || paused) return;
       recorder.key(micros(), key, press);
       if (press) count += 1;

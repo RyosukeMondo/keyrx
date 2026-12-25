@@ -1,10 +1,11 @@
 // Changes to the configuration, as pure functions from one state to the next.
 import {
-  addressId, effective, isChord, layerNameFor, pressed, ruleAt, sameAction, viewOf, withOwnBlock, withoutBlock, withoutRules, withRule,
+  addressId, blockOf, effective, EVERY_KEYBOARD, isChord, layerNameFor, pressed, ruleAt, sameAction, viewOf, withOwnBlock, withoutBlock, withoutRules, withRule,
   type Action, type Address, type Change, type Keymap, type KeyName, type Term,
 } from '../model/keymap.ts';
 import { isModifier } from '../model/keys.ts';
 import { actionFrom, FORMS, kindOf, valuesOf, type Kind, type SlotName, type Value, type Values } from '../words/sentence.ts';
+import { blockFor } from './inforce.ts';
 import { actionAt, addressOf, canEdit, docOf, draftOf, type Doc, type Editing, type State } from './state.ts';
 
 export type Step = Partial<State>;
@@ -23,7 +24,7 @@ export function withDraft(s: State, draft: Keymap): Step {
   const doc = docOf(s);
   if (!doc || s.open === null || !canEdit(s)) return {};
   const past = [...doc.past, doc.draft].slice(-MOST_PAST);
-  return { docs: { ...s.docs, [s.open]: { ...doc, draft, past } } };
+  return { docs: { ...s.docs, [s.open]: { ...doc, draft, past, future: [] } } };
 }
 
 function setRule(s: State, at: Address, action: Action | null): Step {
@@ -119,10 +120,14 @@ export function hear(s: State, key: KeyName, heldModifiers: KeyName[]): Step {
   }
 }
 
+/** The keyboards to look at first: those without rules of their own. */
+export const firstMatch = (keymap: Keymap): string =>
+  (blockOf(keymap, EVERY_KEYBOARD) ?? keymap.keyboards[0])?.match ?? EVERY_KEYBOARD;
+
 /** Keeps the panel in step with a draft that was changed from elsewhere. */
 export function settled(s: State): Step {
   const views = new Set(draftOf(s).keyboards.map((b) => b.match));
-  const match = views.has(s.match) ? s.match : draftOf(s).keyboards[0]?.match ?? '*';
+  const match = views.has(s.match) ? s.match : firstMatch(draftOf(s));
   // Conditions stay in sight only while something leads to them.
   const alive = !s.when.length || viewOf(s.when) === '' || stillLed(draftOf(s), s.when);
   const when = alive ? s.when : [];
@@ -146,8 +151,16 @@ export function undo(s: State): Step {
   const doc = docOf(s);
   const draft = doc?.past.at(-1);
   if (!doc || !draft || s.open === null) return {};
-  const back: Doc = { ...doc, draft, past: doc.past.slice(0, -1) };
+  const back: Doc = { ...doc, draft, past: doc.past.slice(0, -1), future: [...doc.future, doc.draft] };
   return changed(s, { docs: { ...s.docs, [s.open]: back } });
+}
+
+export function redo(s: State): Step {
+  const doc = docOf(s);
+  const draft = doc?.future.at(-1);
+  if (!doc || !draft || s.open === null) return {};
+  const again: Doc = { ...doc, draft, past: [...doc.past, doc.draft], future: doc.future.slice(0, -1) };
+  return changed(s, { docs: { ...s.docs, [s.open]: again } });
 }
 
 export function dropChanges(s: State): Step {
@@ -159,7 +172,9 @@ export const toStart = (s: State): Step => changed(s, withDraft(s, withoutRules(
 
 export const ownKeyboard = (s: State, name: string): Step => {
   if (!canEdit(s)) return {};
-  const step = withDraft(s, withOwnBlock(draftOf(s), name, s.match));
+  // It begins with what this keyboard uses now, whatever is on view.
+  const from = blockFor(draftOf(s), name)?.match ?? EVERY_KEYBOARD;
+  const step = withDraft(s, withOwnBlock(draftOf(s), name, from));
   return { ...step, match: name, ...look([]) };
 };
 

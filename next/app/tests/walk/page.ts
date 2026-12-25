@@ -32,15 +32,26 @@ export const test = base.extend<{ user: User }>({
       click: async (selector) => { count += 1; await page.click(selector); },
       press: async (code) => { count += 1; await page.keyboard.press(code); },
       type: async (code, ms = 20) => { await page.keyboard.down(code); await sleep(ms); await page.keyboard.up(code); },
-      roll: async (heldMs) => {
-        await page.keyboard.down('Space'); await sleep(50);
-        await page.keyboard.down('KeyH'); await sleep(heldMs - 50);
-        await page.keyboard.up('Space'); await page.keyboard.up('KeyH'); await sleep(60);
-      },
+      roll: (heldMs) => pace(page, [['+Space', 0], ['+H', 50], ['-Space', heldMs - 50], ['-H', 5]]),
       rows: () => page.locator('#rows > li').evaluateAll((all) => all.map((li) => [li.getAttribute('data-key') ?? '', li.getAttribute('data-sent') ?? ''] as [string, string])),
     });
     expect(errors).toEqual([]);
   },
 });
+
+/** Keys with the page's own timing, however busy the machine: `+J` is down,
+ * `-J` is up, with the milliseconds before each. */
+export const pace = async (page: Page, steps: [string, number][]) => {
+  await page.evaluate((all) => {
+    const store = window.keyrxDemo?.store;
+    for (const [step, wait] of all) {
+      // In one go: a timer would come late when the machine is busy.
+      const until = performance.now() + wait;
+      while (performance.now() < until);
+      store?.tryKey(step.slice(1), step.startsWith('+'));
+    }
+  }, steps);
+  await page.waitForTimeout(400);
+};
 
 export { expect };

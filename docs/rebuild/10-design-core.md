@@ -120,8 +120,8 @@ who notices. Left, each known and accepted for now:
 - **The input method and the application count when a key is handled, not when it was pressed.** A
   key that waited while they changed follows the new ones: that is where it arrives.
 - **Two keys that hold one output are one**, so rolling from one to the other types one letter.
-- **A combination** such as `LCtrl+C` is released up to one limit late if it is let go while
-  another key is undecided, because its release changes Ctrl.
+- **The modifier of a combination** such as `LCtrl+C` counts for a plain key pressed while the
+  combination is down, as in the old engine (`22-changed-behaviour.md`, section 1).
 
 One difference is meant and not reported: the old engine let the parts of a
 keyboard pattern overlap, so that `ab*b` matched "ab". The new one does not.

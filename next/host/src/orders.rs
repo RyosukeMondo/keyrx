@@ -115,6 +115,8 @@ pub enum Order {
     /// The profile whose rules are running.
     Running(Sender<Option<Profile>>),
     Session(Presence),
+    /// The programs that change keys, too, and run now, by the names people know.
+    OtherRemappers(Vec<String>),
     /// The recording and the profile it was made with; `None` if this
     /// connection has none.
     Take(Owner, Reveals, Sender<Option<(Recording, Loaded)>>),

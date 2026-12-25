@@ -39,6 +39,7 @@ impl<O: Observer> Step<'_, O> {
         self.note(Decision::Gathers { key, within });
         self.keys().down.push(Down {
             switch: event.switch,
+            order: event.order,
             rule: None,
             did: Did::Gathering {
                 since: event.at,
@@ -82,7 +83,10 @@ impl<O: Observer> Step<'_, O> {
         let Some(place) = self.keys().undecided_at() else {
             return;
         };
-        let Some(Down { switch, did, .. }) = self.keys().down.get(place).cloned() else {
+        let Some(Down {
+            switch, order, did, ..
+        }) = self.keys().down.get(place).cloned()
+        else {
             return;
         };
         let Did::Gathering { since, .. } = did else {
@@ -92,6 +96,7 @@ impl<O: Observer> Step<'_, O> {
         self.pressed = since;
         let event = KeyEvent {
             at: since,
+            order,
             switch,
             press: true,
         };
@@ -132,23 +137,25 @@ impl<O: Observer> Step<'_, O> {
     /// The chord `rule` begins, at the time of its first key.
     fn form(&mut self, event: KeyEvent, id: RuleId, rule: &Rule) {
         let first = event.switch;
-        let mut downs = vec![first];
+        let mut downs = vec![(first, event.order)];
         for key in rule.keys().filter(|&k| k != first.key) {
             let member = Switch { key, ..first };
             // Not the release of an earlier press that waits, too.
             let press = |w: &KeyEvent| w.press && w.switch == member;
-            if let Some(at) = self.keys().waiting.iter().position(press) {
-                self.keys().waiting.remove(at);
-            }
+            let waiting = &mut self.keys().waiting;
+            let at = waiting.iter().position(press);
+            let Some(used) = at.and_then(|at| waiting.remove(at)) else {
+                continue;
+            };
             self.note(Decision::Joins {
                 key,
                 rule: id,
                 first: first.key,
             });
-            downs.push(member);
+            downs.push((member, used.order));
         }
         // Their modifiers waited for another key than one of their own.
-        for &switch in &downs {
+        for &(switch, _) in &downs {
             if let Some(latch) = self.take_latch(switch) {
                 self.unlatch(latch, Ended::Cancelled);
             }
@@ -157,10 +164,11 @@ impl<O: Observer> Step<'_, O> {
         self.note(Decision::Matched { rule: id });
         let did = self.typing_by_itself(|step| step.act(event, id, &rule.action, false));
         let mut did = Some(did);
-        for switch in downs {
+        for (switch, order) in downs {
             let did = did.take().unwrap_or(Did::Member { first });
             self.keys().down.push(Down {
                 switch,
+                order,
                 rule: Some(id),
                 did,
             });
