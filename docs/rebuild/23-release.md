@@ -32,7 +32,7 @@ On um690-01 every heavy step goes through `work/slow.sh`.
 
 | Package | Holds | Depends on |
 |---|---|---|
-| `keyrx-service` (.deb, .tar.gz) | `keyrx`, `keyrx-lab`, unit `keyrx@.service`, udev rule, sysusers file, examples `01`–`08`, READMEs | libc6 ≥ 2.35, libgcc-s1 |
+| `keyrx-service` (.deb, .tar.gz) | `keyrx`, `keyrx-lab`, unit `keyrx@.service`, udev rule, sysusers file, `keyrx-apps.desktop` (autostart and applications), examples `01`–`08`, READMEs | libc6 ≥ 2.35, libgcc-s1 |
 | `keyrx-app` (.deb, .tar.gz) | the window, desktop entry, icons, AppStream data, READMEs | `keyrx-service` of the same version, WebKitGTK 4.1, GTK 3, libsoup 3 |
 | Windows setup.exe and .zip | `keyrx-lab.exe` only, `next/os-windows` is in the tree now, its line in `products` is not switched on | nothing |
 
@@ -69,6 +69,19 @@ Not checked: the udev order on a real system. A rule that comes after ours and
 gives `/dev/uinput` to a third group stops the unit; its error names the group
 and the two lines to add (seen in `boot-smoke.sh`). An old daemon that takes all keyboards may also take the new
 service's keyboard: the README says not to run both.
+
+## `keyrx apps` at sign-in
+
+`keyrx-service` puts `next/os-linux/system/keyrx-apps.desktop` into
+`/etc/xdg/autostart` (a conffile, so an administrator's `Hidden=true` survives
+upgrades) and into `/usr/share/applications` (KDE looks there for the right to
+see windows). The package adds `TryExec=/usr/bin/keyrx`: after a removal the
+conffile stays, and the session passes over it. It starts for every user of the
+computer, also one without the service, where it waits and does nothing else.
+The READMEs say what leaves it (the class name), how to switch it off, and that
+GNOME on Wayland has no support.
+
+The window needs no wrapper any more: it looks for the unit's socket itself.
 
 ## Maintainer scripts
 
@@ -148,7 +161,7 @@ start, say the version and need no newer glibc than allowed.
 |---|---|---|
 | whole release | `all.sh`, `check.sh` | 10 files, ok |
 | checks fail when they should | `test-check.sh` | 35 of 35 broken cases caught |
-| install → upgrade → remove → purge | `deb-roundtrip.sh`, Ubuntu 22.04 and Debian trixie, clean and beside a pretend old set-up; each also from the packages of the round before (`KEYRX_LAST`) | 8 of 8: nothing enabled or running; after purge the file list, the old files' contents and the groups are as before |
+| install → upgrade → remove → purge | `deb-roundtrip.sh`, Ubuntu 22.04 and Debian trixie, clean and beside a pretend old set-up (conffile switched off and upgraded); each also from the packages of the round before (`KEYRX_LAST`) | 8 of 8: nothing enabled or running; after purge the file list, the old files' contents and the groups are as before |
 | unit | `systemd-analyze verify keyrx@alice` in those containers | nothing said about it |
 | unit running | `boot-smoke.sh`: Ubuntu 22.04 and Debian trixie with systemd as process 1 | starts, `keyrx status` finds it, in groups `input` `keyrx` `uinput`, holds the pretend keyboard with a kept profile, active and never restarted after 40 s; also with `/dev/uinput` owned by `uinput`; with a third group it does not start and the journal names it |
 | the round trip notices | purge changed to keep the state folder | it failed and named the files |
@@ -238,10 +251,6 @@ only one that may write). Actions pinned by commit SHA. `lint.sh` passes
 - `next/app/tests/shell/service.ts` does not answer `plain_keys` (its fake has
   `plainKeys` beside `ask`), so the window shows "missing field `kind`". One
   line: `request.ask === 'plain_keys' ? host.plainKeys(request.on) : host.ask(request)`.
-- The window has its own copy of the socket places and does not look at
-  `/run/keyrx-$USER/`; the package's `/usr/bin/keyrx-app` sets `KEYRX_SOCKET`
-  for it. With that wrapper, a `keyrx run` by hand is not found by the window of
-  somebody who also has `/etc/keyrx/NAME.conf`.
 - `next/profile/src/apart.rs`: `SPACE_BYTES` is unused on Windows (a warning).
 - The app's own version says 0.1.0; packages use the workspace version.
 

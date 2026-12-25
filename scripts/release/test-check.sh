@@ -98,6 +98,10 @@ redeb "$servicedeb" sed -i 's|^ExecStart=.*|ExecStart=/usr/local/bin/keyrx run|'
 redeb "$servicedeb" sh -c 'echo "# changed" >>usr/lib/udev/rules.d/70-keyrx.rules' &&
     expect "another udev rule" "udev rule"
 redeb "$servicedeb" rm usr/share/doc/keyrx-service/README.ja.md && expect "no Japanese README" "no README"
+redeb "$servicedeb" rm etc/xdg/autostart/keyrx-apps.desktop && expect "no autostart file" "autostart/keyrx-apps"
+redeb "$servicedeb" sh -c 'echo Hidden=true >>usr/share/applications/keyrx-apps.desktop' &&
+    expect "another file for KDE" "applications/keyrx-apps"
+redeb "$servicedeb" rm DEBIAN/conffiles && expect "not a conffile" "not a conffile"
 redeb "$appdeb" rm usr/share/applications/org.keyrx.app.desktop && expect "no desktop entry" "no usr/share/applications"
 redeb "$appdeb" sed -i '/^  npm /d' usr/share/doc/keyrx-app/THIRD-PARTY-LICENSES &&
     expect "npm packages not listed" "npm packages"
