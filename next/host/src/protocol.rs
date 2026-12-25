@@ -123,6 +123,8 @@ pub struct Reply {
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// One at a time, on its way to a line of text.
+#[allow(clippy::large_enum_variant)]
 pub enum Body {
     Ok(Answer),
     Error(Fault),
@@ -284,8 +286,25 @@ pub struct Status {
     pub record_seconds_left: Option<f64>,
     pub session: Presence,
     pub crashes_in_a_row: u32,
+    /// Other programs that change keys and run now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_remappers: Vec<String>,
+    /// Rules of the profile that cannot apply here; `notes` says it, too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules_off: Vec<RulesOff>,
     /// Things the user should know, in English.
     pub notes: Vec<String>,
+}
+
+/// The rules for one keyboard, on a system that does not tell keyboards apart.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct RulesOff {
+    #[serde(rename = "match")]
+    pub pattern: String,
+    pub rules: usize,
+    /// Where they are, in order.
+    pub places: Vec<Place>,
+    pub because: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -311,6 +330,9 @@ pub enum Mode {
     PassThrough,
     /// A program wants to see keys as they are printed.
     PlainKeys,
+    /// Another program that changes keys runs ([`Status::other_remappers`]), so
+    /// the keyboards are untouched. [`Ask::Resume`] uses them all the same.
+    StandingBy,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

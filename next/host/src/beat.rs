@@ -25,6 +25,27 @@ pub trait Beat {
     fn next(&self) -> Micros;
 }
 
+/// What the watchdog reads: alive; alive, and a key was handled.
+pub const ALIVE: u8 = b'.';
+pub const USED: u8 = b'k';
+
+/// A sign on its way to the watchdog.
+#[must_use]
+pub fn letters(sign: Sign) -> [u8; 2] {
+    let used = if sign.used { USED } else { ALIVE };
+    [used, Block::letter(sign.block)]
+}
+
+impl Beat for Box<dyn Beat> {
+    fn beat(&mut self, now: Micros, sign: Sign) -> bool {
+        (**self).beat(now, sign)
+    }
+
+    fn next(&self) -> Micros {
+        (**self).next()
+    }
+}
+
 /// No watchdog, for tests of the loop.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Unwatched;

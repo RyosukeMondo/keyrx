@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender};
@@ -13,6 +12,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::wire::Wire;
 use crate::Refusal;
 
 const VERSION: u32 = 1;
@@ -69,14 +69,14 @@ struct Waiting {
 }
 
 struct Open {
-    stream: UnixStream,
+    wire: Wire,
     waiting: Arc<Mutex<Waiting>>,
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
         // The reading thread has the connection too; this ends both.
-        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        self.wire.close();
     }
 }
 
@@ -141,7 +141,7 @@ impl Link {
             None => self.connect().map_err(|e| offline(&e))?,
         };
         lock(&now.waiting).answers.insert(id, tell);
-        now.stream
+        now.wire
             .write_all(line.as_bytes())
             .map_err(|e| offline(&e))?;
         *open = Some(now);
@@ -149,21 +149,16 @@ impl Link {
     }
 
     fn connect(&self) -> std::io::Result<Open> {
-        let stream = UnixStream::connect(&self.socket)?;
-        stream.set_write_timeout(Some(PATIENCE))?;
+        let wire = Wire::connect(&self.socket, PATIENCE)?;
         let waiting = Arc::new(Mutex::new(Waiting::default()));
-        let (reader, shared, heard) = (
-            stream.try_clone()?,
-            Arc::clone(&waiting),
-            Arc::clone(&self.heard),
-        );
+        let (reader, shared, heard) = (wire.clone(), Arc::clone(&waiting), Arc::clone(&self.heard));
         std::thread::spawn(move || read(reader, &shared, &heard));
-        Ok(Open { stream, waiting })
+        Ok(Open { wire, waiting })
     }
 }
 
-fn read(stream: UnixStream, waiting: &Mutex<Waiting>, heard: &Heard) {
-    for line in BufReader::new(stream).lines() {
+fn read(wire: Wire, waiting: &Mutex<Waiting>, heard: &Heard) {
+    for line in BufReader::new(wire).lines() {
         let Ok(line) = line else { break };
         let Ok(reply) = serde_json::from_str::<Value>(&line) else {
             break;

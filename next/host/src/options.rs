@@ -13,16 +13,37 @@ use crate::choice::Choice;
 
 const FOLDER: &str = "keyrx-next";
 
+/// A variable that names a folder, and what is below the home folder without
+/// it. Windows always has both.
+#[cfg(not(windows))]
+const CONFIG: (&str, &str) = ("XDG_CONFIG_HOME", ".config");
+#[cfg(not(windows))]
+const STATE: (&str, &str) = ("XDG_STATE_HOME", ".local/state");
+#[cfg(windows)]
+const CONFIG: (&str, &str) = ("APPDATA", "");
+#[cfg(windows)]
+const STATE: (&str, &str) = ("LOCALAPPDATA", "");
+#[cfg(not(windows))]
+const HOME: &str = "HOME";
+#[cfg(windows)]
+const HOME: &str = "APPDATA or LOCALAPPDATA";
+
+/// Windows takes some time more to end a process that was stopped, and the
+/// keyboard has to be back within 2 s.
+const FREEZE_MS: u64 = if cfg!(windows) { 1_500 } else { 2_000 };
+
 #[derive(Clone, Debug, Args, Serialize, Deserialize)]
 pub struct Folders {
-    /// The control socket [default: $XDG_RUNTIME_DIR/keyrx-next/control.sock]
+    /// The control socket, on Windows a pipe [default: on Linux
+    /// $XDG_RUNTIME_DIR/keyrx-next/control.sock]
     #[arg(long, global = true, env = "KEYRX_SOCKET", value_name = "PATH")]
     pub socket: Option<PathBuf>,
-    /// The folder with the profiles [default: ~/.config/keyrx-next/profiles]
+    /// The folder with the profiles [default: ~/.config/keyrx-next/profiles,
+    /// on Windows %APPDATA%\keyrx-next\profiles]
     #[arg(long, global = true, env = "KEYRX_PROFILES", value_name = "FOLDER")]
     pub profiles: Option<PathBuf>,
     /// Where the service remembers the kept profile and its crashes [default:
-    /// ~/.local/state/keyrx-next]
+    /// ~/.local/state/keyrx-next, on Windows %LOCALAPPDATA%\keyrx-next]
     #[arg(long, global = true, env = "KEYRX_STATE", value_name = "FOLDER")]
     pub state: Option<PathBuf>,
 }
@@ -52,11 +73,11 @@ impl Folders {
     ///
     /// When it is not given and there is no home folder.
     pub fn profiles(&self) -> Result<PathBuf, String> {
-        let default = || folder("XDG_CONFIG_HOME", ".config").map(|f| f.join("profiles"));
+        let default = || folder(CONFIG.0, CONFIG.1).map(|f| f.join("profiles"));
         self.profiles
             .clone()
             .or_else(default)
-            .ok_or_else(|| "HOME is not set: say --profiles FOLDER".into())
+            .ok_or_else(|| format!("{HOME} is not set: say --profiles FOLDER"))
     }
 
     /// # Errors
@@ -65,8 +86,8 @@ impl Folders {
     pub fn state(&self) -> Result<PathBuf, String> {
         self.state
             .clone()
-            .or_else(|| folder("XDG_STATE_HOME", ".local/state"))
-            .ok_or_else(|| "HOME is not set: say --state FOLDER".into())
+            .or_else(|| folder(STATE.0, STATE.1))
+            .ok_or_else(|| format!("{HOME} is not set: say --state FOLDER"))
     }
 }
 
@@ -84,7 +105,7 @@ pub struct RunOptions {
     #[arg(long, value_name = "MS", default_value_t = 15_000)]
     pub trial_ms: u64,
     /// The watchdog ends a service that gives no sign of life for this long.
-    #[arg(long, value_name = "MS", default_value_t = 2_000)]
+    #[arg(long, value_name = "MS", default_value_t = FREEZE_MS)]
     pub freeze_ms: u64,
     /// A run is good, and the crashes before it are forgotten, this long after
     /// its first key.
@@ -93,6 +114,10 @@ pub struct RunOptions {
     /// How long reading a profile may take.
     #[arg(long, value_name = "MS", default_value_t = 5_000)]
     pub load_ms: u64,
+    /// Work although this program changes keys, too, by the name that `keyrx
+    /// status` shows. Can be given several times.
+    #[arg(long, value_name = "PROGRAM")]
+    pub beside: Vec<String>,
     /// Allow recording although nothing tells when the screen is locked: for a
     /// computer without logind.
     #[arg(long)]

@@ -10,6 +10,7 @@ use keyrx_host::fake::Computer;
 use keyrx_host::load::{Loader, ProfileFiles};
 use keyrx_host::orders::{Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
 use keyrx_host::os::KeyboardId;
+use keyrx_host::others::Others;
 use keyrx_host::protocol::{Device, Presence, Status};
 use keyrx_host::{Os, Service, Setup};
 
@@ -57,6 +58,7 @@ impl Bench {
             notes: Vec::new(),
             why_blocked: Vec::new(),
             record_without_session: false,
+            others: Others::default(),
         };
         change(&mut setup);
         let service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
