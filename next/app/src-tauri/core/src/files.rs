@@ -2,7 +2,6 @@
 //! [`Files::writable`], and that knows one form.
 
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -11,7 +10,7 @@ use keyrx_profile::Form;
 use serde::{Deserialize, Serialize};
 
 use crate::link::lock;
-use crate::Refusal;
+use crate::{replace, Refusal};
 
 const LARGEST: u64 = 1024 * 1024;
 
@@ -71,22 +70,12 @@ fn stamp(path: &Path) -> Stamp {
     std::fs::metadata(path).map_or((None, 0), |m| (m.modified().ok(), m.len()))
 }
 
-/// Leaves either the old file or the new one, whatever happens meanwhile.
 fn replace(path: &Path, text: &str) -> Result<(), Refusal> {
-    let mut name = std::ffi::OsString::from(".");
-    name.push(path.file_name().unwrap_or_default());
-    name.push(".new");
-    let new = path.with_file_name(name);
-    let write = || {
-        let mut file = std::fs::File::create(&new)?;
-        if let Ok(old) = std::fs::metadata(path) {
-            file.set_permissions(old.permissions())?;
-        }
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        std::fs::rename(&new, path)
-    };
-    write().map_err(|e: std::io::Error| said(path, e))
+    replace::replace(path, text).map_err(|e| said(path, e))
+}
+
+fn editable(path: &Path) -> bool {
+    Form::of(path).is_some_and(Form::editable)
 }
 
 /// The same rule as `goodName` in `src/backend/types.ts`.
@@ -102,6 +91,8 @@ impl Files {
         let memory = state.join("app-trial.json");
         let left = std::fs::read_to_string(&memory).ok();
         let trial = left.and_then(|text| serde_json::from_str(&text).ok());
+        // Whatever that file says, a script is not written.
+        let trial = trial.filter(|t: &Trial| editable(&t.path));
         let now = Now { trial, seen: None };
         let files = Self {
             folder,
@@ -179,8 +170,7 @@ impl Files {
     fn writable(&self, name: &str) -> Result<PathBuf, Refusal> {
         let found = self.find(name)?;
         let real = std::fs::canonicalize(&found.path).map_err(|e| said(&found.path, e))?;
-        let right = |p: &Path| Form::of(p).is_some_and(Form::editable);
-        if right(&found.path) && right(&real) {
+        if editable(&found.path) && editable(&real) {
             Ok(real)
         } else {
             Err(said(&found.path, "a script; the app never writes one"))
@@ -202,20 +192,13 @@ impl Files {
         let path = self
             .folder
             .join(format!("{name}.{}", Form::Settings.ending()));
-        if self
-            .folder
-            .join(format!("{name}.{}", Form::Script.ending()))
-            .exists()
-        {
-            return Err(said(&path, "there is a script with this name"));
+        // The names in the list have endings where two are the same.
+        let taken = |f: &Found| f.path.file_stem().is_some_and(|stem| stem == name);
+        if self.list()?.iter().any(taken) {
+            return Err(said(&path, "there is a profile with this name"));
         }
         let mut now = lock(&self.now);
-        let new = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path);
-        let written = new.and_then(|mut file| file.write_all(text.as_bytes()));
-        written.map_err(|e| said(&path, e))?;
+        replace::create(&path, text, 0o666).map_err(|e| said(&path, e))?;
         now.saw(&path);
         Ok(())
     }

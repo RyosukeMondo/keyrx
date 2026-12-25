@@ -80,6 +80,16 @@ export interface Status {
   keyboards: Keyboard[];
   /** How many keys are recorded; null when nothing is recorded. */
   recording: number | null;
+  /** A recording was asked for and starts when these keys are held together. */
+  confirming: Confirming | null;
+}
+
+export interface Confirming {
+  keys: KeyName[];
+  /** How long to hold them. */
+  holdSeconds: number;
+  /** Seconds until it is given up. */
+  left: number;
 }
 
 /** One key, from press to release: `Card` in `next/journal/src/explain.rs`. */
@@ -146,7 +156,9 @@ export interface Backend {
    */
   plainKeys: (wanted: boolean) => Promise<PlainKeys>;
 
-  /** Starts, or stops and forgets. */
+  /** A recording starts only after two keys were held on the keyboard. */
+  readonly confirmsRecording: boolean;
+  /** Asks to start, or stops and forgets. `Status` says when it runs. */
   record: (on: boolean) => Promise<void>;
   recorded: (language: Language) => Promise<Recorded>;
   /** Keys that would stay readable in a saved recording. */

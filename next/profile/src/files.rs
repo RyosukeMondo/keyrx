@@ -1,6 +1,5 @@
 //! Files on disk, and what this computer tells about time and memory.
 
-use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -8,8 +7,10 @@ use std::time::Instant;
 
 use keyrx_script::{Host, Imported, Importer};
 
+use crate::Form;
+
 /// The text of a file of at most `most` bytes, without a byte-order mark.
-pub(crate) fn read(path: &Path, most: usize) -> Result<String, String> {
+fn read(path: &Path, most: usize) -> Result<String, String> {
     let wrong = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => "there is no such file".to_owned(),
         _ => format!("the file cannot be read: {e}"),
@@ -41,6 +42,32 @@ pub(crate) fn read(path: &Path, most: usize) -> Result<String, String> {
         .map_or(text.clone(), str::to_owned))
 }
 
+/// Where the script `from` may mean by `path`: beside itself, or in `stdlib`
+/// beside it, in this order. The files need not exist.
+///
+/// # Errors
+///
+/// When `path` leads out of the folder.
+pub fn beside(from: &str, path: &str) -> Result<[PathBuf; 2], String> {
+    let folder = Path::new(from).parent().unwrap_or(Path::new(""));
+    let inside = inside(path)?;
+    Ok([folder.join(&inside), folder.join("stdlib").join(inside)])
+}
+
+/// `path` without `./`, if it stays in its folder.
+fn inside(path: &str) -> Result<PathBuf, String> {
+    let parts = Path::new(path).components();
+    let parts = parts.filter(|part| *part != Component::CurDir);
+    let normal = parts.clone().all(|p| matches!(p, Component::Normal(_)));
+    if path.is_empty() || !normal {
+        return Err(format!(
+            "\"{path}\" cannot be loaded; name a file beside this script or in a folder below \
+             it, without \"..\" and not starting with \"/\""
+        ));
+    }
+    Ok(parts.collect())
+}
+
 /// Finds files beside the script that asks for them, then in `stdlib` beside
 /// it, then in the stdlib folders of the user and the system.
 pub struct Files {
@@ -69,25 +96,16 @@ impl Default for Files {
 
 impl Importer for Files {
     fn import(&self, from: &str, path: &str, most_bytes: usize) -> Result<Imported, String> {
-        let inside = |c| matches!(c, Component::Normal(_) | Component::CurDir);
-        if path.is_empty() || !Path::new(path).components().all(inside) {
-            return Err(format!(
-                "\"{path}\" cannot be loaded; name a file beside this script or in a folder \
-                 below it, without \"..\" and not starting with \"/\""
-            ));
-        }
-        let beside = Path::new(from).parent().unwrap_or(Path::new(""));
-        let mut folders = vec![beside.to_owned(), beside.join("stdlib")];
-        folders.extend(self.shared.iter().cloned());
-        let Some((folder, file)) = folders
-            .iter()
-            .map(|folder| (folder, folder.join(path)))
-            .find(|(_, file)| file.exists())
-        else {
+        let mut files = beside(from, path)?.to_vec();
+        let inside = inside(path)?;
+        files.extend(self.shared.iter().map(|folder| folder.join(&inside)));
+        let Some(file) = files.into_iter().find(|file| file.exists()) else {
             return Err(format!(
                 "there is no file \"{path}\" beside this script or in a stdlib folder"
             ));
         };
+        let depth = inside.components().count();
+        let folder = file.ancestors().nth(depth).unwrap_or(Path::new(""));
         leads_away(folder, &file)
             .and_then(|()| read(&file, most_bytes))
             .map(|text| Imported {
@@ -96,6 +114,20 @@ impl Importer for Files {
             })
             .map_err(|why| format!("\"{path}\" cannot be loaded: {why}"))
     }
+}
+
+/// The text of a profile. A link to one is fine, a link to something else that
+/// only looks like one is not: messages about it would show what it says.
+pub(crate) fn profile(path: &Path, form: Form, most: usize) -> Result<String, String> {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        if Form::of(&real) != Some(form) {
+            return Err(format!(
+                "this is a link to something that is not a .{} file",
+                form.ending()
+            ));
+        }
+    }
+    read(path, most)
 }
 
 /// A link may lead out of the folder (people keep profiles elsewhere and link
@@ -108,7 +140,7 @@ fn leads_away(folder: &Path, file: &Path) -> Result<(), String> {
         real(folder)?
     };
     let file = real(file)?;
-    let script = file.extension() == Some(OsStr::new(keyrx_script::FILE_ENDING));
+    let script = Form::of(&file) == Some(Form::Script);
     if file.starts_with(folder) || script {
         return Ok(());
     }

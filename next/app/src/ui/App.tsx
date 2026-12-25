@@ -11,6 +11,7 @@ import { Panel } from './Panel.tsx';
 import { Problems } from './Problems.tsx';
 import { Top } from './Top.tsx';
 import { Trial } from './Trial.tsx';
+import { Running } from './Running.tsx';
 import { TryIt } from './TryIt.tsx';
 import { Views } from './Views.tsx';
 
@@ -45,6 +46,7 @@ export function App() {
             <>
               <Ear />
               <Views />
+              <Running />
               <Board />
               <Bar />
               <TryIt />

@@ -12,12 +12,14 @@ beforeAll(engineFromDisk);
 const on = [{ is: 'layer' as const, layer: 'md_00', on: true }];
 const KEYMAP: Keymap = {
   keyboards: [{ match: '*', rules: [
-    { key: 'Space', when: [], action: { do: 'tap_hold', tap: 'Space', hold: { layer: 'md_00' }, after: 200, typing: 'decides' }, line: 0 },
-    { key: 'H', when: on, action: { do: 'keys', keys: ['Left'] }, line: 0 },
-    { key: 'F12', when: [], action: { do: 'toggle', layer: 'numbers' }, line: 0 },
-    { key: 'U', when: [{ is: 'layer', layer: 'numbers', on: false }], action: { do: 'type', keys: ['A', 'B'] }, line: 0 },
-    { key: 'RShift', when: [], action: { do: 'once', modifier: 'LShift', within: 500 }, line: 0 },
-  ] }],
+    { key: 'Space', with: [], when: [], action: { do: 'tap_hold', tap: 'Space', hold: { layer: 'md_00' }, after: 200, typing: 'decides', pause: 0 }, line: 0 },
+    { key: 'H', with: [], when: on, action: { do: 'keys', keys: ['Left'] }, line: 0 },
+    { key: 'F12', with: [], when: [], action: { do: 'toggle', layer: 'numbers' }, line: 0 },
+    { key: 'U', with: [], when: [{ is: 'layer', layer: 'numbers', on: false }], action: { do: 'type', keys: ['A', 'B'] }, line: 0 },
+    { key: 'RShift', with: [], when: [], action: { do: 'once', modifier: 'LShift', within: 500, after: 200 }, line: 0 },
+    { key: 'J', with: ['K'], when: [], action: { do: 'keys', keys: ['Escape'] }, line: 0 },
+    { key: 'D', with: [], when: [{ is: 'app', apps: ['code*'], on: true }], action: { do: 'keys', keys: ['E'] }, line: 0 },
+  ], chord_within: 50, hands: [] }],
 };
 
 /** Types and gives all reasons and steps, as the screen would say them. */
@@ -29,7 +31,7 @@ function typed(language: Language, keys: [number, string, boolean][]): string[] 
   const cards = engine.cards();
   const starts = startsOf(cards);
   return cards.flatMap((card, id) => {
-    const entry = { id, card, now: card, keymap: KEYMAP, rules: rulesByNumber(KEYMAP), start: starts[id] ?? 0 };
+    const entry = { id, card, now: card, keymap: KEYMAP, rules: rulesByNumber(KEYMAP), start: starts[id] ?? 0, setting: { profile: 'p', changed: false } };
     return [card.because, ...card.steps.map((s) => s.text)].map((text) => reasonText(text, entry, words));
   });
 }
@@ -39,6 +41,7 @@ const EVERYTHING: [number, string, boolean][] = [
   [1000, 'Space', true], [1300, 'H', true], [1350, 'H', false], [1400, 'Space', false],
   [2000, 'F12', true], [2050, 'F12', false], [2100, 'U', true], [2150, 'U', false], [2200, 'F12', true], [2250, 'F12', false], [2300, 'U', true], [2350, 'U', false],
   [3000, 'RShift', true], [3050, 'RShift', false], [3100, 'A', true], [3150, 'A', false], [3200, 'RShift', true], [3250, 'RShift', false],
+  [4000, 'J', true], [4020, 'K', true], [4100, 'K', false], [4110, 'J', false], [5000, 'J', true], [5020, 'J', false], [6000, 'D', true], [6020, 'D', false],
 ];
 
 describe('reasons of the engine in the words of the screen', () => {
@@ -55,6 +58,13 @@ describe('reasons of the engine in the words of the screen', () => {
       expect(text).not.toMatch(/md_00|numbers|レイヤー|規則|行目|\[|\blayer\b|\bline \d/i);
       expect(text).not.toMatch(/\bLeft\b|LShift|undefined/);
     }
+  });
+
+  it('gives a chord as the rule of both its keys', () => {
+    const said = typed('ja', EVERYTHING);
+    expect(said).toContain('J との同時押し。働いたルール: 「J + K を一緒に押すと Esc になる」。');
+    expect(said).toContain('ルールどおり: 「J + K を一緒に押すと Esc になる」。');
+    expect(typed('en', EVERYTHING)).toContain('Part of a chord with J, which did the work: “Pressing J + K together gives Esc”.');
   });
 
   it('keeps every other word of the engine', () => {

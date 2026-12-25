@@ -47,6 +47,7 @@ enum Act {
     Keep,
     Gone,
     Pause,
+    Plain(bool),
     Resume,
     Turn,
 }
@@ -64,6 +65,7 @@ fn act() -> impl Strategy<Value = Act> {
         1 => Just(Act::Keep),
         1 => Just(Act::Gone),
         1 => Just(Act::Pause),
+        1 => any::<bool>().prop_map(Act::Plain),
         2 => Just(Act::Resume),
         10 => Just(Act::Turn),
     ]
@@ -99,6 +101,7 @@ fn run(start: usize, acts: &[Act]) -> (Bench, [Option<keyrx_host::os::KeyboardId
             Act::Keep => b.give(Order::Keep(std::sync::mpsc::channel().0)),
             Act::Gone => b.give(Order::Gone(1)),
             Act::Pause => b.give(Order::Pause),
+            Act::Plain(on) => b.give(Order::PlainKeys(1, on)),
             Act::Resume => b.give(Order::Resume),
             Act::Turn => b.turn(),
             Act::Plug(_) => {}

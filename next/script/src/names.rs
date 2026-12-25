@@ -3,8 +3,6 @@
 use keyrx_config::closest;
 use keyrx_engine::{Key, LayerId, Term, KEY_NAMES};
 
-use crate::limits::NAME_BYTES;
-
 /// Other names for keys, as scripts have always known them.
 pub const OTHER_NAMES: &[(&str, &str)] = &[
     ("LSFT", "LShift"),
@@ -213,10 +211,7 @@ pub fn condition(text: &str, is: bool) -> Result<Term, String> {
         return Ok(Term::App(vec![app(pattern)?.to_owned()], is));
     }
     match text.strip_prefix("LANG_") {
-        Some(tag) if !tag.is_empty() => {
-            name(tag)?;
-            Ok(Term::Language(tag.to_lowercase(), is))
-        }
+        Some(tag) if !tag.is_empty() => Ok(Term::Language(tag.to_lowercase(), is)),
         _ => Err(format!(
             "\"{}\" is not a condition; write a layer (\"MD_00\"), a lock (\"LK_00\"), \"IME\", \
              a language (\"LANG_ja\"), or an application (\"APP_firefox*\")",
@@ -230,16 +225,5 @@ pub fn app(pattern: &str) -> Result<&str, String> {
     if pattern.is_empty() || pattern.starts_with('!') {
         return Err("an application needs a name here, such as \"firefox*\"".into());
     }
-    name(pattern)
-}
-
-/// Names go into every rule, so they have a limit.
-pub fn name(text: &str) -> Result<&str, String> {
-    if text.len() > NAME_BYTES {
-        return Err(format!(
-            "\"{}...\" is too long; a name may have up to {NAME_BYTES} bytes",
-            short(text)
-        ));
-    }
-    Ok(text)
+    Ok(pattern)
 }

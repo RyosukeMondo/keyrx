@@ -10,8 +10,8 @@ beforeAll(engineFromDisk);
 
 const held: Term[] = [{ is: 'layer', layer: 'hold_Space', on: true }];
 const withLayer = (): Keymap => {
-  const space = withRule(emptyKeymap(), { match: '*', when: [], key: 'Space' }, { do: 'tap_hold', tap: 'Space', hold: { layer: 'hold_Space' }, after: 200, typing: 'decides' });
-  return withRule(space, { match: '*', when: held, key: 'H' }, { do: 'keys', keys: ['Left'] });
+  const space = withRule(emptyKeymap(), { match: '*', when: [], key: 'Space', with: [] }, { do: 'tap_hold', tap: 'Space', hold: { layer: 'hold_Space' }, after: 200, typing: 'decides', pause: 0 });
+  return withRule(space, { match: '*', when: held, key: 'H', with: [] }, { do: 'keys', keys: ['Left'] });
 };
 
 describe('the keymap on the screen', () => {
@@ -27,8 +27,8 @@ describe('the keymap on the screen', () => {
   });
 
   it('leaves out the rules of a layer that nothing switches on, and the file is good', () => {
-    const lost = withRule(withLayer(), { match: '*', when: [], key: 'Space' }, null);
-    expect(ruleAt(lost, { match: '*', when: held, key: 'H' })).toBeDefined();
+    const lost = withRule(withLayer(), { match: '*', when: [], key: 'Space', with: [] }, null);
+    expect(ruleAt(lost, { match: '*', when: held, key: 'H', with: [] })).toBeDefined();
     expect(readFile(writeFile(lost)).good).toBe(false);
     expect(readFile(writeFile(effective(lost))).good).toBe(true);
     expect(changesBetween(withLayer(), lost).map((c) => c.key)).toEqual(['Space', 'H']);
@@ -42,7 +42,7 @@ describe('the keymap on the screen', () => {
 
   it('gives a layer a name of its own for each key', () => {
     expect(layerNameFor(withLayer(), 'Space')).toBe('hold_Space');
-    const stolen = withRule(withLayer(), { match: '*', when: [], key: 'F12' }, { do: 'toggle', layer: 'hold_CapsLock' });
+    const stolen = withRule(withLayer(), { match: '*', when: [], key: 'F12', with: [] }, { do: 'toggle', layer: 'hold_CapsLock' });
     expect(layerNameFor(stolen, 'CapsLock')).toBe('hold_CapsLock_2');
   });
 

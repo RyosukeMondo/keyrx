@@ -1,6 +1,6 @@
 // What can go into the blank that is being filled.
 import { useState, type MouseEvent, type ReactNode } from 'react';
-import { switchers, type KeyName } from '../model/keymap.ts';
+import { blockOf, isChord, switchers, type KeyName, type Typing } from '../model/keymap.ts';
 import { COMMON_MODIFIERS, isModifier, MODIFIERS, OUTPUTS, type OutputGroup } from '../model/keys.ts';
 import { draftOf } from '../store/state.ts';
 import type { SlotName, Value } from '../words/sentence.ts';
@@ -95,7 +95,7 @@ function Sets({ now }: { now: string | undefined }) {
   const key = words.key(s.selected);
   const kind = s.editing?.kind;
   const layers = [...new Set(keymap.keyboards.flatMap((b) => b.rules).flatMap((r) => r.when).flatMap((w) => (w.is === 'layer' ? [w.layer] : [])))];
-  const others = layers.filter((layer) => switchers(keymap, layer).some((x) => x.key !== s.selected));
+  const others = layers.filter((layer) => switchers(keymap, layer).some((x) => isChord(x) || x.key !== s.selected));
   const own = now !== undefined && !others.includes(now);
   const phrase = kind === 'toggle' ? t.view.toggled(key) : t.view.held(key);
   const go = (event: MouseEvent, layer?: string) => {
@@ -118,17 +118,30 @@ function Sets({ now }: { now: string | undefined }) {
   );
 }
 
-function Within({ ms }: { ms: number }) {
+/** A time, or none. `first` is offered when there was none. */
+function Time({ slot, ms, first, none }: { slot: 'within' | 'pause'; ms: number; first: number; none: string }) {
   const { t } = useWords();
   const store = useStore();
-  const set = (next: number) => store.fill('within', { ms: next }, true);
+  const set = (next: number) => store.fill(slot, { ms: next }, true);
   return (
     <p className="line">
-      <input type="number" min={0} max={9999} step={100} defaultValue={ms || 1000} key={ms} aria-label={t.panel.choose.within} onChange={(e) => { const n = Number(e.target.value); if (n > 0) set(n); }} />
+      <input type="number" min={0} max={9999} step={first / 10} defaultValue={ms || first} key={ms} aria-label={`${t.panel.choose[slot]}（${t.panel.ms}）`} onChange={(e) => { const n = Number(e.target.value); if (n > 0) set(n); }} />
       {t.panel.ms}
-      <button type="button" aria-pressed={ms === 0} onClick={() => set(0)}>{t.panel.noLimit}</button>
+      <button type="button" aria-pressed={ms === 0} onClick={() => set(0)}>{none}</button>
     </p>
   );
+}
+
+const TYPING: Typing[] = ['decides', 'other_hand', 'ignored'];
+
+/** Which hand the file says some keys are typed with. */
+function Hands() {
+  const s = useApp();
+  const words = useWords();
+  const { panel, inTurn } = words.t;
+  const hands = blockOf(draftOf(s), s.match)?.hands ?? [];
+  if (!hands.length) return null;
+  return <p className="hint">{panel.hands(hands.map((h) => `${words.key(h.key)}${inTurn}${panel.hand[h.hand]}`).join(', '))}</p>;
 }
 
 export function Chooser({ slot }: { slot: SlotName }) {
@@ -139,6 +152,7 @@ export function Chooser({ slot }: { slot: SlotName }) {
   if (!editing) return null;
   const value = editing.values[slot] ?? null;
   const keys = value && 'keys' in value ? value.keys : [];
+  const ms = value && 'ms' in value ? value.ms : 0;
   const one = (key: KeyName, e: MouseEvent) => fill(e, slot, { keys: [key] });
   const body = (): ReactNode => {
     switch (slot) {
@@ -165,11 +179,12 @@ export function Chooser({ slot }: { slot: SlotName }) {
       case 'layer': return <Sets now={value && 'layer' in value ? value.layer : undefined} />;
       case 'list': return <List keys={keys} />;
       case 'modifier': return <div className="chips">{MODIFIERS.map((k) => <Chip key={k} name={k} pressed={keys[0] === k} pick={one} />)}</div>;
-      case 'within': return <Within ms={value && 'ms' in value ? value.ms : 0} />;
+      case 'within': return <Time slot="within" ms={ms} first={1000} none={t.panel.noLimit} />;
+      case 'pause': return <><Time slot="pause" ms={ms} first={150} none={t.panel.noPause} /><p className="hint">{t.panel.pauseNote}</p></>;
       case 'typing':
-        return (['decides', 'ignored'] as const).map((typing) => (
+        return <>{TYPING.map((typing) => (
           <button key={typing} type="button" className="wide" aria-pressed={value !== null && 'typing' in value && value.typing === typing} onClick={(e) => fill(e, 'typing', { typing })}>{t.typing[typing]}</button>
-        ));
+        ))}<Hands /></>;
       case 'after':
       case 'key':
         return null;

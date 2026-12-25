@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { keyFromCode } from '../model/keys.ts';
 import type { Card } from '../backend/types.ts';
-import { switches, ruleAt } from '../model/keymap.ts';
+import { ruleAt, sameKeymap, switches } from '../model/keymap.ts';
 import { docOf, draftOf, pendingIn } from '../store/state.ts';
 import type { Entry } from '../typing/log.ts';
 import type { Words } from '../words/words.ts';
@@ -45,30 +45,45 @@ function Pad() {
   );
 }
 
-/** What the computer got because of a key, in short. */
-function arrived(card: Card, entry: Entry, words: Words): string {
+/** What the computer got because of a key, in short. `alone`: nothing else was
+ * typed meanwhile, so somebody may miss the key itself. */
+function arrived(card: Card, entry: Entry, words: Words, alone = false): string {
   const { t } = words;
   if (card.kind === 'undecided') return t.tryIt.undecided;
   if (card.sent.length) return card.sent.map((k) => (k === '•' ? k : words.chord([k]))).join(' + ');
   const at = card.line === null ? undefined : entry.rules[card.line];
   const rule = at && ruleAt(entry.keymap, at);
-  return rule && switches(rule.action) && card.kind !== 'tap' ? t.tryIt.onlySwitch : t.tryIt.nothingSent;
+  if (!rule || !switches(rule.action) || card.kind === 'tap') return t.tryIt.nothingSent;
+  const missed = rule.action.do === 'tap_hold' && alone && card.released !== null ? rule.action.tap : null;
+  return missed === null ? t.tryIt.onlySwitch : t.tryIt.notTyped(words.key(missed));
 }
 
-function Row({ entry, open }: { entry: Entry; open: boolean }) {
+/** The setting an entry was judged by, where it is another than before. */
+function Judged({ entry, before }: { entry: Entry; before: Entry | undefined }) {
+  const { tryIt } = useWords().t;
+  const { profile, changed } = entry.setting;
+  const same = before && before.setting.profile === profile && before.setting.changed === changed && sameKeymap(before.keymap, entry.keymap);
+  if (same) return null;
+  return <p className="judged">{before ? tryIt.judgedNew(profile, changed) : tryIt.judged(profile, changed)}</p>;
+}
+
+function Row({ entry, before, alone, open }: { entry: Entry; before: Entry | undefined; alone: boolean; open: boolean }) {
+  const s = useApp();
   const store = useStore();
   const words = useWords();
   const { t } = words;
   const { card, now, start } = entry;
-  const got = arrived(card, entry, words);
-  const today = arrived(now, entry, words);
-  const differs = now.kind !== 'undecided' && today !== got;
+  const got = arrived(card, entry, words, alone);
+  const today = arrived(now, entry, words, alone);
+  // Only of its own profile: what another one would have done is no news.
+  const differs = entry.setting.profile === s.open && now.kind !== 'undecided' && today !== got;
   const names = [card.pressed === start && 'start', open && 'open'].filter(Boolean).join(' ');
   return (
     <li className={names} data-key={card.key} data-kind={card.kind} data-sent={card.sent.join(' ')}>
+      <Judged entry={entry} before={before} />
       <div className="cells">
         <span>{card.key === '•' ? '•' : <Keys keys={[card.key]} />}{t.tryIt.kind[card.kind] && <small>{t.tryIt.kind[card.kind]}</small>}</span>
-        <span className={card.sent.length ? 'got' : 'got none'}>{got}{differs && <span className="then">{t.tryIt.now(today)}</span>}</span>
+        <span className={card.sent.length ? 'got' : 'got none'}>{got}{differs && <span className="then">{t.tryIt.now(today, entry.setting.profile)}</span>}</span>
         <span className="why">
           <Reason text={card.because} entry={entry} />
           <button type="button" className="link" aria-expanded={open} onClick={() => store.toggleRow(entry.id)}>{open ? t.tryIt.whyClose : t.tryIt.whyOpen}</button>
@@ -83,6 +98,9 @@ function Row({ entry, open }: { entry: Entry; open: boolean }) {
     </li>
   );
 }
+
+const typedAlone = ({ id, card }: Entry, entries: Entry[]) =>
+  !entries.some((o) => o.id !== id && o.card.pressed > card.pressed && (card.released === null || o.card.pressed < card.released));
 
 function Rows({ entries }: { entries: Entry[] }) {
   const s = useApp();
@@ -102,7 +120,7 @@ function Rows({ entries }: { entries: Entry[] }) {
   return (
     <>
       <div className="cells head" aria-hidden="true"><span>{t.tryIt.heads.key}</span><span>{t.tryIt.heads.got}</span><span>{t.tryIt.heads.why}</span><span>{t.tryIt.heads.time}</span></div>
-      <ol id="rows" ref={list}>{entries.map((e) => <Row key={e.id} entry={e} open={s.openRow === e.id} />)}</ol>
+      <ol id="rows" ref={list}>{entries.map((e, i) => <Row key={e.id} entry={e} before={entries[i - 1]} alone={typedAlone(e, entries)} open={s.openRow === e.id} />)}</ol>
     </>
   );
 }

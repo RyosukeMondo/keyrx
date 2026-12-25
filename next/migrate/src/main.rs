@@ -1,7 +1,7 @@
 //! `keyrx-migrate`: moves a profile to the new format, or checks the engines.
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -120,6 +120,37 @@ fn unused(report: &Report, keymap: &Keymap) -> Vec<String> {
     lines
 }
 
+/// The result must not take the place of the old profile, or of any file. Said
+/// before the comparison, which takes long.
+fn check_new(path: &Path) -> Result<()> {
+    if path.symlink_metadata().is_ok() {
+        bail!(
+            "{} already exists; name a new file, this program does not replace any",
+            path.display()
+        );
+    }
+    let old = ["rhai", "krx"]
+        .iter()
+        .any(|e| path.extension().is_some_and(|x| x == *e));
+    if old {
+        bail!(
+            "{} would look like an old profile; its name has to end differently",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+fn write_new(path: &Path, text: &str) -> Result<()> {
+    use std::io::Write;
+    let file = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(path);
+    file.and_then(|mut f| f.write_all(text.as_bytes()))
+        .with_context(|| format!("writing {}", path.display()))
+}
+
 fn main() -> Result<ExitCode> {
     match Command::parse() {
         Command::Convert {
@@ -127,6 +158,9 @@ fn main() -> Result<ExitCode> {
             out,
             events,
         } => {
+            if let Some(path) = &out {
+                check_new(path)?;
+            }
             let old = load(&profile)?;
             let (text, keymap, dead) = through_text(&old)?;
             let keymap = Arc::new(keymap);
@@ -143,8 +177,7 @@ fn main() -> Result<ExitCode> {
             }
             if report.differences.is_empty() {
                 match out {
-                    Some(path) => std::fs::write(&path, text)
-                        .with_context(|| format!("writing {}", path.display()))?,
+                    Some(path) => write_new(&path, &text)?,
                     None => print!("{text}"),
                 }
             }

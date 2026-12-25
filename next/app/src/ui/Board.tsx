@@ -1,9 +1,9 @@
 // The keyboard as the screen's one object: each cap says what it does now.
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { useState } from 'react';
-import { switchers, type Action, type Keymap, type KeyName } from '../model/keymap.ts';
+import { chordsOf, pressed, ruleAt, sameAction, switchers, type Action, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import { LAYOUTS, neighbour, placeOf, type Cap } from '../model/keys.ts';
-import { actionAt, canEdit, draftOf, type State } from '../store/state.ts';
+import { actionAt, addressOf, canEdit, draftOf, runningIn, type State } from '../store/state.ts';
 import { named, type Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, EAR, focusField, focusOn } from './focus.ts';
@@ -33,11 +33,29 @@ interface KeyLook {
   says: string;
   shown: Legend;
   was: string | null;
+  /** The other keys of its chords, in short. */
+  chord: string | null;
 }
 
 /** The keys that hold the conditions on screen: they are down meanwhile. */
 function holders(keymap: Keymap, s: State): KeyName[] {
-  return s.when.flatMap((term) => (term.is === 'layer' && term.on ? switchers(keymap, term.layer).map((x) => x.key) : []));
+  return s.when.flatMap((term) => (term.is === 'layer' && term.on ? switchers(keymap, term.layer).flatMap(pressed) : []));
+}
+
+/** What the key does on the keyboard now, if that is not what the picture says. */
+function runningOf(cap: Cap & { key: KeyName }, now: Legend, s: State, words: Words): string | null {
+  const running = runningIn(s);
+  if (!running) return null;
+  const action = ruleAt(running, addressOf(s, cap.key))?.action ?? null;
+  if (sameAction(action, actionAt(s, cap.key))) return null;
+  const main = (action && legend(action, words).main) || cap.print;
+  return main === now.main ? words.t.board.notYet : words.t.board.runs(main);
+}
+
+/** The chords of a key under these conditions, and those that always work. */
+function chordsAt(s: State, key: KeyName) {
+  const under = (when: Term[]) => chordsOf(draftOf(s), s.match, when, key);
+  return s.when.length ? [...under(s.when), ...under([])] : under([]);
 }
 
 function lookOf(cap: Cap & { key: KeyName }, s: State, words: Words): KeyLook {
@@ -51,19 +69,27 @@ function lookOf(cap: Cap & { key: KeyName }, s: State, words: Words): KeyLook {
   const shown = action ? legend(action, words) : { main: cap.print };
   if (owner) shown.front = t.board.onlyNow;
   const same = s.when.length > 0 && !here && !owner;
-  const says = here || !same ? words.rule(keymap, { key, when: [] }, here) : `${words.spokenKey(key)}: ${t.board.sameAsUsual}`;
+  const chords = chordsAt(s, key);
+  const others = chords[0] ? pressed(chords[0]).filter((k) => k !== key).map(words.key) : [];
+  const chord = chords.length > 1 ? `${t.chords.mark} ${chords.length}` : others.length ? `+${others.join('+')}` : null;
+  const says = here || !same ? words.rule(keymap, { key, with: [], when: [] }, here) : `${words.spokenKey(key)}: ${t.board.sameAsUsual}`;
   const main = shown.main || cap.print;
+  const notYet = runningOf(cap, { main }, s, words);
   const className = [
-    'cap', here && 'changed', same && 'same', owner && 'owner', key === s.selected && 'selected', key === s.lit && 'lit', s.down.includes(key) && 'down',
+    'cap', here && 'changed', same && 'same', owner && 'owner', key === s.selected && 'selected', s.lit.includes(key) && 'lit', notYet && 'pending', s.down.includes(key) && 'down',
     main.length > 4 * cap.width && 'long', main.length > 8 * cap.width && 'longer',
   ];
-  const was = action && main !== cap.print ? t.board.was(cap.print) : null;
-  const sentence = owner ? `${words.spokenKey(key)}: ${t.board.onlyNow}` : says;
+  const was = notYet ?? (action && main !== cap.print ? t.board.was(cap.print) : null);
+  const sentence = [
+    owner ? `${words.spokenKey(key)}: ${t.board.holdThis}` : says,
+    ...chords.map((c) => words.rule(keymap, { ...c, when: [] }, c.action)),
+  ].join(' / ');
   return {
     className: className.filter(Boolean).join(' '),
-    says: named([was, main, shown.front].filter(Boolean).join(' '), sentence),
+    says: named([was, main, shown.front, chord].filter(Boolean).join(' '), sentence),
     shown: { ...shown, main },
     was,
+    chord,
   };
 }
 
@@ -102,13 +128,14 @@ export function Board() {
             {row.map((cap, j) => {
               const { key } = cap;
               if (key === null) return <span key={j} className="gap" style={{ '--w': cap.width }} />;
-              const { className, says, shown, was } = lookOf({ ...cap, key }, s, words);
+              const { className, says, shown, was, chord } = lookOf({ ...cap, key }, s, words);
               return (
                 <button key={key} type="button" className={className} style={{ '--w': cap.width }} data-key={key} aria-label={says}
                   aria-pressed={key === s.selected} tabIndex={key === stop ? 0 : -1} onClick={(e) => pick(e, key)} onKeyDown={(e) => move(e, key)}>
                   {was && <span className="was">{was}</span>}{' '}
                   <span className="legend">{shown.main}</span>{' '}
-                  {shown.front && <span className="front">{shown.front}</span>}
+                  {shown.front && <span className="front">{shown.front}</span>}{' '}
+                  {chord && <span className="chord">{chord}</span>}
                 </button>
               );
             })}

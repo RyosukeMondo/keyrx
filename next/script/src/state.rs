@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use keyrx_engine::{Action, Hand, Key, Micros, Term};
 
-use crate::limits::{Limits, DEVICES, PRINTS, PRINT_BYTES};
+use crate::limits::{Limits, DEVICES, DEVICE_NAME_BYTES, NAME_BYTES, PRINTS, PRINT_BYTES};
 use crate::names;
 use crate::place::{At, Place, Problem};
 
@@ -86,6 +86,10 @@ pub struct State {
     /// Keys with a rule at the top of the open device, and in the open block.
     taken: [BTreeMap<Vec<Key>, At>; 2],
     rules: usize,
+    /// Bytes of the names of devices, of the open block, and of all rules.
+    device_names: usize,
+    block_names: usize,
+    rule_names: usize,
     printed: usize,
 }
 
@@ -100,6 +104,9 @@ impl State {
             block: None,
             taken: Default::default(),
             rules: 0,
+            device_names: 0,
+            block_names: 0,
+            rule_names: 0,
             printed: 0,
         }
     }
@@ -127,7 +134,7 @@ impl State {
 
     /// "line 3", or "other.rhai:3" seen from another file.
     pub fn seen_from(&self, at: At, from: At) -> String {
-        if at.file == from.file {
+        if at.file == from.file && at.line > 0 {
             format!("line {}", at.line)
         } else {
             self.place(at).to_string()
@@ -135,7 +142,6 @@ impl State {
     }
 
     pub fn start_device(&mut self, pattern: &str, at: At) -> Result<(), Refused> {
-        names::name(pattern)?;
         if let Some(open) = &self.device {
             let text = format!(
                 "this device_start is closed by the next one ({}); write device_end() before it",
@@ -157,6 +163,14 @@ impl State {
         }
         if self.devices.len() >= DEVICES {
             let text = format!("a profile may have up to {DEVICES} device_start blocks");
+            return Err(Refused::Script(text, None));
+        }
+        self.device_names += pattern.len();
+        if self.device_names > DEVICE_NAME_BYTES {
+            let text = format!(
+                "the names of all device_start may have up to {} KB together",
+                DEVICE_NAME_BYTES / 1024
+            );
             return Err(Refused::Script(text, None));
         }
         self.taken = Default::default();
@@ -214,6 +228,7 @@ impl State {
         self.count()?;
         let [_, inside] = &mut self.taken;
         inside.clear();
+        self.block_names = when.iter().map(name_bytes).sum();
         self.block = Some(Conditional {
             when,
             entries: Vec::new(),
@@ -286,13 +301,30 @@ impl State {
         let known = sorted(keys.iter().copied());
         if let Some(first) = taken.get(&known) {
             let names: Vec<_> = keys.iter().filter_map(|k| k.name()).collect();
-            return Err(Refused::Call(format!(
-                "{} already has a rule in this block ({}); remove one of the two",
-                names.join("+"),
-                self.seen_from(*first, at)
-            )));
+            let names = names.join("+");
+            return Err(Refused::Call(if *first == at {
+                format!(
+                    "{names} already has a rule in this block, made by this same line before; a \
+                     loop or function gives it the same key again"
+                )
+            } else {
+                format!(
+                    "{names} already has a rule in this block ({}); remove one of the two",
+                    self.seen_from(*first, at)
+                )
+            }));
         }
         self.count()?;
+        if self.block.is_some() {
+            self.rule_names += self.block_names;
+        }
+        if self.rule_names > NAME_BYTES {
+            let text = format!(
+                "the names in the conditions of all rules need more than {} MB",
+                NAME_BYTES / 1024 / 1024
+            );
+            return Err(Refused::Script(text, None));
+        }
         let [top, inside] = &mut self.taken;
         let mut keys = keys.into_iter();
         let Some(key) = keys.next() else {
@@ -356,6 +388,14 @@ impl State {
             .find(|&end| text.is_char_boundary(end));
         let text = text.get(..end.unwrap_or(0)).unwrap_or_default();
         self.note(at, text.to_owned());
+    }
+}
+
+fn name_bytes(term: &Term) -> usize {
+    match term {
+        Term::Device(name) | Term::Language(name, _) => name.len(),
+        Term::App(names, _) => names.iter().map(String::len).sum(),
+        _ => 0,
     }
 }
 

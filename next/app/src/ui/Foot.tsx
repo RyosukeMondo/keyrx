@@ -13,7 +13,7 @@ export function Foot() {
         <p>{t.record.off}<button type="button" id="record" disabled={status.mode === 'offline'} onClick={() => store.dialog('record')}>{t.record.start}</button></p>
       ) : (
         <p>
-          {t.record.onNote(status.recording)}
+          <span id="recording" tabIndex={-1}>{t.record.onNote(status.recording)}</span>
           <button type="button" id="save" onClick={() => store.dialog('save')}>{t.record.save}</button>
           <button type="button" id="stop" className="main" onClick={() => void store.record(false)}>{t.record.stop}</button>
         </p>

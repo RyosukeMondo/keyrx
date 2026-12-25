@@ -2,7 +2,6 @@
 import type { Mode, Status } from '../backend/types.ts';
 import { LAYOUTS, type Layout } from '../model/keys.ts';
 import { EVERY_KEYBOARD } from '../model/keymap.ts';
-import { docOf, pendingIn } from '../store/state.ts';
 import type { Texts } from '../words/ja.ts';
 import { useApp, useStore, useWords } from './context.ts';
 
@@ -36,7 +35,6 @@ export function Top() {
   const s = useApp();
   const store = useStore();
   const { t } = useWords();
-  const changed = pendingIn(docOf(s)).count > 0;
   const layouts = Object.keys(LAYOUTS) as Layout[];
   return (
     <header className="top">
@@ -45,7 +43,6 @@ export function Top() {
         <small>{t.top.profile}</small>
         <b>{s.open ?? '—'}</b>
         {s.open !== null && s.open === s.status.profile && <span className="tag">{t.profiles.inUse}</span>}
-        {changed && <span className="tag mark">{t.top.unapplied}</span>}
       </button>
       <button type="button" id="keyboard" className="pick" onClick={() => store.dialog('keyboards')}>
         <small>{t.top.keyboard}</small>

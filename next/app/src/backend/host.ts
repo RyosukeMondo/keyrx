@@ -1,5 +1,5 @@
 // The backend of the program: the service that holds the keyboards.
-import { emptyKeymap, numbered, type Address } from '../model/keymap.ts';
+import { emptyKeymap, numbered, pressed, type Address } from '../model/keymap.ts';
 import { readFile, writeFile } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
@@ -13,7 +13,10 @@ export interface HostOptions {
   every?: number;
 }
 
-const OFFLINE: Status = { mode: 'offline', profile: null, trialLeft: null, keyboards: [], recording: null };
+/** Milliseconds between two wishes for plain keys; the shell gives up after 6 s. */
+const RENEW = 2000;
+
+const OFFLINE: Status = { mode: 'offline', profile: null, trialLeft: null, keyboards: [], recording: null, confirming: null };
 
 const isRefusal = (error: unknown): error is Refusal => typeof error === 'object' && error !== null && 'message' in error && 'kind' in error;
 
@@ -28,14 +31,14 @@ const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
 
 /**
  * The service names a rule by its line. A loop in a script makes many rules in
- * one line, so the key decides, and without a sure answer there is none.
+ * one line, so the key or chord decides, and without a sure answer there is none.
  */
 function sureRule(card: Card, file: string | null, all: Address[], places: (Place | null)[]): Record<number, Address> {
   const { line, key } = card;
   if (line === null) return {};
   const same = (path: string) => file === null || path === file || file.endsWith(`/${path}`);
   const here = all.filter((_, i) => places[i]?.line === line && same(places[i]?.file ?? ''));
-  const own = here.filter((at) => at.key === key);
+  const own = here.filter((at) => pressed(at).includes(key));
   const sure = own.length ? own : here;
   return sure.length === 1 && sure[0] ? { [line]: sure[0] } : {};
 }
@@ -43,8 +46,8 @@ function sureRule(card: Card, file: string | null, all: Address[], places: (Plac
 export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   const every = options.every ?? 1000;
   let last: Status = OFFLINE;
-  /** This window asked for a pause, so this window has to end it. */
-  let pausedForField = false;
+  /** A field of this window has plain keys; asked for again and again. */
+  let plain: ReturnType<typeof setInterval> | null = null;
   let ending: ((how: TrialEnd) => void) | null = null;
   const watchers = new Set<(status: Status) => void>();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -77,16 +80,23 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       const [status, { devices }] = await Promise.all([ask({ ask: 'status' }, 'status'), ask({ ask: 'devices' }, 'devices')]);
       const count = status.recording ? (await why('en')).cards.length : null;
       last = {
-        mode: pausedForField && status.mode === 'paused' ? 'remapping' : status.mode,
+        mode: plain && status.mode === 'paused' ? 'remapping' : status.mode,
         profile: status.profile,
         trialLeft: status.trial_seconds_left,
         keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })),
         recording: count,
+        // The service of today starts at once; it is to tell this later.
+        confirming: null,
       };
     } catch {
       last = OFFLINE;
     }
     watchers.forEach((w) => w(last));
+  }
+
+  function stopRenewing() {
+    if (plain) clearInterval(plain);
+    plain = null;
   }
 
   async function poll() {
@@ -146,6 +156,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
 
   return {
     kind: 'host',
+    confirmsRecording: false,
     watch: (w) => {
       watchers.add(w);
       w(last);
@@ -175,27 +186,26 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     },
     openInEditor: (name, place) => shell(wire.openEditor(name, place)),
     pause: async () => {
-      pausedForField = false;
       await ask({ ask: 'pause' }, 'done');
       await look();
     },
     resume: async () => {
-      pausedForField = false;
       await ask({ ask: 'resume' }, 'done');
       await look();
     },
     plainKeys: async (wanted) => {
       if (!wanted) {
-        if (!pausedForField) return 'plain';
-        pausedForField = false;
+        if (!plain) return 'plain';
+        stopRenewing();
         await answered(wire.plainKeys(false), 'done');
         return 'plain';
       }
-      // A pause would make the recorder forget, and hide what is on trial.
+      // Plain keys make the recorder forget, and hide what is on trial.
       if (last.recording !== null) return 'recording';
       if (last.trialLeft !== null) return 'trial';
       if (last.mode === 'remapping') {
-        pausedForField = true;
+        stopRenewing();
+        plain = setInterval(() => void wire.plainKeys(true).catch(stopRenewing), RENEW);
         await answered(wire.plainKeys(true), 'done');
       }
       return 'plain';

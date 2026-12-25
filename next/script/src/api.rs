@@ -1,19 +1,21 @@
 //! The functions a script can call.
 
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell, RefMut};
 use std::rc::Rc;
 
 use keyrx_engine::{Action, Hold, Key, Micros, Typing, USUAL_LIMIT};
-use rhai::{Array, Dynamic, Engine, EvalAltResult, ImmutableString, NativeCallContext};
+use rhai::{Array, Dynamic, Engine, EvalAltResult, NativeCallContext, Position};
 
+use crate::bounded;
 use crate::conditions;
 use crate::errors::Fatal;
 use crate::extras::{self, Options};
+use crate::lines::Lines;
 use crate::names::{self, Target};
 use crate::place::At;
+use crate::printing::printing;
 use crate::state::{Refused, State};
 
-pub type Shared = Rc<RefCell<State>>;
 pub type Answer<T = ()> = Result<T, Box<EvalAltResult>>;
 
 /// Milliseconds for `hold_only` without a time.
@@ -25,18 +27,43 @@ const MOST_TYPED: usize = 8;
 #[derive(Clone, Debug)]
 pub struct Together(pub Vec<Key>);
 
-/// File and line of the call that is running.
-pub fn at(state: &Shared, ctx: &NativeCallContext) -> At {
-    let mut state = state.borrow_mut();
-    let file = ctx.call_source().unwrap_or_default();
-    At {
-        file: state.file(file),
-        line: line(ctx.call_position()),
-    }
+/// What the functions of one engine share.
+#[derive(Clone)]
+pub struct Shared {
+    /// What the script said so far, in all its files.
+    state: Rc<RefCell<State>>,
+    /// The files this engine runs.
+    pub lines: Rc<RefCell<Lines>>,
 }
 
-pub fn line(position: rhai::Position) -> u32 {
-    u32::try_from(position.line().unwrap_or(0)).unwrap_or(u32::MAX)
+impl Shared {
+    pub fn new(state: State) -> Self {
+        Self {
+            state: Rc::new(RefCell::new(state)),
+            lines: Rc::default(),
+        }
+    }
+
+    /// For another engine that adds to the same script.
+    pub fn for_another(&self) -> Self {
+        Self {
+            state: Rc::clone(&self.state),
+            lines: Rc::default(),
+        }
+    }
+
+    pub fn borrow(&self) -> Ref<'_, State> {
+        self.state.borrow()
+    }
+
+    pub fn borrow_mut(&self) -> RefMut<'_, State> {
+        self.state.borrow_mut()
+    }
+
+    /// File and line of `position`.
+    pub fn at(&self, position: Position) -> At {
+        self.lines.borrow().at(position)
+    }
 }
 
 /// Gives the refusal to Rhai: as an error a script can `try`, or as the end.
@@ -45,7 +72,7 @@ pub fn refuse(state: &Shared, ctx: &NativeCallContext, refused: Refused) -> Box<
     match refused {
         Refused::Call(message) => EvalAltResult::ErrorRuntime(message.into(), position).into(),
         Refused::Script(message, place) => {
-            let here = at(state, ctx);
+            let here = state.at(position);
             let place = Some(state.borrow().place(place.unwrap_or(here)));
             let fatal = Fatal { message, place };
             EvalAltResult::ErrorTerminated(Dynamic::from(fatal), position).into()
@@ -59,7 +86,7 @@ pub fn call(
     ctx: &NativeCallContext,
     f: impl FnOnce(&mut State, At) -> Result<(), Refused>,
 ) -> Answer {
-    let at = at(state, ctx);
+    let at = state.at(ctx.call_position());
     let result = f(&mut state.borrow_mut(), at);
     result.map_err(|refused| refuse(state, ctx, refused))
 }
@@ -73,17 +100,19 @@ pub fn register(engine: &mut Engine, state: &Shared) {
     extras::register(engine, state);
     together(engine);
     not_here(engine);
+    bounded::register(engine);
+    printing(engine, state);
 }
 
 fn blocks(engine: &mut Engine, state: &Shared) {
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "device_start",
         move |ctx: NativeCallContext, pattern: &str| {
             call(&s, &ctx, |state, at| state.start_device(pattern, at))
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn("device_end", move |ctx: NativeCallContext| {
         call(&s, &ctx, State::end_device)
     });
@@ -93,7 +122,7 @@ fn blocks(engine: &mut Engine, state: &Shared) {
         "when_device_end",
         "when_app_end",
     ] {
-        let s = Rc::clone(state);
+        let s = state.clone();
         engine.register_fn(name, move |ctx: NativeCallContext| {
             call(&s, &ctx, |state, _| state.end_block(name))
         });
@@ -112,19 +141,19 @@ pub fn a(kind: &str) -> &str {
         "char" => "a single character",
         "Fn" => "a function",
         k if k.contains("tring") || k.contains("str") => "a text",
-        k if k.contains("Together") => "a combination",
+        k if k.contains("ModifiedKey") => "a combination",
         _ => "something else",
     }
 }
 
 fn simple_rules(engine: &mut Engine, state: &Shared) {
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn("map", move |ctx: NativeCallContext, key: &str, to: &str| {
         call(&s, &ctx, |state, at| {
             state.rule("map", names::pressed(key)?, does(to)?, at)
         })
     });
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "map",
         move |ctx: NativeCallContext, key: &str, to: Together| {
@@ -133,7 +162,7 @@ fn simple_rules(engine: &mut Engine, state: &Shared) {
             })
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "sequence",
         move |ctx: NativeCallContext, key: &str, keys: Array| {
@@ -143,7 +172,7 @@ fn simple_rules(engine: &mut Engine, state: &Shared) {
             })
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "one_shot",
         move |ctx: NativeCallContext, k: &str, m: &str| {
@@ -152,7 +181,7 @@ fn simple_rules(engine: &mut Engine, state: &Shared) {
             })
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "one_shot",
         move |ctx: NativeCallContext, k: &str, m: &str, ms: i64| {
@@ -250,7 +279,7 @@ fn held_rules(engine: &mut Engine, state: &Shared) {
         ("tap_hold", Typing::Decides),
         ("tap_hold_timeout_only", Typing::Ignored),
     ] {
-        let s = Rc::clone(state);
+        let s = state.clone();
         engine.register_fn(
             name,
             move |ctx: NativeCallContext, key: &str, tap: &str, hold: &str, ms: i64| {
@@ -261,7 +290,7 @@ fn held_rules(engine: &mut Engine, state: &Shared) {
             },
         );
     }
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "hold_only",
         move |ctx: NativeCallContext, k: &str, h: &str| {
@@ -270,7 +299,7 @@ fn held_rules(engine: &mut Engine, state: &Shared) {
             })
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "hold_only",
         move |ctx: NativeCallContext, k: &str, h: &str, ms: i64| {
@@ -336,7 +365,10 @@ fn combination(key: &str, [shift, ctrl, alt, win]: [bool; 4]) -> Answer<Together
 }
 
 fn together(engine: &mut Engine) {
-    engine.register_type_with_name::<Together>("Together");
+    // `type_of` has always given this name.
+    engine.register_type_with_name::<Together>(
+        "keyrx_compiler::parser::functions::modifiers::ModifiedKey",
+    );
     for (name, with) in [
         ("with_shift", [true, false, false, false]),
         ("with_ctrl", [false, true, false, false]),
@@ -358,33 +390,7 @@ fn not_here(engine: &mut Engine) {
     fn no_time() -> Answer {
         Err("a script cannot use the time: it must give the same profile whenever it runs".into())
     }
-    engine.disable_symbol("eval");
     engine.register_fn("timestamp", no_time);
     engine.register_fn("sleep", |_: i64| no_time());
     engine.register_fn("sleep", |_: f64| no_time());
-}
-
-/// Prints into the notes of the profile, with the line where it is known.
-pub fn printing(engine: &mut Engine, state: &Shared, file: u16) {
-    let line_of_print = Rc::new(RefCell::new(None));
-    let (s, seen) = (Rc::clone(state), Rc::clone(&line_of_print));
-    engine.register_fn(
-        "print",
-        move |ctx: NativeCallContext, text: ImmutableString| {
-            seen.replace(Some(at(&s, &ctx)));
-            text
-        },
-    );
-    let s = Rc::clone(state);
-    engine.on_print(move |text| {
-        let at = line_of_print.take().unwrap_or(At { file, line: 0 });
-        s.borrow_mut().print(at, text);
-    });
-    let s = Rc::clone(state);
-    engine.on_debug(move |text, source, position| {
-        let mut state = s.borrow_mut();
-        let file = source.map_or(file, |name| state.file(name));
-        let line = line(position);
-        state.print(At { file, line }, text);
-    });
 }

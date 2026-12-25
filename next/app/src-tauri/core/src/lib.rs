@@ -9,6 +9,7 @@ mod files;
 mod folders;
 mod link;
 mod recording;
+mod replace;
 pub mod script;
 mod shell;
 

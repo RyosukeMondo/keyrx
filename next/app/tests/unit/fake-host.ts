@@ -16,13 +16,18 @@ export interface FakeHost extends Wire {
   dead: boolean;
   type: (key: string, press: boolean) => void;
   mode: () => string;
+  /** How often plain keys were asked for. */
+  wished: number;
   save: (name: string, text: string) => void;
 }
 
 export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const files = new Map([...demoFiles()].map(([name, f]) => [name, { form: f.form === 'script' ? 'rhai' : 'toml', file: f.file, text: f.text }]));
   let inUse: string | null = active;
-  let mode: 'remapping' | 'paused' = 'remapping';
+  let paused = false;
+  /** Plain keys for a field; a pause of its own kind. */
+  let plain = false;
+  const mode = () => (paused || plain ? 'paused' : 'remapping');
   let trial: { profile: string; before: string | null; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let kept: { name: string; text: string } | null = null;
   let recorder: Lab | null = null;
@@ -57,7 +62,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   function answer(ask: Ask): Answer {
     switch (ask.ask) {
       case 'status':
-        return { is: 'status', mode, profile: inUse, trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null, recording: recorder !== null };
+        return { is: 'status', mode: mode(), profile: inUse, trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null, recording: recorder !== null };
       case 'devices':
         return { is: 'devices', devices: [{ name: 'Desk Keyboard', state: 'held', problem: null }, { name: 'Pad', state: 'not_chosen', problem: null }] };
       case 'profiles':
@@ -69,13 +74,13 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
         if (trial) end(false, 'replaced');
         trial = { profile: ask.profile, before: inUse, until: performance.now() + seconds * 1000, timer: setTimeout(() => end(false, 'time'), seconds * 1000) };
         inUse = ask.profile;
-        mode = 'remapping';
+        paused = plain = false;
         return { is: 'trial', profile: ask.profile, seconds };
       }
       case 'keep': end(true, 'kept'); return { is: 'done' };
       case 'back': end(false, 'asked'); return { is: 'done' };
-      case 'pause': mode = 'paused'; recorder = null; return { is: 'done' };
-      case 'resume': mode = 'remapping'; return { is: 'done' };
+      case 'pause': paused = true; recorder = null; return { is: 'done' };
+      case 'resume': paused = plain = false; return { is: 'done' };
       case 'record':
         // The service explains with the file, so its lines are lines of the file.
         recorder = ask.on ? new Lab(fileOf(inUse ?? '').text, 'Desk Keyboard', true) : null;
@@ -91,12 +96,18 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   }
 
   const host: FakeHost = {
-    files, asked: [], written: [], dead: false,
+    files, asked: [], written: [], dead: false, wished: 0,
     ask: (request) => Promise.resolve().then(() => {
       host.asked.push(request);
       return host.dead ? refuse('offline', 'the service does not answer') : (JSON.parse(JSON.stringify(answer(request))) as Answer);
     }),
-    plainKeys: (on) => host.ask({ ask: on ? 'pause' : 'resume' }),
+    plainKeys: (on) => Promise.resolve().then(() => {
+      if (host.dead) return refuse('offline', 'the service does not answer');
+      if (on && !plain) recorder = null;
+      plain = on;
+      host.wished += on ? 1 : 0;
+      return { is: 'done' as const };
+    }),
     onTrialEnded: (tell) => { ends.add(tell); return () => ends.delete(tell); },
     read: (name) => Promise.resolve().then(() => fileOf(name)),
     readScript: async (name) => {
@@ -128,7 +139,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     saveRecording: () => Promise.resolve('/downloads/keyrx-recording.jsonl'),
     onFileChanged: (tell) => { changes.add(tell); return () => changes.delete(tell); },
     type: (key, press) => { recorder?.key(performance.now() * 1000, key, press); },
-    mode: () => mode,
+    mode,
     save: (name, text) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); },
   };
   return host;

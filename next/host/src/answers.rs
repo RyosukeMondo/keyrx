@@ -58,6 +58,7 @@ impl Answers {
             Ask::InputMethod { on, language } => Order::InputMethod(InputMethod { on, language }),
             Ask::Pause => Order::Pause,
             Ask::Resume => Order::Resume,
+            Ask::PlainKeys { on } => Order::PlainKeys(owner, on),
             Ask::Lock => Order::Locked,
             Ask::Stop => Order::Stop,
         };
