@@ -6,7 +6,7 @@ keyboards at once. QEMU and Vagrant run in one container; the machine that holds
 
 ```
  your PC ── ssh ──> VM host ── container keyrx-winvm ── Vagrant ── QEMU ── Windows
-   scripts/windows-vm.sh          127.0.0.1:52222 ───────────────────> sshd (key only)
+   scripts/windows-vm.sh          127.0.0.1:22522 ───────────────────> sshd (key only)
                                   run/qmp.sock  keyboards, screenshots
                                   run/vnc.sock  the screen
 ```
@@ -76,8 +76,8 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
 
 ## What is different from a real PC
 
-- Secure Boot off, memory integrity impossible (no nested virtualisation), TPM in software. **Only here.** Test signing is off;
-  `test-signing` switches it on (not tried yet). Take a snapshot first.
+- Secure Boot off, TPM in software; memory integrity only with `KEYRX_VM_NESTED=1` at every `up` (seen running on 2026-12-26). **Only here.** Test signing is off;
+  `test-signing` switches it on. Take a snapshot first.
 - The guest reaches the internet, but no private network (`fence.nft`).
 - `C:\keyrx-test-vm` marks the machine. A script that installs the driver must refuse to run without it.
 - Automatic updates stay on, as the licence says (section 6). So Windows can change between two runs: `up` and `status` show the
@@ -137,7 +137,7 @@ Seen in Windows 11 Enterprise Evaluation 26300.9457:
 - `restore clean`: a file made before it is gone, disk, firmware variables and TPM are those of the snapshot, the TPM is ready.
 - `whichkey.ps1`: a key sent to `ps2`, `kbd1`, `kbd2`, `kbd3` comes from that keyboard only; 変換, 無変換, ¥, ろ, カタカナ too.
 - Japanese layout (Shift+2 is `"`), and the IME turns `nihongo` into 日本語.
-- From inside, the internet answers; the router and the VM host do not. From the home network, port 52222 is closed.
+- From inside, the internet answers; the router and the VM host do not. From the home network, port 22522 is closed.
 - With a made-up value of 3 GB available, Windows was shut down properly within 21 seconds.
 
 `clean` was made in two steps: after the installation we switched fast startup off and allowed script files by hand, and took it

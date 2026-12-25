@@ -4,6 +4,7 @@ require "json"
 
 INSTALL = ENV["KEYRX_VM_INSTALL"] == "1" # first start: boot Microsoft's ISO with our answer file
 OFFLINE = ENV["KEYRX_VM_OFFLINE"] == "1" # the guest reaches nothing; we still reach the guest
+NESTED = ENV["KEYRX_VM_NESTED"] == "1" # Windows may run its own hypervisor
 
 def drive(id, file, bus, boot, cdrom: false)
   source = cdrom ? ["-drive", "if=none,id=#{id},media=cdrom,readonly=on,format=raw,file=#{file}"] : []
@@ -44,8 +45,9 @@ Vagrant.configure("2") do |config|
   config.vm.provider "qemu" do |qe|
     qe.image_path = "/state/blank.qcow2"
     qe.machine = "q35,accel=kvm,smm=on"
-    # Without svm/vmx Windows cannot switch on memory integrity, which refuses test-signed drivers.
-    qe.cpu = "host,-svm,-vmx,hv-relaxed,hv-vapic,hv-spinlocks=0x1fff,hv-time"
+    # Memory integrity (HVCI) of Windows is a hypervisor inside this one, and needs svm/vmx. The machine must allow that already
+    # (/sys/module/kvm_*/parameters/nested); only the driver tests ask for it.
+    qe.cpu = "host#{',-svm,-vmx' unless NESTED},hv-relaxed,hv-vapic,hv-spinlocks=0x1fff,hv-time"
     qe.smp = "4,sockets=1,cores=4,threads=1"
     qe.memory = "8G"
     # e1000e and SATA: Windows has their drivers, so no third-party driver goes into the VM.

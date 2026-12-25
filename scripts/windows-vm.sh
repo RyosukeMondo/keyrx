@@ -15,12 +15,14 @@
 #   windows-vm.sh test-signing                 let this Windows load test-signed drivers
 #   windows-vm.sh destroy --yes                delete the disk and all snapshots (the ISO stays)
 #
+# KEYRX_VM_NESTED=1 with every `up`: Windows can switch on memory integrity (for the driver tests).
 # With KEYRX_VM_HOST=NAME everything happens on that machine, through ssh. Without it, here.
 set -euo pipefail
 
 readonly IMAGE=keyrx-winvm CONTAINER=keyrx-winvm NETWORK=keyrx-winvm
 readonly STATE=$HOME/.local/share/keyrx-vm
-readonly PORT=${KEYRX_VM_PORT:-52222}
+# Below 32768: above it Linux gives the same port to any outgoing connection, and then the VM does not start.
+readonly PORT=${KEYRX_VM_PORT:-22522}
 # VM 8 GB; QEMU itself gets 1 GB more; 4 GB must stay available on the machine (entry.sh watches it, too), beside what
 # others there are known to take yet: KEYRX_VM_RESERVE_MB.
 readonly CONTAINER_MB=9216 KEEP_FREE_MB=$((4096 + ${KEYRX_VM_RESERVE_MB:-0}))
@@ -62,7 +64,7 @@ remote() {
 on_host() {
   local host=$1 there=$2
   shift 2
-  ssh "$host" "KEYRX_VM_RESERVE_MB=${KEYRX_VM_RESERVE_MB:-0} KEYRX_KEY_MS=${KEYRX_KEY_MS:-20} \
+  ssh "$host" "KEYRX_VM_RESERVE_MB=${KEYRX_VM_RESERVE_MB:-0} KEYRX_KEY_MS=${KEYRX_KEY_MS:-20} KEYRX_VM_NESTED=${KEYRX_VM_NESTED:-0} \
     $there/scripts/windows-vm.sh $(printf '%q ' "$@")"
 }
 
@@ -93,7 +95,7 @@ container_options() {
   printf '%s\n' --init --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
     --memory "${CONTAINER_MB}m" --memory-swap "${CONTAINER_MB}m" --cpus 4 \
     --cpu-shares 10 --cgroup-parent "user-$(id -u).slice" -v "$STATE:/state" \
-    -e TZ=Asia/Tokyo  # Windows takes the clock of the machine for local time
+    -e "KEYRX_VM_NESTED=${KEYRX_VM_NESTED:-0}" -e TZ=Asia/Tokyo  # Windows takes the clock of the machine for local time
 }
 
 # A tool in the image, beside a VM that is off.
