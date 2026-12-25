@@ -210,6 +210,53 @@ fn a_trial_during_a_pause_goes_back_to_the_pause() {
 }
 
 #[test]
+fn plain_keys_end_with_the_program_that_asked() {
+    let mut b = ab();
+    let k = b.plug("kbd");
+    b.key(k, "A", true);
+    b.give(Order::PlainKeys(7, true));
+    assert_eq!(b.typed(), "+B -B", "nothing stays down");
+    assert!(!b.computer.is_taken(k));
+    assert_eq!(b.status().mode, Mode::Paused);
+    b.key(k, "A", false);
+    b.give(Order::PlainKeys(8, true));
+    b.give(Order::Gone(7));
+    assert!(!b.computer.is_taken(k), "the other one still wants them");
+    b.give(Order::Gone(8));
+    assert!(b.computer.is_taken(k));
+    assert_eq!(b.status().mode, Mode::Remapping);
+}
+
+#[test]
+fn the_end_of_plain_keys_does_not_end_a_pause_of_the_user() {
+    for end in [Order::PlainKeys(7, false), Order::Gone(7)] {
+        let mut b = ab();
+        let k = b.plug("kbd");
+        b.give(Order::PlainKeys(7, true));
+        b.give(Order::Pause);
+        b.give(end);
+        assert_eq!(b.status().mode, Mode::Paused);
+        assert!(!b.computer.is_taken(k));
+        b.give(Order::Resume);
+        assert!(b.computer.is_taken(k));
+    }
+}
+
+#[test]
+fn a_trial_or_the_user_ends_plain_keys() {
+    let mut b = ab();
+    let k = b.plug("kbd");
+    b.give(Order::PlainKeys(7, true));
+    b.give(Order::Resume);
+    assert!(b.computer.is_taken(k));
+    b.give(Order::PlainKeys(7, true));
+    b.try_out(profile("ac", r#"A = "C""#), 1);
+    assert!(b.computer.is_taken(k), "a trial nobody can type in is none");
+    b.pass(TRIAL);
+    assert_eq!(b.status().mode, Mode::Remapping);
+}
+
+#[test]
 fn emergency_keys_end_a_trial() {
     let mut b = ab();
     let k = b.plug("kbd");
@@ -309,13 +356,14 @@ fn keys_without_a_name_and_motion_pass_through() {
 #[test]
 fn a_recording_is_forgotten_on_pause_lock_pause_key_and_emergency() {
     type Act = fn(&mut Bench, keyrx_host::os::KeyboardId);
-    let acts: [(&str, Act); 5] = [
+    let acts: [(&str, Act); 6] = [
         ("off", |b, _| {
             let (reply, _answer) = channel();
             b.give(Order::Record(false, reply));
         }),
         ("lock", |b, _| b.give(Order::Locked)),
         ("pause", |b, _| b.give(Order::Pause)),
+        ("plain keys", |b, _| b.give(Order::PlainKeys(1, true))),
         ("the Pause key", |b, k| b.key(k, "Pause", true)),
         ("emergency", |b, k| {
             b.key(k, "Escape", true);

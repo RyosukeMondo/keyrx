@@ -1,10 +1,8 @@
 //! A recording for a file. The user was asked before; see `KeptDialogs.tsx`.
 
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::Refusal;
+use crate::{replace, Refusal};
 
 /// Writes `text` to a new file in `folder` that only this user can read, and
 /// answers where it is.
@@ -21,14 +19,8 @@ pub fn save(folder: &Path, text: &str) -> Result<PathBuf, Refusal> {
             format!("-{number}")
         };
         let path = folder.join(format!("keyrx-recording{more}.jsonl"));
-        let mut new = std::fs::OpenOptions::new();
-        match new.write(true).create_new(true).mode(0o600).open(&path) {
-            Ok(mut file) => {
-                let written = file.write_all(text.as_bytes());
-                return written
-                    .map(|()| path)
-                    .map_err(|e| Refusal::files(e.to_string()));
-            }
+        match replace::create(&path, text, 0o600) {
+            Ok(()) => return Ok(path),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && number < 10_000 => {
                 number += 1
             }

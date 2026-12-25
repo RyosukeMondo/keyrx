@@ -17,7 +17,7 @@ type Kept<'a> = State<'a, Arc<Shell>>;
 
 #[tauri::command(async)]
 fn ask(shell: Kept, request: Ask) -> Result<Value, Refusal> {
-    shell.link.ask(&request)
+    shell.ask(&request)
 }
 
 #[tauri::command(async)]

@@ -20,7 +20,7 @@ interface Setup {
 
 const SETUPS: Record<string, () => Setup> = {
   lab: () => {
-    const lab = createLab({ runScript, trialSeconds: 0.4 });
+    const lab = createLab({ runScript, trialSeconds: 0.4, confirm: { hold: 10, wait: 2000 } });
     return { backend: lab, text: (n) => lab.files.get(n)?.text ?? '', type: (c, p) => lab.typed(c, p), editOutside: (n, t) => lab.editOutside(n, t) };
   },
   host: () => {
@@ -29,7 +29,7 @@ const SETUPS: Record<string, () => Setup> = {
   },
 };
 
-const caps = { match: '*', when: [], key: 'CapsLock' };
+const caps = { match: '*', when: [], key: 'CapsLock', with: [] };
 const escape = { do: 'keys' as const, keys: ['Escape'] };
 
 async function good(backend: Backend, name: string): Promise<GoodProfile> {
@@ -42,6 +42,15 @@ function watching(backend: Backend) {
   const seen: Status[] = [];
   backend.watch((s) => seen.push(s));
   return { now: () => seen.at(-1), until: (is: (s: Status) => boolean) => vi.waitFor(() => { const s = seen.at(-1); if (!s || !is(s)) throw new Error(JSON.stringify(s)); return s; }) };
+}
+
+/** Asks for a recording and holds the keys if that is wanted. */
+async function startRecording({ backend, type }: Setup, status: ReturnType<typeof watching>) {
+  await backend.record(true);
+  const keys = backend.confirmsRecording ? ['Enter', 'Space'] : [];
+  keys.forEach((k) => type(k, true));
+  await status.until((s) => s.recording !== null);
+  keys.forEach((k) => type(k, false));
 }
 
 describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
@@ -143,29 +152,30 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
   it('makes profiles with plain names only', async () => {
     const { backend } = setup();
     expect(await backend.create('旅 行-2')).toEqual({ name: '旅 行-2', form: 'toml' });
-    expect((await good(backend, '旅 行-2')).keymap.keyboards).toEqual([{ match: '*', rules: [] }]);
+    expect((await good(backend, '旅 行-2')).keymap.keyboards).toEqual([{ match: '*', rules: [], chord_within: 50, hands: [] }]);
     for (const name of ['', '../x', 'a/b', '.hidden', 'はじめて']) await expect(backend.create(name)).rejects.toThrow();
   });
 
   it('records nothing until asked, forgets on stop, and names the keys that stay readable', async () => {
-    const { backend, type } = setup();
+    const all = setup();
+    const { backend, type } = all;
     const status = watching(backend);
     await backend.use('仕事');
     await backend.keep();
     type('KeyF', true);
     type('KeyF', false);
     expect((await status.until((s) => s.mode === 'remapping')).recording).toBeNull();
-    await backend.record(true);
+    await startRecording(all, status);
     type('KeyF', true);
     type('KeyF', false);
     const { cards, rules } = await backend.recorded('ja');
     expect(cards.map((c) => [c.key, c.kind])).toEqual([['F', 'tap']]);
-    expect(rules[0]?.[cards[0]?.line ?? 0]).toEqual({ match: '*', when: [], key: 'F' });
+    expect(rules[0]?.[cards[0]?.line ?? 0]).toEqual({ match: '*', when: [], key: 'F', with: [] });
     expect(await backend.readable()).toEqual(expect.arrayContaining(['F', 'J']));
     expect(await backend.saveRecording()).toContain('keyrx-recording');
     await backend.record(false);
     expect((await status.until((s) => s.recording === null)).recording).toBeNull();
-    await backend.record(true);
+    await startRecording(all, status);
     expect((await backend.recorded('ja')).cards).toEqual([]);
   });
 
@@ -209,8 +219,9 @@ describe('the way to the service', () => {
 });
 
 describe('a recording of a script by the service', () => {
-  const rulesFor = async (typed: string[]) => {
+  const rulesFor = async (typed: string[], script?: string) => {
     const wire = fakeHost();
+    if (script) wire.save('vim', script);
     const cards = typed.map((key) => ({ key, line: 14 }));
     const ask = wire.ask;
     wire.ask = (request) => {
@@ -225,7 +236,15 @@ describe('a recording of a script by the service', () => {
 
   it('finds the rule of a loop by its key, and says nothing if it is not sure', async () => {
     const layer = [{ is: 'layer', layer: 'md_00', on: true }];
-    expect(await rulesFor(['K', 'X'])).toEqual([{ 14: { match: '*', when: layer, key: 'K' } }, {}]);
+    expect(await rulesFor(['K', 'X'])).toEqual([{ 14: { match: '*', when: layer, key: 'K', with: [] } }, {}]);
+  });
+
+  it('finds the chord of a loop by any of its keys', async () => {
+    // Line 14, like the loop in the demo script.
+    const script = `${'\n'.repeat(11)}device_start("*");\nfor pair in [["J", "K"], ["D", "F"]] {\n  chord(pair, "VK_Escape");\n}\ndevice_end();\n`;
+    expect(await rulesFor(['K', 'D', 'X'], script)).toEqual([
+      { 14: { match: '*', when: [], key: 'J', with: ['K'] } }, { 14: { match: '*', when: [], key: 'D', with: ['F'] } }, {},
+    ]);
   });
 });
 
@@ -241,6 +260,26 @@ describe('the service while a field of the window listens', () => {
     expect(status.now()?.mode).toBe('remapping');
     await backend.plainKeys(false);
     expect(wire.mode()).toBe('remapping');
+  });
+
+  it('is asked for plain keys again and again, and no longer afterwards', async () => {
+    vi.useFakeTimers();
+    try {
+      const wire = fakeHost();
+      const backend = createHost(wire, { every: 100 });
+      const stop = backend.watch(() => {});
+      await vi.advanceTimersByTimeAsync(50);
+      await backend.plainKeys(true);
+      await vi.advanceTimersByTimeAsync(5000);
+      // The shell gives up after 6 seconds of silence.
+      expect(wire.wished).toBe(3);
+      await backend.plainKeys(false);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(wire.wished).toBe(3);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stays paused if the user paused it, and is left alone while recording', async () => {

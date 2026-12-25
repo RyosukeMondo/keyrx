@@ -65,6 +65,37 @@ I = "Num8"
 O = "Num9"
 `;
 
+const TOGETHER = `version = 1
+
+# Written by hand: two keys at once, hands, pauses and applications.
+[[keyboard]]
+match = "*"
+chord_within = 60
+
+[keyboard.keys]
+"J+K" = "Escape"
+"D+F" = { layer = "nav" }
+A = { tap = "A", hold = "LShift", typing = "other_hand" }
+F = { tap = "F", hold = "LCtrl", after = 220, pause = 150 }
+RShift = { once = "LShift", after = 400 }
+
+[keyboard.hands]
+left = ["B"]
+right = ["Y"]
+
+[[keyboard.when]]
+layer = "nav"
+[keyboard.when.keys]
+H = "Left"
+L = "Right"
+
+[[keyboard.when]]
+app = ["code*", "chromium"]
+[keyboard.when.keys]
+F1 = "LCtrl+P"
+"U+I" = "LCtrl+Z"
+`;
+
 const BROKEN = `version = 1
 
 [[keyboard]]
@@ -80,5 +111,6 @@ export const demoFiles = (): Map<string, DemoFile> =>
     ['はじめて', { form: 'toml', file: 'はじめて.toml', text: FRESH }],
     ['仕事', { form: 'toml', file: '仕事.toml', text: WORK }],
     ['vim', { form: 'script', file: 'vim.rhai', text: SCRIPT }],
+    ['同時押し', { form: 'toml', file: '同時押し.toml', text: TOGETHER }],
     ['書きかけ', { form: 'toml', file: '書きかけ.toml', text: BROKEN }],
   ]);

@@ -59,6 +59,13 @@ pub enum Ask {
     /// Lets go of all keyboards until [`Ask::Resume`].
     Pause,
     Resume,
+    /// Leaves all keyboards alone for the program that asks, so that a field
+    /// of its window gets plain keys. It ends with `on: false`, with
+    /// [`Ask::Resume`], with a new trial, or when the connection closes: a
+    /// program that dies leaves no pause behind. A pause of the user stays.
+    PlainKeys {
+        on: bool,
+    },
     /// Starts or stops to keep the latest typing in memory. Stopping forgets.
     Record {
         on: bool,
@@ -206,7 +213,7 @@ pub enum Mode {
     Remapping,
     /// No profile was ever kept: the keyboards are untouched.
     NoProfile,
-    /// Somebody asked for a pause: the keyboards are untouched.
+    /// Somebody asked for a pause, or a program for plain keys: the keyboards are untouched.
     Paused,
     /// The emergency keys were pressed: the keyboards are untouched.
     Emergency,

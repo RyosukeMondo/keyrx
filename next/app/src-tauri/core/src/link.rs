@@ -31,6 +31,7 @@ pub enum Ask {
     Back,
     Pause,
     Resume,
+    PlainKeys { on: bool },
     Record { on: bool },
     Why { all_keys: bool, japanese: bool },
     Save { all_keys: bool, confirmed: bool },

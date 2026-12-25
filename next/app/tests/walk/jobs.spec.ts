@@ -79,8 +79,10 @@ test('4. why was that a tap, and how to mend it', async ({ user }) => {
   await user.click('#rows > li[data-key="H"] .why [data-to-rule="H"]');
   await expect(page.locator('#panel h2')).toHaveText(/H を押すと .*になる/);
   await expect(page.locator('.cap[data-key="H"]')).toHaveAttribute('aria-pressed', 'true');
+  // What it gives and what it costs is said before the button.
+  await expect(page.locator('.offer')).toContainText('（Space は打たれません）');
   await user.click('[data-offer]');
-  await expect(h).toContainText('いまの設定なら ←');
+  await expect(h).toContainText('絵の「はじめて」のルールなら ←');
   expect(user.actions() - steps).toBe(3);
 });
 
@@ -91,10 +93,11 @@ test('5. put everything back', async ({ user }) => {
   await user.click('#start');
   await expect(user.page.locator('dialog')).toContainText('Caps を押すと Esc になる');
   await user.click('#start-apply');
-  await user.click('#keep');
   await expect.poll(() => file(user)).not.toContain('Escape');
   await expect(user.page.locator('.cap.changed')).toHaveCount(0);
-  expect(user.actions() - before).toBe(3);
+  expect(user.actions() - before).toBe(2);
+  await expect(user.page.locator('.trial')).toHaveCount(0);
+  await expect(user.page.locator('#running')).toHaveAttribute('data-running', 'same');
 });
 
 test('nobody keeps it: the old settings are back and the change is still there', async ({ page }) => {
@@ -104,6 +107,11 @@ test('nobody keeps it: the old settings are back and the change is still there',
   await page.keyboard.press('Escape');
   await page.click('#apply');
   await expect(page.locator('.trial')).toContainText('この設定でよいですか');
+  await expect(page.locator('#running')).toHaveAttribute('data-running', 'trial');
   await expect(page.locator('.note')).toContainText('前の設定に戻しました');
-  await expect(page.locator('#list')).toHaveText('変更 1件');
+  await expect(page.locator('#list')).toHaveText('未反映の変更 1件');
+  // The picture says what works, in words and on the key.
+  await expect(page.locator('#running')).toContainText('まだ前のルールで動いています');
+  await expect(page.locator('.cap.pending')).toHaveCount(1);
+  await expect(page.locator('.cap[data-key="CapsLock"]')).toContainText('今 Caps');
 });

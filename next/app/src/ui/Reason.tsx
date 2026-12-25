@@ -6,7 +6,7 @@ import type { Entry } from '../typing/log.ts';
 import { reasonParts, type ReasonPart } from '../words/reason.ts';
 import type { Words } from '../words/words.ts';
 import { useStore, useWords } from './context.ts';
-import { focusOn } from './focus.ts';
+import { focusRule } from './focus.ts';
 
 let names: Set<string> | null = null;
 const isKey = (name: string) => (names ??= new Set(allKeyNames())).has(name);
@@ -48,7 +48,7 @@ export function Reason({ text, entry }: { text: string; entry: Entry }) {
     const said = ruleText(part.rule, entry, words);
     if (!at || said === null) return <Fragment key={i}>{ruleOrLine(part.rule, entry, words)}</Fragment>;
     return (
-      <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusOn('#panel h2'); }}>{said}</a>
+      <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusRule(at); }}>{said}</a>
     );
   });
 }

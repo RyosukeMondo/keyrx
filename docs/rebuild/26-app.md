@@ -47,7 +47,13 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/ta
 | Cost of that | the Tab key is chosen in the picture or list, not by pressing it | |
 | Trial | a banner with the seconds left, no dialog: one has to type to judge it | |
 | A trial nobody keeps | old settings back, the change stays on the screen | |
-| Keys for the try field | the service rests while a field of the window has the focus; the shell ends that when the window closes | else a remapped key would be remapped twice |
+| Keys for the try field | `plain_keys` while a field of the window has the focus. It ends with the connection, and in the shell also when the page has not renewed it for 6 s | else a remapped key would be remapped twice; a window that dies leaves nothing paused |
+| Which rules really run | one line above the picture says it always (the same, on trial, changes not applied, another profile, nothing); a key that differs says "今 …" or "未反映" | the picture is of the draft, not of the keyboard |
+| Going back without "これで使う" | rules are kept at once, without a trial to confirm, **only if they are known to be livable: no rules at all, or rules somebody kept earlier in this session**. Everything else is on trial | the trial protects from rules one cannot type with; these were typed with, or are the bare keyboard |
+| Mending a limit | the whole recording is judged again for each limit that helps; the one that changes the fewest other tries is offered, with a table of every try that changes and what is typed then | a longer or shorter limit always has a price |
+| Chords, `chord_within`, `hands`, `app` | shown (list, picture, "why?"), not editable; the panel says in which file and line they are written. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
+| Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until `set_app` is connected |
+| Consent to recording | what, where, how long, how to erase; then two keys held on the keyboard. **The last step is only in the demo so far**, see below | |
 | Scripts | read-only: `Backend.apply` takes an `EditableProfile`, which cannot be made of a script; the store, both backends and the shell each refuse as well | each guard was removed once: a test failed each time |
 | Running scripts | browser: a worker with the larger engine, loaded at the first script. Program: a process of its own (`keyrx_profile::apart`) | a script can end what runs it |
 | Editable copy | the text comes from `keyrx_profile::editable_copy`, never over an existing file | |
@@ -61,6 +67,10 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/ta
 - `src-tauri/core`: the shell without a window, tested without WebKitGTK.
   `src-tauri/src/main.rs`: only the window.
 
+Files are written under a name nobody can guess, made with `create_new`, then renamed
+(`core/src/replace.rs`): a link in the way is never followed, so it cannot lead a write
+into a script.
+
 The shell puts the text of a trial back when the service refuses it, when nobody
 keeps it, when the service goes away, and at the next start if the window died. A
 file saved by somebody else meanwhile is left alone.
@@ -70,7 +80,8 @@ file saved by somebody else meanwhile is left alone.
 An action is a click or a key press that steers the program, as in
 `03-first-time-user.md`; typing to test is not counted. The numbers are asserted in
 `tests/walk/jobs.spec.ts`. The mockups had nothing to apply; here applying and keeping
-take 2 of the actions. **These are the shortest ways, walked by a script that knows
+take 2 of the actions, in job 5 none. The characters are of the first version; the
+texts have changed since. **These are the shortest ways, walked by a script that knows
 them.** The numbers of the other columns are of walkers who did not, so they are not the
 same measure. A walk by somebody new is still to be done.
 
@@ -80,18 +91,18 @@ same measure. A walk by somebody new is still to be done.
 | 2. one key | 10 | 3 | 4 | 4 (2 to apply) | about 105 | 13 s |
 | 3. tap, hold, H | 20 | 8 | 10 | 8 (2 to apply) | about 240 | 29 s |
 | 4. why, and mend it | 16 | 4 | 2 | 0 to see why, 3 to steps, rule and mending | about 170 | 20 s |
-| 5. back to the start | 12 | 3 | 7 | 3 (1 to keep) | about 115 | 14 s |
+| 5. back to the start | 12 | 3 | 7 | 2 | not counted again | ? |
 
 Characters are counted by hand from the texts on the shortest way; 500 a minute is
 an assumption.
 
 | Job | Mistakes that are possible | What happens then |
 |---|---|---|
-| 1 | typing without a field that listens | nothing; both fields say "休み中" |
+| 1 | typing without a field that listens | nothing; both fields say "まだ受付していません" |
 | 2 | forgetting to apply; not keeping in time | "まだ反映していません"; old settings back, the change stays |
 | 3 | pressing H before choosing "while held" | H becomes the key for holding; one undo |
 | 4 | taking the offered limit without reading its price | the offer names it; one undo |
-| 5 | going back to the start by mistake | a list first, then a trial, then undo |
+| 5 | going back to the start by mistake | a list first, then undo; the old rules were kept before, so they work again at once |
 
 ## Measured
 
@@ -102,8 +113,8 @@ On um690-01, a desktop in use, in the container with software drawing:
 | start to window | 101 to 278 ms, median 150, 15 starts | `tests/shell/times.sh` through `look.sh` |
 | start to keyboard drawn | 333 to 856 ms, **median 525** | the same |
 | an empty page in the same shell, drawn | 474 to 693 ms, 5 starts | the same |
-| program | 6.1 MB (3.9 before scripts) | `ls -l target/app-docker/release/keyrx-app` |
-| page, gzip | 102 kB code, 216 kB engine, 5 kB style | `pnpm build` |
+| program | 6.2 MB (3.9 before scripts) | `ls -l target/app-docker/release/keyrx-app` |
+| page, gzip | 110 kB code, 252 kB engine, 5 kB style | `pnpm build` |
 | engine for scripts, browser only | 2.6 MB, not compressed | `ls -l src/engine-scripts` |
 
 The goal of 500 ms holds for the window. The keyboard was drawn within it in 7 of 15
@@ -114,10 +125,14 @@ In the real window these were seen: choosing and trying keys, a trial that nobod
 the file put back, a second window refused, a script with its lines, the editor asked for the
 file. Keeping a trial, recording and closing in the usual way were only tested without the window.
 
-Checks: 94 unit tests, 44 walks (28 are axe with 0 violations: 14 moments, light and dark;
-one is keys only), 25 tests of the shell (6 with the service of `next/host`). 18 deliberate mistakes: 16 were caught at once; for
-one a test was added, the other place moved into the shell and is tested there.
-`tests/walk/shots.ts` makes 168 pictures; a selection of each size was looked at.
+The times of the window are of the first version, not measured again.
+
+Checks: 119 unit tests, 57 walks (38 are axe with 0 violations: 19 moments, light and
+dark; two are keys only), 32 tests of the shell (8 with the service of `next/host`).
+Deliberate mistakes in the second round: 14 in the model, the words and the store, of
+which 2 were missed until tests were added; 2 in the recording step, of which one showed
+that the walk looked too early. `tests/walk/shots.ts` makes the pictures; a selection of
+each size was looked at.
 
 ## Needed from others
 
@@ -125,15 +140,22 @@ one a test was added, the other place moved into the shell and is tested there.
    with patterns; one changed word there breaks it. Needed: `because` and each step as a
    list of `Text | Key(name) | Rule(id) | Layer { name, on } | Ms`, and the id of the rule on
    each card. Words: ルール for 規則, 割り当て for レイヤー. Then `reason.ts` is deleted.
-2. **Service**: ids of rules instead of lines (a loop in a script makes many rules in one
-   line: the app shows no link when it is not sure); a request "keys as printed while this
-   connection lives" instead of pause and resume, because **a window that crashes while a field listens
-   leaves the service paused**; news instead of being asked every second.
+2. **Service**: `21-linux-host.md` on `rebuild/2026-12-host` now describes what was asked
+   for. It was published when this was done and its code was not there. To connect:
+   - `record`: `confirm_on_keyboard` gives `Status.confirming` (keys, hold_seconds,
+     seconds); `record_began` and `record_refused` come later under the same id, so the
+     shell has to pass them on like `trial_ended`. Then `confirmsRecording: true` in
+     `src/backend/host.ts`. The dialog, its texts and the store are ready and tested with
+     the demo. The consent text can then say that a locked screen erases the recording.
+   - `plain_keys`: the same request; new is the mode `plain_keys` where this branch says
+     `paused` (`look` in `host.ts`). The small version here (`3286d73c`) gives way to it.
+   - `news` instead of asking every second; `running` with `on_trial` and `fingerprint`
+     instead of what the store remembers (`runningIn`), which does not see a file that
+     another program put to use.
+   - `rules` of `why` instead of `sureRule`; `facts` instead of `reason.ts` (item 1).
+   - `set_app`: nobody tells the app in front yet; then the note goes.
 3. **`keyrx-config`**: an edit that keeps comments and order. Now writing loses them; the
    list of changes says so before. Mistakes in files are in English only.
-4. **`next/lab/tests/architecture.rs`** walks into `next/app/node_modules` and fails on
-   somebody else's 427-line file (`flatted`). It should skip folders called `node_modules`.
-5. **`scripts/release/build-app.sh`** was not tried with this app.
+4. **`scripts/release/build-app.sh`** was not tried with this app.
 
-Not built, as agreed: opposite-hand hold, prior idle, chords, rules per app. Each needs
-an `Action` or `Term`, a line in `FORMS` and its texts.
+Not built: editing chords, hands and conditions on applications.
