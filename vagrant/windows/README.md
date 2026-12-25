@@ -14,16 +14,16 @@ keyboards at once. QEMU and Vagrant run in one container; the machine that holds
 ## Install, once
 
 1. Get the Japanese ISO of **Windows 11 Enterprise evaluation** from Microsoft's
-   [Evaluation Center](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise) (a registration form;
-   the script downloads nothing from Microsoft). Expected: `26300.9457…26h2…CLIENTENTERPRISEEVAL…ja-jp.iso`,
-   8,434,176,000 bytes. For another one give its sum: `--sha256 SUM`.
+   [Evaluation Center](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise); the script downloads
+   nothing from Microsoft. Expected: `26300.9457…26h2…CLIENTENTERPRISEEVAL…ja-jp.iso`, 8,434,176,000 bytes. Its SHA-256 is
+   in the script; we found none published by Microsoft, so it could not be compared. For another ISO: `--sha256 SUM`.
 2. Put it on the VM host as `~/.local/share/keyrx-vm/windows.iso`.
 3. ```bash
    export KEYRX_VM_HOST=...        # the name of the VM host for ssh; leave it out on that machine itself
    scripts/windows-vm.sh install .local/share/keyrx-vm/windows.iso
    ```
 
-It ends with the snapshot `clean`. The answer file accepts Microsoft's terms for the evaluation edition.
+It ends with two snapshots: `clean`, and `test-signing` with test signing on. The answer file accepts Microsoft's terms for the evaluation edition.
 
 ## Every day
 
@@ -62,7 +62,8 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
 
 ## What is different from a real PC
 
-- Secure Boot off, test signing on, memory integrity impossible (no nested virtualisation), no TPM. **Only here.**
+- Secure Boot off, test signing on, memory integrity impossible (no nested virtualisation), TPM in software. **Only here.**
+- The guest reaches the internet, but no private network (`fence.nft`).
 - `C:\keyrx-test-vm` marks the machine. A script that installs the driver must refuse to run without it.
 - Windows Update is off; the user `tester` is signed in at the start. Its password is random and stays on the VM host.
 - Bluetooth is not there, and whether sleep (test 6) works was not tried.
@@ -71,7 +72,7 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
 
 90 days from the installation; after that Windows shuts down every hour (Evaluation Center, read 2026-12-25). Going back to
 a snapshot does not give more time. Then: `destroy --yes`, and `install` again. `run 'cscript //nologo C:\Windows\System32\slmgr.vbs /dlv'`
-shows the time left and how often it may be extended. The exact terms come with Windows itself; read them there.
+shows the time left and how often it may be extended. `status` shows the last day and the days left.
 
 Not used, and why: the box `peru/windows-10-enterprise-x64-eval` of the old Vagrantfile is a Windows 10 of February
 2024, built by a private person in a repository that is archived and calls itself outdated. A checksum from the same place
@@ -79,18 +80,47 @@ shows only that the download is whole, not what is in the box.
 
 ## State of the work (2026-12-25)
 
-No Windows was installed yet. Checked without a VM: the image builds; the command line that Vagrant gives to QEMU (by a
-stand-in for QEMU); snapshot and restore on an empty disk; the seed disc; syntax of all files; what `keyboards.py` sends.
-To be checked first in the running VM: that events reach only the named keyboard; that Windows does not see the small
-displays; that the answer file asks nothing; the sum of the ISO.
+**Windows is not installed: the licence text has passages that need a decision first (next section).**
+
+Seen with a small Linux (Alpine 3.25.1) in the same container and the same virtual hardware:
+
+- A key sent to `ps2`, `kbd1`, `kbd2`, `kbd3` arrives from that keyboard only, also with `kbd1` and `kbd2` at the same time.
+  変換, 無変換, ¥ and ろ arrive on USB and PS/2. `kbd1` works again after `unplug` and `plug kbd1 8`.
+- The small displays of the keyboards are not visible in the guest.
+- TPM 2.0 is there; the firmware can do Secure Boot, and it is off (SecureBoot 0, SetupMode 1).
+- The guest network reaches the internet and not the router of the home network; the only port is 127.0.0.1:52222.
+- `screenshot`, `stop`. Snapshot and restore: with an empty disk only.
+
+Not seen: everything that needs Windows (answer file, ssh, `run`, `copy`, Raw Input, IME, test signing).
+
+## The licence text
+
+Read on 2026-12-25: the English text completely, of the Japanese one the sections 2 and 14.d. In `sources/install.wim` of
+the ISO, "Last updated April 2024":
+
+- `Windows\System32\ja-jp\Licenses\Eval\EnterpriseEval\license.rtf` (Japanese)
+- `Windows\System32\Licenses\neutral\Eval\EnterpriseEval\license.rtf` (English)
+
+It is the general Windows licence; only section 14.d speaks of evaluation.
+
+| Section | Says |
+|---|---|
+| 14.d (ii) | "For evaluation (or test or demonstration) use, you may not sell the software, use it in a live operating environment, or use it after the evaluation period" |
+| **14.d** | Versions for a limited use: "You may not use such versions of the software for commercial, non-profit, or revenue-generating activities" |
+| **2.b, 2.c (v)** | A device is not a system where the software is "installed or accessed solely for remote use over a network"; not "install the software on a device for use only by remote users" |
+| 2.a, 2.d (iv) | one instance on one device, physical or virtual |
+| 2.c (iv), 5 | no way round technical limits or activation |
+| 6 | automatic updates are part of the agreement (`guest-setup.ps1` switches them off by policy) |
+
+It says nothing about benchmarks or publishing results, and names no number of days (the Evaluation Center does: 90).
 
 ## Files
 
 | | |
 |---|---|
 | `Dockerfile`, `entry.sh` | the container; it lives as long as Windows runs |
-| `Vagrantfile` | the machine |
+| `Vagrantfile`, `fence.nft` | the machine; what it may reach |
 | `keyboards.py` | keyboards and screenshots; test: `python3 vagrant/windows/test_keyboards.py` |
 | `autounattend.xml`, `guest-setup.ps1` | the unattended installation |
-| `desktop.ps1` | runs a command on the desktop |
+| `desktop.ps1`, `whichkey.ps1` | run a command on the desktop; say from which keyboard a key came |
 | `~/.local/share/keyrx-vm` (VM host) | ISO, disk, snapshots, ssh key; never in git |
