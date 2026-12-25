@@ -22,11 +22,10 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::memory::Shared;
-use super::{eyes, hook, machine, now, pipe};
+use super::{drivers, eyes, hook, look, machine, now, pipe};
 use crate::front::Front;
 use crate::life::{Life, Pulse};
 use crate::machine::Machine as _;
-use crate::marks::NoDriver;
 use crate::os::Windows;
 use crate::output::release;
 
@@ -61,12 +60,14 @@ fn shared(make: impl FnOnce() -> Result<Shared>) -> Result<&'static Shared> {
 pub fn open() -> std::result::Result<Windows<machine::Real>, OsError> {
     let shared = shared(Shared::take).map_err(|e| OsError(e.to_string()))?;
     let front = Arc::new(Front::default());
-    let machine = machine::Real::open(&front)?;
+    let machine = machine::Real::open(&front, shared.board)?;
     let _ = HOOK_THREAD.set(machine.hook_thread());
     let wake = machine.waker();
-    eyes::watch_keys(Arc::clone(&front), wake, Box::new(end_in_order))?;
-    let marks = Box::new(NoDriver);
-    Ok(Windows::new(machine, front, shared.board, marks))
+    let end = Box::new(end_in_order);
+    eyes::watch_keys(Arc::clone(&front), Arc::clone(&wake), end)?;
+    // After the window that hears of changes, so that none is missed.
+    let seen = drivers::follow(&front, wake)?;
+    Ok(Windows::new(machine, front, shared.board, seen))
 }
 
 /// The user signs out, or closes the console window: Windows ends this process
@@ -134,6 +135,13 @@ impl Platform for Pc {
     }
 
     fn listen(&self, at: &Path) -> std::result::Result<Box<dyn Listener>, String> {
+        if look::is_raised() {
+            return Err(
+                "it was started as an administrator, but every program of the user could \
+                 command it; start it without that"
+                    .into(),
+            );
+        }
         Ok(Box::new(pipe::Door::open(at)?))
     }
 
@@ -174,6 +182,7 @@ impl Platform for Pc {
         // Without it the worker says why it cannot work.
         if let Ok(shared) = shared(Shared::make) {
             let (name, value) = shared.given();
+            shared.board.forget_others();
             worker.env(name, value);
         }
         worker.creation_flags(CREATE_NO_WINDOW);
@@ -201,6 +210,10 @@ impl Platform for Pc {
         let Some(shared) = SHARED.get() else {
             return;
         };
+        // Windows would drop the releases and not say so.
+        if look::front_is_elevated() {
+            return;
+        }
         let start = Instant::now();
         loop {
             let held = shared.board.held();
@@ -212,6 +225,11 @@ impl Platform for Pc {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    fn held_up_by_another(&self) -> bool {
+        let board = SHARED.get().map(|shared| shared.board);
+        board.is_some_and(|board| board.others_are_slow(hook::ticks()))
     }
 
     fn other_remappers(&self) -> Option<Vec<String>> {

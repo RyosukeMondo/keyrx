@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use keyrx_engine::Micros;
 
 use crate::keys::{Place, Raw};
+use crate::roster::Slot;
 
 /// A keyboard repeats a key first after at most a second, then faster. If it
 /// comes later than this, its release was missed and it is a new press.
@@ -26,8 +27,8 @@ pub const LOOP_IS_LATE: Micros = 1_000_000;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Stroke {
     pub at: Micros,
+    pub from: Slot,
     pub place: Place,
-    pub extra: usize,
     pub kind: Kind,
 }
 
@@ -48,48 +49,80 @@ pub enum Verdict {
 /// A key that is down, when it was seen last, and where its press went.
 #[derive(Clone, Copy, Debug)]
 struct Held {
+    /// `None`: pressed before keyrx looked, so nobody knows on which keyboard.
+    from: Option<Slot>,
     place: Place,
     at: Micros,
     went: Verdict,
 }
 
+/// What the loop sends at this moment, if Windows makes up other keys for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Sending {
+    /// `RAlt`: a left Ctrl comes with it on some layouts.
+    pub alt: bool,
+    /// The number pad: with `NumLock`, Shift goes up around such a key.
+    pub pad: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Gate {
-    taken: bool,
+    /// The keyboards whose keys go to the loop.
+    taken: Vec<Slot>,
     /// Keys that are down.
     down: Vec<Held>,
     /// The last key without a release.
-    tapped: Option<(Place, Micros)>,
+    tapped: Option<(Slot, Place, Micros)>,
     /// The loop was late, so the keys pass.
     gave_up: bool,
-    /// `RAlt` is being sent: Windows makes up a left Ctrl for it.
-    pub sending_alt: bool,
+    pub sending: Sending,
+    /// A made-up release of Shift passed, so its press has to pass, too.
+    shift_is_lifted: bool,
     queue: VecDeque<Stroke>,
 }
 
 impl Gate {
     /// `down`: what is held at this moment. The other programs saw it pressed,
     /// so they get its release, too.
-    pub fn take(&mut self, down: impl IntoIterator<Item = Place>, at: Micros) {
+    pub fn take(&mut self, slot: Slot, down: impl IntoIterator<Item = Place>, at: Micros) {
         for place in down {
             if self.down.iter().all(|held| held.place != place) {
                 let went = Verdict::Pass;
-                self.down.push(Held { place, at, went });
+                let from = None;
+                self.down.push(Held {
+                    from,
+                    place,
+                    at,
+                    went,
+                });
             }
         }
-        self.taken = true;
+        if !self.taken.contains(&slot) {
+            self.taken.push(slot);
+        }
         self.gave_up = false;
     }
 
-    /// Keys pass from now on. What was not fetched is lost, as in a kernel.
-    pub fn let_go(&mut self) {
-        self.taken = false;
+    /// Its keys pass from now on. What was not fetched is lost, as in a kernel.
+    pub fn let_go(&mut self, slot: Slot) {
+        self.taken.retain(|s| *s != slot);
+        self.queue.retain(|stroke| stroke.from != slot);
+    }
+
+    pub fn let_go_of_all(&mut self) {
+        self.taken.clear();
         self.queue.clear();
+    }
+
+    /// The keyboard is gone, with whatever was down on it.
+    pub fn unplugged(&mut self, slot: Slot) {
+        self.let_go(slot);
+        self.down.retain(|held| held.from != Some(slot));
     }
 
     /// Releases may have been missed: nothing is known any more.
     pub fn forget(&mut self) {
-        self.let_go();
+        self.let_go_of_all();
         self.down.clear();
         self.tapped = None;
         self.gave_up = false;
@@ -97,7 +130,7 @@ impl Gate {
 
     #[must_use]
     pub fn is_taken(&self) -> bool {
-        self.taken
+        !self.taken.is_empty()
     }
 
     /// Whether it let go by itself, because the loop was late.
@@ -109,7 +142,7 @@ impl Gate {
     /// Whether the hook has nothing left to do.
     #[must_use]
     pub fn is_idle(&self) -> bool {
-        !self.taken && self.down.iter().all(|held| held.went == Verdict::Pass)
+        self.taken.is_empty() && self.down.iter().all(|held| held.went == Verdict::Pass)
     }
 
     #[must_use]
@@ -131,85 +164,123 @@ impl Gate {
         self.queue.front().map(|s| s.at)
     }
 
-    /// A key moved.
-    pub fn see(&mut self, raw: &Raw, at: Micros) -> Verdict {
+    /// A key moved on this keyboard.
+    pub fn see(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
         if raw.injected {
             return Verdict::Pass;
         }
         if raw.is_made_up() {
-            // It belongs to a key that is stopped, or to one that is sent.
-            let stop = self.taken && !self.sending_alt;
-            return if stop { Verdict::Stop } else { Verdict::Pass };
+            return self.made_up(from, raw);
         }
         if self.oldest().is_some_and(|old| at > old + LOOP_IS_LATE) {
-            self.let_go();
+            self.let_go_of_all();
             self.gave_up = true;
         }
         let place = raw.place();
-        match (raw.down, raw.has_no_release()) {
-            (true, true) => self.tap(place, raw.extra, at),
+        // One key can come both ways, by which Shift is down. If its press was
+        // an ordinary one, this is its repeat or its release.
+        let held = self.find(from, place).and_then(|held| self.down.get(held));
+        let since = held.map(|held| at.saturating_sub(held.at));
+        match (raw.down, raw.has_no_release(), since) {
+            (true, true, Some(since)) if since < REPEATS_WITHIN => self.down(from, place, at),
+            (true, true, _) => {
+                self.up(from, place, at);
+                self.tap(from, place, at)
+            }
             // Only its press counts.
-            (false, true) => self.verdict(),
-            (true, false) => self.down(place, raw.extra, at),
-            (false, false) => self.up(place, raw.extra, at),
+            (false, true, None) => self.verdict(from),
+            (true, false, _) => self.down(from, place, at),
+            (false, _, _) => self.up(from, place, at),
         }
     }
 
-    fn verdict(&self) -> Verdict {
-        if self.taken {
+    /// It belongs to a key that is stopped, or to one that is being sent.
+    fn made_up(&mut self, from: Slot, raw: &Raw) -> Verdict {
+        let passes = if raw.is_shift() {
+            self.sending.pad || self.shift_is_lifted
+        } else {
+            self.sending.alt
+        };
+        if raw.is_shift() && passes {
+            self.shift_is_lifted = !raw.down;
+        }
+        if passes {
+            Verdict::Pass
+        } else {
+            self.verdict(from)
+        }
+    }
+
+    fn verdict(&self, from: Slot) -> Verdict {
+        if self.taken.contains(&from) {
             Verdict::Stop
         } else {
             Verdict::Pass
         }
     }
 
-    fn say(&mut self, at: Micros, place: Place, extra: usize, kind: Kind) {
-        if self.taken {
+    fn say(&mut self, at: Micros, from: Slot, place: Place, kind: Kind) {
+        if self.taken.contains(&from) {
             self.queue.push_back(Stroke {
                 at,
+                from,
                 place,
-                extra,
                 kind,
             });
         }
     }
 
-    fn down(&mut self, place: Place, extra: usize, at: Micros) -> Verdict {
-        if let Some(held) = self.down.iter_mut().find(|held| held.place == place) {
+    /// The same key can be down on two keyboards.
+    fn find(&self, from: Slot, place: Place) -> Option<usize> {
+        let of = |who| move |held: &Held| held.place == place && held.from == who;
+        let mut down = self.down.iter();
+        let known = down.position(of(Some(from)));
+        known.or_else(|| self.down.iter().position(of(None)))
+    }
+
+    fn down(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
+        let known = self.find(from, place);
+        if let Some(held) = known.and_then(|known| self.down.get_mut(known)) {
             let before = std::mem::replace(&mut held.at, at);
             let went = held.went;
             if at.saturating_sub(before) < REPEATS_WITHIN {
                 if went == Verdict::Stop {
-                    self.say(at, place, extra, Kind::Again);
+                    self.say(at, from, place, Kind::Again);
                 }
                 return went;
             }
-            self.up(place, extra, at);
+            self.up(from, place, at);
         }
-        let went = self.verdict();
-        self.down.push(Held { place, at, went });
-        self.say(at, place, extra, Kind::Down);
+        let went = self.verdict(from);
+        let new = Held {
+            from: Some(from),
+            place,
+            at,
+            went,
+        };
+        self.down.push(new);
+        self.say(at, from, place, Kind::Down);
         went
     }
 
-    fn up(&mut self, place: Place, extra: usize, at: Micros) -> Verdict {
-        let known = self.down.iter().position(|held| held.place == place);
+    fn up(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
+        let known = self.find(from, place);
         let went = known.map(|known| self.down.swap_remove(known).went);
         if went == Some(Verdict::Stop) {
-            self.say(at, place, extra, Kind::Up);
+            self.say(at, from, place, Kind::Up);
         }
         went.unwrap_or(Verdict::Pass)
     }
 
     /// A key without a release: pressed and released at once.
-    fn tap(&mut self, place: Place, extra: usize, at: Micros) -> Verdict {
-        let last = self.tapped.replace((place, at));
-        let repeats = |(p, t)| p == place && at.saturating_sub(t) < TAP_REPEATS_WITHIN;
-        if !last.is_some_and(repeats) {
-            self.say(at, place, extra, Kind::Down);
-            self.say(at, place, extra, Kind::Up);
+    fn tap(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
+        let last = self.tapped.replace((from, place, at));
+        let same = |(f, p, t)| (f, p) == (from, place) && at.saturating_sub(t) < TAP_REPEATS_WITHIN;
+        if !last.is_some_and(same) {
+            self.say(at, from, place, Kind::Down);
+            self.say(at, from, place, Kind::Up);
         }
-        self.verdict()
+        self.verdict(from)
     }
 }
 

@@ -157,10 +157,17 @@ pub trait Os {
     /// When nothing can be sent any more; the host then stops.
     fn send(&mut self, signals: &[Signal]) -> Result<(), OsError>;
 
-    /// Why rules for one keyboard cannot apply, in words for the user, if the
-    /// system does not say which keyboard a key is from.
-    fn one_for_all(&self) -> Option<&'static str> {
+    /// Why rules for the keyboards that fit `pattern` cannot apply now, in
+    /// words for the user. `None`: they can, or no such keyboard is there.
+    /// Asked again after [`Event::KeyboardsChanged`].
+    fn why_off(&self, _pattern: &str) -> Option<String> {
         None
+    }
+
+    /// Keys that change others, that nobody holds and that the system does not
+    /// let keyrx release now. Pressing and releasing the real key helps.
+    fn stuck(&self) -> Vec<Key> {
+        Vec::new()
     }
 
     /// What the user should know at this moment, in English.

@@ -8,10 +8,12 @@ use windows_sys::Win32::Security::Authorization::{
     SDDL_REVISION_1, SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    GetTokenInformation, TokenLogonSid, TokenUser, OWNER_SECURITY_INFORMATION,
-    PSECURITY_DESCRIPTOR, PSID, TOKEN_GROUPS, TOKEN_QUERY, TOKEN_USER,
+    GetAce, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenLogonSid,
+    TokenUser, LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SYSTEM_MANDATORY_LABEL_ACE, TOKEN_GROUPS, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows_sys::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, OpenProcessToken,
 };
@@ -143,6 +145,49 @@ pub fn owner(of: &Handle) -> std::io::Result<String> {
         let text = text(owner);
         LocalFree(all);
         text
+    }
+}
+
+/// The trust of an ordinary program (medium integrity).
+pub const ORDINARY: u32 = SECURITY_MANDATORY_MEDIUM_RID.cast_unsigned();
+
+/// The trust that the maker of the other end had at most: Windows lets no
+/// program give a thing more than its own.
+///
+/// # Errors
+///
+/// When Windows does not say.
+pub fn trust(of: &Handle) -> std::io::Result<u32> {
+    let (mut list, mut all) = (null_mut(), null_mut());
+    // SAFETY: `list` points into `all`, which is given back after its use. The
+    // first and only entry of such a list is a label.
+    unsafe {
+        let error = GetSecurityInfo(
+            of.raw(),
+            SE_KERNEL_OBJECT,
+            LABEL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut list,
+            &mut all,
+        );
+        if error != 0 {
+            return Err(std::io::Error::from_raw_os_error(error.cast_signed()));
+        }
+        let mut entry = null_mut();
+        // Windows puts a label on whatever a program of low trust makes; a
+        // thing without one is ordinary.
+        let trust = if list.is_null() || GetAce(list, 0, &mut entry) == 0 {
+            ORDINARY
+        } else {
+            let entry = entry.cast::<SYSTEM_MANDATORY_LABEL_ACE>();
+            let sid = (&raw const (*entry).SidStart).cast_mut().cast();
+            let parts = u32::from(*GetSidSubAuthorityCount(sid));
+            *GetSidSubAuthority(sid, parts.saturating_sub(1))
+        };
+        LocalFree(all);
+        Ok(trust)
     }
 }
 

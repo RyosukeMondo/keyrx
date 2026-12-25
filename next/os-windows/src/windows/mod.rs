@@ -1,10 +1,11 @@
 //! The calls to Windows. Nothing here decides anything that could be decided
 //! without Windows.
 
+mod drivers;
 mod eyes;
 pub mod fault;
 mod hook;
-mod look;
+pub mod look;
 mod machine;
 mod memory;
 pub mod pipe;
@@ -22,9 +23,9 @@ pub use process::{open, Pc};
 use std::sync::LazyLock;
 use std::time::Instant;
 
-use crate::os::the_one;
+use crate::roster::Roster;
 use keyrx_engine::Micros;
-use keyrx_host::os::{Keyboard, KeyboardId, OsError};
+use keyrx_host::os::{Keyboard, OsError};
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
 
@@ -41,9 +42,10 @@ pub fn main() -> std::process::ExitCode {
     })
 }
 
-/// Without a driver there is one for all.
 fn keyboards() -> Result<Vec<Keyboard>, OsError> {
-    Ok(vec![the_one(KeyboardId(0))])
+    let mut roster = Roster::default();
+    roster.change(drivers::once()?.marked);
+    Ok(roster.keyboards())
 }
 
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);

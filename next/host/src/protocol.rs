@@ -285,6 +285,10 @@ pub struct Status {
     /// Other programs that change keys and run now.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_remappers: Vec<String>,
+    /// Names of keys that stay down in a place where keyrx may release nothing;
+    /// pressing and releasing the real key helps. `notes` says it, too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stuck_keys: Vec<String>,
     /// Rules of the profile that cannot apply here; `notes` says it, too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules_off: Vec<RulesOff>,

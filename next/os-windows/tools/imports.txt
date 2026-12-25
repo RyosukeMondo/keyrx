@@ -1,5 +1,6 @@
 advapi32.dll ConvertSidToStringSidW
 advapi32.dll ConvertStringSecurityDescriptorToSecurityDescriptorW
+advapi32.dll GetAce
 advapi32.dll GetSecurityInfo
 advapi32.dll GetSidSubAuthority
 advapi32.dll GetSidSubAuthorityCount
@@ -12,6 +13,14 @@ api-ms-win-core-synch-l1-2-0.dll WaitOnAddress
 api-ms-win-core-synch-l1-2-0.dll WakeByAddressAll
 api-ms-win-core-synch-l1-2-0.dll WakeByAddressSingle
 bcryptprimitives.dll ProcessPrng
+cfgmgr32.dll CM_Get_DevNode_PropertyW
+cfgmgr32.dll CM_Get_Device_ID_ListW
+cfgmgr32.dll CM_Get_Device_ID_List_SizeW
+cfgmgr32.dll CM_Get_Device_Interface_ListW
+cfgmgr32.dll CM_Get_Device_Interface_List_SizeW
+cfgmgr32.dll CM_Get_Device_Interface_PropertyW
+cfgmgr32.dll CM_Get_Parent
+cfgmgr32.dll CM_Locate_DevNodeW
 kernel32.dll AddVectoredExceptionHandler
 kernel32.dll AssignProcessToJobObject
 kernel32.dll CancelIoEx
@@ -34,6 +43,7 @@ kernel32.dll CreateToolhelp32Snapshot
 kernel32.dll CreateWaitableTimerExW
 kernel32.dll DeleteCriticalSection
 kernel32.dll DeleteFileW
+kernel32.dll DeviceIoControl
 kernel32.dll DuplicateHandle
 kernel32.dll EncodePointer
 kernel32.dll EnterCriticalSection
@@ -85,6 +95,7 @@ kernel32.dll GetStdHandle
 kernel32.dll GetStringTypeW
 kernel32.dll GetSystemDirectoryW
 kernel32.dll GetSystemTimeAsFileTime
+kernel32.dll GetTickCount64
 kernel32.dll GetWindowsDirectoryW
 kernel32.dll HeapAlloc
 kernel32.dll HeapFree
@@ -171,6 +182,7 @@ user32.dll CloseDesktop
 user32.dll CreateWindowExW
 user32.dll DefWindowProcW
 user32.dll DispatchMessageW
+user32.dll FindWindowW
 user32.dll GetAsyncKeyState
 user32.dll GetForegroundWindow
 user32.dll GetLastInputInfo

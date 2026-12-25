@@ -7,10 +7,9 @@ This guide explains how to deploy keyrx Windows binaries from your Linux develop
 **Your setup:**
 - **Linux host**: Where you develop and build
 - **Windows client**: Target PC accessible via SSH
-- **Vagrant Windows VM**: On Linux host, for building Windows binaries
 
 **Deployment workflow:**
-1. Build Windows binaries (either in Vagrant VM or cross-compile on Linux)
+1. Build Windows binaries (cross-compile on Linux)
 2. Transfer binaries to Windows client via SSH (SCP or rsync)
 3. Optionally run installer on Windows client
 
@@ -55,7 +54,6 @@ Example `.deploy.env`:
 WINDOWS_CLIENT_HOST=192.168.1.100
 WINDOWS_CLIENT_USER=developer
 DEPLOY_DIR=C:/keyrx_deploy
-BUILD_IN_VM=true
 USE_RSYNC=false
 ```
 
@@ -139,8 +137,8 @@ Instead of using the deployment script, you can manually share a folder.
 
 3. **Copy files directly:**
    ```bash
-   # After building in Vagrant VM
-   cp vagrant/windows/target/release/*.exe /mnt/windows_deploy/
+   # After building
+   cp target/x86_64-pc-windows-gnu/release/*.exe /mnt/windows_deploy/
    ```
 
 ### Option 4: HTTP Server (Quick & Dirty)
@@ -162,25 +160,6 @@ Invoke-WebRequest -Uri http://LINUX_HOST:8000/keyrx_daemon.exe -OutFile C:\keyrx
 
 ## Build Options
 
-### Build in Vagrant VM (Recommended)
-
-Uses the existing Vagrant Windows VM to build native Windows binaries.
-
-**Pros:**
-- Produces true native Windows binaries
-- Same environment as Windows testing
-- Guaranteed compatibility
-
-**Cons:**
-- Slower (VM overhead)
-- Requires Vagrant VM running
-
-**Usage:**
-```bash
-./scripts/deploy_windows.sh --host WIN_HOST --user WIN_USER
-# (default behavior, BUILD_IN_VM=true)
-```
-
 ### Cross-Compile on Linux
 
 Build Windows binaries directly on Linux using MinGW cross-compiler.
@@ -188,7 +167,6 @@ Build Windows binaries directly on Linux using MinGW cross-compiler.
 **Pros:**
 - Faster (no VM overhead)
 - Uses Linux build cache
-- Can run without Vagrant
 
 **Cons:**
 - May have subtle compatibility issues
@@ -322,27 +300,6 @@ source .deploy.env && ./scripts/deploy_windows.sh --use-rsync
    PasswordAuthentication yes  # Enable temporarily for setup
    ```
 
-### Build Failed in VM
-
-**Error:** "Build failed in Vagrant VM"
-
-**Solutions:**
-1. Check VM status:
-   ```bash
-   cd vagrant/windows
-   vagrant status
-   ```
-
-2. Manually test build:
-   ```bash
-   cd vagrant/windows
-   vagrant winrm -c 'cd C:\vagrant_project; cargo build --release --features windows'
-   ```
-
-3. Restore VM snapshot:
-   ```bash
-   vagrant snapshot restore provisioned
-   ```
 
 ### Rsync Not Found on Windows
 
@@ -481,6 +438,6 @@ fi
 ## References
 
 - **Script documentation:** `scripts/CLAUDE.md`
-- **Windows VM setup:** `vagrant/windows/README.md`
+- **Windows test VM:** `vagrant/windows/README.md`
 - **Development guide:** `.claude/CLAUDE.md`
 - **OpenSSH for Windows:** https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse

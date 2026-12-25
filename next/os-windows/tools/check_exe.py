@@ -37,6 +37,9 @@ def wrong_with(path, allowed):
         yield "this is the version that breaks on purpose"
     if b'level="asInvoker" uiAccess="false"' not in exe.data:
         yield "the manifest is missing"
+    # Libraries only from the folder of Windows (LOAD_LIBRARY_SEARCH_SYSTEM32).
+    if not exe.folder(10) or exe.u16(exe.place(exe.folder(10)) + 0x4E) != 0x800:
+        yield "it would load libraries from its own folder"
     if b"/home/" in exe.data:
         yield "holds a path of the PC it was built on"
     print(f"{Path(path).name}: {len(imports)} functions of {', '.join(sorted(libraries))}")
