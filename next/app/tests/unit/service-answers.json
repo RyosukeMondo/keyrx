@@ -66,7 +66,7 @@
       "rules": 2
     },
     "session": "unknown",
-    "trial_seconds_left": 0.599978,
+    "trial_seconds_left": 0.59996,
     "version": "1.1.0"
   },
   "news_plain_keys": {
@@ -118,7 +118,7 @@
     "recording": true,
     "recording_for": "/usr/bin/keyrx-app (1)",
     "recording_notice": false,
-    "recording_seconds_left": 599.999945,
+    "recording_seconds_left": 599.999939,
     "returns": null,
     "running": {
       "fingerprint": "90b7a6e586493cc6",
@@ -192,6 +192,7 @@
     "profile": "work"
   },
   "why": {
+    "begins": 0,
     "cards": [
       {
         "because": "Did what the rule says: CapsLock → Escape [line 5].",
@@ -201,7 +202,7 @@
         "limit": null,
         "line": 5,
         "pressed": 0,
-        "released": 5,
+        "released": 2,
         "sent": [
           "Escape"
         ],
@@ -215,11 +216,11 @@
             "text": "Sent: Escape down."
           },
           {
-            "at": 5,
+            "at": 2,
             "text": "Released."
           },
           {
-            "at": 5,
+            "at": 2,
             "text": "Sent: Escape up."
           }
         ],
@@ -252,14 +253,14 @@
           "what": "sent"
         },
         {
-          "at": 5,
+          "at": 2,
           "key": "CapsLock",
           "n": 3,
           "press": false,
           "what": "input"
         },
         {
-          "at": 5,
+          "at": 2,
           "key": "CapsLock",
           "n": 4,
           "rule": {
@@ -269,7 +270,7 @@
           "what": "released_as_pressed"
         },
         {
-          "at": 5,
+          "at": 2,
           "key": "Escape",
           "n": 5,
           "press": false,
@@ -286,6 +287,7 @@
         "line": 5
       }
     ],
+    "profile": "work",
     "rules": [
       {
         "block": 0,
