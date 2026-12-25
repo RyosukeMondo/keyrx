@@ -8,6 +8,11 @@
 //!                           Never another key: it runs while a password is typed
 //! trial --sign-in-screen    yes or no
 //! trial --raw FILE          every key as a hook gets it: scan, vk, flags
+//! trial --both FILE [eat]   the same, and beside it (`raw`) every key as Raw Input gets it;
+//!                           with `eat` the hook stops every key; with `arm MODIFIER` it
+//!                           also sends, after each real press of a key that has no release
+//!                           on a Japanese layout, that key once more with the modifier (a
+//!                           scan code), and stops these, too: does the release come then?
 //! trial --slow-hook MS      a hook that takes so long for every key; a line for each
 //! trial --window CLASS      a hidden window of this class
 //! trial --pipe NAME         takes the name of a pipe, with the trust it has
@@ -35,25 +40,35 @@ mod windows {
     use keyrx_os_windows::windows::look::{desktop_is_there, is_locked, trust_in_front};
     use keyrx_os_windows::windows::user::trust;
     use keyrx_os_windows::windows::{down, wide, Handle};
-    use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW};
+    use windows_sys::Win32::System::Pipes::{
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe,
+    };
     use windows_sys::Win32::System::RemoteDesktop::{
         ProcessIdToSessionId, WTSGetActiveConsoleSessionId,
     };
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
     use windows_sys::Win32::UI::Accessibility::{FILTERKEYS, STICKYKEYS};
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_NUMLOCK};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        KEYEVENTF_SCANCODE, VK_NUMLOCK,
+    };
+    use windows_sys::Win32::UI::Input::{
+        GetRawInputData, RegisterRawInputDevices, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER,
+        RIDEV_INPUTSINK, RID_INPUT,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW,
-        GetForegroundWindow, GetMessageW, RegisterClassW, SetWindowsHookExW, SystemParametersInfoW,
-        KBDLLHOOKSTRUCT, MSG, SPI_GETFILTERKEYS, SPI_GETSTICKYKEYS, SPI_SETFILTERKEYS,
-        SPI_SETSTICKYKEYS, WH_KEYBOARD_LL, WNDCLASSW,
+        GetForegroundWindow, GetMessageW, PostThreadMessageW, RegisterClassW, SetWindowsHookExW,
+        SystemParametersInfoW, HWND_MESSAGE, KBDLLHOOKSTRUCT, MSG, SPI_GETFILTERKEYS,
+        SPI_GETSTICKYKEYS, SPI_SETFILTERKEYS, SPI_SETSTICKYKEYS, WH_KEYBOARD_LL, WM_APP, WM_INPUT,
+        WNDCLASSW,
     };
 
     const CHANGE_OTHERS: [&str; 8] = [
@@ -61,6 +76,9 @@ mod windows {
     ];
     static FILE: OnceLock<Mutex<File>> = OnceLock::new();
     static SLOW: OnceLock<Duration> = OnceLock::new();
+    static EATS: OnceLock<bool> = OnceLock::new();
+    static ARMS: OnceLock<u16> = OnceLock::new();
+    const OURS: usize = 0x4B59_0003;
 
     pub fn main() {
         let words: Vec<String> = std::env::args().skip(1).collect();
@@ -70,6 +88,16 @@ mod windows {
             ["--sign-in-screen"] => println!("{}", if sign_in_screen() { "yes" } else { "no" }),
             ["--raw", file] => {
                 FILE.set(Mutex::new(File::create(file).unwrap())).unwrap();
+                hook();
+            }
+            ["--both", file, ref how @ ..] => {
+                FILE.set(Mutex::new(File::create(file).unwrap())).unwrap();
+                EATS.set(!how.is_empty()).unwrap();
+                if let ["arm", modifier] = how {
+                    ARMS.set(u16::from_str_radix(modifier, 16).unwrap())
+                        .unwrap();
+                }
+                raw_input();
                 hook();
             }
             ["--slow-hook", ms] => {
@@ -155,14 +183,92 @@ mod windows {
         )
     }
 
+    fn arm(scan: u16, modifier: u16) {
+        let one = |scan, up| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: 0,
+                    wScan: scan,
+                    dwFlags: KEYEVENTF_SCANCODE | if up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: OURS,
+                },
+            },
+        };
+        let all = [one(modifier, false), one(scan, false), one(modifier, true)];
+        // SAFETY: three structures of the size that is told.
+        unsafe { SendInput(3, all.as_ptr(), size_of::<INPUT>() as i32) };
+    }
+
     fn messages() {
         // SAFETY: the plain message loop of this thread.
         unsafe {
             let mut message: MSG = std::mem::zeroed();
             while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
+                if let (WM_APP, Some(modifier)) = (message.message, ARMS.get()) {
+                    arm(message.wParam as u16, *modifier);
+                }
                 DispatchMessageW(&message);
             }
         }
+    }
+
+    /// To a window that nobody sees, whoever has the front.
+    fn raw_input() {
+        let name = wide("keyrx-trial-raw");
+        // SAFETY: the structures and texts live until the calls return.
+        unsafe {
+            let mut class: WNDCLASSW = std::mem::zeroed();
+            class.lpfnWndProc = Some(on_raw);
+            class.hInstance = GetModuleHandleW(null());
+            class.lpszClassName = name.as_ptr();
+            RegisterClassW(&class);
+            let (text, none) = (name.as_ptr(), null_mut());
+            let only_messages = HWND_MESSAGE;
+            let window = CreateWindowExW(
+                0,
+                text,
+                text,
+                0,
+                0,
+                0,
+                0,
+                0,
+                only_messages,
+                none,
+                class.hInstance,
+                null(),
+            );
+            let keyboards = RAWINPUTDEVICE {
+                usUsagePage: 1,
+                usUsage: 6,
+                dwFlags: RIDEV_INPUTSINK,
+                hwndTarget: window,
+            };
+            let size = size_of::<RAWINPUTDEVICE>() as u32;
+            assert!(RegisterRawInputDevices(&keyboards, 1, size) != 0);
+        }
+    }
+
+    unsafe extern "system" fn on_raw(window: HWND, message: u32, a: WPARAM, b: LPARAM) -> LRESULT {
+        if message == WM_INPUT {
+            // SAFETY: the buffer is as large as said, and holds a keyboard's
+            // message, because only those were asked for.
+            let key = unsafe {
+                let mut raw: RAWINPUT = std::mem::zeroed();
+                let mut size = size_of::<RAWINPUT>() as u32;
+                let head = size_of::<RAWINPUTHEADER>() as u32;
+                GetRawInputData(b as _, RID_INPUT, (&raw mut raw).cast(), &mut size, head);
+                raw.data.keyboard
+            };
+            let up = if key.Flags & 1 == 0 { '+' } else { '-' };
+            let (scan, vk, flags) = (key.MakeCode, key.VKey, key.Flags);
+            let mut file = FILE.get().unwrap().lock().unwrap();
+            writeln!(file, "raw {up} scan{scan:x} vk{vk:02x} flags{flags:02x}").unwrap();
+        }
+        // SAFETY: hands on exactly what was received.
+        unsafe { DefWindowProcW(window, message, a, b) }
     }
 
     fn hook() {
@@ -187,10 +293,20 @@ mod windows {
                 )
                 .unwrap();
             }
+            let japanese = (0xF0..=0xFD).contains(&key.vkCode) || key.vkCode == 0x19;
+            if ARMS.get().is_some() && japanese && key.flags & 0x90 == 0 {
+                // SAFETY: a message to this thread, which reads them.
+                unsafe {
+                    PostThreadMessageW(GetCurrentThreadId(), WM_APP, key.scanCode as usize, 0)
+                };
+            }
             if let Some(time) = SLOW.get() {
                 println!("slow");
                 std::thread::sleep(*time);
             }
+        }
+        if code == 0 && EATS.get() == Some(&true) {
+            return 1;
         }
         // SAFETY: hands on exactly what was received.
         unsafe { CallNextHookEx(null_mut(), code, message, info) }
@@ -238,6 +354,7 @@ mod windows {
             loop {
                 ConnectNamedPipe(pipe.raw(), null_mut());
                 std::thread::sleep(Duration::from_millis(100));
+                DisconnectNamedPipe(pipe.raw());
             }
         }
     }

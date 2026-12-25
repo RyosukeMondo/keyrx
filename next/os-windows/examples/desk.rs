@@ -4,8 +4,11 @@
 //! ```text
 //! desk FILE      a window that writes the keys it gets to FILE, one per line
 //! desk --held    prints the keys that Windows believes to be down
+//! desk --end PID ends this process and prints the milliseconds until no key is
+//!                down
 //! desk --front   prints the class of the window in front
-//! desk --send CODE...   sends scan codes, `-CODE` for a release, like any program
+//! desk --send CODE...   sends scan codes, `-CODE` for a release, like any program;
+//!                       `vCODE`, `-vCODE`: the number of a key in Windows
 //! ```
 #![allow(unsafe_code, clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -23,19 +26,21 @@ mod windows {
     use std::io::Write;
     use std::ptr::{null, null_mut};
     use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
 
     use keyrx_os_windows::windows::{down, now, wide};
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, SetFocus, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
         KEYEVENTF_SCANCODE,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetForegroundWindow,
-        GetMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, MSG, WM_DESTROY,
-        WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW, WS_EX_TOPMOST,
-        WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        GetMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, ShowWindow, MSG,
+        SW_SHOWNORMAL, WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW,
+        WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };
 
     static FILE: OnceLock<Mutex<File>> = OnceLock::new();
@@ -49,11 +54,26 @@ mod windows {
                     println!("{}", name.unwrap_or("?"));
                 }
             }
+            Some("--end") => println!("{}", end(words[1].parse().unwrap())),
             Some("--front") => println!("{}", front()),
             Some("--send") => words.iter().skip(1).for_each(|word| send(word)),
             Some(file) => window(file),
-            None => eprintln!("desk FILE | --held | --front | --send CODE..."),
+            None => eprintln!("desk FILE | --held | --end PID | --front | --send CODE..."),
         }
+    }
+
+    fn end(process: u32) -> u64 {
+        // SAFETY: plain calls; the handle is only used while it is open.
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE, 0, process);
+            assert!(TerminateProcess(handle, 1) != 0, "it cannot be ended");
+            CloseHandle(handle);
+        }
+        let start = now();
+        while !down().is_empty() && now() < start + 9_000_000 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        (now() - start) / 1000
     }
 
     fn front() -> String {
@@ -65,10 +85,14 @@ mod windows {
 
     fn send(word: &str) {
         let up = word.starts_with('-');
+        let code = word.trim_start_matches('-');
+        let (code, by_scan) = code.strip_prefix('v').map_or((code, true), |c| (c, false));
+        let code = u16::from_str_radix(code, 16).unwrap();
         let ki = KEYBDINPUT {
-            wVk: 0,
-            wScan: u16::from_str_radix(word.trim_start_matches('-'), 16).unwrap(),
-            dwFlags: KEYEVENTF_SCANCODE | if up { KEYEVENTF_KEYUP } else { 0 },
+            wVk: if by_scan { 0 } else { code },
+            wScan: if by_scan { code } else { 0 },
+            dwFlags: if by_scan { KEYEVENTF_SCANCODE } else { 0 }
+                | if up { KEYEVENTF_KEYUP } else { 0 },
             time: 0,
             dwExtraInfo: 0,
         };
@@ -109,6 +133,9 @@ mod windows {
                 module,
                 null(),
             );
+            // The first call obeys whoever started it, who hides the console.
+            ShowWindow(window, SW_SHOWNORMAL);
+            ShowWindow(window, SW_SHOWNORMAL);
             SetForegroundWindow(window);
             SetFocus(window);
             let mut message: MSG = std::mem::zeroed();
