@@ -3,10 +3,17 @@
 
 mod common;
 
-use common::{key, profile, Bench};
-use keyrx_host::orders::Order;
-use keyrx_host::os::{Signal, State};
+use std::sync::mpsc::{channel, Sender};
+
+use common::{key, profile, setup, Bench};
+use keyrx_engine::Micros;
+use keyrx_host::beat::{Beat, Sign};
+use keyrx_host::fake::Computer;
+use keyrx_host::orders::{Desk, Order};
+use keyrx_host::os::{KeyboardId, Signal, State};
 use keyrx_host::protocol::Mode;
+use keyrx_host::trial::Block;
+use keyrx_host::{Os, Service};
 
 /// Takes the emergency keys away, as far as a configuration can.
 const HOSTILE: &str = "Escape = \"A\"\nLCtrl = \"B\"\nRCtrl = \"C\"";
@@ -112,5 +119,116 @@ fn escape_works_with_a_stuck_key_but_not_while_typing() {
     b.key(k, "C", true);
     b.key(k, "C", false);
     b.pass(10_000_000);
+    assert_eq!(b.status().mode, Mode::Remapping);
+}
+
+/// A watchdog that looks at the keyboard whenever it hears something.
+struct Watchdog(Computer, Sender<(Option<Block>, bool)>);
+
+impl Beat for Watchdog {
+    fn beat(&mut self, _: Micros, sign: Sign) -> bool {
+        self.1
+            .send((sign.block, self.0.is_taken(KeyboardId(0))))
+            .is_ok()
+    }
+
+    fn next(&self) -> Micros {
+        Micros::MAX
+    }
+}
+
+/// From the moment the keyboard is free the process can end, and the next one
+/// must not take the keyboard again.
+#[test]
+fn the_watchdog_knows_before_the_keyboard_is_free() {
+    for on_trial in [false, true] {
+        let computer = Computer::stepped();
+        let (desk, orders) = Desk::new(computer.waker());
+        let (tell, heard) = channel();
+        let watchdog = Watchdog(computer.clone(), tell);
+        let setup = setup(Some(profile("ab", r#"A = "B""#)));
+        let mut service = Service::new(computer.clone(), watchdog, orders, setup).unwrap();
+        let k = computer.plug(&["kbd"]);
+        if on_trial {
+            desk.give(Order::Use {
+                profile: profile("new", r#"A = "C""#),
+                owner: 1,
+                tell: Box::new(drop),
+            });
+        }
+        for _ in 0..3 {
+            service.turn().unwrap();
+        }
+        heard.try_iter().for_each(drop);
+        for name in ["LCtrl", "RCtrl", "Escape"] {
+            assert!(computer.is_taken(k));
+            heard.try_iter().for_each(|h| assert_eq!(h, (None, true)));
+            computer.key(k, key(name), true);
+            service.turn().unwrap();
+        }
+        service.turn().unwrap();
+        let heard: Vec<_> = heard.try_iter().collect();
+        let emergency = Some(Block::Emergency);
+        let expected = [(None, true), (emergency, true), (emergency, false)];
+        assert_eq!(heard, expected, "on trial: {on_trial}");
+    }
+}
+
+/// Typed so fast, or on so busy a computer, that all of it is read at once.
+#[test]
+fn what_is_read_together_with_the_emergency_keys_is_typed_plain() {
+    let mut b = ab();
+    let k = b.plug("kbd");
+    b.key(k, "A", true);
+    let tap = |b: &Bench, name: &str| {
+        b.computer.key(k, key(name), true);
+        b.computer.key(k, key(name), false);
+    };
+    b.computer.key(k, key("LCtrl"), true);
+    b.computer.key(k, key("RCtrl"), true);
+    tap(&b, "Escape");
+    b.computer.key(k, key("A"), false);
+    tap(&b, "A");
+    b.computer.key(k, key("C"), true);
+    b.turn();
+    assert_eq!(b.typed(), "+B +LCtrl +RCtrl -RCtrl -LCtrl -B +A -A +C -C");
+    assert_eq!(b.status().mode, Mode::Emergency);
+}
+
+#[test]
+fn what_is_read_after_five_seconds_of_escape_is_typed_plain() {
+    let mut b = ab();
+    let k = b.plug("kbd");
+    b.key(k, "Escape", true);
+    b.computer.pass(5_100_000);
+    b.computer.key(k, key("A"), true);
+    b.computer.key(k, key("A"), false);
+    b.turn();
+    assert_eq!(b.typed(), "+Escape -Escape +A -A");
+    assert_eq!(b.status().mode, Mode::Emergency);
+}
+
+#[test]
+fn pulling_out_another_keyboard_does_not_end_the_wait() {
+    let mut b = ab();
+    let (k, two) = (b.plug("kbd"), b.plug("two"));
+    b.key(two, "C", true);
+    b.key(k, "Escape", true);
+    b.pass(1_000_000);
+    b.computer.unplug(two);
+    b.turn();
+    b.pass(4_000_000);
+    assert_eq!(b.status().mode, Mode::Emergency);
+}
+
+#[test]
+fn keys_of_a_keyboard_that_is_gone_do_not_count() {
+    let mut b = ab();
+    let (k, two) = (b.plug("kbd"), b.plug("two"));
+    b.key(two, "LCtrl", true);
+    b.key(two, "RCtrl", true);
+    b.computer.unplug(two);
+    b.turn();
+    b.key(k, "Escape", true);
     assert_eq!(b.status().mode, Mode::Remapping);
 }

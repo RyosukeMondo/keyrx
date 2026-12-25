@@ -1,9 +1,10 @@
-//! Rules that cannot apply on a system that does not tell keyboards apart.
+//! Rules that cannot apply: the system does not tell keyboards apart, or nobody
+//! knows which program is in front.
 
 use keyrx_engine::{Block, Rule, Term};
 
 use crate::load::{Loaded, Place};
-use crate::protocol::RulesOff;
+use crate::protocol::{AppRulesOff, RulesOff};
 
 /// The rules of `loaded` for one keyboard that cannot apply. `why` says the
 /// reason for a pattern, or that there is none.
@@ -64,9 +65,50 @@ pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<String>) -> Vec<R
     off
 }
 
+/// The rules that ask which program is in front, without the reason why they
+/// could be off. `None` if there are none.
+pub fn app_rules(loaded: &Loaded) -> Option<AppRulesOff> {
+    let asks = |rule: &Rule, wanted: bool| {
+        let mut terms = rule.when.iter();
+        terms.any(|term| matches!(term, Term::App(_, is) if *is == wanted))
+    };
+    let rules = || loaded.keymap.blocks.iter().flat_map(Block::rules);
+    if !rules().any(|rule| asks(rule, true) || asks(rule, false)) {
+        return None;
+    }
+    let mut found = AppRulesOff::default();
+    for (rule, place) in rules().zip(loaded.numbered().1) {
+        if asks(rule, true) {
+            found.rules += 1;
+            found.places.extend(place);
+        } else if asks(rule, false) {
+            found.everywhere += 1;
+        }
+    }
+    Some(found)
+}
+
 /// The same for people.
-pub fn sentence(off: &RulesOff) -> String {
-    let lines = match (off.places.first(), off.places.last()) {
+pub fn app_sentence(off: &AppRulesOff) -> String {
+    let because = &off.because;
+    let mut said = format!("it is not known which program is in front: {because}");
+    if off.rules > 0 {
+        let count = match off.rules {
+            1 => "; the rule for single programs is off".to_owned(),
+            more => format!("; the {more} rules for single programs are off"),
+        };
+        said += &count;
+        said += &lines(&off.places);
+    }
+    if off.everywhere > 0 {
+        let count = off.everywhere;
+        said += &format!("; {count} for all programs but some apply in every program");
+    }
+    said
+}
+
+fn lines(places: &[Place]) -> String {
+    match (places.first(), places.last()) {
         (Some(first), Some(last)) if first == last => {
             format!(" ({}, line {})", first.file, first.line)
         }
@@ -75,7 +117,12 @@ pub fn sentence(off: &RulesOff) -> String {
         }
         (Some(first), _) => format!(" (from {}, line {})", first.file, first.line),
         _ => String::new(),
-    };
+    }
+}
+
+/// The same for people.
+pub fn sentence(off: &RulesOff) -> String {
+    let lines = lines(&off.places);
     let RulesOff {
         pattern,
         rules,

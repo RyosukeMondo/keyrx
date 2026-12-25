@@ -21,31 +21,27 @@ pub const HOLD: Micros = 5_000_000;
 pub struct Emergency {
     down: Vec<(KeyboardId, Key)>,
     /// When Escape went down, if nothing was pressed since.
-    alone_since: Option<Micros>,
+    alone: Option<(KeyboardId, Micros)>,
 }
 
 impl Emergency {
-    /// Whether Escape had been held long enough at this time. An event asks
-    /// before it changes anything: on a busy computer the release is read
-    /// before anybody looked at the clock.
-    fn is_due(&self, at: Micros) -> bool {
+    /// Whether Escape had been held long enough at this time.
+    #[must_use]
+    pub fn is_due(&self, at: Micros) -> bool {
         self.deadline().is_some_and(|due| due <= at)
     }
 
     /// A key went down or up. `true` if the plain keyboard has to come back.
     pub fn see(&mut self, at: Micros, keyboard: KeyboardId, key: Key, press: bool) -> bool {
-        if self.is_due(at) {
-            return true;
-        }
         let this = (keyboard, key);
         if !press {
             self.down.retain(|d| *d != this);
             if key == ESCAPE {
-                self.alone_since = None;
+                self.alone = None;
             }
             return false;
         }
-        self.alone_since = (key == ESCAPE).then_some(at);
+        self.alone = (key == ESCAPE).then_some((keyboard, at));
         if !self.down.contains(&this) {
             self.down.push(this);
         }
@@ -53,27 +49,21 @@ impl Emergency {
         CHORD.contains(&key) && CHORD.iter().all(is_down)
     }
 
-    /// A key without a name was used, so Escape is not alone. `true` as for
-    /// [`Emergency::see`].
-    pub fn see_other(&mut self, at: Micros) -> bool {
-        let is_due = self.is_due(at);
-        self.alone_since = None;
-        is_due
+    /// A key without a name was used, so Escape is not alone.
+    pub const fn see_other(&mut self) {
+        self.alone = None;
     }
 
     /// The other keyboards are not read any more.
     pub fn forget_unless(&mut self, is_read: impl Fn(KeyboardId) -> bool) {
-        let before = self.down.len();
         self.down.retain(|(keyboard, _)| is_read(*keyboard));
-        if self.down.len() < before {
-            self.alone_since = None;
-        }
+        self.alone = self.alone.filter(|(keyboard, _)| is_read(*keyboard));
     }
 
     /// When Escape will have been held long enough.
     #[must_use]
     pub fn deadline(&self) -> Option<Micros> {
-        self.alone_since.map(|since| since.saturating_add(HOLD))
+        self.alone.map(|(_, since)| since.saturating_add(HOLD))
     }
 }
 
@@ -127,16 +117,23 @@ mod tests {
     }
 
     #[test]
-    fn what_comes_after_five_seconds_does_not_undo_them() {
-        for (at, expected) in [(HOLD - 1, false), (HOLD, true), (HOLD + 9, true)] {
-            for (key, press) in [(ESCAPE, false), (A, true), (A, false)] {
-                let mut e = Emergency::default();
-                assert!(!e.see(0, ONE, ESCAPE, true));
-                assert_eq!(e.see(at, ONE, key, press), expected, "{key:?} {at}");
-            }
-            let mut e = Emergency::default();
-            e.see(0, ONE, ESCAPE, true);
-            assert_eq!(e.see_other(at), expected);
-        }
+    fn it_is_due_after_five_seconds() {
+        let mut e = Emergency::default();
+        assert!(!e.is_due(HOLD), "nothing is held");
+        e.see(0, ONE, ESCAPE, true);
+        assert!(!e.is_due(HOLD - 1) && e.is_due(HOLD));
+        e.see_other();
+        assert!(!e.is_due(HOLD));
+    }
+
+    #[test]
+    fn only_the_keyboard_with_escape_matters_when_one_is_pulled_out() {
+        let mut e = Emergency::default();
+        e.see(0, TWO, A, true);
+        e.see(1, ONE, ESCAPE, true);
+        e.forget_unless(|id| id == ONE);
+        assert_eq!(e.deadline(), Some(1 + HOLD));
+        e.forget_unless(|id| id == TWO);
+        assert_eq!(e.deadline(), None);
     }
 }

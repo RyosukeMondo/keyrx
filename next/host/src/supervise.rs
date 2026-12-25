@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::beat::USED;
+use crate::beat::{STOPPING, USED};
 use crate::files::replace;
 use crate::platform::Platform;
 use crate::say::say;
@@ -308,6 +308,10 @@ impl Watch<'_> {
         }
         if self.first_key.is_none() && bytes.contains(&USED) {
             self.first_key = Some(Instant::now());
+        }
+        if bytes.contains(&STOPPING) && !self.stopping {
+            self.stopping = true;
+            self.deadline = Instant::now() + STOP;
         }
         if !self.stopping {
             self.deadline = Instant::now() + self.freeze;

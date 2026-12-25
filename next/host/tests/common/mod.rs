@@ -40,6 +40,20 @@ pub fn profile_text(name: &str, text: &str) -> Profile {
     }
 }
 
+pub fn setup(profile: Option<Profile>) -> Setup {
+    Setup {
+        choice: Choice::Named(vec!["kbd".into(), "two".into()]),
+        profile,
+        trial: TRIAL,
+        crashes: 0,
+        block: None,
+        notes: Vec::new(),
+        why_blocked: Vec::new(),
+        record_without_session: false,
+        others: Others::default(),
+    }
+}
+
 pub struct Bench {
     pub computer: Computer,
     pub service: Service<Computer, Unwatched>,
@@ -54,17 +68,7 @@ impl Bench {
     pub fn with(profile: Option<Profile>, change: impl FnOnce(&mut Setup)) -> Self {
         let computer = Computer::stepped();
         let (desk, orders) = Desk::new(computer.waker());
-        let mut setup = Setup {
-            choice: Choice::Named(vec!["kbd".into(), "two".into()]),
-            profile,
-            trial: TRIAL,
-            crashes: 0,
-            block: None,
-            notes: Vec::new(),
-            why_blocked: Vec::new(),
-            record_without_session: false,
-            others: Others::default(),
-        };
+        let mut setup = setup(profile);
         change(&mut setup);
         let service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
         desk.give(Order::Session(Presence::Present));

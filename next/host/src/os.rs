@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 use keyrx_engine::{Key, Micros};
 
+use crate::last_look::LastLook;
+
 /// One keyboard while it is plugged in. An id is not used again.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct KeyboardId(pub u32);
@@ -160,6 +162,12 @@ pub trait Os {
     ///
     /// When nothing can be sent any more; the host then stops.
     fn send(&mut self, signals: &[Signal]) -> Result<(), OsError>;
+
+    /// A second reader of the taken keyboards, for when the first one hangs.
+    /// `None`: this system has none, and what is pressed then is forgotten.
+    fn last_look(&self) -> Option<Box<dyn LastLook>> {
+        None
+    }
 
     /// Why rules for the keyboards that fit `pattern` cannot apply now, in
     /// words for the user. `None`: they can, or no such keyboard is there.

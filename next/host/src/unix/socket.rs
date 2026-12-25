@@ -1,6 +1,6 @@
 //! The control socket: a Unix socket for this user only. There is no network.
 
-use std::io::{Read, Result as IoResult, Write};
+use std::io::{ErrorKind, Read, Result as IoResult, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -44,6 +44,20 @@ pub fn open(path: &Path) -> Result<UnixListener, String> {
     std::fs::set_permissions(&new, only_me).map_err(said)?;
     std::fs::rename(&new, path).map_err(said)?;
     Ok(listener)
+}
+
+/// Connects to the service of this user, and to nobody else who is there.
+///
+/// # Errors
+///
+/// When nobody listens there, or another user does.
+pub fn connect(path: &Path) -> IoResult<UnixStream> {
+    let stream = UnixStream::connect(path)?;
+    if is_me(&stream) {
+        return Ok(stream);
+    }
+    let why = "a program of another user listens there";
+    Err(std::io::Error::new(ErrorKind::PermissionDenied, why))
 }
 
 impl Listener for UnixListener {

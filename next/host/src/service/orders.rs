@@ -4,7 +4,6 @@ use crate::beat::Beat;
 use crate::orders::{Order, Owner};
 use crate::os::{Os, OsError};
 use crate::protocol::{Ended, Mode, Refused};
-use crate::trial::Block;
 
 use super::Service;
 
@@ -26,7 +25,7 @@ impl<O: Os, B: Beat> Service<O, B> {
                 self.go_back(Ended::Asked)?;
             }
             Order::Gone(owner) => self.gone(owner)?,
-            Order::Pause => self.block(Block::Paused)?,
+            Order::Pause => self.pause()?,
             Order::Resume => self.resume(),
             Order::Record { asker, tell, reply } => {
                 let _ = reply.send(self.ask_to_record(asker, tell));
@@ -38,11 +37,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             Order::RecordOff => self.stop_recording(Refused::Asked)?,
             Order::PlainKeys(on, owner) => self.plain_keys(on, owner)?,
             Order::App(names, owner, reply) => {
-                let mine = *self.app.get_or_insert(owner) == owner;
-                let _ = reply.send(mine);
-                if mine {
-                    self.remap.set_app(names)?;
-                }
+                let _ = reply.send(self.say_in_front(names, owner));
             }
             Order::Take(owner, reveals, reply) => {
                 let its = self.recording.as_ref().is_some_and(|r| r.owner == owner);
@@ -81,10 +76,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         if self.confirm.as_ref().is_some_and(|c| c.owner == owner) {
             self.refuse(Refused::Asked)?;
         }
-        if self.app == Some(owner) {
-            self.app = None;
-            self.remap.set_app(Vec::new())?;
-        }
+        self.in_front_gone(owner);
         self.plain_keys(false, owner)?;
         if self.trial.as_ref().is_some_and(|t| t.owner == owner) {
             self.go_back(Ended::ClientGone)?;

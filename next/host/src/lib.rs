@@ -20,6 +20,8 @@ pub mod control;
 mod emergency;
 pub mod fake;
 mod files;
+pub mod in_front;
+pub mod last_look;
 pub mod load;
 pub mod notice;
 mod off;

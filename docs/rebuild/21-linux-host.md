@@ -153,6 +153,82 @@ The mistakes were put back one by one: 19 of 19 in the host, the messages of
 logind and the notice were seen, and 4 of 4 with pretend keyboards (lock by device
 instead of name, last keys thrown away, hidden mark believed, no look after the grab).
 
+### Found by the third outside review (2026-12-25)
+
+Nothing blocking, and no key lost, doubled or stuck in the 6,860 taps of the review.
+
+| Finding | Now | Test |
+|---|---|---|
+| killed within 20 ms after the emergency keys, the next process took the keyboard again (8 of 8), also after a trial | the watchdog is told before a keyboard is free (`service/way_out.rs`) | `the_watchdog_knows_before_...`, `it_is_remembered_if_the_process_ends_...` |
+| emergency keys pressed while the loop hangs are forgotten | a last look, below | `it_counts_although_nobody_reads_the_keys` |
+| `keyrx record`, started by any program, asks in the name of keyrx | up to three programs that started it are named, too | `a_program_cannot_ask_in_the_name_of_keyrx` |
+| keys read together with the emergency keys were dropped | typed plain, without rules | `what_is_read_together_with_...`, `..._after_five_seconds_...` |
+| pulling out a second keyboard with a key down ended the wait for Escape | only the keyboard with Escape matters | `pulling_out_another_keyboard_...` |
+| a command talks to whoever has the socket | only to a service of the same user | `a_service_of_another_user_is_not_asked` |
+| tests of D-Bus passed without their tools | they fail | |
+
+**The last look** (`next/host/src/last_look.rs`, `next/os-linux/src/last_look.rs`).
+A dead keyboard makes people press the way out, so it has to count. What was
+typed during a hang waits in the kernel, in the queue of the open file that
+holds the keyboard, and is gone with the process. So a thread of the worker
+watches the sign of life. At seven eighths of the limit (1.75 of 2 s) it reads
+that queue through a second number of the same open file, tells the watchdog if the
+emergency keys are in it, and ends the process. It never reads while the loop
+lives. Starting plain after *every* hang was the other way: simpler, but a
+keyboard without its rules for a reason the user does not see. Its limits:
+
+- The kernel keeps about 64 events, some ten taps, or a second of a key that repeats.
+  If there were more, nobody knows what was pressed, and the plain keyboard stays.
+- A process that is stopped or gets no time from the computer cannot look. Then
+  the watchdog ends it after 2 s and keys pressed meanwhile are forgotten.
+- What is pressed when the keyboard is plain already and the next process
+  starts (about 1 s) is seen by nobody.
+- Escape alone for 5 s cannot be told: the limit is 2 s. The keyboard is plain by
+  then, and it is not taken again while a key is down.
+
+**A stop could be taken for a crash.** Random typing (`fuzz`, limit set to 0.3 s) failed twice in about 100
+rounds; the one that was looked at: `keyrx stop` was answered, and the service was still there 5 s later.
+Giving the keyboards back can take longer than the watchdog waits, which then
+started the next process. Now the loop says that it ends (`S` on the pipe), has
+3 s for it, and nothing starts after that (`layer_6_a_stop_that_takes_long_is_no_crash`). The log of that round was not
+kept, so that this was its cause is a conclusion; since then 120 of 120 rounds passed.
+
+**Keys typed twice at the give-back** (found by the test above on a busy computer: 7 keys, one hand-over
+of 400). The service types what no other program got, and a second open file, the witness,
+stands for the others. The kernel keeps 64 events for a file. In `ungrab` this process
+reads its own queue and then that of the witness; if it is stopped between the two until
+the witness has more than 64, the kernel throws the older ones away, and everything the witness did not
+show counted as "nobody got it". Now only one moment counts: the others get everything from the first event
+of the witness on, whatever is missing later (`missed_before_return`). If that first one is
+gone as well, the time just before the call decides.
+
+The test holds the process up at that place on purpose, and types 14,000 events a second.
+Keys typed twice, in hand-overs without another load (100 of each) and beside 32 endless loops (200 of each before, 800 now):
+
+| Held up | before, idle | before, busy | now, idle | now, busy |
+|---|---|---|---|---|
+| 0 | 0 | 13 in 5 | 0 | 0 |
+| 0.3 ms | 0 | 68 in 9 | 0 | 0 |
+| 1 ms | 15,058 in 92 | 465 in 22 | 0 | 0 |
+| 3 ms | 10,135 in 100 | 7,902 in 193 | 0 | 0 |
+
+**What stays: a key can be lost, not doubled**, and only when the kernel had to throw
+something away: more than 64 events, some ten taps, while the process does not run. Most of those were lost
+before, too: they were in no queue any more. The rest is typed between the time that was noted and the
+change. A lost key is seen and typed again; a second Enter or Delete has already done
+something. When nothing was thrown away, no key was lost in any round.
+
+**Known, not changed:** programs of the same user that connect without a pause
+hold up `pause` and `stop` on the command line: about 1 s with 10 of them, and with 100 there
+can be an error (numbers of the review). One place is kept for these orders, but whoever connects
+waits in one row. The emergency keys do not need the socket.
+
+Four mistakes that no test had noticed have one now: no waiting for the kernel
+at the give-back (`no_key_is_doubled_when_the_witness_is_far_behind`, with 700
+open files in between), no question which keys are down (`a_release_that_is_lost_without_a_mark_is_found`), keys of a
+keyboard that is gone, and a limit of 128 MB for messages. These and twelve more, put back: 16
+of 16 seen.
+
 ### Escape on a computer with too much to do (2026-12-25)
 
 The packaged program failed the test of the five seconds once, at load 12. That
@@ -266,7 +342,7 @@ can come at any time and has to be ignored.
 | `use` | profile | `trial` now, `trial_ended` later |
 | `keep`, `back`, `pause`, `resume`, `lock`, `stop` | | `done` |
 | `plain_keys` | on | `done` |
-| `set_app` | names | `done` |
+| `set_app` | names, because | `done` |
 | `record` | on, japanese | `done` for off; for on `confirm_on_keyboard` now, `record_began` or `record_refused` later, then `record_ended` |
 | `why` | all_keys, japanese | `why`, only where `record` was asked |
 | `save` | all_keys, confirmed | the same: `saved`, or `confirm`: ask the user first |
@@ -433,10 +509,79 @@ Without `all_keys` a key that decides nothing is `"•"` here as in the cards.
 
 ### set_app
 
-`{"ask":"set_app","names":["firefox","Mozilla Firefox"]}`: the program in front, for
-rules that ask for it; `[]`: not known. The first connection that says it is the
-only one until it closes; another gets the error `busy`. When it closes, no
-program is in front.
+`{"ask":"set_app","names":["firefox"]}`: the class of the program in front, for rules
+that ask for it, never a title. `keyrx apps` says it; the app does not have to.
+
+- `"names":[]`: no window has the keyboard. With `"because":"..."` it is **not known**,
+  for this reason, and names do not count.
+- It counts for **10 s**. Say it again every 3 s, also when nothing changed.
+- The first connection that says it is the only one until it closes or is silent
+  for 10 s; another gets the error `busy`.
+- `status` has `app_rules_off` while the profile has such rules and the program is
+  not known: `{"rules","places","everywhere","because"}`. `rules` are off;
+  `everywhere` counts those for all programs but some, which apply in those, too.
+  `notes` says it as a sentence, so `keyrx status` shows it. Without such rules nothing is said.
+
+## Which program is in front (decided 2026-12-25)
+
+The older design documents only say that the host tells and the engine never asks.
+
+**One process of the user, `keyrx apps`**, started with the desktop session. Not in
+the service: that one holds the keyboard, has no way to the desktop on purpose, and
+runs before anybody signs in. Not in the window of keyrx: that is mostly closed. It
+connects to the service like any other program and says `set_app`.
+
+| Desktop | Source | |
+|---|---|---|
+| X11 | `_NET_ACTIVE_WINDOW` of the root window, then `WM_CLASS` of that window, the second word (the class) | every window manager that follows EWMH |
+| Wayland: sway, labwc, Hyprland, river, Wayfire, niri | `zwlr_foreign_toplevel_manager_v1`: `app_id` and "activated" | meant for programs like this |
+| Wayland: KDE | `org_kde_plasma_window_management`: `app_id` and "active" | no extension. Up to some 6.x KWin shows it only to a program whose `.desktop` file asks for it (`X-KDE-Wayland-Interfaces`); in today's source only programs in a sandbox are refused. Its description says "regular clients must not use this protocol", so KDE may take it away |
+| Wayland: GNOME | **nothing without an extension** | `org.gnome.Shell.Introspect` answers only the portals, and Mutter has none of the two protocols. `keyrx apps` says so |
+
+Sources: [KWin 6.3](https://github.com/KDE/kwin/blob/Plasma/6.3/src/wayland_server.cpp)
+and [today](https://github.com/KDE/kwin/blob/master/src/wayland_server.cpp),
+[plasma-window-management](https://github.com/KDE/plasma-wayland-protocols/blob/master/src/protocols/plasma-window-management.xml),
+[wlr-foreign-toplevel](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-foreign-toplevel-management-unstable-v1.xml),
+[GNOME introspect.js](https://github.com/GNOME/gnome-shell/blob/main/js/misc/introspect.js).
+On Wayland X11 is not asked instead: there it only knows the X11 programs. Rejected:
+the accessibility bus (it would have to be switched on and shows far more).
+
+- **Only the class leaves it.** Titles are never asked for on X11; the Wayland
+  protocols send them unasked, and they are skipped unread. Nothing is written to a
+  file. So a rule that hopes for a title (`!*private*`) never matches one.
+- **One source at a time**, the first connection; the others are told `busy`.
+- **Never the last program for ever.** What it says counts for 10 s; it looks
+  again and repeats it every 3 s, each time after an answer of the desktop. If the
+  process dies, hangs, or the desktop does not answer, the program is not known.
+- **Not known**: rules with `app = "x"` are off, and `status` says how many, where
+  and why. A rule with only `app = "!x"` then applies everywhere, as decided in
+  `22-changed-behaviour.md`; that is said, too.
+- **The interface for every system** is `keyrx_host::in_front`: an `Eye` with one
+  function, `look`. A system says where it runs: in a process of its own
+  (`keyrx apps`), or on a thread of the service, which is right for Windows, where
+  the service is a program of the user already.
+- **To try it**: `keyrx apps --show` prints the names, only there; that is also how
+  to find the name for a rule.
+- **To start it**: `next/os-linux/system/keyrx-apps.desktop` belongs into
+  `/etc/xdg/autostart` and, for KDE, into `/usr/share/applications`. sway and i3 do not
+  read the first folder without help: `exec keyrx apps` in their configuration.
+- No library: about as much of the X11 and Wayland protocols as is needed, like the
+  D-Bus part, so that nothing comes into the program that also reads keys.
+
+**Tested** (2026-12-25) by `scripts/uinput-tests.sh in_front`, in a container with
+Xvfb and Openbox, sway 1.10.1, KWin 6.3.6 and Mutter 48.7, none with a screen, and
+xterm or foot as programs: windows open, close and come back to the front, the desktop is stopped and
+goes on, and is killed; KWin with and without the desktop file; Mutter gives the
+reason. On X11 also with the service and a pretend keyboard: the rule follows the
+window, is off 9.6 s after `keyrx apps` was stopped and 3 ms after it was killed, and comes
+back when the service itself starts again. No title and no name was in any file.
+**Not explained for certain**: 2 of 42 runs failed because a window was not named within 5 or
+6 s. It did not happen again beside 48 endless loops (6 runs), nor with the files of the desktops
+thrown out of memory (4 runs, 4 s slower each). Most likely the program of the
+window started too slowly from a busy disk; the test now gives programs 20 s to start and
+`keyrx apps` 6 s for a change without a new program.
+**Not checked**: a real desktop with a person in front, Hyprland, river, niri, Wayfire, KDE 6.4 and later,
+GNOME Shell itself (Mutter alone was asked), several screens, programs in a sandbox.
 
 ## Privacy
 
@@ -525,8 +670,10 @@ the watchdog of keyrx freezes.
 ## Progress
 
 2026-12-25: stage 1 of the host is complete, with `keyrx-profile` for both forms;
-the findings of both outside reviews are repaired; news, plain keys, rule ids and
-the application in front are on the socket. Next: the app uses the new messages
-(a recording belongs to its connection), Windows returns the last keys in
-`Os::let_go` (it still loses what was not fetched) and shows a notice, and a first
-try on a spare keyboard by the owner.
+the findings of three outside reviews are repaired; news, plain keys, rule ids and
+the program in front are on the socket, and `keyrx apps` tells it on X11, wlroots and
+KDE. Next: the package brings `keyrx-apps.desktop` into its two folders; the app
+drops its note that nobody knows the program and shows `app_rules_off`; Windows
+brings an `Eye` with `Where::Inside`; and a first try on a spare keyboard by the owner.
+Open for the owner: an extension for GNOME on Wayland or not, and whether a rule for
+all programs but some should apply while the program is not known.

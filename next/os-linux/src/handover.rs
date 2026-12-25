@@ -8,8 +8,11 @@
 
 use std::os::fd::RawFd;
 
-use crate::node::is_loss;
 use evdev::{EventType, InputEvent};
+use keyrx_engine::Micros;
+
+use crate::clock;
+use crate::node::is_loss;
 
 /// `EVIOCGRAB` of `linux/input.h`.
 #[allow(unsafe_code)]
@@ -39,20 +42,48 @@ fn same(a: &InputEvent, b: &InputEvent) -> bool {
     of(a) == of(b)
 }
 
-/// What came to the taker only. Both lists are in the order of the kernel, and
-/// the taker gets everything that the witness gets.
-pub fn missed_by_others(taker: Vec<InputEvent>, witness: &[InputEvent]) -> Vec<InputEvent> {
-    let mut seen = witness.iter().peekable();
-    let mut missed = taker;
-    missed.retain(|event| {
-        // One that the taker did not read cannot hold up the others.
-        while seen
-            .next_if(|s| s.timestamp() < event.timestamp())
-            .is_some()
-        {}
-        seen.next_if(|s| same(s, event)).is_none()
+/// Where `event` is among `all`, or would be by its time.
+fn place(all: &[InputEvent], event: &InputEvent) -> usize {
+    let is_it = |e: &InputEvent| same(e, event);
+    let by_time = || all.partition_point(|e| e.timestamp() < event.timestamp());
+    all.iter().position(is_it).unwrap_or_else(by_time)
+}
+
+/// What came to the taker only, when it took the keyboard: all after the last
+/// that the witness got. The witness was read after the grab, so it is the last
+/// for all others. What the kernel could not keep for it is older.
+pub fn missed_since_grab(mut taker: Vec<InputEvent>, witness: &[InputEvent]) -> Vec<InputEvent> {
+    let last = witness.iter().rfind(|e| !is_loss(e));
+    let from = last.map_or(0, |last| {
+        let place = place(&taker, last);
+        place + usize::from(taker.get(place).is_some_and(|e| same(e, last)))
     });
-    missed
+    taker.split_off(from.min(taker.len()))
+}
+
+/// What came to the taker only, when it gave the keyboard back: all before the
+/// first that the witness got. From that one on the others get everything, also
+/// what the witness itself misses.
+///
+/// The kernel keeps only 64 events for each file. If this process was stopped
+/// for so long that the first ones for the witness are gone, `asked` decides:
+/// the time just before the kernel was asked. A key of the moment between that
+/// and the change can be lost then. The other way, by what the witness has,
+/// typed whole words twice.
+pub fn missed_before_return(
+    mut taker: Vec<InputEvent>,
+    witness: &[InputEvent],
+    asked: Micros,
+) -> Vec<InputEvent> {
+    let until = match witness.first() {
+        None => taker.len(),
+        Some(first) if is_loss(first) => {
+            taker.partition_point(|e| clock::stamp(e.timestamp()) < asked)
+        }
+        Some(first) => place(&taker, first),
+    };
+    taker.truncate(until);
+    taker
 }
 
 pub fn is_key(event: &InputEvent) -> bool {
@@ -101,26 +132,56 @@ mod tests {
         since.map(|t| t.as_micros()).collect()
     }
 
-    #[test]
-    fn what_the_others_did_not_get_is_found() {
-        let all = [key(1, 30, 1), key(2, 30, 0), key(3, 30, 1), key(4, 30, 0)];
-        let missed = |seen: &[InputEvent]| times(&missed_by_others(all.to_vec(), seen));
-        assert_eq!(missed(&[]), [1, 2, 3, 4]);
-        assert_eq!(missed(&all[..1]), [2, 3, 4], "before a grab");
-        assert_eq!(missed(&all[2..]), [1, 2], "after giving back");
-        assert_eq!(missed(&all), []);
-        // The witness was read last and saw one more.
-        assert_eq!(missed(&[all[3], key(5, 30, 1)]), [1, 2, 3]);
-        // One the taker never read.
-        assert_eq!(missed(&[key(0, 9, 1), all[0]]), [2, 3, 4]);
+    fn loss(at: i64) -> InputEvent {
+        let (tv_sec, tv_usec, type_) = (0, at, EventType::SYNCHRONIZATION.0);
+        let (time, code, value) = (timeval { tv_sec, tv_usec }, 3, 0);
+        InputEvent::from(input_event {
+            time,
+            type_,
+            code,
+            value,
+        })
+    }
+
+    fn five() -> Vec<InputEvent> {
+        (1..=5).map(|at| key(at, 30, (at % 2) as i32)).collect()
     }
 
     #[test]
-    fn two_events_of_one_moment_are_told_apart() {
+    fn all_after_the_last_before_a_grab_is_missed() {
+        let all = five();
+        let missed = |seen: &[InputEvent]| times(&missed_since_grab(five(), seen));
+        assert_eq!(missed(&[]), [1, 2, 3, 4, 5]);
+        assert_eq!(missed(&all[..2]), [3, 4, 5]);
+        assert_eq!(missed(&[loss(2), all[1]]), [3, 4, 5], "older ones are gone");
+        assert_eq!(missed(&all), []);
+        // One the taker never read.
+        assert_eq!(missed(&[key(0, 9, 1)]), [1, 2, 3, 4, 5]);
+        assert_eq!(missed(&[key(9, 9, 1)]), []);
+    }
+
+    #[test]
+    fn all_before_the_first_after_giving_back_is_missed() {
+        let all = five();
+        let missed = |seen: &[InputEvent]| times(&missed_before_return(five(), seen, 2));
+        assert_eq!(missed(&[]), [1, 2, 3, 4, 5]);
+        assert_eq!(missed(&all[2..]), [1, 2]);
+        // The witness lost some later on; the others did not.
+        assert_eq!(missed(&[all[2], loss(4), all[4]]), [1, 2]);
+        assert_eq!(missed(&[loss(4), all[4]]), [1], "by the time");
+        // The witness was read last and saw one more.
+        assert_eq!(missed(&[key(6, 30, 0)]), [1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn events_of_one_moment_are_told_apart() {
         let all = vec![key(1, 30, 1), key(1, 31, 1), key(1, 30, 0)];
-        let missed = missed_by_others(all, &[key(1, 31, 1)]);
-        let missed: Vec<_> = missed.iter().map(|e| (e.code(), e.value())).collect();
-        assert_eq!(missed, [(30, 1), (30, 0)]);
+        let codes = |missed: Vec<InputEvent>| -> Vec<_> {
+            missed.iter().map(|e| (e.code(), e.value())).collect()
+        };
+        let seen = [key(1, 31, 1)];
+        assert_eq!(codes(missed_since_grab(all.clone(), &seen)), [(30, 0)]);
+        assert_eq!(codes(missed_before_return(all, &seen, 0)), [(30, 1)]);
     }
 
     #[test]
