@@ -6,6 +6,11 @@ use crate::follow::Still;
 use crate::sentences::{less, ms};
 use crate::words::{chord, key, keys, say, Language, Words};
 
+fn list(chords: &[&Rule]) -> String {
+    let chords = chords.iter().map(|r| chord(r));
+    chords.collect::<Vec<_>>().join(", ")
+}
+
 impl Words<'_> {
     /// [`Words::waits`] for the first key of a possible chord.
     pub fn waits_for_chord(&self, behind: Key) -> String {
@@ -40,7 +45,7 @@ impl Words<'_> {
                 "No chord: not complete within {} ms: {}.",
                 "同時押しではない: {} ミリ秒以内にそろわなかった組は {}。",
                 ms(within),
-                chords.iter().map(|r| chord(r)).collect::<Vec<_>>().join(", ")
+                list(chords)
             ),
             NoChord::Released(other) => say!(
                 self,
@@ -67,6 +72,16 @@ impl Words<'_> {
                 "同時押しではない: 待っているキーが多すぎた。"
             ),
         }
+    }
+
+    /// All keys of `chords` came in time.
+    pub fn taken(&self, chords: &[&Rule]) -> String {
+        say!(
+            self,
+            "No chord: a key of each of these had gone to another chord: {}.",
+            "同時押しではない: これらの組のキーは、先に別の同時押しに使われた: {}。",
+            list(chords)
+        )
     }
 
     pub fn too_late(

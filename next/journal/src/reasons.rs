@@ -1,7 +1,7 @@
 //! The parts of an explanation that need more than one decision: waiting for
 //! another key, the end of the wait, chords, and why no rule applied.
 
-use keyrx_engine::{Decision, DeviceId, Key, Micros, Outcome, Rule};
+use keyrx_engine::{Decision, DeviceId, Key, Micros, NoChord, Outcome, Rule, RuleId};
 
 use crate::explain::{Kind, Writer};
 use crate::follow::Whose;
@@ -62,14 +62,26 @@ impl Writer<'_> {
         let words = self.words;
         match decision {
             Decision::Alone { why, .. } => {
-                let press = whose.press.and_then(|at| self.follow.presses.get(at));
-                let Some(press) = press else {
+                let Some(place) = whose.press else {
                     return;
                 };
-                let chords = press.could_begin.iter();
-                let chords: Vec<_> = chords.filter_map(|&id| self.rule(device, id)).collect();
-                let text = words.alone(why, &press.waited_with, &chords, device);
-                self.step(at, text);
+                let Some(press) = self.follow.presses.get(place) else {
+                    return;
+                };
+                let taken = |id| matches!(why, NoChord::TimeUp { within } if self.follow.was_taken(place, id, within));
+                let (taken, chords): (Vec<_>, Vec<_>) =
+                    press.could_begin.iter().partition(|&&id| taken(id));
+                let rules = |ids: Vec<RuleId>| -> Vec<&Rule> {
+                    let rules = ids.into_iter().filter_map(|id| self.rule(device, id));
+                    rules.collect()
+                };
+                let (taken, chords) = (rules(taken), rules(chords));
+                let more = (!taken.is_empty()).then(|| words.taken(&taken));
+                let text = (more.is_none() || !chords.is_empty())
+                    .then(|| words.alone(why, &press.waited_with, &chords, device));
+                for text in text.into_iter().chain(more) {
+                    self.step(at, text);
+                }
             }
             Decision::Joins { rule, first, .. } => {
                 let Some(rule) = self.rule(device, rule) else {

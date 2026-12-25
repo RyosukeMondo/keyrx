@@ -9,7 +9,7 @@ use crate::world::{Press, World};
 use crate::Told;
 
 /// A time as it is written.
-fn shown(micros: u64) -> String {
+pub fn shown(micros: u64) -> String {
     match micros {
         0 => "0".into(),
         1..=9_999 => format!("{}.{}", micros / 1000, micros / 100 % 10),
@@ -32,18 +32,18 @@ pub struct Judge<'a> {
 }
 
 impl Judge<'_> {
-    fn me(&self) -> &Press {
+    pub fn me(&self) -> &Press {
         &self.world.presses[self.at]
     }
 
     /// Another press of a key with this name for which `is` holds.
-    fn other(&self, name: &str, is: impl Fn(&Press) -> bool) -> bool {
+    pub fn other(&self, name: &str, is: impl Fn(&Press) -> bool) -> bool {
         let me = self.me().nth;
         let all = self.world.presses.iter().chain(&self.world.before);
         all.filter(|p| p.name() == name && p.nth != me).any(is)
     }
 
-    fn block(&self) -> &keyrx_engine::Block {
+    pub fn block(&self) -> &keyrx_engine::Block {
         &self.world.keymap.blocks[0]
     }
 
@@ -63,7 +63,7 @@ impl Judge<'_> {
     }
 
     /// Three numbers of one sentence add up.
-    fn adds_up(more: &str, less: &str, rest: &str) -> bool {
+    pub fn adds_up(more: &str, less: &str, rest: &str) -> bool {
         let number = |text: &str| text.parse::<f64>().unwrap();
         let missing = number(more) - number(less) - number(rest);
         // From 10 ms on, parts of milliseconds are not written.
@@ -76,7 +76,7 @@ impl Judge<'_> {
         block.hand(self.me().key).same(block.hand(other.key))
     }
 
-    fn in_time(&self, first: &Press, other: &Press) -> bool {
+    pub fn in_time(&self, first: &Press, other: &Press) -> bool {
         first.keyboard == other.keyboard && other.down - first.down < self.block().chord_time()
     }
 
@@ -97,7 +97,9 @@ impl Judge<'_> {
                     self.waits(when.unwrap_or(u64::MAX), said)
                 }
                 "gathers" | "alone_time" | "alone_released" | "alone_elsewhere" | "alone_other"
-                | "alone_many" | "alone_unfit" | "joins" | "too_late" => self.chord(said),
+                | "alone_many" | "alone_taken" | "alone_unfit" | "joins" | "too_late" => {
+                    self.chord(said)
+                }
                 "undecided" => self.cards[self.at].kind == Kind::Undecided && !self.gone(),
                 "unplugged" => self.cards[self.at].kind == Kind::Undecided && self.gone(),
                 _ => self.sent(when, said),
@@ -134,23 +136,6 @@ impl Judge<'_> {
             }
             _ => self.was_tap(said),
         }
-    }
-
-    /// All keys of the chord went down in time, this one among them.
-    fn complete(&self, chord: &Rule) -> bool {
-        let presses = || self.world.presses.iter();
-        presses().any(|first| {
-            first.down <= self.me().down
-                && self.in_time_or_same(first, self.me())
-                && chord.keys().all(|k| {
-                    presses()
-                        .any(|p| p.key == k && p.nth >= first.nth && self.in_time_or_same(first, p))
-                })
-        })
-    }
-
-    fn in_time_or_same(&self, first: &Press, other: &Press) -> bool {
-        first.nth == other.nth || (first.nth < other.nth && self.in_time(first, other))
     }
 
     /// The key that is blamed was down, would have switched the layer on that
@@ -262,92 +247,6 @@ impl Judge<'_> {
             "repeat" => me.repeats > 0,
             _ => true,
         }
-    }
-
-    fn chord(&self, said: &Said) -> bool {
-        let me = self.me();
-        let block = self.block();
-        let within = said.get("within") == shown(block.chord_time());
-        let of = |r: &&Rule, keys: &[&str]| {
-            r.is_chord() && keys.iter().all(|n| r.keys().any(|k| k.name() == Some(n)))
-        };
-        let chord_with = |keys: &[&str], always: bool| {
-            block
-                .rules()
-                .iter()
-                .any(|r| of(&r, keys) && (!always || r.when.is_empty()))
-        };
-        match said.name {
-            "gathers" => within && chord_with(&[me.name()], false),
-            // Only with conditions can a chord stop to fit.
-            "alone_unfit" => {
-                let sure = |r: &Rule| r.when.is_empty() && of(&r, &[me.name()]);
-                chord_with(&[me.name()], false) && !block.rules().iter().any(sure)
-            }
-            "alone_time" => {
-                within
-                    && said.get("chords").split(", ").all(|chord| {
-                        let keys: Vec<_> = chord.split('+').collect();
-                        let came = |name: &&str| {
-                            *name == me.name()
-                                || self.other(name, |p| p.nth > me.nth && self.in_time(me, p))
-                        };
-                        keys.contains(&me.name())
-                            && chord_with(&keys, false)
-                            && !keys.iter().all(came)
-                    })
-            }
-            "alone_released" => {
-                let end = me.down + block.chord_time();
-                let up = |p: &Press| {
-                    p.keyboard == me.keyboard && p.nth >= me.nth && p.up.is_some_and(|up| up < end)
-                };
-                (said.get("other") == me.name() && up(me)) || self.other(said.get("other"), up)
-            }
-            "alone_other" => {
-                let with: Vec<_> = said.get("with").split('+').collect();
-                let all = [&with[..], &[said.get("other")]].concat();
-                let came = |name: &str| self.other(name, |p| p.nth > me.nth && self.in_time(me, p));
-                with[0] == me.name() && all[1..].iter().all(|n| came(n)) && !chord_with(&all, true)
-            }
-            "alone_elsewhere" => self.other(said.get("other"), |p| {
-                p.nth > me.nth && p.keyboard != me.keyboard && p.down - me.down < block.chord_time()
-            }),
-            "joins" => {
-                let rule = self.world.rule(said.line());
-                of(&rule, &[me.name(), said.get("first")])
-                    && self.complete(rule)
-                    && self.other(said.get("first"), |p| p.nth < me.nth && self.in_time(p, me))
-            }
-            "too_late" => within && self.too_late(said),
-            _ => false,
-        }
-    }
-
-    fn too_late(&self, said: &Said) -> bool {
-        let me = self.me().nth;
-        let presses = || self.world.presses.iter();
-        let names = [said.get("first"), said.get("late")];
-        let rule = self.world.rule(said.line());
-        let sum = Self::adds_up(said.get("after"), said.get("within"), said.get("short"));
-        let both = names
-            .iter()
-            .all(|n| rule.keys().any(|k| k.name() == Some(n)));
-        sum && both
-            && rule.is_chord()
-            && presses().filter(|p| p.name() == names[0]).any(|first| {
-                presses()
-                    .filter(|p| {
-                        p.name() == names[1] && p.keyboard == first.keyboard && p.nth > first.nth
-                    })
-                    .any(|late| {
-                        let after = late.down - first.down;
-                        [first.nth, late.nth].contains(&me)
-                            && first.is_down(late.down)
-                            && after >= self.block().chord_time()
-                            && shown(after) == said.get("after")
-                    })
-            })
     }
 
     fn sent(&self, when: Option<u64>, said: &Said) -> bool {

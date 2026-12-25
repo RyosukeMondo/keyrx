@@ -364,6 +364,25 @@ impl<'k> Follow<'k> {
         (!up).then_some(at)
     }
 
+    /// Whether the press `at` did not begin the chord `rule` though all its keys
+    /// came within the time: one of them had gone to another chord.
+    #[must_use]
+    pub fn was_taken(&self, at: usize, rule: RuleId, within: Micros) -> bool {
+        let Some(first) = self.presses.get(at) else {
+            return false;
+        };
+        let in_time = |p: &&Press| {
+            let after = p.pressed.saturating_sub(first.pressed);
+            p.keyboard == first.keyboard && p.nth > first.nth && after < within
+        };
+        let came = |key: Key| {
+            let mut others = self.presses.iter().filter(in_time);
+            first.waited_with.contains(&key) || others.any(|p| p.key == key)
+        };
+        let rule = self.rule(first.keyboard, rule);
+        rule.is_some_and(|r| r.keys().all(came))
+    }
+
     /// Whether the press `at` still waits for a chord.
     #[must_use]
     pub fn gathers(&self, at: Option<usize>) -> bool {

@@ -51,7 +51,7 @@ pub struct World<'a> {
 }
 
 impl<'a> World<'a> {
-    pub fn new(recording: &Recording, keymap: &'a Arc<Keymap>) -> Self {
+    pub fn new(recording: &Recording, keymap: &'a Arc<Keymap>, now: u64) -> Self {
         let mut world = Self {
             keymap,
             presses: Vec::new(),
@@ -63,7 +63,7 @@ impl<'a> World<'a> {
         for (nth, event) in (1..).zip(&recording.events) {
             world.see(nth, event);
         }
-        world.run(recording, keymap);
+        world.run(recording, keymap, now);
         world
     }
 
@@ -104,7 +104,7 @@ impl<'a> World<'a> {
     }
 
     /// The same typing without anybody watching the engine.
-    fn run(&mut self, recording: &Recording, keymap: &Arc<Keymap>) {
+    fn run(&mut self, recording: &Recording, keymap: &Arc<Keymap>, now: u64) {
         let mut engine = recording.engine(keymap);
         self.note(0, &engine, Vec::new());
         for event in &recording.events {
@@ -122,7 +122,7 @@ impl<'a> World<'a> {
             }
             self.note(event.at, &engine, out);
         }
-        self.wait(&mut engine, u64::MAX);
+        self.wait(&mut engine, now);
     }
 
     fn wait(&mut self, engine: &mut Engine, until: u64) {

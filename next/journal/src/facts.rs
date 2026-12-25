@@ -125,12 +125,16 @@ impl Sorter<'_> {
                 let chord = press && self.follow.gathers(whose.other);
                 vec![("chord", json!(chord))]
             }
-            (Decision::Alone { .. }, Some(press)) => {
+            (Decision::Alone { why, .. }, Some(press)) => {
+                let taken = |id: &&RuleId| matches!(why, NoChord::TimeUp { within } if self.follow.was_taken(at, **id, within));
+                let taken = press.could_begin.iter().filter(taken);
+                let taken = taken.map(|&id| self.rule(on, id));
                 let with = press.waited_with.iter().map(|&k| name(k));
                 let chords = press.could_begin.iter().map(|&id| self.rule(on, id));
                 vec![
                     ("with", with.collect()),
                     ("chords", json!(chords.collect::<Vec<_>>())),
+                    ("taken", json!(taken.collect::<Vec<_>>())),
                 ]
             }
             (Decision::PassedThrough { .. }, _) => {

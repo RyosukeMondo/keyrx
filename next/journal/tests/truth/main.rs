@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 mod checks;
+mod chords;
 mod table;
 mod typing;
 mod world;
@@ -12,15 +13,16 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use keyrx_journal::facts::facts;
-use keyrx_journal::{explain, replay, Card, Language, Recording};
+use keyrx_journal::{explain, replay_until, Card, Language, Recording};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 
 use table::{read, Said, SENTENCES};
 use world::World;
 
-/// Needs 32 keys down.
-const TOO_RARE: [&str; 2] = ["hold_many", "alone_many"];
+/// The first two need 32 keys down. The others come once in about 100,000 cases
+/// and are examples in `tests/reasons.rs`.
+const TOO_RARE: [&str; 4] = ["hold_many", "alone_many", "still_chord", "alone_taken"];
 
 /// The sentences of a card: the answer, and the steps with their times.
 struct Told {
@@ -37,15 +39,16 @@ fn told(card: &Card, japanese: bool) -> Told {
     }
 }
 
-/// Whether everything said about `recording` is true; counts what was said.
+/// Whether everything said about `recording` at `now` is true; counts what was
+/// said.
 fn is_true(
-    recording: &Recording,
+    (recording, now): &(Recording, u64),
     keymap: &std::sync::Arc<keyrx_engine::Keymap>,
     seen: &Seen,
 ) -> Result<(), TestCaseError> {
-    let handled = replay(recording, keymap);
+    let handled = replay_until(recording, keymap, *now);
     let cards = explain(recording, &handled, keymap, Language::English);
-    let world = World::new(recording, keymap);
+    let world = World::new(recording, keymap, *now);
     prop_assert_eq!(cards.len(), world.presses.len());
     let all: Vec<Told> = cards.iter().map(|c| told(c, false)).collect();
     let japanese = explain(recording, &handled, keymap, Language::Japanese);

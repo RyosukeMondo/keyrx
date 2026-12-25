@@ -119,8 +119,9 @@ enum Do {
     Unplug(u16),
 }
 
-/// Typing on two keyboards. Some keys are down before it begins.
-pub fn recording() -> impl Strategy<Value = Recording> {
+/// Typing on two keyboards, and when somebody looks at it: at once or after
+/// everything is decided. Some keys are down before it begins.
+pub fn recording() -> impl Strategy<Value = (Recording, u64)> {
     let board = || prop_oneof![5 => Just(0u16), 1 => Just(1)];
     let one = prop_oneof![
         40 => (board(), key()).prop_map(|(b, k)| Do::Key(b, k)),
@@ -132,10 +133,16 @@ pub fn recording() -> impl Strategy<Value = Recording> {
     let wait = prop_oneof![2 => Just(0u64), 8 => 0u64..30_000, 2 => 0u64..250_000];
     let before = prop::collection::vec((board(), key()), 0..3);
     let typed = prop::collection::vec((wait, one), 0..50);
-    (before, typed, any::<bool>()).prop_map(|(down, typed, all_up)| Recording {
-        keyboards: vec![vec!["USB pad".into()], vec!["other".into()]],
-        events: events(down, typed, all_up),
-        ..Recording::default()
+    let at_once = prop::bool::weighted(0.1);
+    (before, typed, any::<bool>(), at_once).prop_map(|(down, typed, all_up, at_once)| {
+        let recording = Recording {
+            keyboards: vec![vec!["USB pad".into()], vec!["other".into()]],
+            events: events(down, typed, all_up),
+            ..Recording::default()
+        };
+        let last = recording.events.last().filter(|_| at_once);
+        let now = last.map_or(u64::MAX, |e| e.at);
+        (recording, now)
     })
 }
 

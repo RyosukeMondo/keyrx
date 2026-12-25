@@ -30,6 +30,7 @@ pub const SENTENCES: &[(&str, &str, &str)] = &[
     ("up_waits", "Released, still waiting for {behind}.", "離された。まだ {behind} を待っている。"),
     ("gathers", "It can begin a chord, so it waits up to {within} ms for the other keys.", "同時押しの始まりかもしれないので、ほかのキーを {within} ミリ秒まで待つ。"),
     ("alone_time", "No chord: not complete within {within} ms: {chords}.", "同時押しではない: {within} ミリ秒以内にそろわなかった組は {chords}。"),
+    ("alone_taken", "No chord: a key of each of these had gone to another chord: {chords}.", "同時押しではない: これらの組のキーは、先に別の同時押しに使われた: {chords}。"),
     ("alone_unfit", "No chord: the conditions of the chord no longer hold.", "同時押しではない: 組の条件に合わなくなった。"),
     ("alone_released", "No chord: {other} was released before it was complete.", "同時押しではない: そろう前に {other} が離された。"),
     ("alone_elsewhere", "No chord: {other} was pressed on another keyboard, and a chord is made on one keyboard.", "同時押しではない: 別のキーボードの {other} が押された。同時押しは1台のキーボードの中だけ。"),
