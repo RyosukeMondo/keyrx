@@ -5,16 +5,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rhai::{
-    Dynamic, Engine, EvalAltResult, Module, ModuleResolver, NativeCallContext, OptimizationLevel,
-    Position, Scope, AST,
+    Dynamic, Engine, EvalAltResult, Module, ModuleResolver, NativeCallContext, Position, Scope, AST,
 };
 
 use crate::api::{self, Answer, Shared};
+use crate::compile::{sizes, Compiler};
 use crate::errors::{explain, innermost, Fatal};
 use crate::finish::finish;
 use crate::limits::{
-    Host, Imported, Limits, CALLS_DEEP, EXPRESSION_DEEP, FILES_DEEP, FILE_STEPS, FUNCTIONS,
-    IMPORTS_DEEP, LIST_ENTRIES, MAP_ENTRIES, TEXT_BYTES, VARIABLES,
+    Host, Imported, Limits, CALLS_DEEP, FILES_DEEP, FILE_STEPS, IMPORTS_DEEP, VARIABLES,
 };
 use crate::place::Problem;
 use crate::state::State;
@@ -69,6 +68,12 @@ impl Meter {
         Ok(())
     }
 
+    /// After something that takes no steps.
+    fn check(&self) -> Result<(), String> {
+        self.check_time()?;
+        self.check_memory(self.steps.get())
+    }
+
     fn check_time(&self) -> Result<(), String> {
         let Some(clock) = &self.host.clock else {
             return Ok(());
@@ -105,6 +110,7 @@ impl Meter {
 #[derive(Clone)]
 struct Run {
     state: Shared,
+    compiler: Rc<Compiler>,
     meter: Rc<Meter>,
     /// Files being run now, the outermost first.
     running: Rc<RefCell<Vec<String>>>,
@@ -112,58 +118,90 @@ struct Run {
     imports: Rc<Cell<usize>>,
     /// The last problem inside a loaded file, and where that file was loaded.
     deeper: Rc<RefCell<Option<(Problem, Position)>>>,
+    /// Whether Rhai did not say where the last problem is.
+    lost: Rc<Cell<bool>>,
+    /// Lets every operator know its place, which takes longer. Rhai has two
+    /// ways to calculate, and they differ in how close two numbers with a point
+    /// must be to be equal; so this is only for looking a place up.
+    exact: bool,
 }
 
 /// Runs the script in this thread, which needs [`crate::STACK_BYTES`].
 pub fn run_here(name: &str, text: &str, host: &Host, limits: &Limits) -> Result<Script, Problem> {
+    let meter = Meter::new(host.clone(), limits.clone());
+    let started = meter.started;
+    let (result, lost) = attempt(name, text, meter, false);
+    let problem = match result {
+        Err(problem) if lost => problem,
+        result => return result,
+    };
+    // Rhai does not say where a calculation went wrong: do all of it again,
+    // step by step.
+    let mut meter = Meter::new(host.clone(), limits.clone());
+    meter.started = started;
+    match attempt(name, text, meter, true) {
+        (Err(again), false) if again.message == problem.message => Err(again),
+        _ => Err(problem),
+    }
+}
+
+/// The result, and whether Rhai did not say where its problem is.
+fn attempt(name: &str, text: &str, meter: Meter, exact: bool) -> (Result<Script, Problem>, bool) {
     let run = Run {
-        state: Rc::new(RefCell::new(State::new(limits.clone()))),
-        meter: Rc::new(Meter::new(host.clone(), limits.clone())),
+        state: Shared::new(State::new(meter.limits.clone())),
+        compiler: Rc::new(Compiler::new()),
+        meter: Rc::new(meter),
         running: Rc::default(),
         imports: Rc::default(),
         deeper: Rc::default(),
+        lost: Rc::default(),
+        exact,
     };
     let file = Imported {
         name: name.to_owned(),
         text: text.to_owned(),
     };
-    run.file(&file, CALLS_DEEP)
-        .map_err(|(problem, _)| problem)?;
-    let mut state = run.state.borrow_mut();
-    if let Err((message, at)) = state.check_end() {
-        let place = state.place(at);
-        return Err(Problem { place, message });
-    }
-    let (keymap, places) = finish(&mut state);
-    Ok(Script {
-        keymap,
-        places,
-        notes: std::mem::take(&mut state.notes),
-    })
+    let result = run.file(&file, CALLS_DEEP);
+    let result = result.map_err(|(problem, _)| problem).and_then(|()| {
+        let mut state = run.state.borrow_mut();
+        if let Err((message, at)) = state.check_end() {
+            let place = state.place(at);
+            return Err(Problem { place, message });
+        }
+        let (keymap, places) = finish(&mut state);
+        Ok(Script {
+            keymap,
+            places,
+            notes: std::mem::take(&mut state.notes),
+        })
+    });
+    (result, run.lost.get())
 }
 
 impl Run {
     /// Runs one file; an error says whether the script may go on after it.
     fn file(&self, file: &Imported, calls: usize) -> Result<(), (Problem, bool)> {
-        self.state.borrow_mut().file(&file.name);
         self.running.borrow_mut().push(file.name.clone());
-        let engine = self.engine(&file.name, calls);
-        let result = self.compile(&engine, file).and_then(|ast| {
-            let mut scope = Scope::new();
-            let result = engine.run_ast_with_scope(&mut scope, &ast);
-            result.map_err(|error| self.problem(&error, &file.name, &ast))
+        let run = Self {
+            state: self.state.for_another(),
+            ..self.clone()
+        };
+        let result = run.compile(file).and_then(|ast| {
+            let engine = run.engine(calls);
+            let result = engine.run_ast_with_scope(&mut Scope::new(), &ast);
+            result.map_err(|error| run.problem(&error, &file.name, &ast))
         });
         self.running.borrow_mut().pop();
         result
     }
 
-    fn compile(&self, engine: &Engine, file: &Imported) -> Result<AST, (Problem, bool)> {
-        let problem = |message| Problem {
-            place: crate::Place {
+    fn compile(&self, file: &Imported) -> Result<AST, (Problem, bool)> {
+        let problem = |message| {
+            let place = crate::Place {
                 file: file.name.clone(),
                 line: 0,
-            },
-            message,
+            };
+            (Problem { place, message }, true)
         };
         let most = self.meter.limits.file_bytes;
         if file.text.len() > most {
@@ -171,19 +209,24 @@ impl Run {
                 "the file is larger than {} KB, the most allowed",
                 most / 1024
             );
-            return Err((problem(message), true));
+            return Err(problem(message));
         }
         let bytes = u64::try_from(file.text.len()).unwrap_or(u64::MAX);
         let paid = self.meter.spend(bytes.saturating_add(FILE_STEPS));
-        paid.map_err(|message| (problem(message), true))?;
+        paid.map_err(problem)?;
         let text = file.text.strip_prefix('\u{feff}').unwrap_or(&file.text);
-        let mut ast = engine.compile(text).map_err(|error| {
+        let number = self.state.borrow_mut().file(&file.name);
+        let above = self.state.lines.borrow_mut().above(number, text);
+        let read = self.compiler.read(above.map_err(problem)?, text);
+        let (ast, steps) = read.map_err(|error| {
             let error = EvalAltResult::from(error);
-            explain(&error, &file.name, &[])
+            explain(&error, &self.state, &file.name, &[])
         })?;
+        let paid = steps.and_then(|steps| self.meter.spend(steps));
+        paid.map_err(problem)?;
+        let mut ast = self.compiler.shorten(ast);
         ast.set_source(file.name.as_str());
-        let in_time = self.meter.check_time();
-        in_time.map_err(|message| (problem(message), true))?;
+        self.meter.check().map_err(problem)?;
         Ok(ast)
     }
 
@@ -191,28 +234,27 @@ impl Run {
     /// a text; here it gets its place back.
     fn problem(&self, error: &EvalAltResult, file: &str, ast: &AST) -> (Problem, bool) {
         let functions = ast.iter_functions().map(|f| f.name.to_owned());
-        let (problem, fatal) = explain(error, file, &functions.collect::<Vec<_>>());
-        let position = innermost(error, file).0.position();
+        let functions: Vec<_> = functions.collect();
+        let (problem, fatal) = explain(error, &self.state, file, &functions);
+        let position = innermost(error).0.position();
         match self.deeper.take() {
             // Otherwise the script caught it and went on.
             Some((deeper, at)) if at == position && deeper.message == problem.message => {
                 (deeper, fatal)
             }
-            _ => (problem, fatal),
+            _ => {
+                self.lost.set(position.is_none());
+                (problem, fatal)
+            }
         }
     }
 
-    fn engine(&self, file: &str, calls: usize) -> Engine {
+    fn engine(&self, calls: usize) -> Engine {
         let mut engine = Engine::new();
-        // It takes minutes for some large files, and a script runs only once.
-        engine.set_optimization_level(OptimizationLevel::None);
-        engine.set_max_expr_depths(EXPRESSION_DEEP, EXPRESSION_DEEP);
+        sizes(&mut engine);
         engine.set_max_call_levels(calls);
-        engine.set_max_string_size(TEXT_BYTES);
-        engine.set_max_array_size(LIST_ENTRIES);
-        engine.set_max_map_size(MAP_ENTRIES);
         engine.set_max_variables(VARIABLES);
-        engine.set_max_functions(FUNCTIONS);
+        engine.set_fast_operators(!self.exact);
         let meter = Rc::clone(&self.meter);
         engine.on_progress(move |_| {
             let stopped = meter.spend(1).err()?;
@@ -222,8 +264,6 @@ impl Run {
             }))
         });
         api::register(&mut engine, &self.state);
-        let number = self.state.borrow_mut().file(file);
-        api::printing(&mut engine, &self.state, number);
         engine.set_module_resolver(Imports(self.clone()));
         let run = self.clone();
         engine.register_fn("load", move |ctx: NativeCallContext, path: &str| {
@@ -234,9 +274,9 @@ impl Run {
 
     /// `load("file")`: its rules go where the call stands.
     fn load(&self, ctx: &NativeCallContext, path: &str) -> Answer {
-        let from = ctx.call_source().unwrap_or_default();
         let refuse = |refused| api::refuse(&self.state, ctx, refused);
-        let file = self.find(from, path).map_err(|e| refuse(e.into()))?;
+        let file = self.find(ctx.call_position(), path);
+        let file = file.map_err(|e| refuse(e.into()))?;
         let left = CALLS_DEEP.min(ctx.engine().max_call_levels());
         let left = left.saturating_sub(ctx.call_level());
         self.file(&file, left.max(1))
@@ -257,15 +297,23 @@ impl Run {
         EvalAltResult::ErrorRuntime(message.into(), position).into()
     }
 
-    /// The text of another file, unless it is running already.
-    fn find(&self, from: &str, path: &str) -> Result<Imported, String> {
+    /// The text of the file that the script calls `path` at `position`, unless
+    /// it is running already.
+    fn find(&self, position: Position, path: &str) -> Result<Imported, String> {
         if self.running.borrow().len() >= FILES_DEEP {
             return Err(format!(
                 "files load each other more than {FILES_DEEP} deep; does one load itself?"
             ));
         }
+        let from = self.state.borrow().place(self.state.at(position)).file;
+        if from.is_empty() {
+            return Err(format!(
+                "it is not clear in which folder to look for \"{path}\"; write load(\"{path}\") \
+                 itself instead of handing load over"
+            ));
+        }
         let most = self.meter.limits.file_bytes;
-        let file = self.meter.host.importer.import(from, path, most)?;
+        let file = self.meter.host.importer.import(&from, path, most)?;
         if self.running.borrow().contains(&file.name) {
             return Err(format!("\"{path}\" loads itself, so this would never end"));
         }
@@ -280,7 +328,7 @@ impl ModuleResolver for Imports {
     fn resolve(
         &self,
         engine: &Engine,
-        source: Option<&str>,
+        _: Option<&str>,
         path: &str,
         position: Position,
     ) -> Result<rhai::Shared<Module>, Box<EvalAltResult>> {
@@ -299,10 +347,10 @@ impl ModuleResolver for Imports {
         } else {
             format!("{path}{ending}")
         };
-        let file = run.find(source.unwrap_or_default(), &path).map_err(stop)?;
+        let file = run.find(position, &path).map_err(stop)?;
         run.running.borrow_mut().push(file.name.clone());
         run.imports.set(run.imports.get() + 1);
-        let module = run.compile(engine, &file).and_then(|ast| {
+        let module = run.compile(&file).and_then(|ast| {
             Module::eval_ast_as_new(Scope::new(), &ast, engine)
                 .map_err(|error| run.problem(&error, &file.name, &ast))
         });

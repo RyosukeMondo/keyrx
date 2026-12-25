@@ -170,3 +170,20 @@ fn a_script_is_explained_with_file_and_line() {
         "{text}"
     );
 }
+
+#[test]
+fn a_script_runs_in_a_process_apart() {
+    let good = file(
+        "good.rhai",
+        "device_start(\"*\"); map(\"A\", \"VK_B\"); device_end();",
+    );
+    let answer = lab(&["read-profile", good.to_str().unwrap()]);
+    let answer: serde_json::Value = serde_json::from_slice(&answer.stdout).unwrap();
+    assert_eq!(answer.get("script"), Some(&true.into()));
+    let greedy = "let s = \"a\"; for i in 0..15 { s += s; }\ns.replace(\"a\", s);";
+    let greedy = file("greedy.rhai", greedy);
+    let checked = lab(&["check", greedy.to_str().unwrap()]);
+    assert_eq!(checked.status.code(), Some(2));
+    let said = String::from_utf8(checked.stderr).unwrap();
+    assert!(said.contains("greedy.rhai:2: a text grows"), "{said}");
+}

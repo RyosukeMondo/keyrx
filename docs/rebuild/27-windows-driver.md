@@ -12,7 +12,8 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
   keyrx says so and offers one click to repair.
 - **Signing is the open part, not the code.** Path 1: about 570 USD in the first year, 460 later, plus a test PC if none is
   spare; 7 to 21 weeks, plan 20. No source says that Microsoft accepts a sole proprietor. Ask before paying.
-- **Pay nothing before:** the probe of document 24 says a driver is needed; the VM test passes; the HLK was tried once with a test
+- **Needed:** the probe measured it (document 24, second run).
+- **Pay nothing before:** a short test on the PC shows that stopped keys give no Raw Input (else no driver is needed); the VM test passes; the HLK was tried once with a test
   signature; Microsoft and the CA said yes.
 
 ## 1. Design
@@ -247,7 +248,7 @@ place (4c), AltGr, number pad, Japanese keys and Filter Keys (2), way back witho
 ## Progress
 
 - Done: facts, design, driver, INF, version resource, tests on Linux; review of 2026-12-25 worked in. `Cargo.toml` excludes the folder.
-- Next: probe on the Dell; the owner sends the questions; VM (needs QEMU and the evaluation form, both for the owner to allow); then
+- Next: the owner sends the questions; VM (needs QEMU and the evaluation form, both for the owner to allow); then
   the helper and the comparison in `next/os-windows`; documents 13 and 24 follow the rule for a missing mark.
 - Weakest points: the way of the mark to the hook is only reported; whether WHCP accepts a filter that a program attaches; whether
   Microsoft takes a sole proprietor.

@@ -24,8 +24,10 @@ use keyrx_script::{Place, Places, Problem};
 use serde_json::{json, Value};
 
 use crate::copy::{same_rule, text};
-use crate::{load, Form, Loaded};
+use crate::{Form, Loaded};
 
+/// The word that makes a program the child, see [`answer_if_asked`].
+pub const READER: &str = "read-profile";
 /// Address space of the child: the stack of a script, and room for the rest.
 const SPACE_BYTES: u64 = 1024 * 1024 * 1024;
 /// How long the parent waits: longer than a script may run.
@@ -33,12 +35,44 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// Bytes of an answer, far more than the largest profile needs.
 const MOST_ANSWER: u64 = 16 * 1024 * 1024;
 
+/// Loads `path`, a script in a process apart. For programs that begin with
+/// [`answer_if_asked`].
+///
+/// # Errors
+///
+/// Like [`load_apart`].
+pub fn load(path: &Path) -> Result<Loaded, Vec<Problem>> {
+    if Form::of(path) != Some(Form::Script) {
+        return crate::load(path);
+    }
+    let program = std::env::current_exe().map_err(|e| {
+        vec![about(
+            path,
+            format!("this program cannot be started again: {e}"),
+        )]
+    })?;
+    load_apart(Command::new(program).arg(READER).arg(path), path)
+}
+
+/// The first thing a program does that uses [`load`]: whether this process only
+/// is the child. It has printed its answer then and has to end.
+#[must_use]
+pub fn answer_if_asked() -> bool {
+    let mut arguments = std::env::args_os().skip(1);
+    let asked = arguments.next().is_some_and(|word| word == READER);
+    let Some(path) = arguments.next().filter(|_| asked) else {
+        return false;
+    };
+    println!("{}", answer(Path::new(&path)));
+    true
+}
+
 /// The child's part: loads `path` with less memory for this process, which
 /// should do nothing else, and gives the text to print to standard output.
 #[must_use]
 pub fn answer(path: &Path) -> String {
     limit_this_process();
-    let answer = load(path).and_then(|loaded| {
+    let answer = crate::load(path).and_then(|loaded| {
         encode(&loaded).map_err(|e| vec![about(path, format!("the result cannot be written: {e}"))])
     });
     let value = answer.unwrap_or_else(|problems| {
@@ -173,7 +207,10 @@ fn places_for(copy: &Keymap, keymap: &Keymap, places: &Places) -> Option<Vec<Vec
             let mut all = (0..).map(RuleId).zip(block.rules());
             let (id, _) = all.find(|(_, r)| same_rule((copy, rule), (keymap, r)))?;
             let place = places.of(at, id)?;
-            let file = places.files().iter().position(|f| *f == place.file)?;
+            // Of no known file: a number that none has.
+            let files = places.files();
+            let file = files.iter().position(|f| *f == place.file);
+            let file = file.unwrap_or(files.len());
             Some([file, place.line as usize])
         };
         copied.rules().iter().map(place).collect::<Option<Vec<_>>>()

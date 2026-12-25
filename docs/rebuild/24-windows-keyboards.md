@@ -24,8 +24,8 @@ The owner requires them. State of the facts: 2026-12-25.
 - **Gives up:** sign-in and UAC screens; administrator windows unless keyrx runs elevated; games keep the limits of
   every hook. A kernel driver, a restart to install it, and in stage 1 a payment to a small maker.
 
-**One measurement overturns this:** the probe below, line "5ミリ秒以内". If the keyboard of at least 99.9 % of the
-strokes is known while the hook waits, no driver is needed. All reports say it will be close to 0 %.
+**Measured on the owner's PC (second run, below): 0 of 52 strokes were known while the hook waited.** Windows tells Raw Input
+about a key only after the hook has let it go. So waiting cannot work, however long, and the driver is needed.
 
 ## a. Hook and Raw Input, no driver
 
@@ -45,7 +45,7 @@ on Raw Input and hooks do not contain that sentence. It is wrong until measured.
 
 | Method | Fails because |
 |---|---|
-| Wait in the hook for Raw Input | the message is made only after the hook returned (R) |
+| Wait in the hook for Raw Input | the message is made only after the hook returned (**measured**, second run) |
 | Stop all keys, send again when Raw Input names the keyboard | a stopped key gives no Raw Input (R) |
 | Look at the last keyboard and guess | wrong at every change; learns nothing from keys it stops (numbers below) |
 | `WH_KEYBOARD` in a DLL inside every program (HIDMacros, LuaMacros, Macro-Pad) | the order is right, but: not in administrator windows; games reading Raw Input see the key; Store apps may refuse it; "Kernel anti-cheat … flags" it (R [Macro-Pad][pad]). Modifiers and Win are already handled by Windows then (*I*) |
@@ -275,10 +275,32 @@ no lock.
 Trials: `tools/wine/run.sh`, all at once, 8 min. Wine has one keyboard, calls the hook always and tells Raw Input about stopped
 keys, so the build for the trials imitates two keyboards, the silent hook and missing Raw Input. Its delays mean nothing.
 
+### Second run (2026-12-25, 10:30): waiting cannot work
+
+Two USB keyboards, no remapper running, nothing lost: hook and Raw Input both saw all 108 strokes.
+
+| Part | Does the hook hold the key? | Strokes | Raw Input after the hook was called |
+|---|---|---|---|
+| Check (first keyboard 50, second 6) | no | 56 | 0 to 1 ms, all |
+| Measurement (second keyboard) | yes, until Raw Input comes, at most 10 ms (`LONGEST_WAIT`) | 52 | 10 to 20 ms, all |
+
+- **The second keyboard is not slow.** Its 6 strokes of the check took at most 1 ms. The 10 ms are our own wait.
+- The hook gave up after 10 ms each time, and only then did Raw Input arrive. Not one of 52 came during the wait. A wait of
+  20 ms would give 20 to 30 ms (*I*). This confirms the report of Macro-Pad: the hook runs before Raw Input.
+- So a design that waits 10 to 20 ms per key does not feel bad, it **does not work at all**: the wait ends without an answer.
+- The program said "cannot decide", because the second keyboard was used in the turn of the first and the turn of the second
+  stayed empty. Not repeated: the order is made by Windows, not by the keyboard, and check and measurement differ only in the
+  hold. Not measured: the first keyboard with a hold, and more than 52 strokes.
+
+**One way without a driver is left, reported not to work:** stop every key and send it again once Raw Input names the keyboard.
+If Raw Input told about stopped keys, no driver were needed. Two reports and our own old commit say it does not, and the order
+measured here fits that, but no measurement of ours shows it. It costs one short test, so it is done **before any money is
+spent on signing**, together with the next program that has to run on that PC anyway.
+
 ## Progress (package H)
 
-- Done: comparison; first run; second version of the probe with its trials.
-- Next: the second run on the PC; the driver is designed in a package of its own.
+- Done: comparison; both runs of the probe; answer: a driver.
+- Next: the driver, `27-windows-driver.md`; the short test of stopped keys before paying.
 - Open: price and conditions of an EV certificate for this owner; whether Microsoft accepts them; how Windows will treat
   attestation from 2027; signature of kbdaddid (its maker says WHQL, not looked at); sign-out and sleep of the probe.
 

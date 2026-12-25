@@ -18,7 +18,7 @@ pub struct Config {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
-        let loaded = keyrx_profile::load(path).map_err(|problems| {
+        let loaded = keyrx_profile::apart::load(path).map_err(|problems| {
             let list: Vec<_> = problems.iter().map(ToString::to_string).collect();
             anyhow!(list.join("\n"))
         })?;

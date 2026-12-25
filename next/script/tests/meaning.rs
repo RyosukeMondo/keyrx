@@ -51,7 +51,7 @@ fn printing_goes_into_the_notes() {
     let notes: Vec<_> = script.notes.iter().map(ToString::to_string).collect();
     let wanted = [
         "main.rhai:2: hello",
-        "main.rhai: 42",
+        "main.rhai:3: 42",
         "main.rhai:4: [1, \"a\"]",
     ];
     assert_eq!(notes, wanted);
@@ -130,7 +130,7 @@ fn try_catches_a_refused_call_but_not_a_broken_block_or_a_limit() {
 #[test]
 fn loaded_files_share_the_steps() {
     let text = "for n in 0..50 { load(\"some.rhai\"); }";
-    let files = [("some.rhai", "for n in 0..100000 {}")];
+    let files = [("some.rhai", "let a = 0; for n in 0..100000 { a += 1; }")];
     let problem = with(text, &files).unwrap_err();
     assert!(problem.message.contains("steps"), "{problem}");
 }

@@ -1,8 +1,6 @@
 //! Functions for what the old engine could not do. Each is named after the
 //! setting of the settings file that does the same.
 
-use std::rc::Rc;
-
 use keyrx_config::{closest, MOST_KEYS};
 use keyrx_engine::{Hand, Key, Micros, Typing};
 use rhai::{Array, Dynamic, Engine, Map, NativeCallContext};
@@ -30,7 +28,7 @@ fn options(engine: &mut Engine, state: &Shared) {
         ("tap_hold", Typing::Decides),
         ("tap_hold_timeout_only", Typing::Ignored),
     ] {
-        let s = Rc::clone(state);
+        let s = state.clone();
         engine.register_fn(
             name,
             move |ctx: NativeCallContext, key: &str, tap: &str, hold: &str, ms: i64, more: Map| {
@@ -41,7 +39,7 @@ fn options(engine: &mut Engine, state: &Shared) {
             },
         );
     }
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "one_shot",
         move |ctx: NativeCallContext, k: &str, m: &str, ms: i64, more: Map| {
@@ -111,7 +109,7 @@ pub fn texts(func: &str, all: &Array) -> Result<Vec<String>, Refused> {
 }
 
 fn chords(engine: &mut Engine, state: &Shared) {
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "chord",
         move |ctx: NativeCallContext, all: Array, to: &str| {
@@ -120,7 +118,7 @@ fn chords(engine: &mut Engine, state: &Shared) {
             })
         },
     );
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "chord",
         move |ctx: NativeCallContext, all: Array, to: Together| {
@@ -151,7 +149,7 @@ fn together(all: &Array) -> Result<Vec<Key>, Refused> {
 
 /// What is true for a whole keyboard.
 fn keyboard(engine: &mut Engine, state: &Shared) {
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn("chord_within", move |ctx: NativeCallContext, ms: i64| {
         call(&s, &ctx, |state, at| {
             let time = millis("chord_within", ms)?;
@@ -163,7 +161,7 @@ fn keyboard(engine: &mut Engine, state: &Shared) {
             Ok(())
         })
     });
-    let s = Rc::clone(state);
+    let s = state.clone();
     engine.register_fn(
         "hands",
         move |ctx: NativeCallContext, side: &str, all: Array| {

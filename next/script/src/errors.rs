@@ -3,7 +3,7 @@
 use keyrx_engine::Key;
 use rhai::{EvalAltResult, LexError, ParseErrorType, Position};
 
-use crate::api::{a, line};
+use crate::api::{a, Shared};
 use crate::limits::{CALLS_DEEP, FUNCTIONS, LIST_ENTRIES, MAP_ENTRIES, TEXT_BYTES, VARIABLES};
 use crate::names::short;
 use crate::place::{Place, Problem};
@@ -17,34 +17,42 @@ pub struct Fatal {
     pub place: Option<Place>,
 }
 
-/// The error behind the calls that led to it, and the file it is in.
-pub fn innermost<'e>(
-    error: &'e EvalAltResult,
-    file: &'e str,
-) -> (&'e EvalAltResult, &'e str, bool) {
-    let (mut error, mut file, mut in_function) = (error, file, false);
+/// The error behind the calls that led to it, the nearest place that is known,
+/// and whether it is in a function.
+pub fn innermost(error: &EvalAltResult) -> (&EvalAltResult, Position, bool) {
+    let (mut error, mut around, mut in_function) = (error, Position::NONE, false);
     loop {
+        let position = error.position();
+        if !position.is_none() {
+            around = position;
+        }
         match error {
-            EvalAltResult::ErrorInFunctionCall(_, source, inner, _) => {
-                if !source.is_empty() {
-                    file = source;
-                }
+            EvalAltResult::ErrorInFunctionCall(_, _, inner, _) => {
                 in_function = true;
                 error = inner;
             }
             EvalAltResult::ErrorInModule(_, inner, _) => error = inner,
-            _ => return (error, file, in_function),
+            _ => return (error, around, in_function),
         }
     }
 }
 
-/// What went wrong and whether a `try` may go on after it. `functions` are the
-/// names of the script's own.
-pub fn explain(error: &EvalAltResult, file: &str, functions: &[String]) -> (Problem, bool) {
-    let (error, file, in_function) = innermost(error, file);
-    let place = Place {
-        file: file.to_owned(),
-        line: line(error.position()),
+/// What went wrong in the script `file` and whether a `try` may go on after
+/// it. `functions` are the names of the script's own.
+pub fn explain(
+    error: &EvalAltResult,
+    state: &Shared,
+    file: &str,
+    functions: &[String],
+) -> (Problem, bool) {
+    let (error, position, in_function) = innermost(error);
+    let place = if position.is_none() {
+        Place {
+            file: file.to_owned(),
+            line: 0,
+        }
+    } else {
+        state.borrow().place(state.at(position))
     };
     if let EvalAltResult::ErrorTerminated(token, _) = error {
         let fatal = token.clone().try_cast::<Fatal>();
