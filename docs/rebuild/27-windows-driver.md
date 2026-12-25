@@ -154,7 +154,7 @@ New for others: a program that already sees keys can also see from which keyboar
 
 | Part | What |
 |---|---|
-| `sign.sh`, on Linux without network | makes key and certificate once in a folder outside every repository (it refuses one inside), signs `.sys`, makes and signs the `.cat`, verifies both, puts the folder for the VM together. The key never goes into the VM |
+| `sign.sh`, on Linux without network | makes key and certificate once in a folder outside every repository (it refuses one inside), signs `.sys`, makes and signs the `.cat`, verifies both, puts the folder for the VM together. The key never goes into the VM. Wine cannot make a catalog, so `catalog.py` does: for a real driver package signed by its makers (Virtual Display Driver 26.12.3) its list is byte for byte the same (M) |
 | `keyrx-vm.ps1 prepare, status, install, remove, unprepare, result` | refuses unless a marker file names this very machine **and** the hardware is virtual. No script makes the marker |
 | Order | a name stands at a keyboard only while the driver can load: last when installing, first when removing. If one name cannot be removed the driver stays |
 | `result` | one line per test of `vm-tests.md` with Windows version, crashes, hash of the driver; tests nobody ran are listed as "not run" |

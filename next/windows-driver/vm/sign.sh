@@ -3,15 +3,14 @@
 # Gives a built driver a self-made TEST signature and puts the folder for the VM
 # together. Only a Windows with test signing on and Secure Boot off loads it.
 #
-#   sign.sh PACKAGES BUILT KEYS OUT
+#   sign.sh BUILT KEYS OUT
 #
-# PACKAGES as in build.sh (for makecat.exe, run by Wine); BUILT is the OUT of
-# build.sh; KEYS is a folder outside every repository, the key is made there at
-# the first run. Whoever has the key can make drivers that the VM trusts.
+# BUILT is the OUT of build.sh; KEYS is a folder outside every repository, the
+# key is made there at the first run. Whoever has the key can make drivers that
+# the VM trusts. Needs openssl, osslsigncode, python3.
 set -eu
-packages=$1 built=$2 keys=$3 out=$4
+built=$1 keys=$2 out=$3
 here=$(cd "$(dirname "$0")" && pwd)
-makecat=$packages/microsoft.windows.sdk.cpp/c/bin/10.0.28000.0/x64/makecat.exe
 subject='keyrx test signature' # lib.ps1 finds the certificate by it
 umask 077
 mkdir -p "$keys" "$out"
@@ -42,13 +41,7 @@ trap 'rm -rf "$work"' EXIT
 sign "$built/keyrxmark.sys" "$work/keyrxmark.sys"
 cp "$built/keyrxmark.inf" "$work/"
 
-# The catalog names both files by their hash. OSAttr: Windows 10 and later, x64.
-printf '%s\r\n' '[CatalogHeader]' 'Name=unsigned.cat' 'CatalogVersion=2' 'HashAlgorithms=SHA256' \
-    'EncodingType=0x00010001' 'CATATTR1=0x10010001:OSAttr:2:10.0' '[CatalogFiles]' \
-    '<hash>keyrxmark.inf=keyrxmark.inf' '<hash>keyrxmark.sys=keyrxmark.sys' >"$work/keyrxmark.cdf"
-(cd "$work" && WINEPREFIX="$work/wine" wine "$makecat" -v keyrxmark.cdf >"$work/makecat" 2>&1) ||
-    { cat "$work/makecat"; exit 1; }
-[ -s "$work/unsigned.cat" ] || { cat "$work/makecat"; echo "sign.sh: no catalog was made" >&2; exit 1; }
+python3 -I "$here/catalog.py" "$work/unsigned.cat" "$work/keyrxmark.inf" "$work/keyrxmark.sys"
 sign "$work/unsigned.cat" "$work/keyrxmark.cat"
 
 cp "$work/keyrxmark.sys" "$work/keyrxmark.inf" "$work/keyrxmark.cat" "$here/keyrx-vm.ps1" "$here/lib.ps1" \

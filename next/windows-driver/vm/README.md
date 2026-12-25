@@ -9,7 +9,7 @@ test signing on and Secure Boot off. Switch that on **only in the test VM, never
 ```
 docker build -t keyrx-driver - < ../Dockerfile
 build.sh PACKAGES BUILT              needs the three NuGet packages, see build.sh
-vm/sign.sh PACKAGES BUILT KEYS OUT   KEYS: a folder outside every repository
+vm/sign.sh BUILT KEYS OUT            KEYS: a folder outside every repository
 ```
 
 `OUT` is the folder for the VM: driver, INF, catalog, certificate, these scripts. The key stays in `KEYS`; it is never copied.
