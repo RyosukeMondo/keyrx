@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 //! The mark on keyrx's side, the same rules as `keyrx_mark.h`. It waits here
 //! until `next/os-windows` exists and takes it over together with the test.
 //! Run by check.sh: `rustc --test`.

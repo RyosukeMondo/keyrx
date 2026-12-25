@@ -1,0 +1,4 @@
+# Folders of this repository that may be used under a second licence besides the
+# LICENSE of the repository: FOLDER, its text, the SPDX line of every file.
+# own-licences.sh checks them; payload.sh names them in the SOURCE file.
+next/windows-driver LICENSE-MIT MIT OR AGPL-3.0-or-later

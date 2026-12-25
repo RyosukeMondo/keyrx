@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT OR AGPL-3.0-or-later */
 /*
  * What a program may know about the driver. Include <initguid.h> first in the
  * one file that defines the values.

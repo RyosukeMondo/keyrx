@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: MIT OR AGPL-3.0-or-later -->
 # Test plan for the VM
 
 Not run yet. The design and how to get a VM: `docs/rebuild/27-windows-driver.md`.

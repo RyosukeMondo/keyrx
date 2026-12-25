@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT OR AGPL-3.0-or-later */
 /*
  * keyrxmark: writes the number of the keyboard into each key event.
  *
@@ -9,8 +9,7 @@
  *
  * One rule for trouble: a keyboard is marked completely, or this driver is not
  * in its stack at all. When EvtDriverDeviceAdd of a filter returns an error,
- * Windows "builds the device stack without the filter driver" (Microsoft,
- * EVT_WDF_DRIVER_DEVICE_ADD), and the keyboard types as before.
+ * Windows leaves the filter out and goes on, and the keyboard types as before.
  *
  * Design and sources: docs/rebuild/27-windows-driver.md
  */
@@ -72,9 +71,9 @@ static VOID KeyrxServiceCallback(_In_ PVOID NormalContext, _In_ PVOID SystemArgu
  * that place and put ourselves there. A request without a place goes on
  * unchanged; no event can come from it.
  *
- * A second connection is refused, as Microsoft describes it for such a filter:
- * "supports only one connect request". The first one stays. Passed on, it could
- * bring events without a mark while our interface says "marked".
+ * A second connection is refused and the first one stays; Microsoft's page of
+ * the request foresees this answer. Passed on, it could bring events without a
+ * mark while our interface says "marked".
  */
 static NTSTATUS KeyrxTakeConnection(_In_ WDFDEVICE Device, _In_ WDFREQUEST Request)
 {

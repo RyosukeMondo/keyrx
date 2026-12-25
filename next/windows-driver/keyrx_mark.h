@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT OR AGPL-3.0-or-later */
 /*
  * The mark: which keyboard an event came from, in 32 bits.
  *

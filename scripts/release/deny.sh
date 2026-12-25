@@ -3,6 +3,7 @@
 # The old crates are left out; keyrx-migrate goes with them.
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+"$RELEASE_DIR/own-licences.sh"
 need cargo-deny "cargo install --locked cargo-deny --version $CARGO_DENY_VERSION"
 
 cd "$REPO"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 # Judges the test, not the driver: puts one mistake at a time into a copy of
 # driver.c. Each must compile and then be caught by the pretend Windows.
 #   mistakes.sh WORK      WORK holds the header stubs that check.sh makes

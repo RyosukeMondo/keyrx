@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 #include <verrsrc.h>
 #include "version.h"
 
@@ -18,7 +18,7 @@ BEGIN
             VALUE "FileDescription", "keyrx keyboard marker"
             VALUE "FileVersion", KEYRX_VERSION_TEXT
             VALUE "InternalName", "keyrxmark"
-            VALUE "LegalCopyright", "keyrx contributors, AGPL-3.0-or-later"
+            VALUE "LegalCopyright", "keyrx contributors, MIT OR AGPL-3.0-or-later"
             VALUE "OriginalFilename", "keyrxmark.sys"
             VALUE "ProductName", "keyrx"
             VALUE "ProductVersion", KEYRX_VERSION_TEXT

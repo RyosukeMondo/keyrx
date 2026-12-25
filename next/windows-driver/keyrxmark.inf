@@ -1,4 +1,4 @@
-; SPDX-License-Identifier: AGPL-3.0-or-later
+; SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 ; keyrxmark: marks each key event with its keyboard.
 ;
 ; This package only brings the driver into Windows. It touches no keyboard:

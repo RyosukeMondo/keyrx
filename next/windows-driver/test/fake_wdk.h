@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT OR AGPL-3.0-or-later */
 /*
  * Just enough of Windows to run driver.c as a Linux program: the names that
  * driver.c uses, with pretend behaviour that a test can steer. It remembers how

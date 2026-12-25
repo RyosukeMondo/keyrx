@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT OR AGPL-3.0-or-later */
 /* Runs driver.c on Linux against a pretend Windows (fake_wdk.h). */
 #include "../driver.c"
 

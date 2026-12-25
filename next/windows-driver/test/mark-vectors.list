@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 # Both sides of the mark must pass every line: the driver (C) and keyrx (Rust).
 #   mark NUMBER MARK        the mark of a number; 0 = there is none
 #   read EXTRA NUMBER       the number in the hook's dwExtraInfo; 0 = not our mark
