@@ -121,6 +121,8 @@ the same; one file is not read by the old compiler either.
 `$XDG_RUNTIME_DIR/keyrx-next/control.sock`, or `KEYRX_SOCKET`; mode 0600, and
 the service asks the kernel for the user of every connection. One JSON object
 per line. `next/host/src/protocol.rs` is the only definition; use its types.
+The version stays 1 until the first release; a new field or a new word in a list
+can come at any time and has to be ignored.
 
 ```
 -> {"v":1,"id":7,"ask":"use","profile":"work"}
@@ -132,20 +134,138 @@ per line. `next/host/src/protocol.rs` is the only definition; use its types.
 
 | ask | with | ok is |
 |---|---|---|
-| `status` | | `status`: mode, profile, trial_seconds_left, recording, notes ... |
+| `status` | | `status` |
+| `news` | | `news` now and after every change |
+| `rules` | | `rules`: those that are running, with their ids |
 | `devices`, `profiles` | | `devices`; `profiles` with the `form` of each |
 | `check` | profile | `checked` |
 | `use` | profile | `trial` now, `trial_ended` later |
 | `keep`, `back`, `pause`, `resume`, `lock`, `stop` | | `done` |
-| `record` | on | `done` |
-| `why` | all_keys, japanese | `why`: cards, and the place (file, line) of each rule |
+| `plain_keys` | on | `done` |
+| `set_app` | names | `done` |
+| `record` | on | `done` for off; for on `confirm_on_keyboard` now, `record_began` or `record_refused` later |
+| `why` | all_keys, japanese | `why` |
 | `save` | all_keys, confirmed | `saved`, or `confirm`: ask the user first |
 | `input_method` | on, language | `done` |
 
-- **Keep the connection of `use` open.** When it closes, the profile before
-  comes back at once. `keep` may come from any connection.
-- The service does not tell about changes by itself: ask `status` again.
-- `status.recording` has to be visible on the screen.
+**What ends with its connection**: a trial, `plain_keys`, `set_app`, `news`, and a
+`record` that nobody confirmed yet. Keep one connection open for as long as the
+window lives. At most 8 programs can be connected; one that asks nothing in its
+first 10 s is cut off.
+
+### news and status
+
+```
+-> {"v":1,"id":2,"ask":"news"}
+<- {"v":1,"id":2,"ok":{"is":"news","status":{
+     "version":"1.1.0","mode":"remapping","profile":"work",
+     "running":{"profile":"work","form":"toml","on_trial":true,"rules":12,
+                "fingerprint":"9c1185a5c5e9fc54"},
+     "trial_seconds_left":15.0,"keyboards_held":1,"layers_on":[],
+     "recording":false,"record_seconds_left":null,"session":"present",
+     "crashes_in_a_row":0,"notes":[]}}}
+```
+
+- The same id again after every change of anything but `layers_on` and the
+  seconds, which only count down. `status` answers the same object with
+  `"is":"status"` beside its fields.
+- `running` is what the keys go through now: `null` in every mode but `remapping`.
+  `profile` is also said while paused. Two equal `fingerprint`s mean the same
+  rules, whatever the file says meanwhile.
+- `mode`: `remapping`, `no_profile`, `paused`, `emergency`, `pass_through`
+  (crashed too often, or crashes cannot be counted), and new: `plain_keys`.
+- `session`: `present`, `away` (locked, or another user is in front), `unknown`
+  (there is no logind to ask).
+
+### plain_keys
+
+`{"ask":"plain_keys","on":true}` gives the keyboards back for a field that listens to
+keys as they are printed. It ends with `"on":false` or with the connection, also
+when the program crashes. It is not the pause of the user: `paused` and
+`emergency` win over it, and `resume` does not end it. Several programs can ask;
+the last one that ends it brings the rules back. A trial goes on meanwhile.
+
+### record: confirmed on the keyboard
+
+```
+-> {"v":1,"id":3,"ask":"record","on":true}
+<- {"v":1,"id":3,"ok":{"is":"confirm_on_keyboard","keys":["Enter","Space"],
+     "hold_seconds":1.0,"seconds":15.0,
+     "text":"To start recording, hold Enter and Space together for one second."}}
+<- {"v":1,"id":3,"ok":{"is":"record_began"}}
+<- {"v":1,"id":3,"ok":{"is":"record_refused","because":"time"}}        (instead)
+```
+
+`because`: `time`, `asked` (record off), `away`, `stopped` (pause, emergency, a
+new profile, ...). Errors at once: `not_recording` (no keyboard is held, the
+session is away, or it cannot be known), `busy` (another program waits for it).
+Other programs cannot fake these keys: only the service reads the keyboard. Not
+Enter alone, because a program could ask again and again until somebody holds
+Enter for another reason. The two keys are not typed.
+
+Once it records, every program of the user can ask `why` and `save`: show
+`recording` where it cannot be missed. It ends with `record` off, `lock`, `pause`,
+the emergency keys, the key Pause, and when `session` is no longer `present`.
+
+### rules and why: ids instead of text
+
+A rule is `{"block":B,"rule":R}`: the place in the running rules, counted from 0.
+Ids are only good for one `fingerprint`.
+
+```
+-> {"v":1,"id":4,"ask":"rules"}
+<- {"v":1,"id":4,"ok":{"is":"rules","fingerprint":"9c11...","layers":["nav"],
+     "text":"version = 1\n...","blocks":[{"match":"*","rules":[
+       {"keys":["CapsLock"],"place":{"file":"work.toml","line":5}}]}]}}
+<- error `no_profile` if none is running
+
+-> {"v":1,"id":5,"ask":"why","all_keys":false,"japanese":true}
+<- {"v":1,"id":5,"ok":{"is":"why","fingerprint":"9c11...","cards":[...],
+     "places":[{"file":"work.toml","line":5}],
+     "rules":[{"block":0,"rule":3}],
+     "facts":[[{"at":0,"what":"matched","rule":{"block":0,"rule":3}},
+               {"at":182000,"what":"decided","outcome":"hold","why":"time_up",
+                "after":200000,"limit":200000,"rule":{"block":0,"rule":3}},
+               {"at":182000,"what":"layer","layer":"nav","on":true}]],
+     "in_the_middle":false}}
+```
+
+`cards`, `places`, `rules` and `facts` have one entry for each key, in the same
+order; `places` and `rules` can be `null`. `text` is the rules as a settings file,
+read with `keyrx-profile` it has the same ids. `facts` are the decisions of the
+engine, in order, without words. `at` counts from the start of the recording in
+microseconds, like `pressed` of a card. The words of `what` and their fields:
+
+| what | fields |
+|---|---|
+| `input`, `repeat`, `resumes` | key, press |
+| `waits` | key, press, behind, keyboard |
+| `skipped` | rule, term (number of the condition that does not hold) |
+| `matched` | rule |
+| `passed_through` | key |
+| `released_as_pressed` | key, rule or null |
+| `gathers` | key, within |
+| `alone` | key, why: `time_up`, `released`, `other_key`; other: key or null |
+| `joins` | key, rule, first |
+| `chord` | key |
+| `decided` | key, rule, outcome: `tap`, `hold`, `nothing`; why: `released_early`, `time_up`, `other_key_typed`, `same_hand`, `just_typed`, `too_many_waiting`; other: key or null; after, limit |
+| `layer` | layer, on |
+| `layer_shared` | layer |
+| `latched` | modifier |
+| `not_latched` | modifier, why: `used`, `used_elsewhere`, `held`, `pressed_again` |
+| `outlasts` | modifier, behind, keyboard |
+| `unlatched` | modifier, why: `used`, `cancelled`, `pressed_again`, `time_up` |
+| `sent`, `shared` | key, press |
+| `again` | key |
+
+Without `all_keys` a key that decides nothing is `"•"` here as in the cards.
+
+### set_app
+
+`{"ask":"set_app","names":["firefox","Mozilla Firefox"]}`: the program in front, for
+rules that ask for it; `[]`: not known. The first connection that says it is the
+only one until it closes; another gets the error `busy`. When it closes, no
+program is in front.
 
 ## Privacy
 
