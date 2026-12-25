@@ -16,16 +16,16 @@ front; clear; xdotool key a; sleep .3; check "plain keys: $(typed)" '[ "$(typed)
 k resume > /dev/null; front; clear; xdotool key a; sleep .3
 check "use it anyway: $(typed)" '[ "$(typed)" = "+30 -30" ] && [ "$(mode)" = remapping ]'
 check "the other one still runs" 'pgrep -f kanata.exe > /dev/null'
-k stop > /dev/null; within 5 '[ -z "$(watchdog)" ]'
+halt
 start; check "keyrx starts second: it stands by" '[ "$(mode)" = standing_by ]'
 kill $(pgrep -f kanata.exe | tail -1)
 check "the other one ends: it remaps" 'within 9 "[ \"\$(mode)\" = remapping ]"'
-k stop > /dev/null; within 5 '[ -z "$(watchdog)" ]'
+halt
 start --beside kanata; other; sleep 5; check "allowed at the start" '[ "$(mode)" = remapping ]'
 check "no start at sign-in unless asked" '[ -z "$(entry)" ]'
 k autostart; k autostart on; check "on: $(entry)" 'entry | grep -q "run --all-keyboards"'
 k autostart off; check "off leaves nothing" '[ -z "$(entry)" ]'
-k stop > /dev/null; within 5 '[ -z "$(watchdog)" ]'
+halt
 (cd $home && exec wine $home/keyrx-background.exe run --all-keyboards > /dev/null 2>&1) &
 check "the program without a window works the same" 'within 9 "[ -n \"\$(mode)\" ]"'
 check "and shows no window" '[ "$(xdotool search --onlyvisible --name keyrx | wc -l)" = 2 ]'; shot background

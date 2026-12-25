@@ -9,15 +9,15 @@ say() { echo "$*"; }
 shot() { import -window root "/shots/$1.png" 2> /dev/null; }
 check() {
   if eval "$2"; then say "ok    $1"; else
-    say "WRONG $1"; shot "wrong-$fails-$$"; tail -5 $home/run.log | sed 's/^/      log: /'
-    sed 's/^/      got: /' $got | tail -12; fails=$((fails + 1))
+    say "WRONG $1"; shot "wrong-$fails-$$"; tail -5 $home/run.log | tr -d '\0' | sed 's/^/      log: /'
+    tr -d '\0' < $got | tail -12 | sed 's/^/      got: /'; fails=$((fails + 1))
   fi
 }
 within() { # SECONDS CONDITION
   end=$(($(date +%s%N) + $1 * 1000000000))
   while ! eval "$2"; do [ "$(date +%s%N)" -lt $end ] || return 1; sleep .02; done
 }
-k() { wine $exe "$@" 2>&1 | tr -d '\r'; }
+k() { timeout 40 wine $exe "$@" 2>&1 | tr -d '\r'; }
 worker() { pgrep -f 'keyrx.exe worker' | tail -1; }
 watchdog() { pgrep -f 'keyrx.exe run' | grep -v "^$$\$" | tail -1; }
 status() { k --json status; }
@@ -28,10 +28,13 @@ profile() { printf 'version = 1\n[[keyboard]]\nmatch = "*"\n[keyboard.keys]\n%s\
 use() { (k profiles use "$1" > $home/use.log) & within 10 'grep -q "in use for" $home/use.log'; k profiles keep > /dev/null; sleep .3; }
 # The window that writes down what programs get.
 desk() { (cd $home && exec wine $home/desk.exe "$got" > /dev/null 2>&1) & within 10 '[ -n "$(xdotool search --name keyrx-desk)" ]'; sleep 1; front; }
-front() { xdotool windowactivate --sync "$(xdotool search --name keyrx-desk | tail -1)"; sleep .5; }
+# It waits for ever if the window is in front already.
+front() { timeout 3 xdotool windowactivate --sync "$(xdotool search --name keyrx-desk | tail -1)"; sleep .5; }
 clear() { : > $got; }
-typed() { tr -d '\r' < $got | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//'; }
+typed() { tr -d '\r\0' < $got | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//'; }
 held() { wine $home/desk.exe --held 2> /dev/null | tr -d '\r' | sort | tr '\n' ' ' | sed 's/ $//'; }
+# Asked while a worker starts, nobody would hear it.
+halt() { within 10 '[ -n "$(mode)" ]'; k stop > /dev/null; within 6 '[ -z "$(watchdog)" ]' || say "WRONG it does not stop"; }
 mkdir -p $home/profiles $home/state
 cp /in/*.exe $home/
 Xvfb :7 -screen 0 1000x700x24 > /dev/null 2>&1 &

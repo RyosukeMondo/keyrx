@@ -15,7 +15,7 @@ if [ $# = 0 ]; then
   set -- unit.sh whole.sh safety.sh others.sh
 fi
 for script; do
-  docker run --rm --init --network none --memory 2g \
+  timeout 420 docker run --rm --init --network none --memory 2g \
     -v "$here:/tools:ro" -v "$WORK/in:/in:ro" -v "$WORK/shots:/shots" --user root keyrx-probe-wine \
     sh -c 'chmod 777 /shots; exec su probe -c "sh /tools/$0"' "$script" > "$WORK/$script.log" 2>&1 &
 done

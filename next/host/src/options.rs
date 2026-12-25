@@ -28,6 +28,10 @@ const HOME: &str = "HOME";
 #[cfg(windows)]
 const HOME: &str = "APPDATA or LOCALAPPDATA";
 
+/// Windows takes some time more to end a process that was stopped, and the
+/// keyboard has to be back within 2 s.
+const FREEZE_MS: u64 = if cfg!(windows) { 1_500 } else { 2_000 };
+
 #[derive(Clone, Debug, Args, Serialize, Deserialize)]
 pub struct Folders {
     /// The control socket, on Windows a pipe [default: on Linux
@@ -101,7 +105,7 @@ pub struct RunOptions {
     #[arg(long, value_name = "MS", default_value_t = 15_000)]
     pub trial_ms: u64,
     /// The watchdog ends a service that gives no sign of life for this long.
-    #[arg(long, value_name = "MS", default_value_t = 2_000)]
+    #[arg(long, value_name = "MS", default_value_t = FREEZE_MS)]
     pub freeze_ms: u64,
     /// A run is good, and the crashes before it are forgotten, this long after
     /// its first key.
