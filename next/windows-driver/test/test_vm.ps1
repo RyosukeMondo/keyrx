@@ -12,7 +12,7 @@ function New-World {
     $script:W = @{
         Maker = 'QEMU'; Model = 'Standard PC'; Marker = 'U-1'; Elevated = $true; SecureBoot = $false
         TestSigningNow = $true; TestSigningNext = $true; Certificates = 1; Signed = $true
-        Packages = @(); Service = $false; ServiceBreaks = $false; WriteFails = $false; Told = @(); Class = @('kbdclass'); Log = @()
+        Packages = @(); Service = $false; ServiceBreaks = $false; WriteFails = $false; Told = @(); Verifier = $false; Class = @('kbdclass'); Log = @()
         Filters = [ordered]@{ 'HID\OLD\1' = @('other') }
         Keyboards = @(
             [pscustomobject]@{ Id = 'ACPI\PNP0303\0'; Name = 'ps2'; Container = 'PC'; BuiltIn = $true; Problem = 0 }
@@ -39,6 +39,7 @@ function Get-ToldNumbers { $W.Told }
 function Enable-FrameworkVerifier {
     Check ($W.Service) 'the service is there before its settings'
     Check (-not $W.Log -or $W.Log[-1] -like 'pnputil.exe*') 'the verifier is on before a name is written'
+    $W.Verifier = $true
 }
 function Get-Keyboards { $W.Keyboards }
 function Get-FileSignature($Path) { [pscustomobject]@{ Valid = $W.Signed; Signer = 'T' } }
@@ -112,6 +113,7 @@ try {
     $W.TestSigningNow = $true
     $W.Filters['HID\K1\1'] = @('foreign')
     1..2 | ForEach-Object { Install-Mark $folder @('HID\K1\1') | Out-Null }
+    Check $W.Verifier 'the verifier of the framework is on'
     Check (($W.Filters['HID\K1\1'] -join ' ') -eq 'foreign keyrxmark') 'the foreign name stays, ours stands once'
     Check ($W.Filters.Count -eq 2) 'no other keyboard was touched'
     Refuses $all.unprepare 'still installed'

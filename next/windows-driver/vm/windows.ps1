@@ -193,7 +193,7 @@ function Test-Service {
 function Enable-FrameworkVerifier {
     $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\keyrxmark\Parameters\Wdf'
     if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
-    Set-ItemProperty $key -Name VerifierOn -Value 1 -Type DWord
+    New-ItemProperty $key -Name VerifierOn -Value 1 -PropertyType DWord -Force | Out-Null
 }
 
 function Get-WindowsFacts {
