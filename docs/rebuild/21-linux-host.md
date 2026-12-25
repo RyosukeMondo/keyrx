@@ -193,6 +193,31 @@ started the next process. Now the loop says that it ends (`S` on the pipe), has
 3 s for it, and nothing starts after that (`layer_6_a_stop_that_takes_long_is_no_crash`). The log of that round was not
 kept, so that this was its cause is a conclusion; since then 120 of 120 rounds passed.
 
+**Keys typed twice at the give-back** (found by the test above on a busy computer: 7 keys, one hand-over
+of 400). The service types what no other program got, and a second open file, the witness,
+stands for the others. The kernel keeps 64 events for a file. In `ungrab` this process
+reads its own queue and then that of the witness; if it is stopped between the two until
+the witness has more than 64, the kernel throws the older ones away, and everything the witness did not
+show counted as "nobody got it". Now only one moment counts: the others get everything from the first event
+of the witness on, whatever is missing later (`missed_before_return`). If that first one is
+gone as well, the time just before the call decides.
+
+The test holds the process up at that place on purpose, and types 14,000 events a second.
+Keys typed twice, in hand-overs without another load (100 of each) and beside 32 endless loops (200 of each before, 800 now):
+
+| Held up | before, idle | before, busy | now, idle | now, busy |
+|---|---|---|---|---|
+| 0 | 0 | 13 in 5 | 0 | 0 |
+| 0.3 ms | 0 | 68 in 9 | 0 | 0 |
+| 1 ms | 15,058 in 92 | 465 in 22 | 0 | 0 |
+| 3 ms | 10,135 in 100 | 7,902 in 193 | 0 | 0 |
+
+**What stays: a key can be lost, not doubled**, and only when the kernel had to throw
+something away: more than 64 events, some ten taps, while the process does not run. Most of those were lost
+before, too: they were in no queue any more. The rest is typed between the time that was noted and the
+change. A lost key is seen and typed again; a second Enter or Delete has already done
+something. When nothing was thrown away, no key was lost in any round.
+
 **Known, not changed:** programs of the same user that connect without a pause
 hold up `pause` and `stop` on the command line: about 1 s with 10 of them, and with 100 there
 can be an error (numbers of the review). One place is kept for these orders, but whoever connects
