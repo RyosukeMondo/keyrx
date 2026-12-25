@@ -128,6 +128,7 @@ wait_ready() {
 # Windows updates itself, so each start writes down which Windows it is: day, time, build.
 note_build() {
   local build
+  # shellcheck disable=SC2016  # PowerShell's variables
   build=$(guest '$v = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
     "$($v.CurrentBuild).$($v.UBR)"' | tr -d '\r')
   [ -n "$build" ] || die "Windows did not say its build number"
