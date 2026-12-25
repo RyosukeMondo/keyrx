@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use common::{key, profile, profile_text, Bench, LIMIT};
@@ -34,11 +34,25 @@ fn bench() -> (Bench, KeyboardId) {
     (b, k)
 }
 
+type Taken = Receiver<Result<(), String>>;
+
+fn order(now: InFront, owner: u64) -> (Order, Taken) {
+    let (reply, answer) = channel();
+    let program = format!("program {owner}");
+    let order = Order::App {
+        now,
+        owner,
+        program,
+        reply,
+    };
+    (order, answer)
+}
+
 /// Whether the service takes it from this source.
 fn say(b: &mut Bench, owner: u64, seen: Seen) -> bool {
-    let (reply, answer) = channel();
-    b.give(Order::App(seen.into(), owner, reply));
-    answer.recv_timeout(LIMIT).unwrap()
+    let (order, answer) = order(seen.into(), owner);
+    b.give(order);
+    answer.recv_timeout(LIMIT).unwrap().is_ok()
 }
 
 fn program(name: &str) -> Seen {
@@ -167,8 +181,7 @@ fn with_a_reason_no_name_counts() {
         names: vec!["game".into()],
         because: Some(Reason::other("not sure")),
     };
-    let (reply, _answer) = channel();
-    b.give(Order::App(both, 1, reply));
+    b.give(order(both, 1).0);
     assert_eq!(tap(&mut b, k), "+B -B");
 }
 
@@ -177,12 +190,49 @@ fn keys_pressed_before_the_change_belong_to_the_program_before() {
     let (mut b, k) = bench();
     say(&mut b, 1, program("game"));
     b.computer.key(k, key("A"), true);
-    let (reply, _answer) = channel();
-    b.desk.give(Order::App(program("editor").into(), 1, reply));
+    b.desk.give(order(program("editor").into(), 1).0);
     b.turn();
     b.key(k, "A", false);
     assert_eq!(b.typed(), "+C -C");
     assert_eq!(tap(&mut b, k), "+B -B");
+}
+
+/// A program that repeats itself keeps the place, so the user has to be able to
+/// find it.
+#[test]
+fn the_source_is_named_to_the_user_and_to_the_others() {
+    let (mut b, _) = bench();
+    let from = |b: &mut Bench| b.status().in_front_from;
+    assert_eq!(from(&mut b), None);
+    say(&mut b, 1, program("game"));
+    assert_eq!(from(&mut b).as_deref(), Some("program 1"));
+    let (other, answer) = order(program("editor").into(), 2);
+    b.give(other);
+    assert_eq!(
+        answer.recv_timeout(LIMIT).unwrap(),
+        Err("program 1".to_owned())
+    );
+    assert_eq!(from(&mut b).as_deref(), Some("program 1"));
+    b.pass(10 * SECOND);
+    assert_eq!(from(&mut b), None, "it was silent for too long");
+}
+
+#[test]
+fn a_key_that_is_kept_gets_the_rules_of_where_it_was_pressed() {
+    let rules = "version = 1\n[[keyboard]]\n[keyboard.keys]\nEnter = \"B\"\n\
+                 [[keyboard.when]]\napp = \"game\"\n[keyboard.when.keys]\nEnter = \"C\"\n";
+    let mut b = Bench::new(Some(profile_text("x", rules)));
+    let k = b.plug("kbd");
+    say(&mut b, 1, program("editor"));
+    // While a program waits for the two keys that confirm a recording.
+    let _news = b.ask_to_record(7).unwrap();
+    b.key(k, "Enter", true);
+    say(&mut b, 1, program("game"));
+    b.pass(100_000);
+    assert_eq!(b.typed(), "", "it is kept");
+    b.key(k, "Enter", false);
+    assert_eq!(b.typed(), "+B -B");
+    assert_eq!(tap_key(&mut b, k, "Enter"), "+C -C");
 }
 
 #[test]

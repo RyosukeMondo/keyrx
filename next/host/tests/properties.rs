@@ -117,14 +117,15 @@ fn run(start: usize, acts: &[Act]) -> (Bench, [Option<keyrx_host::os::KeyboardId
             Act::PlainKeys(on) => b.give(Order::PlainKeys(on, 2)),
             Act::App(on) => {
                 let names = on.then(|| "game".to_owned()).into_iter().collect();
-                b.give(Order::App(
-                    InFront {
+                b.give(Order::App {
+                    now: InFront {
                         names,
                         because: None,
                     },
-                    2,
-                    std::sync::mpsc::channel().0,
-                ));
+                    owner: 2,
+                    program: String::new(),
+                    reply: std::sync::mpsc::channel().0,
+                });
             }
             Act::Turn => b.turn(),
             Act::Plug(_) => {}

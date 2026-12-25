@@ -56,7 +56,7 @@ fn it_is_remembered_if_the_process_ends_in_that_moment() {
 }
 
 /// F24 makes the loop hang for ever, and keys are pressed after that.
-fn in_a_hang(press: impl Fn(&mut Pretend)) -> String {
+fn in_a_hang(press: impl Fn(&mut Pretend)) -> (String, String) {
     let mut k = Pretend::new("hang");
     let mut plain = Eyes::on(&k.name, false);
     let service = Service::with(&faulty(), &k, &rules("F13 = \"F24\""), &[]);
@@ -75,41 +75,100 @@ fn in_a_hang(press: impl Fn(&mut Pretend)) -> String {
     println!("plain {:?} after it hung", start.elapsed());
     let mode = mode_after(&service, worker);
     assert!(service.said().contains("hangs"));
-    mode
+    (mode, service.ok(&["status"])["notes"].to_string())
 }
 
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
 fn it_counts_although_nobody_reads_the_keys() {
-    let mode = in_a_hang(|k| {
+    let (mode, notes) = in_a_hang(|k| {
         k.tap("A");
         chord(k);
         k.tap("A");
     });
     assert_eq!(mode, "emergency");
+    assert!(notes.contains("the emergency keys were pressed"), "{notes}");
 }
 
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
 fn a_hang_alone_is_no_emergency() {
-    let mode = in_a_hang(|k| {
+    let (mode, notes) = in_a_hang(|k| {
         k.down("LCtrl");
         k.tap("Escape");
         k.up("LCtrl");
         chord_without_escape(k);
     });
-    assert_eq!(mode, "remapping");
+    assert_eq!((mode.as_str(), notes.as_str()), ("remapping", "[]"));
 }
 
 /// Somebody pressed a lot, and nobody can know what: the plain keyboard stays.
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
 fn if_the_kernel_could_not_keep_all_keys_it_is_one() {
-    let mode = in_a_hang(|k| {
-        chord(k);
-        (0..100).for_each(|_| k.tap("F15"));
+    // One key that repeats is enough. It is faster here than on a desk: with its
+    // wheel this keyboard has room for 128 events, others have 64.
+    let repeats = |k: &mut Pretend| {
+        let code = keyrx_os_linux::code_of(pretend::key("F15")).unwrap();
+        k.down("F15");
+        for _ in 0..100 {
+            k.raw(code, 2);
+            pause(10);
+        }
+        k.up("F15");
+    };
+    let taps = |k: &mut Pretend| (0..100).for_each(|_| k.tap("F15"));
+    for press in [&repeats as &dyn Fn(&mut Pretend), &taps] {
+        let (mode, notes) = in_a_hang(press);
+        assert_eq!(mode, "emergency");
+        assert!(notes.contains("more was pressed meanwhile"), "{notes}");
+    }
+}
+
+/// Two keyboards, or the two halves of one that is split.
+fn on_two(rules: &str, press: impl Fn(&Service, &mut Pretend, &mut Pretend)) -> String {
+    let (mut one, mut two) = (Pretend::new("one"), Pretend::new("two"));
+    let service = Service::new(&faulty(), &one, &["--device", &two.name]);
+    service.profile("p", rules);
+    service.use_and_keep("p");
+    wait_until("both keyboards", || service.held() == 2);
+    let worker = service.worker();
+    press(&service, &mut one, &mut two);
+    mode_after(&service, worker)
+}
+
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
+fn the_emergency_keys_count_across_two_keyboards_in_a_hang() {
+    let mode = on_two(&rules("F13 = \"F24\""), |_, one, two| {
+        one.tap("F13");
+        pause(300);
+        one.down("LCtrl");
+        ["RCtrl", "Escape"].iter().for_each(|n| two.down(n));
+        ["Escape", "RCtrl"].iter().for_each(|n| two.up(n));
+        one.up("LCtrl");
     });
     assert_eq!(mode, "emergency");
+}
+
+/// What is typed on a plain keyboard is no business of the last look.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
+fn a_keyboard_that_was_given_back_is_not_looked_at() {
+    let mode = on_two(&rules("F13 = \"F24\""), |service, one, two| {
+        let only = format!(
+            "version = 1\n[[keyboard]]\nmatch = \"{}\"\n[keyboard.keys]\nF13 = \"F24\"\n",
+            one.name
+        );
+        service.profile("one", &only);
+        service.use_and_keep("one");
+        wait_until("one keyboard", || service.held() == 1);
+        one.tap("F13");
+        pause(300);
+        (0..100).for_each(|_| two.tap("F15"));
+        chord(two);
+    });
+    assert_eq!(mode, "remapping");
 }
 
 fn chord_without_escape(k: &mut Pretend) {

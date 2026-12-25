@@ -38,6 +38,10 @@ pub struct Status {
     /// to; `None` if nobody does, or it is not known yet.
     #[serde(default)]
     pub recording_notice: Option<bool>,
+    /// The program that says which one is in front, for rules that ask. There
+    /// is one at a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_front_from: Option<String>,
     /// Seconds left to confirm a recording on the keyboard.
     pub record_seconds_left: Option<f64>,
     pub session: Presence,

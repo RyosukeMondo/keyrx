@@ -15,10 +15,19 @@ const LEASE: Micros = 10_000_000;
 
 const MOST_NAMES: usize = 8;
 
+/// Who says it.
+#[derive(Debug)]
+struct Speaker {
+    owner: Owner,
+    /// For the eyes of the user: one that should not say it can be found.
+    program: String,
+    /// What it said counts until then.
+    until: Micros,
+}
+
 #[derive(Debug)]
 pub(super) struct Source {
-    /// Who says it, and until when that counts.
-    from: Option<(Owner, Micros)>,
+    from: Option<Speaker>,
     /// The names of the program, none if no window has the keyboard; or why it
     /// is not known.
     now: Result<Vec<String>, Reason>,
@@ -37,11 +46,12 @@ impl Default for Source {
 }
 
 impl Source {
-    pub const fn until(&self) -> Option<Micros> {
-        match self.from {
-            Some((_, until)) => Some(until),
-            None => None,
-        }
+    pub fn until(&self) -> Option<Micros> {
+        self.from.as_ref().map(|from| from.until)
+    }
+
+    pub fn program(&self) -> Option<&str> {
+        self.from.as_ref().map(|from| from.program.as_str())
     }
 
     pub fn has_news(&self) -> bool {
@@ -62,19 +72,32 @@ impl<O: Os, B: Beat> Service<O, B> {
         self
     }
 
-    /// `false`: somebody else says it already.
-    pub(super) fn say_in_front(&mut self, now: InFront, owner: Owner) -> bool {
-        if self.in_front.from.is_some_and(|(other, _)| other != owner) {
-            return false;
+    /// The error: this program says it already.
+    pub(super) fn say_in_front(
+        &mut self,
+        now: InFront,
+        owner: Owner,
+        program: String,
+    ) -> Result<(), String> {
+        if let Some(other) = self.in_front.from.as_ref().filter(|f| f.owner != owner) {
+            return Err(other.program.clone());
         }
-        let until = self.remap.os.now().saturating_add(LEASE);
-        self.in_front.from = Some((owner, until));
+        self.in_front.from = Some(Speaker {
+            owner,
+            program,
+            until: self.remap.os.now().saturating_add(LEASE),
+        });
         self.in_front.now = known(now);
-        true
+        Ok(())
     }
 
     pub(super) fn in_front_gone(&mut self, owner: Owner) {
-        if self.in_front.from.is_some_and(|(its, _)| its == owner) {
+        if self
+            .in_front
+            .from
+            .as_ref()
+            .is_some_and(|f| f.owner == owner)
+        {
             self.in_front.end(Reason::AppsEnded);
         }
     }

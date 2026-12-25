@@ -12,7 +12,7 @@ impl<O: Os, B: Beat> Service<O, B> {
     pub(super) fn mode(&self) -> Mode {
         match self.block {
             Some(Block::Crashes) => Mode::PassThrough,
-            Some(Block::Emergency) => Mode::Emergency,
+            Some(Block::Emergency | Block::KeysLost) => Mode::Emergency,
             Some(Block::Paused) => Mode::Paused,
             None if self.profile.is_none() => Mode::NoProfile,
             None if self.others.stands_by() => Mode::StandingBy,
@@ -40,6 +40,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             recording_for: self.recording.as_ref().map(|r| r.program.clone()),
             recording_seconds_left: self.recording.as_ref().map(|r| left(r.until)),
             recording_notice: self.noticed,
+            in_front_from: self.in_front.program().map(str::to_owned),
             record_seconds_left: self.confirm.as_ref().map(|c| left(c.until)),
             session: self.session,
             crashes_in_a_row: self.crashes,
@@ -73,10 +74,13 @@ impl<O: Os, B: Beat> Service<O, B> {
     }
 
     fn notes(&self) -> Vec<Reason> {
-        let pressed = self.block == Some(Block::Emergency);
         let mut notes = self.notes.clone();
         notes.extend(self.why_blocked.iter().cloned());
-        notes.extend(pressed.then_some(Reason::EmergencyKeys));
+        notes.extend(match self.block {
+            Some(Block::Emergency) => Some(Reason::EmergencyKeys),
+            Some(Block::KeysLost) => Some(Reason::KeysLost),
+            _ => None,
+        });
         notes.extend(self.others.note());
         notes.extend(self.rules_off.iter().map(|off| Reason::RulesOff {
             pattern: off.pattern.clone(),

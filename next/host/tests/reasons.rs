@@ -36,6 +36,7 @@ fn examples() -> Vec<Reason> {
             detail: detail.clone(),
         },
         Reason::EmergencyKeys,
+        Reason::KeysLost,
         Reason::Crashed { times: 3 },
         Reason::CrashesNotCounted {
             detail: detail.clone(),
@@ -80,7 +81,7 @@ fn examples() -> Vec<Reason> {
         Reason::ProgramWithoutName,
         Reason::ServiceEnds,
         Reason::KeysDoNotAnswer,
-        Reason::AppsTaken,
+        Reason::AppsTaken { program: text("p") },
         Reason::AskAgainLater { seconds: 4 },
         Reason::RecordTaken,
         Reason::RecordAsked,

@@ -33,6 +33,8 @@ pub enum Reason {
 
     // What the user should know.
     EmergencyKeys,
+    /// The service hung, and nobody can say what was pressed meanwhile.
+    KeysLost,
     Crashed {
         times: u32,
     },
@@ -89,7 +91,9 @@ pub enum Reason {
     // Why a request failed.
     ServiceEnds,
     KeysDoNotAnswer,
-    AppsTaken,
+    AppsTaken {
+        program: String,
+    },
     AskAgainLater {
         seconds: u64,
     },
@@ -198,6 +202,11 @@ impl Reason {
                 "the emergency keys were pressed, so no keyboard is used; `keyrx resume` uses \
                  them again",
             ),
+            Self::KeysLost => f.write_str(
+                "the service hung, and more was pressed meanwhile than the computer keeps (a key \
+                 that is held down is enough). The emergency keys may have been among it, so no \
+                 keyboard is used; `keyrx resume` uses them again",
+            ),
             Self::Crashed { times } => write!(
                 f,
                 "the service crashed {times} times in a row, so it touches no keyboard; \
@@ -274,7 +283,6 @@ impl Reason {
         f.write_str(match self {
             Self::ServiceEnds => "the service is ending",
             Self::KeysDoNotAnswer => "the part that handles keys does not answer",
-            Self::AppsTaken => "another program says already which application is in front",
             Self::RecordTaken => "another program records already",
             Self::RecordAsked => "another program waits for the keys that confirm a recording",
             Self::NoKeyboard => "nothing can be recorded while the keyboards are untouched",
@@ -300,6 +308,10 @@ impl Reason {
 
     fn with_facts(&self, f: &mut Formatter<'_>) -> Result {
         match self {
+            Self::AppsTaken { program } => write!(
+                f,
+                "another program says already which application is in front: {program}"
+            ),
             Self::AskAgainLater { seconds } => write!(
                 f,
                 "nobody confirmed the last question, so nobody can ask again for {seconds} s"

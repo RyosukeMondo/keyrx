@@ -139,8 +139,15 @@ pub enum Order {
     Noticed(u64, bool),
     /// Keys as they are printed, or not any more.
     PlainKeys(bool, Owner),
-    /// The application in front. `false`: another program says that already.
-    App(InFront, Owner, Sender<bool>),
+    /// The application in front. An error names the program that says it
+    /// already.
+    App {
+        now: InFront,
+        owner: Owner,
+        /// Who says it, for the eyes of the user.
+        program: String,
+        reply: Sender<Result<(), String>>,
+    },
     /// Tells of the status now and after every change.
     News {
         owner: Owner,

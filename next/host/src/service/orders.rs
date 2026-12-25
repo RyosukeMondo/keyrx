@@ -36,8 +36,13 @@ impl<O: Os, B: Beat> Service<O, B> {
             Order::Noticed(..) => {}
             Order::RecordOff => self.stop_recording(Refused::Asked)?,
             Order::PlainKeys(on, owner) => self.plain_keys(on, owner)?,
-            Order::App(names, owner, reply) => {
-                let _ = reply.send(self.say_in_front(names, owner));
+            Order::App {
+                now,
+                owner,
+                program,
+                reply,
+            } => {
+                let _ = reply.send(self.say_in_front(now, owner, program));
             }
             Order::Take(owner, reply) => {
                 let its = self.recording.as_ref().is_some_and(|r| r.owner == owner);
