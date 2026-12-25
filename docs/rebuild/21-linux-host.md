@@ -640,8 +640,10 @@ the watchdog of keyrx freezes.
 ## Progress
 
 2026-12-25: stage 1 of the host is complete, with `keyrx-profile` for both forms;
-the findings of both outside reviews are repaired; news, plain keys, rule ids and
-the application in front are on the socket. Next: the app uses the new messages
-(a recording belongs to its connection), Windows returns the last keys in
-`Os::let_go` (it still loses what was not fetched) and shows a notice, and a first
-try on a spare keyboard by the owner.
+the findings of three outside reviews are repaired; news, plain keys, rule ids and
+the program in front are on the socket, and `keyrx apps` tells it on X11, wlroots and
+KDE. Next: the package brings `keyrx-apps.desktop` into its two folders; the app
+drops its note that nobody knows the program and shows `app_rules_off`; Windows
+brings an `Eye` with `Where::Inside`; and a first try on a spare keyboard by the owner.
+Open for the owner: an extension for GNOME on Wayland or not, and whether a rule for
+all programs but some should apply while the program is not known.
