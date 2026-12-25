@@ -58,6 +58,9 @@ Decided 2026-12-25, after the measurement:
 - **Signature:** a private person cannot get one. A company of the owner will apply when the driver is distributed. Until then the
   driver has a test signature, which works only where test signing is on and Secure Boot is off. No questions are sent to
   Microsoft or to a CA.
+- **Assumption, asked and not answered:** the company of the owner is not the maker of `kbdaddid`, an already signed driver that does
+  the same (document 24). So our own driver goes on, as decided. If it is the same company, using the signed driver is better and
+  ours can stop. To keep both open, keyrx reads the number of the keyboard in one small place, and nothing is bought.
 - **Test Windows:** a virtual machine made with Vagrant on another computer of the owner (8 GB, 4 CPUs at most, off when unused,
   ports on localhost only). Test signing is switched on only there, never on a PC in use.
 - **Licence of `next/windows-driver`:** MIT as well as AGPL, after a check that nobody else's code is in it.
