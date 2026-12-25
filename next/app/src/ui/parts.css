@@ -7,7 +7,7 @@
 .pick small { color: var(--soft); font-size: 11.5px; }
 .pick b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 15em; }
 .pick::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); flex: none; }
-.demo { font-size: 12px; border: 1px dashed var(--soft); border-radius: 4px; padding: 0 8px; }
+.demo { font-size: 12px; border: 1px dashed var(--soft); border-radius: 4px; padding: 0 8px; min-height: 24px; background: none; }
 .state { display: flex; align-items: center; gap: var(--s2); }
 .state p { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .state .more { color: var(--soft); }
@@ -16,7 +16,12 @@
 .recording { display: flex; align-items: center; gap: 6px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px; border-radius: 999px; padding: 3px 12px; white-space: nowrap; }
 .recording i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 
-.trial { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; padding: var(--s2) var(--s5); background: var(--wash); border-bottom: 2px solid var(--accent); }
+/* Over the field for choosing, which rests then: nothing below it moves. */
+.ear-line { position: relative; flex: none; }
+.ear-line:has(.trial) { position: sticky; top: 0; z-index: 4; }
+.trial { display: flex; align-items: center; gap: var(--s2); padding: 2px 10px; background: var(--wash); border: 2px solid var(--accent); border-radius: 8px; white-space: nowrap; }
+.ear-line .trial { position: absolute; inset: 0; }
+.trial button { min-height: 28px; padding: 1px 12px; }
 .trial .left { font-weight: 700; font-variant-numeric: tabular-nums; margin-left: auto; }
 
 /* The two fields that listen to real keys. */
@@ -37,7 +42,9 @@
 
 /* Whether the keyboard on the desk does what the picture shows. */
 .running { display: flex; align-items: center; gap: 7px; font-size: 12.5px; min-height: 20px; }
-.running[data-running="changes"], .running[data-running="file"], .running[data-running="other"] { font-weight: 700; }
+.running:is([data-running="changes"], [data-running="trialOther"], [data-running="file"], [data-running="other"], [data-running="unused"], [data-running="blind"]) { font-weight: 700; }
+.views button small { font-weight: 400; }
+.running + .running { flex-wrap: wrap; row-gap: 0; }
 .running .link { font-size: inherit; min-height: 20px; }
 
 /* The keyboard. */
@@ -161,9 +168,10 @@
 .wide span { display: block; font-size: 12.5px; }
 .onward { border-color: var(--edge); }
 .ends { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--soft); }
-.meter { position: relative; height: 12px; background: var(--desk); border: 1px solid var(--line); border-radius: 3px; }
+/* The ends of the slider are half a thumb inside its box. */
+.meter { position: relative; margin-inline: 8px; height: 12px; background: var(--desk); border: 1px solid var(--line); border-radius: 3px; }
 .meter i { position: absolute; inset: 0; background: var(--accent); transform: scaleX(0); transform-origin: left; }
-.meter em { position: absolute; top: -3px; bottom: -3px; left: calc(var(--limit) * 100%); border-left: 3px solid var(--ink); }
+.meter em { position: absolute; top: -3px; bottom: -3px; left: calc(var(--limit) * 100%); border-left: 3px solid var(--ink); transform: translateX(-50%); }
 .rules { list-style: none; padding: 0; margin-top: 2px; }
 .rules li { border-top: 1px solid var(--line); }
 .rules button, .kinds button, .wide, .blank, .choices button { white-space: normal; }

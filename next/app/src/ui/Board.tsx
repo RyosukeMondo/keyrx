@@ -1,9 +1,10 @@
 // The keyboard as the screen's one object: each cap says what it does now.
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { useState } from 'react';
-import { chordsOf, pressed, ruleAt, sameAction, switchers, type Action, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import { chordsOf, pressed, sameAction, switchers, type Action, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import { LAYOUTS, neighbour, placeOf, type Cap } from '../model/keys.ts';
-import { actionAt, addressOf, canEdit, draftOf, runningIn, type State } from '../store/state.ts';
+import { runningAction } from '../store/inforce.ts';
+import { actionAt, canEdit, draftOf, type State } from '../store/state.ts';
 import { named, type Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, EAR, focusField, focusOn } from './focus.ts';
@@ -44,9 +45,9 @@ function holders(keymap: Keymap, s: State): KeyName[] {
 
 /** What the key does on the keyboard now, if that is not what the picture says. */
 function runningOf(cap: Cap & { key: KeyName }, now: Legend, s: State, words: Words): string | null {
-  const running = runningIn(s);
-  if (!running) return null;
-  const action = ruleAt(running, addressOf(s, cap.key))?.action ?? null;
+  const runs = runningAction(s, cap.key);
+  if (!runs) return null;
+  const { action } = runs;
   if (sameAction(action, actionAt(s, cap.key))) return null;
   const main = (action && legend(action, words).main) || cap.print;
   return main === now.main ? words.t.board.notYet : words.t.board.runs(main);

@@ -16,12 +16,11 @@ export interface Doc {
   /** What the file says. */
   applied: Keymap;
   draft: Keymap;
-  /** What the service has if it uses this profile. The file can differ: it may
-   * have been saved elsewhere since. */
-  running: Keymap;
   /** Settings that somebody kept since the program began: known to be livable. */
   proven: Keymap[];
   past: Keymap[];
+  /** What was taken back, the latest last. */
+  future: Keymap[];
 }
 
 /** The sentence being written about the selected key. */
@@ -40,7 +39,7 @@ export interface Prefs {
   layout: Layout;
 }
 
-export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'save';
+export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'save' | 'demo';
 
 export interface State {
   ready: boolean;
@@ -71,18 +70,17 @@ export interface State {
   plain: PlainKeys;
   readable: KeyName[];
   dialog: DialogName | null;
-  note: { text: string; bad: boolean } | null;
+  /** `about`: the profile whose changes are told beside it, as they are now. */
+  note: { text: string; bad: boolean; about?: string } | null;
   busy: boolean;
-  /** What is on trial, if this window began it. */
-  onTrial: Keymap | null;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', profile: null, trialLeft: null, keyboards: [], recording: null, confirming: null };
+export const OFFLINE_STATUS: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
   selected: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try', unconfirmed: false,
-  openRow: null, offer: null, plain: 'plain', readable: [], dialog: null, note: null, busy: false, onTrial: null,
+  openRow: null, offer: null, plain: 'plain', readable: [], dialog: null, note: null, busy: false,
 });
 
 const NOTHING = emptyKeymap();
@@ -131,33 +129,6 @@ export function placeOf(doc: Doc | null, at: Address): Place | null {
   if (!doc) return null;
   const index = numbered(doc.loaded.keymap).findIndex((a) => addressId(a) === addressId(at));
   return doc.loaded.places[index] ?? null;
-}
-
-/** What the picture has to do with the keyboard on the desk. */
-export type Running =
-  /** Nothing works on the keyboard now: every key is as printed. */
-  | 'nothing'
-  /** Another profile is in use. */
-  | 'other'
-  | 'trial'
-  | 'same'
-  /** Changes on the screen do not work yet. */
-  | 'changes'
-  /** The file was saved elsewhere; the old rules go on. */
-  | 'file';
-
-/** The rules that work on the keyboard now, if this profile is in use. */
-export function runningIn(s: State): Keymap | null {
-  if (s.status.mode !== 'remapping' || !inUse(s)) return null;
-  return s.onTrial ?? docOf(s)?.running ?? null;
-}
-
-export function runningNow(s: State): Running {
-  if (s.status.mode !== 'remapping') return 'nothing';
-  const keymap = runningIn(s);
-  if (!keymap) return 'other';
-  if (!sameKeymap(effective(keymap), effective(draftOf(s)))) return pendingIn(docOf(s)).count ? 'changes' : 'file';
-  return s.onTrial ? 'trial' : 'same';
 }
 
 /** Whether a keymap can go on the keyboard without "keep this?": nobody can

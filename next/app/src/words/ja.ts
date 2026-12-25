@@ -4,6 +4,7 @@
 // The reasons ("why") are not here: they come from `next/journal`.
 
 import type { Typing } from '../model/keymap.ts';
+import { jaMore } from './ja-more.ts';
 
 export const ja = {
   title: 'keyrx',
@@ -70,7 +71,8 @@ export const ja = {
     device: (name: string) => `キーボードが「${name}」の間`,
     app: (names: string, on: boolean) => `${names}${on ? '' : '以外'}のアプリを使っている間`,
     quote: (name: string) => `「${name}」`,
-    appNote: 'いまの keyrx 本体（Linux）は、どのアプリを使っているかをまだ見分けられません。そのため「…のアプリを使っている間」のルールは働かず、「…以外のアプリ」のルールはいつも働きます。下の「ためす」でも同じです。',
+    notYet: 'まだ働きません',
+    appNote: 'アプリごとのルールは、まだ働きません。いまの keyrx 本体（Linux）は、どのアプリを使っているかをまだ見分けられません。そのため「…のアプリを使っている間」のルールは働かず、「…以外のアプリ」のルールはいつも働きます。「ためす」でも同じです。',
     orNamed: 'か',
     or: ' か ',
     and: '、しかも',
@@ -84,6 +86,11 @@ export const ja = {
     switchedOn: (set: string) => `「${set}」に切り替わった`,
     switchedOff: (set: string) => `「${set}」が終わった`,
     staysOn: (set: string) => `「${set}」のまま`,
+    /** In front of "there is no rule for this key". */
+    here: (keyboard: string | null) => (keyboard === null ? 'この割り当て' : `「${keyboard}」の割り当て`),
+    hereUnknown: 'このキーボード',
+    lateChord: (rule: string, late: string, first: string, gap: number, within: number) =>
+      `「${rule}」は働きませんでした。${late} が ${first} の ${gap} ミリ秒後だったためです（${within} ミリ秒以内なら働きます）。`,
   },
 
   key: {
@@ -156,15 +163,14 @@ export const ja = {
 
   panel: {
     label: '選んだキーの設定',
-    all: (n: number) => `すべてのルール（全部で ${n}個）`,
+    all: (n: number) => `この割り当てのルール（${n}個）`,
     notYet: '未反映',
-    none: 'まだ何も変えていません。どのキーも刻印どおりです。',
+    none: 'この割り当てには、まだルールがありません。どのキーも刻印どおりです。',
     start: '実物のキーを押すか、絵のキーをクリックして、変えたいキーを選びます。',
     startIn: (phrase: string) => `${phrase}だけ変わるキーを決めます。決めていないキーは、ふだんと同じです。`,
     steps: ['変えたいキーを選ぶ', '何にするかを決める', '下の「ためす」で打ってみる', '「キーボードに反映する」を押す'],
     find: 'キー名で探す',
     findNone: '見つかりません',
-    back: 'すべてのルール',
     what: 'どうする',
     pressOr: '実物のキーを押すか、下から選びます（Tab は下から）。',
     choose: { out: '出すキー', tap: '軽く押した時', hold: '押し続けた時', after: '軽く／押し続け の境目', list: '順に打つキー', modifier: '付ける修飾キー', within: '待つ時間', typing: '別のキーを打った時', pause: '文章を打っている途中', layer: '切り替え先' },
@@ -179,8 +185,11 @@ export const ja = {
     ms: 'ミリ秒',
     sooner: 'すぐ押し続け',
     later: 'ゆっくり',
+    enter: 'Enter で決まります',
     noLimit: '時間の制限なし',
-    noPause: '見分けない',
+    limit: '制限あり',
+    timeOff: 'オフ',
+    timeOn: 'オン',
     pauseNote: '前のキーを押してからこの時間が過ぎるまでは、押し続けても「軽く」になります。',
     hands: (list: string) => `この設定ファイルで決めた手: ${list}`,
     hand: { left: '左', right: '右', either: 'どちらでも' },
@@ -222,10 +231,16 @@ export const ja = {
 
   running: {
     nothing: 'いま、この絵のルールは動いていません。どのキーも刻印どおりです。',
-    same: 'キーボードは、この絵のとおりに動いています。',
-    trial: 'キーボードは、この絵のとおりに試しに動いています。',
-    changes: (n: number) => `キーボードは、まだ前のルールで動いています（この絵の変更 ${n}件は未反映）。`,
-    file: '設定ファイルが書き換わりました。キーボードは、まだ前のルールで動いています。',
+    /** Whose rules; `null` if there is only one set of them. */
+    who: (names: string[] | null) => (names ? names.map((n) => `「${n}」`).join('と') : 'キーボード'),
+    same: (who: string) => `${who}は、この絵のとおりに動いています。`,
+    trial: (who: string) => `${who}は、この絵のとおりに試しに動いています。`,
+    trialOther: (who: string) => `${who}は、反映したルールを試しに動いています。この絵は、そのあと変えたので違います。`,
+    changes: (who: string) => `${who}は、まだ前のルールで動いています（この絵の変更は未反映）。`,
+    file: (who: string) => `設定ファイルが書き換わりました。${who}は、まだ前のルールで動いています。`,
+    unused: 'いまつながっているキーボードは、この割り当てを使っていません。',
+    blind: 'この割り当ては、まだ働きません。',
+    own: '個別設定のあるキーボード:',
     other: (name: string) => `この絵は見ているだけです。キーボードは「${name}」で動いています。`,
     show: (name: string) => `「${name}」を見る`,
   },
@@ -245,21 +260,24 @@ export const ja = {
     removedBlock: (name: string) => `「${name}」だけの割り当てをやめる`,
     comments: 'この設定ファイルは書き直されます。手で書いた注釈と並び方は残りません。',
     canTry: '下の「ためす」で試せます',
+    redoOne: 'やり直す',
     undone: 'ひとつ戻しました',
+    redone: 'やり直しました',
     dropped: '反映していない変更を取り消しました',
     applying: '反映しています…',
   },
 
   trial: {
     title: 'この設定でよいですか？',
-    now: '新しい設定で動いています。ふつうに打って確かめてください。',
     left: (s: number) => `あと ${s} 秒で前の設定に戻ります`,
     keep: 'これで使う',
     back: '前に戻す',
     kept: 'この設定で使います',
     safePlain: 'どのキーも刻印どおりに戻しました',
     safeAgain: '前に使っていたルールに戻しました',
-    ended: { time: '時間が来たので、前の設定に戻しました。変更はここに残っています', asked: '前の設定に戻しました。変更はここに残っています', other: '前の設定に戻りました。変更はここに残っています' },
+    ended: { time: '時間が来たので、前の設定に戻しました', asked: '前の設定に戻しました', other: '前の設定に戻りました' },
+    stays: (n: number) => `。変更 ${n}件はここに残っています`,
+    takenBack: '。取り消した変更は「やり直す」で戻せます',
   },
 
   start: {
@@ -288,8 +306,9 @@ export const ja = {
     undecided: '判定中…',
     onlySwitch: '（切り替えだけ）',
     nothingSent: '（何も届かない）',
-    judged: (name: string, changed: boolean) => (changed ? `「${name}」＋未反映の変更 で判定` : `「${name}」で判定`),
-    judgedNew: (name: string, changed: boolean) => (changed ? `ここから「${name}」＋未反映の変更 で判定` : `ここから「${name}」で判定`),
+    /** `whose`: which of its keyboards, if they differ. */
+    judged: (name: string, whose: string | null, changed: boolean, again: boolean) =>
+      `${again ? 'ここから' : ''}「${name}」${whose === null ? '' : `の${whose}の割り当て`}${changed ? '＋未反映の変更' : ''}で判定`,
     now: (what: string, name: string) => `絵の「${name}」のルールなら ${what}`,
     typedNothing: '何も打たれない',
     notTyped: (key: string) => `（切り替えだけ。${key} は打たれない）`,
@@ -306,105 +325,7 @@ export const ja = {
     sourceRecord: 'さっき打ったキー',
   },
 
-  record: {
-    off: '記録: していません',
-    start: '記録を始める',
-    on: '記録中',
-    onNote: (n: number) => `打ったキーを、このパソコンのメモリにだけ残しています（${n}キー）`,
-    stop: '止めて消す',
-    save: 'ファイルに保存…',
-    lead: '「さっきの打ち間違いはなぜ？」を調べるために、これから打つキーを覚えておきます。',
-    facts: [
-      ['残すもの', 'どのキーを、いつ押して、いつ離したか。文字のキーも、ほかのアプリで打ったキーも入ります。'],
-      ['残す場所', 'このパソコンのメモリだけです。ファイルに書いたり、インターネットに送ったりしません。「ファイルに保存」を選んだ時だけ、ファイルになります。'],
-      ['残す長さ', '新しい方から約2分ぶんです。それより古いものは、順に消えます。'],
-      ['消し方', '「止めて消す」か、キーボードの Pause キーを押すと、すぐに全部消えます。この画面を閉じた時と、一時停止した時も消えます。'],
-    ] as [string, string][],
-    warning: 'パスワードも、ほかの文字と同じように残ります。打つ前に止めてください。',
-    demo: 'この見本では、このページの中で打ったキーだけを残します。',
-    startTitle: '打ったキーの記録を始める',
-    next: 'このあと、本人が始めたことを確かめるために、キーボードのキーを2つ、一緒に押し続けてもらいます。',
-    holdTitle: 'キーボードで確かめます',
-    hold: (keys: string[], seconds: number) => `キーボードの ${keys.join(' と ')} を、一緒に${seconds}秒押し続けてください。記録が始まると、この窓は閉じます。`,
-    holdWhy: '記録を始めるのが、キーボードの前にいる人だと確かめるためです。これが無いと、ほかのプログラムが、知らないうちに記録を始められてしまいます。',
-    holdLeft: (n: number) => `あと${n}秒待ちます。それまでに押されなければ、記録は始めません。`,
-    holdCancel: 'キーボードでは Esc キーでやめられます。',
-    unconfirmed: '2つのキーが押されなかったので、記録は始めていません。',
-    saveTitle: '記録をファイルに保存する',
-    saveLead: '打った文字が分からないように、キーの名前を伏せて保存します。ただし、次のキーだけは名前が残ります（ルールがどう働いたかを調べるのに要るため）。',
-    saveNoLetters: '打った文字が分からないように、キーの名前を全部伏せて保存します。',
-    saveHand: '伏せたキーも、左右どちらの手のキーかは残ります（「反対の手」のルールがあるため）。',
-    saveRhythm: 'いつ打ったか（リズム）も残ります。そこから、打った内容を推測できる場合があります。',
-    agree: (keys: string) => `${keys} の名前が残ってよい`,
-    saveButton: '保存する',
-    saved: (where: string) => `保存しました: ${where}`,
-    nothing: 'まだ1キーも記録していません。',
-    middle: 'キーを押したまま記録が始まったので、そのキーを離すまでの理由は、違っているかもしれません。',
-  },
-
-  profiles: {
-    title: '設定を選ぶ',
-    lead: '選ぶと中身を見られます。使い始めるのは「この設定に切り替える」を押した時です。',
-    inUse: '使用中',
-    script: 'スクリプト',
-    changed: '変更あり',
-    broken: '直す所あり',
-    fresh: '新しい設定を作る',
-    freshName: '名前',
-    freshMake: '作る',
-    badName: '名前には文字・数字・「-」「_」・空白を使えます。同じ名前は使えません。',
-  },
-
-  keyboards: {
-    title: 'どのキーボードの割り当てか',
-    every: 'すべてのキーボード',
-    only: (name: string) => `「${name}」だけ`,
-    rules: (n: number) => `ルール ${n}個`,
-    connected: 'つながっているキーボード',
-    uses: (block: string) => `${block}の割り当てを使います`,
-    none: 'つながっているキーボードはありません。',
-    own: 'このキーボードだけ別にする',
-    ownNote: 'いまの割り当てを写して始めます。',
-    dropOwn: '別にするのをやめる',
-    notTaken: 'keyrx はこのキーボードを使っていません',
-  },
-
-  script: {
-    readOnly: (file: string) => `この設定はスクリプト「${file}」が作っています。ここでは見るだけで、変えられません。`,
-    open: (line: number) => `スクリプトの ${line}行目を開く`,
-    openFile: 'スクリプトを開く',
-    where: (file: string, line: number) => (file ? `${file} の ${line}行目` : `${line}行目`),
-    opened: 'エディタで開きました。保存すると、ここに読み込み直します',
-    copy: '変えられる写しを作る（TOML）…',
-    copyTitle: '変えられる写しを作る',
-    copyLead: (from: string, to: string) => `「${from}」の結果を、ここで変えられる新しい設定「${to}」に写します。`,
-    copyPoints: [
-      'くり返しや変数は、結果が1行ずつ書き出されます。',
-      '2つのファイルは、もうつながりません。スクリプトを直しても、写しは変わりません。',
-      '使う設定はスクリプトのままです。写しを使うには、あとで切り替えます。',
-    ],
-    copyMake: '写しを作る',
-    copied: (name: string) => `「${name}」を作りました。使う設定はまだ前のままです`,
-  },
-
-  problems: {
-    title: (n: number) => `この設定には直す所が ${n}つあり、使えません`,
-    before: '直すまで、いまの設定で動き続けます。',
-    where: (file: string, line: number) => (line ? `${file} ${line}行目` : file),
-    open: 'エディタで開く',
-    notes: '気になる所',
-    failed: 'うまくいきませんでした',
-  },
-
-  demoEditor: (file: string) => `${file}（見本: ここでは見るだけ）`,
-
-  look: { title: '表示', language: '言葉', theme: '明るさ', auto: 'パソコンに合わせる', light: '明るい', dark: '暗い', layout: 'キーボードの絵', jis: '日本語（JIS）', us: '英語（US）' },
-
-  foot: {
-    trouble: '困った時',
-    emergency: (combo: string, single: string) => `${combo} を一緒に、または ${single} だけ3秒で、いつものキーボードに戻ります`,
-    demo: 'この見本では動きません',
-  },
+  ...jaMore,
 };
 
 export type Texts = typeof ja;

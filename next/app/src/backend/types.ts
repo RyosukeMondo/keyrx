@@ -72,9 +72,19 @@ export interface Keyboard {
   problem: string | null;
 }
 
+/** The rules that every key goes through now. */
+export interface Running {
+  profile: string;
+  keymap: Keymap;
+  /** They go away again unless somebody keeps them. */
+  trial: boolean;
+}
+
 export interface Status {
   mode: Mode;
   profile: string | null;
+  /** Null while every key is as printed, and until it is known. */
+  running: Running | null;
   /** Seconds until the profile on trial is dropped; told several times a second. */
   trialLeft: number | null;
   keyboards: Keyboard[];
@@ -104,6 +114,8 @@ export interface Card {
   because: string;
   line: number | null;
   sent: KeyName[];
+  /** Modifiers that were down when it was sent. Not told by the service yet. */
+  under?: KeyName[];
   steps: { at: number; text: string }[];
 }
 
@@ -147,6 +159,8 @@ export interface Backend {
   /** Writes what a script results in as a new profile beside it. */
   copyOfScript: (name: string, copy: string) => Promise<EditableProfile>;
   openInEditor: (name: string, place: Place | null) => Promise<void>;
+  /** Whether that is an editor; the demo page only shows the file. */
+  readonly hasEditor: boolean;
 
   pause: () => Promise<void>;
   resume: () => Promise<void>;

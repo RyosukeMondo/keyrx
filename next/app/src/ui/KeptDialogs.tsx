@@ -101,7 +101,7 @@ export function SaveRecording() {
   const [agreed, setAgreed] = useState(false);
   const { readable } = s;
   // Which hand a hidden key belongs to is needed to judge such a rule again.
-  const used = s.docs[s.status.profile ?? '']?.running.keyboards.flatMap((b) => b.rules) ?? [];
+  const used = s.status.running?.keymap.keyboards.flatMap((b) => b.rules) ?? [];
   const hands = used.some(({ action }) => action.do === 'tap_hold' && action.typing === 'other_hand');
   const keys = readable.map(words.key).join(words.language === 'ja' ? '、' : ', ');
   return (

@@ -31,7 +31,7 @@ function typed(language: Language, keys: [number, string, boolean][]): string[] 
   const cards = engine.cards();
   const starts = startsOf(cards);
   return cards.flatMap((card, id) => {
-    const entry = { id, card, now: card, keymap: KEYMAP, rules: rulesByNumber(KEYMAP), start: starts[id] ?? 0, setting: { profile: 'p', changed: false } };
+    const entry = { id, card, now: card, keymap: KEYMAP, rules: rulesByNumber(KEYMAP), start: starts[id] ?? 0, setting: { profile: 'p', match: '*', split: false, changed: false } };
     return [card.because, ...card.steps.map((s) => s.text)].map((text) => reasonText(text, entry, words));
   });
 }

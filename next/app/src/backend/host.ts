@@ -1,5 +1,5 @@
 // The backend of the program: the service that holds the keyboards.
-import { emptyKeymap, numbered, pressed, type Address } from '../model/keymap.ts';
+import { emptyKeymap, numbered, pressed, type Address, type Keymap } from '../model/keymap.ts';
 import { readFile, writeFile } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
@@ -16,7 +16,16 @@ export interface HostOptions {
 /** Milliseconds between two wishes for plain keys; the shell gives up after 6 s. */
 const RENEW = 2000;
 
-const OFFLINE: Status = { mode: 'offline', profile: null, trialLeft: null, keyboards: [], recording: null, confirming: null };
+/** The rules of the service, as far as this program can know them: what it
+ * handed over itself, else the file. To be replaced by the answer to `rules`,
+ * see docs/rebuild/21-linux-host.md. */
+interface Known {
+  profile: string;
+  keymap: Keymap;
+  places: (Place | null)[];
+}
+
+const OFFLINE: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null };
 
 const isRefusal = (error: unknown): error is Refusal => typeof error === 'object' && error !== null && 'message' in error && 'kind' in error;
 
@@ -26,6 +35,8 @@ function problem(file: string, from: HostProblem): Problem {
 }
 
 const refused = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
+
+const placesIn = (keymap: Keymap, file: string): Place[] => keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
 
 const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
 
@@ -49,6 +60,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   /** A field of this window has plain keys; asked for again and again. */
   let plain: ReturnType<typeof setInterval> | null = null;
   let ending: ((how: TrialEnd) => void) | null = null;
+  let kept: Known | null = null;
+  let onTrial: Known | null = null;
   const watchers = new Set<(status: Status) => void>();
   let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -75,13 +88,34 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
 
   const why = (language: Language) => ask({ ask: 'why', all_keys: true, japanese: language === 'ja' }, 'why');
 
-  async function look() {
+  /** What runs under this name; the file of a profile that this window did not
+   * put to use. Null if that cannot be read. */
+  async function known(profile: string, trial: boolean): Promise<Known | null> {
+    if (trial && onTrial?.profile === profile) return onTrial;
+    if (kept?.profile !== profile) kept = await readKnown(profile).catch(() => null);
+    return kept;
+  }
+
+  async function readKnown(profile: string): Promise<Known | null> {
+    const found = await load(profile);
+    return found.good ? { profile, keymap: found.keymap, places: found.places } : null;
+  }
+
+  // One after the other: an older answer never comes after a newer one.
+  let looking = Promise.resolve();
+  const look = () => (looking = looking.then(lookNow));
+
+  async function lookNow() {
     try {
       const [status, { devices }] = await Promise.all([ask({ ask: 'status' }, 'status'), ask({ ask: 'devices' }, 'devices')]);
       const count = status.recording ? (await why('en')).cards.length : null;
+      const mode = plain && status.mode === 'paused' ? 'remapping' : status.mode;
+      const trial = status.trial_seconds_left !== null;
+      const running = mode === 'remapping' && status.profile !== null ? await known(status.profile, trial) : null;
       last = {
-        mode: plain && status.mode === 'paused' ? 'remapping' : status.mode,
+        mode,
         profile: status.profile,
+        running: running && { profile: running.profile, keymap: running.keymap, trial },
         trialLeft: status.trial_seconds_left,
         keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })),
         recording: count,
@@ -107,20 +141,28 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   wire.onTrialEnded((end) => {
     // `begin` has already told whoever waited for the trial before this one.
     if (end.because === 'replaced') return;
+    if (end.kept) kept = onTrial;
+    onTrial = null;
     const how: TrialEnd = end.kept ? 'kept' : end.because === 'time' ? 'time' : end.because === 'asked' ? 'asked' : 'other';
     ending?.(how);
     ending = null;
     void look();
   });
 
-  async function begin(asking: () => Promise<Answer>): Promise<Trial> {
+  async function begin(next: Known | null, asking: () => Promise<Answer>): Promise<Trial> {
     // The answer to `use` and the end of the trial come on the same line, so
     // whoever waits for the end is there before the question is asked.
     ending?.('other');
     const ended = new Promise<TrialEnd>((resolve) => {
       ending = resolve;
     });
-    const { seconds } = await answered(asking(), 'trial');
+    // Known before the first answer about the state that already has it.
+    const before = onTrial;
+    onTrial = next;
+    const { seconds } = await answered(asking(), 'trial').catch((error: unknown) => {
+      onTrial = before;
+      throw error;
+    });
     void look();
     return { seconds, ended };
   }
@@ -138,8 +180,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
     const read = readFile(text);
     if (!read.good) return { good: false, name, form, file, problems: read.problems.map((p) => problem(file, p)) };
-    const places = read.keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
-    return { good: true, name, form, file, keymap: read.keymap, places, notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
+    return { good: true, name, form, file, keymap: read.keymap, places: placesIn(read.keymap, file), notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
   }
 
   async function goodProfile(name: string): Promise<GoodProfile> {
@@ -157,6 +198,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   return {
     kind: 'host',
     confirmsRecording: false,
+    hasEditor: true,
     watch: (w) => {
       watchers.add(w);
       w(last);
@@ -174,9 +216,13 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     load,
     apply: async (profile, keymap) => {
       mustBeEditable(profile);
-      return begin(() => wire.tryText(profile.name, writeFile(keymap)));
+      const text = writeFile(keymap);
+      const read = readFile(text);
+      const { file } = await shell(wire.read(profile.name));
+      const ran = read.good ? read.keymap : keymap;
+      return begin({ profile: profile.name, keymap: ran, places: placesIn(ran, file) }, () => wire.tryText(profile.name, text));
     },
-    use: (profile) => begin(() => wire.ask({ ask: 'use', profile })),
+    use: async (profile) => begin(await readKnown(profile), () => wire.ask({ ask: 'use', profile })),
     keep: async () => void (await ask({ ask: 'keep' }, 'done')),
     back: async () => void (await ask({ ask: 'back' }, 'done')),
     create: (name) => make(name, writeFile(emptyKeymap())),
@@ -216,10 +262,9 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     },
     recorded: async (language) => {
       const told = await why(language);
-      const { profile } = await ask({ ask: 'status' }, 'status');
-      const used = profile === null ? null : await load(profile);
-      const keymap = used?.good ? used.keymap : emptyKeymap();
-      const places = used?.good ? used.places : [];
+      const status = await ask({ ask: 'status' }, 'status');
+      const used = status.profile === null ? null : await known(status.profile, status.trial_seconds_left !== null);
+      const { keymap, places } = used ?? { keymap: emptyKeymap(), places: [] };
       const rules = told.cards.map((card, i) => sureRule(card, told.places[i]?.file ?? null, numbered(keymap), places));
       return { cards: told.cards, rules, keymap, inTheMiddle: told.in_the_middle };
     },

@@ -64,7 +64,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       case 'status':
         return { is: 'status', mode: mode(), profile: inUse, trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null, recording: recorder !== null };
       case 'devices':
-        return { is: 'devices', devices: [{ name: 'Desk Keyboard', state: 'held', problem: null }, { name: 'Pad', state: 'not_chosen', problem: null }] };
+        return { is: 'devices', devices: [{ name: 'Desk Keyboard', state: 'held', problem: null }, { name: 'Travel Keyboard', state: 'held', problem: null }, { name: 'Pad', state: 'not_chosen', problem: null }] };
       case 'profiles':
         return { is: 'profiles', profiles: [...files].map(([name, f]) => ({ name, form: f.form, in_use: name === inUse })) };
       case 'use': {
@@ -119,6 +119,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       }
     },
     tryText: (name, text) => Promise.resolve().then(() => {
+      if (trial) end(false, 'replaced');
       const file = fileOf(name);
       if (file.form !== 'toml') refuse('files', 'not a file the app may write');
       kept = { name, text: file.text };
@@ -138,7 +139,10 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     openEditor: (name) => Promise.resolve().then(() => void fileOf(name)),
     saveRecording: () => Promise.resolve('/downloads/keyrx-recording.jsonl'),
     onFileChanged: (tell) => { changes.add(tell); return () => changes.delete(tell); },
-    type: (key, press) => { recorder?.key(performance.now() * 1000, key, press); },
+    type: (key, press) => {
+      if (key === 'Pause' && press) recorder = null;
+      recorder?.key(performance.now() * 1000, key, press);
+    },
     mode,
     save: (name, text) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); },
   };

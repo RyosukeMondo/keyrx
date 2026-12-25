@@ -1,6 +1,7 @@
 // The engine in WebAssembly, with types: configurations and typing.
-import init, { action_kinds, key_names, keymap_of, Lab, notes, readable_keys, text_of } from '../engine/keyrx_web.js';
+import init, { action_kinds, fits as fits_, key_names, keymap_of, Lab, notes, readable_keys, text_of } from '../engine/keyrx_web.js';
 import type { Keymap, KeyName } from '../model/keymap.ts';
+import { isModifier } from '../model/keys.ts';
 import type { Language } from '../words/words.ts';
 import type { Card } from './types.ts';
 
@@ -34,6 +35,9 @@ export const readableKeys = (keymap: Keymap): KeyName[] => parse(readable_keys(J
 
 export const allKeyNames = (): KeyName[] => parse(key_names());
 
+/** Whether rules for the keyboards `pattern` are for one called `name`. */
+export const fits = (name: string, pattern: string): boolean => fits_(name, pattern);
+
 export const engineActionKinds = (): string[] => parse(action_kinds());
 
 export interface Typed {
@@ -45,8 +49,27 @@ export interface Typed {
   cardsWith: (keymap: Keymap) => Card[];
   recording: (masked: boolean) => string;
   load: (recording: string, at: number) => void;
+  /** Like `load`, as if it had been typed on this keyboard. */
+  goOn: (recording: string, at: number) => void;
   forget: () => void;
   free: () => void;
+}
+
+/** Tells each card which modifiers were down when its keys were sent. The same
+ * key is sent in the order in which it was typed. */
+function withModifiers(cards: Card[], sent: [KeyName, boolean][]): Card[] {
+  const down = new Set<KeyName>();
+  const times = new Map<KeyName, KeyName[][]>();
+  for (const [key, press] of sent) {
+    if (!isModifier(key)) {
+      if (press) times.set(key, [...(times.get(key) ?? []), [...down]]);
+    } else if (press) down.add(key);
+    else down.delete(key);
+  }
+  return cards.map((card) => {
+    const under = card.sent.filter((k) => !isModifier(k)).flatMap((k) => times.get(k)?.shift() ?? []);
+    return { ...card, under: [...new Set(under)] };
+  });
 }
 
 /** A keyboard called `name` with this keymap; times are microseconds. */
@@ -56,10 +79,14 @@ export function typeWith(keymap: Keymap, name: string, language: Language): Type
     key: (at, key, press) => void lab.key(at, key, press),
     advance: (at) => void lab.advance(at),
     due: () => lab.next_deadline(),
-    cards: () => parse(lab.cards()),
-    cardsWith: (other) => parse(lab.cards_of(JSON.stringify(other))),
+    cards: () => withModifiers(parse(lab.cards()), parse(lab.sent())),
+    cardsWith: (other) => {
+      const json = JSON.stringify(other);
+      return withModifiers(parse(lab.cards_of(json)), parse(lab.sent_of(json)));
+    },
     recording: (masked) => lab.recording(masked),
     load: (recording, at) => lab.load(recording, at),
+    goOn: (recording, at) => lab.go_on(recording, at),
     forget: () => lab.forget(),
     free: () => lab.free(),
   };

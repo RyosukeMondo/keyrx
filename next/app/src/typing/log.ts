@@ -8,6 +8,10 @@ import { numbered } from '../model/keymap.ts';
 export interface Setting {
   /** The name of the profile. */
   profile: string;
+  /** Which of its keyboards; null: not known. */
+  match: string | null;
+  /** Others had rules of their own. */
+  split: boolean;
   /** With changes that were not applied then. */
   changed: boolean;
 }
@@ -68,7 +72,7 @@ export function createLog(): Log {
         const cards = told.get(entry.keymap) ?? judge(entry.keymap);
         told.set(entry.keymap, cards);
         const again = cards[id];
-        // Another keyboard may be chosen by now, and judge differently.
+        // A condition about the keyboard may judge differently by now.
         const same = again?.kind === entry.card.kind && again.sent.join() === entry.card.sent.join();
         if (same) kept.set(id, { ...entry, card: again });
       });

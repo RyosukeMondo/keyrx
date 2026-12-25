@@ -1,6 +1,6 @@
 // Every rule of this keyboard in words. A sentence leads to its key.
 import { useState } from 'react';
-import { addressId, addressIn, blockOf, countRules, isChord, pressed, viewOf, viewsOf, type Address, type Rule } from '../model/keymap.ts';
+import { addressId, addressIn, blockOf, isChord, pressed, viewOf, viewsOf, type Address, type Rule } from '../model/keymap.ts';
 import { docOf, draftOf, isScript, pendingIn, placeOf } from '../store/state.ts';
 import { sentence } from '../words/sentence.ts';
 import { useApp, useStore, useWords } from './context.ts';
@@ -21,7 +21,7 @@ export function RuleList() {
   const keymap = draftOf(s);
   const doc = docOf(s);
   const rules = blockOf(keymap, s.match)?.rules ?? [];
-  const count = countRules(keymap);
+  const count = rules.length;
   const notYet = new Set(pendingIn(doc).changes.map(addressId));
   const text = wanted.trim().toLowerCase();
   const fits = (rule: Rule) => !text || words.rule(keymap, rule, rule.action).toLowerCase().includes(text);
@@ -41,17 +41,17 @@ export function RuleList() {
           <ol className="order">{t.panel.steps.map((step) => <li key={step}>{step}</li>)}</ol>
         </>
       )}
-      <h2 tabIndex={-1}>{t.panel.all(rules.length)}</h2>
+      <h2 tabIndex={-1}>{t.panel.all(count)}</h2>
       <ScriptBand at={null} />
       {!count && <p className="hint">{t.panel.none}</p>}
-      {rules.length >= WORTH_SEARCHING && (
+      {count >= WORTH_SEARCHING && (
         <input type="search" className="find" placeholder={t.panel.find} aria-label={t.panel.find} value={wanted} onChange={(e) => setWanted(e.target.value)} />
       )}
       {text && !groups.length && <p className="hint">{t.panel.findNone}</p>}
       {groups.map(({ when, rules: some }) => (
         <section key={viewOf(when)} aria-label={words.set(keymap, when)}>
           <h3>{words.set(keymap, when)}</h3>
-          <AppNote when={when} />
+          {viewOf(when) !== viewOf(s.when) && <AppNote when={when} />}
           <ul className="rules">
             {some.map((rule) => {
               const at = addressIn(s.match, rule);
@@ -61,6 +61,7 @@ export function RuleList() {
                   <button type="button" data-rule={pressed(rule).join('+')} onClick={() => go(at)}>
                     <Sentence parts={sentence(t, rule, rule.action)} about={rule.key} />
                     {notYet.has(addressId(at)) && <span className="tag mark">{t.panel.notYet}</span>}
+                    {when.some((term) => term.is === 'app' && term.on) && <span className="tag">{t.view.notYet}</span>}
                     {place && <small>{t.script.where(place.file === doc?.loaded.file ? '' : place.file, place.line)}</small>}
                   </button>
                 </li>

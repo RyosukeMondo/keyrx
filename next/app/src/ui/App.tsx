@@ -39,12 +39,11 @@ export function App() {
   return (
     <>
       <Top />
-      <Trial />
       <main>
         <div className="work">
-          {bad ? <Problems /> : (
+          {bad ? <><Trial /><Problems /></> : (
             <>
-              <Ear />
+              <div className="ear-line"><div inert={s.status.trialLeft !== null}><Ear /></div><Trial /></div>
               <Views />
               <Running />
               <Board />

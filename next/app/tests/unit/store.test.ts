@@ -2,7 +2,8 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from '../../src/backend/engine.ts';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
 import { ruleAt, sameKeymap, type Term } from '../../src/model/keymap.ts';
-import { actionAt, docOf, draftOf, inUse, pendingIn, runningNow } from '../../src/store/state.ts';
+import { actionAt, docOf, draftOf, inUse, pendingIn } from '../../src/store/state.ts';
+import { standing } from '../../src/store/inforce.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { handClock } from './clock.ts';
 import { engineFromDisk, runScript } from './engine.ts';
@@ -13,6 +14,7 @@ let store: Store;
 let lab: LabBackend;
 let pass: (ms: number) => void;
 const held: Term[] = [{ is: 'layer', layer: 'hold_Space', on: true }];
+const standingIs = (...[s]: Parameters<typeof standing>) => standing(s).is;
 const count = () => pendingIn(docOf(store.get())).count;
 const hear = (...keys: string[]) => keys.forEach((k) => store.hear(k, []));
 
@@ -144,14 +146,14 @@ describe('changes', () => {
     expect(store.get()).toMatchObject({ status: { trialLeft: null }, busy: false });
     expect(store.get().note?.text).toBe('どのキーも刻印どおりに戻しました');
     expect(lab.files.get('はじめて')?.text).not.toContain('Escape');
-    expect(runningNow(store.get())).toBe('same');
+    expect(standingIs(store.get())).toBe('same');
     store.undo();
     expect(actionAt(store.get(), 'CapsLock')).toEqual({ do: 'keys', keys: ['Escape'] });
-    expect(runningNow(store.get())).toBe('changes');
+    expect(standingIs(store.get())).toBe('changes');
     // Nor for rules that were kept before.
     await store.apply();
     expect(lab.files.get('はじめて')?.text).toContain('Escape');
-    expect(runningNow(store.get())).toBe('same');
+    expect(standingIs(store.get())).toBe('same');
   });
 
   it('of one profile wait while another is looked at', async () => {
@@ -175,7 +177,7 @@ describe('changes', () => {
 
 describe('what works on the keyboard', () => {
   it('is told for changes, a trial, another profile and a pause', async () => {
-    const now = () => runningNow(store.get());
+    const now = () => standingIs(store.get());
     expect(now()).toBe('same');
     hear('CapsLock', 'Escape');
     expect(now()).toBe('changes');
@@ -194,13 +196,13 @@ describe('what works on the keyboard', () => {
   it('is the old text of a file that was saved elsewhere, until it is applied', async () => {
     lab.editOutside('はじめて', 'version = 1\n[[keyboard]]\n[keyboard.keys]\nA = "B"\n');
     await vi.waitFor(() => expect(actionAt(store.get(), 'A')).not.toBeNull());
-    expect(runningNow(store.get())).toBe('file');
+    expect(standingIs(store.get())).toBe('file');
     const trial = store.apply();
     await vi.waitFor(() => expect(store.get().status.trialLeft).not.toBeNull());
     await vi.waitFor(() => expect(store.get().busy).toBe(false));
     await store.keep();
     await trial;
-    expect(runningNow(store.get())).toBe('same');
+    expect(standingIs(store.get())).toBe('same');
   });
 });
 
@@ -335,7 +337,7 @@ describe('trying and why', () => {
   it('names the setting of each verdict, and offers nothing for the typing of another', async () => {
     spaceAndH();
     roll(155);
-    expect(store.get().entries.map((e) => e.setting)).toEqual([{ profile: 'はじめて', changed: true }, { profile: 'はじめて', changed: true }]);
+    expect(store.get().entries.map((e) => e.setting)).toMatchObject([{ profile: 'はじめて', changed: true }, { profile: 'はじめて', changed: true }]);
     await store.open('vim');
     await store.copyScript('vim', 'vim-copy');
     expect(store.get().entries[0]?.setting.profile).toBe('はじめて');
