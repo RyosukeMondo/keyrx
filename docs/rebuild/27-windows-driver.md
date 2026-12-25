@@ -5,16 +5,16 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
 
 ## Answer
 
-- **Possible.** Code: `next/windows-driver/` (driver 264 lines of C). It compiles on Linux, Microsoft's InfVerif calls
-  the INF valid. **It was never signed, installed, loaded or run.**
+- **Needed:** measured on the owner's PC, Raw Input never came in time (document 24, second run). **Possible:** `next/windows-driver/`
+  (driver 264 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **It was never installed, loaded or run.**
 - **Only on external keyboards the user chose.** The built-in one is never marked. This makes a lock-out unlikely, not impossible.
 - **Windows can take the driver off a keyboard again** (driver update, another USB port). The keyboard then types, its own rules stop,
   keyrx says so and offers one click to repair.
-- **Signing is the open part, not the code.** Path 1: about 570 USD in the first year, 460 later, plus a test PC if none is
-  spare; 7 to 21 weeks, plan 20. No source says that Microsoft accepts a sole proprietor. Ask before paying.
-- **Needed:** the probe measured it (document 24, second run).
-- **Pay nothing before:** a short test on the PC shows that stopped keys give no Raw Input (else no driver is needed); the VM test passes; the HLK was tried once with a test
-  signature; Microsoft and the CA said yes.
+- **Ordinary PCs work without the driver** (decided, document 17): it has only a self-made test signature, which loads with test signing on
+  and Secure Boot off. That is switched on in the test VM and nowhere else. Rules for one keyboard are off elsewhere, and keyrx says so.
+- **A real signature comes with distribution.** A private person cannot get one; a company of the owner will apply then. Nobody is asked now.
+- **Pay nothing before:** the VM tests pass, somebody else has reviewed the code, and the short test of document 24 showed that a stopped key
+  gives no Raw Input. If it gave one, no driver were needed.
 
 ## 1. Design
 
@@ -135,91 +135,71 @@ New for others: a program that already sees keys can also see from which keyboar
 - `Mark::read(dwExtraInfo)` and `Marked` (the table) are ready and tested in `next/windows-driver/test/mark.rs`.
 - **Missing mark, the one rule:** the profile always loads. Rules that name an unmarked keyboard are off, that keyboard gets the `"*"` rules,
   and keyrx shows it as in the message above. Never a guess. Reason: a mark can go at any time, by an update or a pulled plug; refusing
-  the profile would then stop every rule. Documents 13 and 24 still say "refused" and must follow.
+  the profile would then stop every rule. Decided in document 17; where 13 and 24 say "refused", that is right.
 - When an interface goes, keys still held on that keyboard are let go.
 
-## 2. A signed driver
+## 2. The signature
 
-### Test signature and test machine
+### Now: a test signature, in the test VM only
 
 | Fact | |
 |---|---|
 | `bcdedit -set TESTSIGNING ON`; Secure Boot must be off, "BitLocker may also affect" it, "Test Mode" on the desktop | C [Microsoft][tests] |
-| Only in a VM. Never on a daily PC: it accepts drivers "any certificate can sign" | C same |
+| Never on a PC in use: it then accepts drivers "any certificate can sign" | C same |
+| The test certificate must be in the machine's "Trusted Root" store; for installing without a question also in "Trusted Publishers" | C [certificates][tcert] |
 | Windows 11 Enterprise 26H2 evaluation, ISO, x64, 90 days, after a registration form. Later the PC "will shut down every hour" | C [Evaluation Center][eval]. Its text speaks of use "on behalf of their organization" |
-| On KVM: `-device usb-kbd,serial=A` and `serial=B`, or without serial for "same model, no serial"; a real one with `usb-host` | C [QEMU][qemu], source `hw/usb/bus.c` |
-| QEMU is not installed on this machine (a container could hold it) | M |
-| **HLK: "Test systems are not supported in a virtual PC or any third-party Hypervisor environment"** | C [prerequisites][hlk]. So **one** real PC only for tests, wiped, Secure Boot off for some; the controller may be a VM under Hyper-V on another PC ([VHLK][vhlk]) |
-| Preproduction signature: loads with Secure Boot on, but only on PCs whose Secure Boot keys were cleared and replaced by Microsoft's test keys | C [preproduction][pre]. Comes from the same portal, so it needs the account. For our own test PC, not for users |
+| The VM is made with Vagrant on another computer of the owner (document 17). It needs two USB keyboards of its own: with QEMU `-device usb-kbd,serial=A` and `serial=B`; other programs: not checked | C [QEMU][qemu], source `hw/usb/bus.c` |
 
-### Rules for a real signature
+`next/windows-driver/vm/`, how to use it: `README.md` there.
 
-| Fact | |
+| Part | What |
 |---|---|
-| "Beginning in the second half of 2027" production drivers must pass HLK and be signed by WHCP | C [Microsoft, 2026-12-18][dec18] |
-| From then attestation "won't be enabled for new accounts by default"; installed drivers are not revoked; how normal PCs treat attested drivers later is open | C same |
-| Non-PnP drivers: **new** partners change from the second half of 2027; the first half of 2028 is the end for **existing** ones. The guide on what counts as non-PnP is not published. **Our kind: unclear** | C same |
-| Own kernel signers: a PC loads drivers signed by its owner. Not Home; Windows 11 24H2 or later; Secure Boot on with own keys; "a reset of Windows is required" | C [custom signers][cks]. No account, no fee. Only for a PC one owns and may wipe |
-| Already today attestation is "for testing purposes only" | C [signing options][offer] |
-| Since April 2026 old cross-signed drivers are not trusted by default; the text names only WHCP and a list | C [driver policy][wdp]. A public question whether attested ones count: no answer found. R: no difference seen ([OpenInputBridge][oib]) |
-| Account: EV certificate, Entra ID administrator, legal contact, questionnaire. D-U-N-S can be skipped ("I don't have D-U-N-S number") | C [register][reg]. Only "organization" and "company" are named; **sole proprietor: NF** |
-| EV for a sole proprietor exists in the rules; needs a government registration and a face-to-face check by a notary, lawyer or accountant | C [CA/B Forum][csbr] |
-| SSL.com sells it: "No business entity required", and names Partner Center access as a use; yet applicants "must appear in a qualified independent business listing" such as Dun & Bradstreet | C [product][solep], [guide][soleg]; it is a seller's promise, not Microsoft's |
-| In Japan Sectigo Japan takes sole proprietors with 開業届 | R [comparison, June 2026][jp] |
-| Certificates last at most 460 days since 2026-03-01 | C [CSC-31][csc31] |
-| Azure Artifact Signing: organisations in Japan yes, individuals only USA and Canada; no EV; not for drivers | C [quickstart][art]; drivers: C "Signing with the Partner Center is kernel-mode signing" |
-| SignPath: free for open source, and it does sign a **user-mode** driver | C [terms][sign], [Virtual Display Driver][vdd]. A kernel driver: no, only Microsoft can |
-| HLK size: about 20 tests with `Class=Keyboard`, 69 with `System`; an experienced Japanese firm needed 8 weeks for both signatures (July to September 2026) | R [OpenInputBridge][oib], document 24 |
-| Tests for "software and filter drivers" rose "from 22 to 41" in February 2026 | C [Microsoft][hlk41]. The text is about file system filters; the firm's 20 are later. For us 20 to 41, more if we count as a "software device" (*I*) |
-| HLK needs a CodeQL result; SDV is "no longer supported" | C [CodeQL][cql], [SDV][sdv] |
-| Fee per submission | NF today |
+| `sign.sh`, on Linux without network | makes key and certificate once in a folder outside every repository (it refuses one inside), signs `.sys`, makes and signs the `.cat`, verifies both, puts the folder for the VM together. The key never goes into the VM |
+| `keyrx-vm.ps1 prepare, status, install, remove, unprepare, result` | refuses unless a marker file names this very machine **and** the hardware is virtual. No script makes the marker |
+| Order | a name stands at a keyboard only while the driver can load: last when installing, first when removing. If one name cannot be removed the driver stays |
+| `result` | one line per test of `vm-tests.md` with Windows version, crashes, hash of the driver; tests nobody ran are listed as "not run" |
 
-### Paths for one person in Japan
+### For the day of distribution
 
-1 USD = 155 JPY (assumed). Prices from [the June 2026 comparison][jp] (with tax) or the seller's page. Weeks are estimates (*I*).
+Nothing of this is done or asked before. Prices and rules are of December 2026: look again then.
 
-| | **1. Own account, HLK (recommended)** | 2. A firm signs for us | 3. No signature for others |
-|---|---|---|---|
-| Steps | D-U-N-S; EV; Entra tenant; account; HLK on real PCs; submit | find one; it reviews, tests and submits under its name | keyrx without rules per keyboard on Windows; driver only as source. For one own PC: own kernel signers |
-| Papers | ID, 開業届, D-U-N-S, phone in a listing, English form with notary | a contract | none |
-| First year | Sectigo Japan EV 71,500 + token 16,500 JPY = **568 USD**. GlobalSign 85,800 + 16,500 = 660 (sole proprietor NF). SSL.com 359 + key storage: own HSM 75 plus its rent, or its cloud 100 a month | 0 to ? | 0 |
-| Later years | **461 USD** (GlobalSign 554) | 0 to ? | 0 |
-| Also | one PC only for tests (0 if spare; else ?), a second with Windows Pro for the controller, notary ? | | an adapter in hardware for those who need it (document 24) |
-| Weeks | 7 to 21: D-U-N-S 1 (paid) to 6 (free) (R [comparison][jp]), EV 1-3, account 1-4 (some wait without an answer, R [Q&A][qa]), HLK 4-8 | ? | 0 |
-| Can fail | Microsoft wants a company; the CA refuses; an HLK test does not fit a filter; the certificate must be bought again **every** year to send an update | nobody wants the risk; every update waits for them | |
+| Rule | |
+|---|---|
+| "Beginning in the second half of 2027" production drivers must pass HLK and be signed by WHCP. The quick signature ("attestation") is for tests only, new accounts do not get it "by default" | C [Microsoft, 2026-12-18][dec18], [signing options][offer] |
+| Whether we count as "non-PnP" (primitive package, filter at a keyboard): **unclear**, the guide is not published | C same |
+| Account: EV certificate of the company, Entra ID administrator, legal contact, questionnaire; D-U-N-S can be skipped | C [register][reg] |
+| Certificates last at most 460 days. The signature of a released driver stays valid; an update needs a new certificate | C [CSC-31][csc31]; second part *I* |
+| SignPath, Azure Artifact Signing: not for kernel drivers, "Signing with the Partner Center is kernel-mode signing" | C [SignPath][sign], [Azure][art] |
+| HLK "Test systems are not supported in a virtual PC": **one** real PC only for tests, wiped; the controller may be a VM under Hyper-V on another PC | C [prerequisites][hlk], [VHLK][vhlk] |
+| HLK size: about 20 tests with `Class=Keyboard`; an experienced firm needed 8 weeks (July to September 2026) | R [OpenInputBridge][oib] |
+| Tests for "software and filter drivers" rose "from 22 to 41" in February 2026; the text is about file system filters. For us 20 to 41 (*I*) | C [Microsoft][hlk41] |
+| HLK needs a CodeQL result | C [CodeQL][cql] |
+| Preproduction signature: Secure Boot stays on, but with Microsoft's test keys in the PC; needs the account | C [preproduction][pre] |
+| Own kernel signers, for a PC one owns: not Home, 24H2 or later, own Secure Boot keys, "a reset of Windows is required"; no account | C [custom signers][cks] |
 
-Steps of path 1, each a gate: (a) probe on the Dell; (b) VM test; (c) HLK rehearsal on the real test PC with a test signature: before any
-payment, if it runs without an account (*I*); (d) the questions below; (e) D-U-N-S; (f) EV; (g) account; (h) HLK, then release.
-An account before July 2027 brings the quick signature for testers only. Useful, not decisive: a release needs the HLK either way.
-Signed versions stay valid without a certificate, so the driver should change almost never.
-If Microsoft wants a company, a 合同会社 opens the way but costs much more than the certificate; not compared here.
+| | Certificate, first year | Later years |
+|---|---|---|
+| Sectigo Japan | 71,500 + token 16,500 JPY = 568 USD | 461 USD |
+| GlobalSign | 85,800 + 16,500 JPY = 660 USD | 554 USD |
 
-### Plan B again: UMDF in place of the USB keyboard driver
+R [comparison, June 2026][jp], with tax, 1 USD = 155 JPY (assumed). Plus a test PC if none is spare (?). Fee per submission: NF.
+Weeks (*I*): D-U-N-S 1 (paid) to 6 (free), EV 1-3, account 1-4 (some wait without an answer, R [Q&A][qa]), HLK 4-8: **7 to 21, plan 20.**
+Order: HLK rehearsal with the test signature, if it runs without an account (*I*); questions; certificate; account; HLK; release.
 
-Cheaper to sign today: on x64 an ordinary certificate on the catalog is enough ([C][pnp]). **But it does not do the job.** `kbdhid` makes the
-event; a HID driver below it only delivers reports and cannot write `ExtraInformation` (*I*). It could announce "keyboard 2 sent something",
-a guess when two type together, and it answers for the whole keyboard, per model, USB only. A UMDF *filter* gets requests only at
-`PASSIVE_LEVEL` and no internal device control ([C][umdf]). **Rejected**; document 24 rated it too well.
+**Questions to Microsoft then (draft, not sent)**
+> 1. Our KMDF driver is an upper filter below kbdclass. A primitive driver INF installs it, and our program adds it to the UpperFilters of keyboards the user selects. Is this a PnP or a non-PnP driver under the rules of 18 December 2026, and is this way of installing accepted for WHCP?
+> 2. Windows deletes UpperFilters when a device driver is reinstalled. Is there a supported way to keep a filter on one keyboard without listing its model in an INF?
+> 3. Which HLK target do we select, a keyboard device or "Software Device", and which tests apply?
 
-### Questions only they can answer (drafts, not sent)
+> 1. kbdclass の下に入る KMDF の上位フィルターです。プリミティブ ドライバーの INF で導入し、利用者が選んだキーボードの UpperFilters にだけ、当社のプログラムが追加します。2026年12月18日の規則では PnP と非PnP のどちらですか。この導入方法は WHCP で認められますか。
+> 2. デバイス ドライバーを入れ直すと UpperFilters は削除されます。INF に機種を書かずに、特定のキーボードのフィルターを維持する正式な方法はありますか。
+> 3. HLK ではキーボード デバイスと「Software Device」のどちらを対象に選びますか。必要なテストはどれですか。
 
-**Microsoft, Partner Center hardware support**
-> 1. I am a sole proprietor in Japan without a company. Can I join the Windows Hardware Developer Program with an EV certificate issued to a sole proprietor?
-> 2. My KMDF driver is an upper filter below kbdclass. It is installed by a primitive driver INF, and my program adds it to the UpperFilters of keyboards the user selects. Is this a PnP or a non-PnP driver under the rules of 18 December 2026, and is this way of installing accepted for WHCP?
-> 3. Windows deletes UpperFilters when a device driver is reinstalled. Is there a supported way to keep a filter on one keyboard without listing its model in an INF?
-> 4. Will attestation-signed drivers load on retail Windows 11 with the Windows Driver Policy enforced, now and after mid-2027?
-> 5. Which HLK target do we select, a keyboard device or "Software Device", and which tests apply?
+### Plan B: UMDF in place of the USB keyboard driver
 
-> 1. 日本の個人事業主で、法人はありません。個人事業主名義のEV証明書で Windows Hardware Developer Program に登録できますか。
-> 2. kbdclass の下に入る KMDF の上位フィルターです。プリミティブ ドライバーの INF で導入し、利用者が選んだキーボードの UpperFilters にだけ、当方のプログラムが追加します。2026年12月18日の新しい規則では PnP と非PnP のどちらですか。この導入方法は WHCP で認められますか。
-> 3. デバイス ドライバーを入れ直すと UpperFilters は削除されます。INF に機種を書かずに、特定のキーボードのフィルターを維持する正式な方法はありますか。
-> 4. 構成証明署名のドライバーは、Windows Driver Policy が有効な一般の Windows 11 で、現在と2027年後半以降に読み込まれますか。
-> 5. HLK ではキーボード デバイスと「Software Device」のどちらを対象に選びますか。必要なテストはどれですか。
-
-**CA (Sectigo Japan, GlobalSign, SSL.com)**
-> Do you issue an EV code signing certificate to a sole proprietor in Japan without a registered company, for the Microsoft hardware program? Which papers do you need (開業届, trade name registration, D-U-N-S, notary), which name appears in it, is the token sent to Japan, and what is the full price for the first and the second year?
-
-> 法人登記のない日本の個人事業主に、Microsoft のハードウェア プログラム登録用のEVコードサイニング証明書を発行できますか。必要書類（開業届、商号登記、D-U-N-S、公証など）、証明書に載る名義、トークンの日本への発送、初年度と2年目の総額を教えてください。
+An ordinary certificate would be enough ([C][pnp]), **but it does not do the job.** `kbdhid` makes the event; a HID driver below it only delivers
+reports and cannot write `ExtraInformation` (*I*). It could announce "keyboard 2 sent something", a guess when two type together. A UMDF
+*filter* gets requests only at `PASSIVE_LEVEL` and no internal device control ([C][umdf]). **Rejected**; document 24 rated it too well.
 
 ## 3. Code
 
@@ -233,10 +213,24 @@ a guess when two type together, and it answers for the whole keyboard, per model
 
 - **Licence of the WDK:** "install and use any number of copies … to design, develop and test your programs" for Windows; not "publish the
   software for others to copy". So building on Linux is not excluded (*I*), and the packages never go into git.
-- **Open:** the WDK forbids putting its library code under a licence that demands source; a small part of it is linked into the `.sys`, and
-  ours is AGPL. The simple way out is a second, permissive licence (MIT) for this folder. No legal advice taken; **the owner decides.**
+- **Our licence:** the WDK forbids putting its library code under a licence that demands source; a small part of it is linked into the
+  `.sys`. So this folder is `MIT OR AGPL-3.0-or-later` (decided by the owner), text in `LICENSE-MIT`. No legal advice taken.
 - The Linux linker leaves odd extra sections. Use its result for checks and the VM; build a release with Microsoft's tools.
-- Written from Microsoft's documentation; the code of the sample `kbfiltr` was not opened.
+
+**Whose code is it?** Checked 2026-12-25. All files were written here, for this folder. Read before writing: Microsoft's documentation, the
+README and decision pages of OpenInputBridge and kbdaddid, posts in the OSR forum, AutoHotkey's list of scan codes and a few lines of its hook (for document text only). Not opened before or while
+writing: any source of `kbfiltr`, kbdaddid or OpenInputBridge. Then a program compared every file with 145 source files (Microsoft's keyboard,
+mouse, toaster filter and echo samples; both projects of Applet LLC) and with 1,021 headers of the WDK, for equal runs of 12 words or signs.
+
+| File | Longest equal run, and what it is |
+|---|---|
+| `driver.c` | 29 signs: "on an error complete the request and return, then set send-and-forget"; else the parameter lists of Microsoft's callbacks |
+| `keyrxmark.inf`, `.rc` | 31 and 23: the fixed head of an INF for the class Keyboard; the fixed form of a version resource |
+| `test/fake_wdk.h` | against the WDK only `#include` lines. Names, parameters and constants of the interface are Microsoft's, needed to compile; bodies are ours |
+| `keyrx_mark.h`, `keyrx_public.h`, `version.h`, tests, vectors, scripts, `ci-job.yaml` | nothing but `#include` lines and lines of a comment frame |
+
+Nothing doubtful was found, no file is left out. `vm/` came later and was compared with the 145 files too. Not compared: the forum posts.
+`scripts/release/own-licences.sh` checks the licence line of every file; packages name the second licence in `SOURCE`.
 
 CI job for later: `next/windows-driver/ci-job.yaml`, **not enabled and not tried**.
 
@@ -247,11 +241,10 @@ place (4c), AltGr, number pad, Japanese keys and Filter Keys (2), way back witho
 
 ## Progress
 
-- Done: facts, design, driver, INF, version resource, tests on Linux; review of 2026-12-25 worked in. `Cargo.toml` excludes the folder.
-- Next: the owner sends the questions; VM (needs QEMU and the evaluation form, both for the owner to allow); then
-  the helper and the comparison in `next/os-windows`; documents 13 and 24 follow the rule for a missing mark.
-- Weakest points: the way of the mark to the hook is only reported; whether WHCP accepts a filter that a program attaches; whether
-  Microsoft takes a sole proprietor.
+- Done: facts, design, driver, tests on Linux, first review, licence, test signature and scripts for the VM (tried on Linux only).
+- Next: the VM; its tests; then the helper and the comparison in `next/os-windows`.
+- Weakest points: the way of the mark to the hook is only reported; no line of the driver and of `vm/windows.ps1` ever ran on Windows;
+  whether WHCP accepts a filter that a program attaches.
 
 [cls]: https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-class-drivers
 [hidc]: https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-hid-client-drivers
@@ -276,18 +269,12 @@ place (4c), AltGr, number pad, Japanese keys and Filter Keys (2), way back witho
 [vhlk]: https://learn.microsoft.com/en-us/windows-hardware/test/hlk/getstarted/getstarted-vhlk
 [dec18]: https://techcommunity.microsoft.com/blog/hardware-dev-center/driver-certification-requirements-are-changing-attestation-signing-for-testing-w/4583417
 [offer]: https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/driver-signing-offerings
-[wdp]: https://support.microsoft.com/en-US/Windows/Hardware/Drivers/the-windows-driver-policy
 [reg]: https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/hardware-program-register
-[csbr]: https://cabforum.org/working-groups/code-signing/requirements/
-[solep]: https://www.ssl.com/products/software-integrity/code-signing/ev-sole-proprietor/
-[soleg]: https://www.ssl.com/guide/sole-proprietor-ev-application/
 [jp]: https://codenote.net/ja/posts/ov-ev-code-signing-certificate-pricing-japan-2026/
 [csc31]: https://cabforum.org/2025/11/17/ballot-csc-31-maximum-validity-reduction
 [art]: https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart
 [sign]: https://signpath.org/terms
-[vdd]: https://github.com/VirtualDrivers/Virtual-Display-Driver
 [cql]: https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/static-tools-and-codeql
-[sdv]: https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/static-driver-verifier
 [qa]: https://learn.microsoft.com/en-us/answers/questions/5588206/windows-hardware-developer-program
 [pnp]: https://learn.microsoft.com/en-us/windows-hardware/drivers/install/pnp-device-installation-signing-requirements--windows-vista-and-later-
 [umdf]: https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/supporting-kernel-mode-clients-in-umdf-drivers
@@ -300,3 +287,4 @@ place (4c), AltGr, number pad, Japanese keys and Filter Keys (2), way back witho
 [pre]: https://learn.microsoft.com/en-us/windows-hardware/drivers/install/preproduction-driver-signing-and-install
 [cks]: https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/custom-kernel-signers
 [hlk41]: https://techcommunity.microsoft.com/blog/windowsdriverdev/hlk-testing-updates-for-software-and-filter-drivers/4495781
+[tcert]: https://learn.microsoft.com/en-us/windows-hardware/drivers/install/installing-test-certificates
