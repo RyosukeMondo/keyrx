@@ -22,13 +22,13 @@ NEVER = ("RegOpen", "RegCreate", "RegSet", "RegDelete", "RegQuery", "CreateProce
 
 
 class Exe:
-    def __init__(self, path):
+    def __init__(self, path, kinds=(2,)):
         self.data = Path(path).read_bytes()
         pe = self.u32(0x3C)
         assert self.data[pe:pe + 4] == b"PE\0\0", "no Windows program"
         sections, optional = self.u16(pe + 6), pe + 24
         assert self.u16(optional) == 0x20B, "not 64 bit"
-        assert self.u16(optional + 68) == 2, "not a window program"
+        assert self.u16(optional + 68) in kinds, "window or terminal: not as expected"
         self.folders = optional + 112
         table = optional + self.u16(pe + 20)
         self.sections = [struct.unpack_from("<8x4I", self.data, table + 40 * n)
@@ -99,4 +99,5 @@ def main():
     sys.exit(bool(wrong))
 
 
-main()
+if __name__ == "__main__":
+    main()

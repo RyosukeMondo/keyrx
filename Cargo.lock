@@ -2563,6 +2563,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyrx-os-windows"
+version = "1.1.0"
+dependencies = [
+ "keyrx-engine",
+ "keyrx-host",
+ "keyrx-os-linux",
+ "keyrx-profile",
+ "proptest",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "keyrx-os-windows-probe"
 version = "1.1.0"
 dependencies = [
