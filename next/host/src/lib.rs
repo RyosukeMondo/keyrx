@@ -18,11 +18,13 @@ pub mod client;
 mod confirm;
 pub mod control;
 mod emergency;
+mod explained;
 pub mod fake;
 mod files;
 pub mod in_front;
 pub mod last_look;
 pub mod load;
+mod memory;
 pub mod notice;
 mod off;
 pub mod options;
@@ -42,7 +44,6 @@ pub mod supervise;
 pub mod trial;
 #[cfg(unix)]
 pub mod unix;
-mod unplugged;
 mod worker;
 
 pub use keyrx_journal::facts;

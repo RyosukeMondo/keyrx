@@ -15,6 +15,19 @@ if [ "$FROM_LAST" = 1 ]; then
     first_app=/last/keyrx-app_${VERSION}_amd64.deb
 fi
 
+autostart=/etc/xdg/autostart/keyrx-apps.desktop
+switched_off=0
+
+# What the desktop session starts, and what keeps a change to it.
+autostart_is_there() {
+    for f in "$autostart" /usr/share/applications/keyrx-apps.desktop; do
+        [ -f "$f" ] || fail "$1: no $f"
+    done
+    dpkg-query -W -f '${Conffiles}\n' keyrx-service | grep -q " $autostart " ||
+        fail "$1: $autostart is not a conffile"
+    quiet keyrx apps --help
+}
+
 # Everything the packages need is there before the first look, so that only
 # keyrx's own files differ afterwards.
 prepare() {
@@ -83,6 +96,7 @@ install_and_check() {
     grep -q 'changes no key yet' /tmp/log || fail "the postinst did not say what comes next"
     if [ "$OLD" = 1 ]; then grep -q 'older keyrx' /tmp/log || fail "no word about the old rule"; fi
     nothing_runs
+    [ "$FROM_LAST" = 1 ] || autostart_is_there "install"
     [ "$FROM_LAST" = 1 ] || both_groups "install"
     [ "$(keyrx --version)" = "keyrx $VERSION" ] || fail "keyrx --version"
     su alice -c 'keyrx profiles check first' >/tmp/log 2>&1 || { cat /tmp/log; fail "profiles check"; }
@@ -97,6 +111,8 @@ user_sets_up() {
     echo 'KEYRX_KEYBOARD="Some Keyboard"' >/etc/keyrx/alice.conf
     echo '{}' >/var/lib/keyrx-alice/kept.json
     quiet systemctl enable keyrx@alice.service
+    # The administrator switches `keyrx apps` off for everybody.
+    [ ! -f "$autostart" ] || { echo Hidden=true >>"$autostart" && switched_off=1; }
 }
 
 user_data_is_there() {
@@ -119,6 +135,10 @@ upgrade() {
     [ -L /etc/systemd/system/multi-user.target.wants/keyrx@alice.service ] ||
         fail "the upgrade lost the user's enable"
     both_groups "the upgrade"
+    autostart_is_there "the upgrade"
+    [ "$switched_off" = 0 ] || grep -q '^Hidden=true' "$autostart" ||
+        fail "the upgrade switched keyrx apps on again"
+    [ ! -e /usr/lib/keyrx-app ] || fail "the upgrade left the old place of the window"
     grep -q '^SupplementaryGroups=input keyrx uinput$' /usr/lib/systemd/system/keyrx@.service ||
         fail "the unit is not the new one"
     echo "upgraded: settings and the user's enable kept"
@@ -133,6 +153,8 @@ upgrade
 quiet apt-get remove -y keyrx-app keyrx-service
 [ ! -e /usr/bin/keyrx ] && [ ! -e /usr/bin/keyrx-app ] || fail "remove left programs"
 user_data_is_there "remove"
+grep -qx TryExec=/usr/bin/keyrx "$autostart" ||
+    fail "remove: the conffile is gone, or would start what is not there"
 echo "removed: settings kept"
 quiet apt-get purge -y keyrx-app keyrx-service
 look >/tmp/after

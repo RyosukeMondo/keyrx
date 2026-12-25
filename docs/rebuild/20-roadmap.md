@@ -6,8 +6,8 @@
 |---|---|
 | Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; explanations checked against the facts in 1,000,000 random cases |
 | Scripts (Rhai) | merged; two outside reviews, 0 blocking left. Move to Rhai 1.27 when the old crates go |
-| Linux service | merged; lost keys at the take-over (11 of 100, now 0 of 200) and the way out under overload (failed 9 of 48, now 0 of 72) repaired; third outside review: 0 blocking, fit for daily use once the way out survives a worker that dies within 20 ms of it (under repair). Only pretend keyboards so far |
-| App | merged; fifth fresh walk: every job done without help, 5 blocking: applying a change can delete rules and comments written elsewhere in the file (2), false statements (3). Next: the window changes lines instead of writing a whole file. Rules for one program: Linux part being finished |
+| Linux service | merged; three outside reviews, 0 blocking left; the way out survives a worker that dies or hangs, no key twice at the give-back (5 of 200 under load, now 0 of 800). Rules for one program work on X11, sway and KDE (tried without a screen), not on GNOME with Wayland. Only pretend keyboards so far |
+| App | merged; fifth fresh walk: every job done without help, 5 blocking: applying a change can delete rules and comments written elsewhere in the file (2), false statements (3). Next: the window changes lines instead of writing a whole file. |
 | Release line | two packages for Linux, `keyrx-service` and `keyrx-app` (deb, tar), built twice with the same bytes, installed, removed and started by systemd in containers; Windows: only the lab tool; never tried on a real desktop; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
 | Windows driver | our own only for the test Windows: reviewed, test-signed, never loaded; not to grow |

@@ -10,7 +10,7 @@ use std::sync::mpsc::channel;
 use common::{profile, Bench};
 use keyrx_host::orders::Order;
 use keyrx_host::os::KeyboardId;
-use keyrx_journal::{Reveals, What};
+use keyrx_journal::What;
 
 const SECOND: u64 = 1_000_000;
 
@@ -25,11 +25,12 @@ fn tap(b: &mut Bench, k: KeyboardId, name: &str) {
     b.key(k, name, false);
 }
 
-/// How many presses are kept.
+/// How many presses are kept since the rules changed last: the window shows
+/// only those.
 fn kept(b: &mut Bench) -> usize {
     let (reply, taken) = channel();
-    b.give(Order::Take(1, Reveals::AllKeys, reply));
-    let events = taken.recv().unwrap().unwrap().0.events;
+    b.give(Order::Take(1, reply));
+    let events = taken.recv().unwrap().unwrap().now.recording.events;
     let pressed = |what: &What| matches!(what, What::Key { press: true, .. });
     events.iter().filter(|e| pressed(&e.what)).count()
 }
@@ -62,9 +63,10 @@ fn a_recording_ends_after_ten_minutes() {
     assert!(!b.status().recording && left(&mut b).is_none());
 }
 
-/// "Applying a profile erases what was recorded so far."
+/// The window begins anew with other rules. The service keeps what was before
+/// for whoever asks for it, with the rules of that time.
 #[test]
-fn other_rules_begin_a_new_recording() {
+fn other_rules_begin_a_new_part_of_the_recording() {
     let (mut b, k) = bench();
     b.record(k);
     tap(&mut b, k, "C");

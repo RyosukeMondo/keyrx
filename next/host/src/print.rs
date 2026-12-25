@@ -3,7 +3,8 @@
 use serde_json::Value;
 
 use crate::protocol::{
-    Answer, Body, Device, DeviceState, Ended, Fault, Mode, Place, Refused, Status,
+    Answer, Body, Changed, Device, DeviceState, Ended, Explained, ExplainedBefore, Fault, Mode,
+    Refused, Status,
 };
 
 /// Prints what the service said: JSON to standard output, or text, with errors
@@ -76,13 +77,23 @@ fn answer(answer: &Answer) {
             kept,
             because,
         } => trial_ended(profile, *kept, *because),
-        Answer::Why {
-            cards,
-            places,
-            in_the_middle,
-            ..
-        } => why(cards, places, *in_the_middle),
-        Answer::Saved { recording, .. } => print!("{recording}"),
+        Answer::Why { before, now } => {
+            for ExplainedBefore { part, changed, .. } in before {
+                why(part);
+                let how = match changed {
+                    Changed::TrialBegan => "another profile was tried",
+                    Changed::TrialEnded => "the rules from before came back",
+                };
+                println!("--- the rules changed: {how} ---");
+            }
+            why(now);
+        }
+        Answer::Saved {
+            before, recording, ..
+        } => {
+            before.iter().for_each(|part| print!("{}", part.recording));
+            print!("{recording}");
+        }
         Answer::Confirm {
             readable,
             everything,
@@ -177,13 +188,13 @@ fn trial_ended(profile: &str, kept: bool, because: Ended) {
     println!("\"{profile}\" is not used any more: {why}");
 }
 
-fn why(cards: &[Value], places: &[Option<Place>], in_the_middle: bool) {
-    if in_the_middle {
+fn why(part: &Explained) {
+    if part.in_the_middle {
         eprintln!(
             "The recording begins while a key was down: until its release, answers can be wrong."
         );
     }
-    for (at, card) in cards.iter().enumerate() {
+    for (at, card) in part.cards.iter().enumerate() {
         let text = |name: &str| card.get(name).and_then(Value::as_str).unwrap_or("?");
         let sent = card.get("sent").and_then(Value::as_array);
         let sent: Vec<&str> = sent
@@ -196,7 +207,7 @@ fn why(cards: &[Value], places: &[Option<Place>], in_the_middle: bool) {
         } else {
             sent.join(" ")
         };
-        let place = places.get(at).and_then(Option::as_ref);
+        let place = part.places.get(at).and_then(Option::as_ref);
         let place = place.map(|p| format!("  ({}, line {})", p.file, p.line));
         println!(
             "{:<12} → {sent:<12} {}{}",

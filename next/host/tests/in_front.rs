@@ -10,6 +10,7 @@ use common::{key, profile, profile_text, Bench, LIMIT};
 use keyrx_host::in_front::{watch, Eye, Seen, Where, AGAIN};
 use keyrx_host::orders::{InFront, Order};
 use keyrx_host::os::KeyboardId;
+use keyrx_host::protocol::Reason;
 
 const SECOND: u64 = 1_000_000;
 const RULES: &str = r#"version = 1
@@ -95,7 +96,11 @@ fn the_reason_of_the_source_is_in_the_status() {
     let mut b = Bench::with(Some(profile_text("x", RULES)), |_| {});
     b.plug("kbd");
     assert!(because(&mut b).is_none(), "this bench gives no reason");
-    say(&mut b, 1, Seen::Unknown("GNOME does\nnot tell".into()));
+    say(
+        &mut b,
+        1,
+        Seen::Unknown(Reason::other("GNOME does\nnot tell")),
+    );
     let off = b.status().app_rules_off.unwrap();
     assert_eq!(off.because, "GNOME doesnot tell");
     assert_eq!((off.rules, off.everywhere), (1, 1));
@@ -112,7 +117,7 @@ fn the_reason_of_the_source_is_in_the_status() {
 fn nothing_is_said_about_it_without_such_rules() {
     let mut b = Bench::new(Some(profile("ab", r#"A = "B""#)));
     b.plug("kbd");
-    say(&mut b, 1, Seen::Unknown("no".into()));
+    say(&mut b, 1, Seen::Unknown(Reason::GnomeWayland));
     assert_eq!(because(&mut b), None);
     assert!(b.status().notes.is_empty());
 }
@@ -122,7 +127,7 @@ fn with_a_reason_no_name_counts() {
     let (mut b, k) = bench();
     let both = InFront {
         names: vec!["game".into()],
-        because: Some("not sure".into()),
+        because: Some(Reason::other("not sure")),
     };
     let (reply, _answer) = channel();
     b.give(Order::App(both, 1, reply));
@@ -175,8 +180,8 @@ fn it_watches_until_the_desktop_is_gone() {
 
 #[test]
 fn every_place_says_why_nothing_is_known_yet() {
-    let open = || Err(String::new());
-    assert!(Where::Apart(open).before().contains("keyrx apps"));
-    assert!(Where::Inside(open).before().contains("not asked"));
-    assert_eq!(Where::Nowhere("no").before(), "no");
+    let open = |_| Err(Reason::DesktopSilent);
+    assert!(Where::Apart(open).before() == Reason::AppsNotRunning);
+    assert!(Where::Inside(open).before() == Reason::NotAskedYet);
+    assert_eq!(Where::Nowhere("no").before(), Reason::other("no"));
 }

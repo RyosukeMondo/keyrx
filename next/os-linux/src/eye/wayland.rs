@@ -14,9 +14,10 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use keyrx_host::in_front::{Eye, Seen};
+use keyrx_host::in_front::{Eye, May, Seen};
+use keyrx_host::protocol::Reason;
 
-use super::{bad, padded, word, Line, PATIENCE, SILENT};
+use super::{bad, padded, silent, word, Line, PATIENCE};
 
 const DISPLAY: u32 = 1;
 const REGISTRY: u32 = 2;
@@ -51,7 +52,7 @@ pub struct Wayland {
     kind: Option<Kind>,
     manager: u32,
     /// Why nothing will ever be known, if there is no `kind`.
-    why: String,
+    why: Reason,
     windows: BTreeMap<u32, Window>,
     changed: bool,
 }
@@ -84,22 +85,21 @@ fn written(text: &str) -> Vec<u8> {
     all
 }
 
-fn why_not(desktop: &str) -> String {
+fn why_not(desktop: &str, may: May) -> Reason {
     let is = |name: &str| desktop.to_lowercase().contains(name);
-    let why = if is("gnome") {
-        "GNOME on Wayland tells it to no program without an extension; \
-         a session with X11 does"
+    if is("gnome") {
+        Reason::GnomeWayland
+    } else if is("kde") && may.ask_kde {
+        Reason::KdeDesktopFile
     } else if is("kde") {
-        "KDE tells it only to a program with a desktop file: \
-         keyrx-apps.desktop has to be in /usr/share/applications"
+        Reason::KdeSwitchedOff
     } else {
-        "this desktop does not tell it to programs"
-    };
-    why.into()
+        Reason::DesktopTellsNobody
+    }
 }
 
 impl Wayland {
-    pub fn open(socket: &Path, desktop: &str) -> Result<Self> {
+    pub fn open(socket: &Path, desktop: &str, may: May) -> Result<Self> {
         let mut this = Self {
             line: Line::new(UnixStream::connect(socket)?)?,
             new: REGISTRY + 1,
@@ -107,13 +107,13 @@ impl Wayland {
             offers: Vec::new(),
             kind: None,
             manager: 0,
-            why: why_not(desktop),
+            why: why_not(desktop, may),
             windows: BTreeMap::new(),
             changed: true,
         };
         this.send(DISPLAY, 1, &REGISTRY.to_ne_bytes())?;
         if !this.settle()? {
-            return Err(bad(SILENT));
+            return Err(silent());
         }
         let kinds = [
             (WLR, Kind::Wlr, 1, 1),
@@ -122,6 +122,12 @@ impl Wayland {
         for (name, kind, least, version) in kinds {
             let mut offers = this.offers.iter();
             let offer = offers.find(|(_, n, has)| n == name && *has >= least);
+            if kind == Kind::Kde && !may.ask_kde {
+                if offer.is_some() {
+                    this.why = Reason::KdeSwitchedOff;
+                }
+                continue;
+            }
             if let Some(&(number, ..)) = offer {
                 this.manager = this.number();
                 let mut bind = number.to_ne_bytes().to_vec();
@@ -277,7 +283,7 @@ impl Eye for Wayland {
         Ok(if answers {
             self.seen()
         } else {
-            Seen::Unknown(SILENT.into())
+            Seen::Unknown(Reason::DesktopSilent)
         })
     }
 }

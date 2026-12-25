@@ -157,7 +157,7 @@ fn every_card_has_what_the_engine_decided() {
 
 #[test]
 fn the_page_forgets_when_the_service_does() {
-    let service = include_str!("../../host/src/remap.rs");
+    let service = include_str!("../../host/src/memory.rs");
     let number = |name: &str| {
         let line = service.lines().find(|l| l.starts_with(name)).unwrap();
         let digits: String = line

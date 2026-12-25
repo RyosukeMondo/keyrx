@@ -10,6 +10,7 @@ use std::time::Duration;
 use keyrx_engine::Micros;
 use keyrx_host::last_look::LastLook;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
+use keyrx_host::protocol::Reason;
 use nix::errno::Errno;
 use nix::poll::{ppoll, PollFd, PollFlags};
 use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
@@ -172,17 +173,19 @@ impl Os for Linux {
         Ok(keyboards.collect())
     }
 
-    fn claim(&mut self, id: KeyboardId) -> Result<bool, OsError> {
+    fn claim(&mut self, id: KeyboardId) -> Result<bool, Reason> {
         let known = self.known.iter().find(|k| k.id == id);
-        let known = known.ok_or_else(|| OsError("it is gone".into()))?;
+        let known = known.ok_or(Reason::Gone)?;
         let claimed = self.claims.claim(&known.name);
-        claimed.map_err(|e| OsError(format!("a keyboard cannot be locked: {e}")))
+        claimed.map_err(|e| Reason::CannotLock {
+            detail: e.to_string(),
+        })
     }
 
-    fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {
+    fn take(&mut self, id: KeyboardId) -> Result<Taken, Reason> {
         let node = self.known.iter().find(|k| k.id == id);
         let node = node.map(|k| k.node.clone());
-        let node = node.ok_or_else(|| OsError("it is gone".into()))?;
+        let node = node.ok_or(Reason::Gone)?;
         let open = self.inputs.iter().position(|i| i.id == id);
         let mut input = match open {
             Some(at) => self.inputs.swap_remove(at),

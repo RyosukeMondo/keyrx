@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use evdev::{InputEvent, InputEventKind, Synchronization};
 use keyrx_engine::Micros;
-use keyrx_host::os::{KeyboardId, OsError, Signal, State};
+use keyrx_host::os::{KeyboardId, Signal, State};
+use keyrx_host::protocol::Reason;
 
 use crate::clock;
 use crate::handover::{grab, is_key, left_down, missed_before_return, missed_since_grab, ungrab};
@@ -65,19 +66,20 @@ pub enum Read {
     Gone,
 }
 
-fn refused(path: &Path, error: &std::io::Error) -> OsError {
-    let path = path.display();
-    OsError(match error.kind() {
-        ErrorKind::PermissionDenied => {
-            format!("no right to read {path}; see next/os-linux/system/README.md for the group and the udev rule")
-        }
-        ErrorKind::ResourceBusy => "another program holds it".into(),
-        _ => format!("{path}: {error}"),
-    })
+fn refused(path: &Path, error: &std::io::Error) -> Reason {
+    let path = path.display().to_string();
+    match error.kind() {
+        ErrorKind::PermissionDenied => Reason::NoRight { path },
+        ErrorKind::ResourceBusy => Reason::HeldByAnother,
+        _ => Reason::CannotRead {
+            path,
+            detail: error.to_string(),
+        },
+    }
 }
 
 impl Input {
-    pub fn open(id: KeyboardId, path: &Path) -> Result<Self, OsError> {
+    pub fn open(id: KeyboardId, path: &Path) -> Result<Self, Reason> {
         let open = || Node::open(path).map_err(|e| refused(path, &e));
         Ok(Self {
             id,
@@ -109,7 +111,7 @@ impl Input {
     /// they see nothing. The kernel says that a key is up a moment before it
     /// hands the release out, so nothing may happen for a while after looking.
     /// A key can still go down just before the grab. The witness tells.
-    pub fn take(&mut self, path: &Path) -> Result<Grab, OsError> {
+    pub fn take(&mut self, path: &Path) -> Result<Grab, Reason> {
         let taken = self.try_to_take();
         taken.map_err(|e| refused(path, &e))
     }

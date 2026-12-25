@@ -1,14 +1,16 @@
 //! Rules that cannot apply: the system does not tell keyboards apart, or nobody
 //! knows which program is in front.
 
+use std::fmt::{self, Formatter};
+
 use keyrx_engine::{Block, Rule, Term};
 
 use crate::load::{Loaded, Place};
-use crate::protocol::{AppRulesOff, RulesOff};
+use crate::protocol::{AppRulesOff, Reason, RulesOff};
 
 /// The rules of `loaded` for one keyboard that cannot apply. `why` says the
 /// reason for a pattern, or that there is none.
-pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<String>) -> Vec<RulesOff> {
+pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<Reason>) -> Vec<RulesOff> {
     let why = |pattern: &str| (pattern != "*").then(|| why(pattern)).flatten();
     let devices = |rule: &Rule| {
         let device = |term: &Term| match term {
@@ -32,12 +34,13 @@ pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<String>) -> Vec<R
     let mut off: Vec<RulesOff> = Vec::new();
     for block in blocks {
         let places: Vec<Option<Place>> = all.by_ref().take(block.rules().len()).collect();
-        if let Some(because) = why(&block.pattern) {
+        if let Some(reason) = why(&block.pattern) {
             off.push(RulesOff {
                 pattern: block.pattern.clone(),
                 rules: block.rules().len(),
                 places: places.into_iter().flatten().collect(),
-                because,
+                because: reason.to_string(),
+                reason,
             });
             continue;
         }
@@ -45,7 +48,7 @@ pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<String>) -> Vec<R
         let from = off.len();
         for (rule, place) in block.rules().iter().zip(places) {
             let first = devices(rule).into_iter().find_map(|p| Some((why(&p)?, p)));
-            let Some((because, pattern)) = first else {
+            let Some((reason, pattern)) = first else {
                 continue;
             };
             let same = off.iter_mut().skip(from).find(|o| o.pattern == pattern);
@@ -57,7 +60,8 @@ pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<String>) -> Vec<R
                     pattern,
                     rules: 1,
                     places: place.into_iter().collect(),
-                    because,
+                    because: reason.to_string(),
+                    reason,
                 });
             }
         }
@@ -65,9 +69,29 @@ pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<String>) -> Vec<R
     off
 }
 
-/// The rules that ask which program is in front, without the reason why they
-/// could be off. `None` if there are none.
-pub fn app_rules(loaded: &Loaded) -> Option<AppRulesOff> {
+/// The rules that ask which program is in front.
+#[derive(Clone, Default)]
+pub struct AppRules {
+    rules: usize,
+    places: Vec<Place>,
+    everywhere: usize,
+}
+
+impl AppRules {
+    /// They are off, for this reason.
+    pub fn off(&self, reason: Reason) -> AppRulesOff {
+        AppRulesOff {
+            rules: self.rules,
+            places: self.places.clone(),
+            everywhere: self.everywhere,
+            because: reason.to_string(),
+            reason,
+        }
+    }
+}
+
+/// `None` if there are none.
+pub fn app_rules(loaded: &Loaded) -> Option<AppRules> {
     let asks = |rule: &Rule, wanted: bool| {
         let mut terms = rule.when.iter();
         terms.any(|term| matches!(term, Term::App(_, is) if *is == wanted))
@@ -76,7 +100,7 @@ pub fn app_rules(loaded: &Loaded) -> Option<AppRulesOff> {
     if !rules().any(|rule| asks(rule, true) || asks(rule, false)) {
         return None;
     }
-    let mut found = AppRulesOff::default();
+    let mut found = AppRules::default();
     for (rule, place) in rules().zip(loaded.numbered().1) {
         if asks(rule, true) {
             found.rules += 1;
@@ -88,23 +112,30 @@ pub fn app_rules(loaded: &Loaded) -> Option<AppRulesOff> {
     Some(found)
 }
 
-/// The same for people.
-pub fn app_sentence(off: &AppRulesOff) -> String {
-    let because = &off.because;
-    let mut said = format!("it is not known which program is in front: {because}");
-    if off.rules > 0 {
-        let count = match off.rules {
-            1 => "; the rule for single programs is off".to_owned(),
-            more => format!("; the {more} rules for single programs are off"),
-        };
-        said += &count;
-        said += &lines(&off.places);
+/// For people.
+pub fn app_sentence(
+    f: &mut Formatter<'_>,
+    rules: usize,
+    places: &[Place],
+    everywhere: usize,
+    because: &Reason,
+) -> fmt::Result {
+    write!(f, "it is not known which program is in front: {because}")?;
+    match rules {
+        0 => {}
+        1 => f.write_str("; the rule for single programs is off")?,
+        more => write!(f, "; the {more} rules for single programs are off")?,
     }
-    if off.everywhere > 0 {
-        let count = off.everywhere;
-        said += &format!("; {count} for all programs but some apply in every program");
+    if rules > 0 {
+        f.write_str(&lines(places))?;
     }
-    said
+    if everywhere > 0 {
+        write!(
+            f,
+            "; {everywhere} for all programs but some apply in every program"
+        )?;
+    }
+    Ok(())
 }
 
 fn lines(places: &[Place]) -> String {
@@ -120,18 +151,21 @@ fn lines(places: &[Place]) -> String {
     }
 }
 
-/// The same for people.
-pub fn sentence(off: &RulesOff) -> String {
-    let lines = lines(&off.places);
-    let RulesOff {
-        pattern,
-        rules,
-        because,
-        ..
-    } = off;
+/// For people.
+pub fn sentence(
+    f: &mut Formatter<'_>,
+    pattern: &str,
+    rules: usize,
+    places: &[Place],
+    because: &Reason,
+) -> fmt::Result {
     let (count, are) = match rules {
         1 => ("the rule".to_owned(), "is"),
         more => (format!("the {more} rules"), "are"),
     };
-    format!("{count} for the keyboard \"{pattern}\"{lines} {are} off: {because}")
+    let lines = lines(places);
+    write!(
+        f,
+        "{count} for the keyboard \"{pattern}\"{lines} {are} off: {because}"
+    )
 }

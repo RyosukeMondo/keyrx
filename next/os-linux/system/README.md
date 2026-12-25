@@ -52,6 +52,8 @@ NAME (a build is `cargo build --release -p keyrx-os-linux`):
   session. Put `keyrx-apps.desktop` into `/etc/xdg/autostart` and, for KDE, into
   `/usr/share/applications`, with the right path of keyrx in `Exec`. For sway or i3:
   `exec keyrx apps`. `keyrx apps --show` prints the name of each window you go to.
+  With `--without-kde` in `Exec` it does not use the protocol of KDE, which can break
+  with an update of KDE.
   GNOME on Wayland tells it to nobody; there these rules are off, and `keyrx status`
   says so.
 - To run it by hand without the unit the same two rights are needed.
