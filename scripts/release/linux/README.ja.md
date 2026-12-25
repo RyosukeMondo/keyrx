@@ -62,6 +62,32 @@ tar の場合は、service の書庫にある system/README.md を見てくだ�
 
 しばらく問題なく使えたら `sudo systemctl enable keyrx@$USER` で自動起動にします。
 
+## プログラムごとのルール
+
+ルールには、前面のプログラムを条件にできます（`app = "firefox"`）。そのために
+`keyrx apps` がデスクトップセッションで動き、前面のウィンドウのプログラムの
+クラス名を、あなたの keyrx サービスに伝えます。**外に出るのはクラス名だけ**で、
+ウィンドウのタイトルは渡さず、ファイルにも何も書きません。`keyrx apps --show` で
+名前が表示されるので、ルールに書く名前を調べられます。このルールが無効なときは
+`keyrx status` が知らせます。
+
+パッケージは、このコンピューターのすべてのユーザーで、サインイン時にこれを起動
+します（`/etc/xdg/autostart/keyrx-apps.desktop`）。X11、KDE、Wayland の sway、
+labwc、Hyprland、river、Wayfire、niri で動きます。**Wayland の GNOME は対応して
+いません**。その環境ではこれらのルールは無効です。sway と i3 は autostart フォルダーを
+自分では読まないので、設定ファイルに `exec keyrx apps` を書いてください。
+
+自分だけ無効にする（次のサインインから）:
+
+    mkdir -p ~/.config/autostart
+    cp /etc/xdg/autostart/keyrx-apps.desktop ~/.config/autostart/
+    echo Hidden=true >>~/.config/autostart/keyrx-apps.desktop
+    pkill -u "$USER" -f 'keyrx apps$'      # 今すぐ止める
+
+全員分を無効にするには、`/etc/xdg/autostart` のファイルに `Hidden=true` の行を
+足します。アップグレードしても残ります（sway や i3 の `exec` の行は自分で消して
+ください）。
+
 ## キー入力を読めるのは誰か
 
 キーボードを読むのはサービスだけです。自分を `uinput`、`input`、`keyrx` の

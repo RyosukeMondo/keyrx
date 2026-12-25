@@ -32,17 +32,29 @@ deb_service() { # payload root
     ! grep -q /usr/local "$unit" || die "the unit still names /usr/local"
     cp "$payload/system/70-keyrx.rules" "$root/usr/lib/udev/rules.d/"
     cp "$payload/system/keyrx.sysusers" "$root/usr/lib/sysusers.d/keyrx.conf"
+    autostart "$payload/system/keyrx-apps.desktop" "$root"
     cp -r "$payload/examples" "$doc/"
     cp "$payload/system/README.md" "$doc/README.by-hand.md"
     cp "$RELEASE_DIR"/linux/{postinst,prerm,postrm} "$root/DEBIAN/"
 }
 
+# `keyrx apps` with the desktop session, and where KDE looks for its rights. The
+# file in /etc is a conffile: it outlives a removal, so TryExec is added for the
+# session to pass over it then.
+autostart() { # file root
+    local etc=$2/etc/xdg/autostart share=$2/usr/share/applications
+    mkdir -p "$etc" "$share"
+    sed 's|^Exec=/usr/bin/keyrx apps$|TryExec=/usr/bin/keyrx\n&|' "$1" >"$etc/keyrx-apps.desktop"
+    grep -q '^TryExec=' "$etc/keyrx-apps.desktop" || die "keyrx-apps.desktop starts keyrx from elsewhere"
+    cp "$etc/keyrx-apps.desktop" "$share/"
+    echo /etc/xdg/autostart/keyrx-apps.desktop >"$2/DEBIAN/conffiles"
+}
+
 deb_app() { # payload root
     local payload=$1 root=$2 share=$2/usr/share
-    mkdir -p "$root/usr/bin" "$root/usr/lib/keyrx-app" "$share/applications" "$share/metainfo" \
+    mkdir -p "$root/usr/bin" "$share/applications" "$share/metainfo" \
         "$share/icons/hicolor/scalable/apps" "$share/icons/hicolor/128x128/apps"
-    cp "$payload/keyrx-app" "$root/usr/lib/keyrx-app/"
-    cp "$RELEASE_DIR/linux/keyrx-app.sh" "$root/usr/bin/keyrx-app"
+    cp "$payload/keyrx-app" "$root/usr/bin/"
     cp "$payload/org.keyrx.app.desktop" "$share/applications/"
     cp "$payload/org.keyrx.app.metainfo.xml" "$share/metainfo/"
     cp "$payload/org.keyrx.app.svg" "$share/icons/hicolor/scalable/apps/"
@@ -63,7 +75,7 @@ Suggests: keyrx-app"
  the service and its command line. Installing it changes no key: you choose
  the keyboard and start the unit keyrx@NAME yourself."
     else
-        within_glibc "$(glibc_of "$2"/usr/lib/keyrx-app/keyrx-app)"
+        within_glibc "$(glibc_of "$2"/usr/bin/keyrx-app)"
         [ -s "$STAGE_DIR/linux/app.depends" ] || die "no dependencies of the app; build again"
         depends="keyrx-service (= $ver), $(cat "$STAGE_DIR/linux/app.depends")"
         extra=
@@ -104,7 +116,8 @@ $description
 CONTROL
     (cd "$root" && find usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum) >"$root/DEBIAN/md5sums"
     find "$root" -type d -exec chmod 755 {} +
-    find "$root/usr/share" "$root/DEBIAN" -type f -exec chmod 644 {} +
+    find "$root" -type f \( -path "$root/usr/share/*" -o -path "$root/DEBIAN/*" -o -path "$root/etc/*" \) \
+        -exec chmod 644 {} +
     [ ! -d "$root/usr/lib/systemd" ] ||
         find "$root/usr/lib/systemd" "$root/usr/lib/udev" "$root/usr/lib/sysusers.d" -type f \
             -exec chmod 644 {} +

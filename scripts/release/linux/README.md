@@ -62,6 +62,30 @@ Examples are in `examples/` beside this file (in the .deb:
 
 When it has worked for a while: `sudo systemctl enable keyrx@$USER`.
 
+## Rules for one program
+
+A rule can ask for the program in front (`app = "firefox"`). For that,
+`keyrx apps` runs in your desktop session and tells your keyrx service the class
+name of the front window's program. **Only the class name leaves it**, never a
+window title, and it writes no file. `keyrx apps --show` prints the names, to
+find the one for a rule; `keyrx status` says when such rules are off.
+
+The package starts it at sign-in (`/etc/xdg/autostart/keyrx-apps.desktop`), for
+every user of this computer. It works on X11, KDE, and the Wayland compositors
+sway, labwc, Hyprland, river, Wayfire and niri. **GNOME on Wayland does not
+support it**: there these rules are off. sway and i3 do not read the autostart
+folder by themselves: put `exec keyrx apps` into their configuration.
+
+To switch it off for yourself, from the next sign-in:
+
+    mkdir -p ~/.config/autostart
+    cp /etc/xdg/autostart/keyrx-apps.desktop ~/.config/autostart/
+    echo Hidden=true >>~/.config/autostart/keyrx-apps.desktop
+    pkill -u "$USER" -f 'keyrx apps$'      # and now
+
+For everybody: add the line `Hidden=true` to the file in `/etc/xdg/autostart`;
+an upgrade keeps it. (An `exec` line of sway or i3 you remove yourself.)
+
 ## Who can read your keys
 
 Only the service reads keyboards. Do not add yourself to the groups
