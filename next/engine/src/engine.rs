@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use crate::device::{Computer, Device};
 use crate::keymap::{Block, Keymap, Term};
-use crate::keys::{KeyEvent, Keys, Switch};
+use crate::keys::{Keys, Switch};
 use crate::layers::Layers;
 use crate::output::Held;
 use crate::step::Step;
@@ -144,7 +144,7 @@ impl Engine {
         let device = usize::from(device.0);
         if device < self.devices.len() {
             let switch = Switch { device, key };
-            let event = KeyEvent { at, switch, press };
+            let event = self.keys.event(at, switch, press);
             self.step(device, out, observer).input(event);
         }
     }

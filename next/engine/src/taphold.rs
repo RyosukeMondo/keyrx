@@ -61,7 +61,9 @@ impl<O: Observer> Step<'_, O> {
     }
 
     fn take(&mut self, event: KeyEvent, todo: &mut VecDeque<KeyEvent>) {
-        let KeyEvent { at, switch, press } = event;
+        let KeyEvent {
+            at, switch, press, ..
+        } = event;
         let Some(behind) = self.keys().undecided().map(|d| d.switch) else {
             return self.run(event);
         };
@@ -69,7 +71,7 @@ impl<O: Observer> Step<'_, O> {
         let waits = keys.waiting.iter().rev().find(|w| w.switch == switch);
         let waits = waits.map(|w| w.press);
 
-        if press && waits.unwrap_or_else(|| keys.place(switch).is_some()) {
+        if press && keys.is_down(event) {
             self.device = switch.device;
             self.note(Decision::Repeat { key: switch.key });
         } else if press && keys.gathering() {
@@ -88,7 +90,7 @@ impl<O: Observer> Step<'_, O> {
         } else if switch == behind {
             self.run(event);
             self.resume(todo, None);
-        } else if waits != Some(true) && keys.colours_others(switch) {
+        } else if waits != Some(true) && keys.colours_others(event) {
             self.wait_or_decide(event, behind, todo);
         } else if waits != Some(true) {
             self.run(event);
@@ -204,7 +206,10 @@ impl<O: Observer> Step<'_, O> {
         let Some(place) = self.keys().undecided_at() else {
             return;
         };
-        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+        let Some(Down {
+            switch, rule, did, ..
+        }) = self.keys().down.get(place).cloned()
+        else {
             return;
         };
         self.device = switch.device;
@@ -246,7 +251,10 @@ impl<O: Observer> Step<'_, O> {
         let Some(place) = self.keys().undecided_at() else {
             return;
         };
-        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+        let Some(Down {
+            switch, rule, did, ..
+        }) = self.keys().down.get(place).cloned()
+        else {
             return;
         };
         self.device = switch.device;

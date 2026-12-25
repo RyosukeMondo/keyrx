@@ -62,11 +62,13 @@ impl<'e, O: Observer> Step<'e, O> {
     /// Runs one event through the rules now.
     pub fn run(&mut self, event: KeyEvent) {
         self.typed = false;
-        let KeyEvent { switch, press, at } = event;
+        let KeyEvent {
+            switch, press, at, ..
+        } = event;
         self.pressed = at;
         let key = switch.key;
         self.device = switch.device;
-        if press && self.keys().place(switch).is_some() {
+        if press && self.keys().is_down(event) {
             self.note(Decision::Repeat { key });
             return;
         }
@@ -118,7 +120,12 @@ impl<'e, O: Observer> Step<'e, O> {
                 (Some(rule), self.act(event, rule, action, again))
             }
         };
-        self.keys().down.push(Down { switch, rule, did });
+        self.keys().down.push(Down {
+            switch,
+            order: event.order,
+            rule,
+            did,
+        });
     }
 
     fn find_rule<'k>(&mut self, keymap: &'k Keymap, key: Key) -> Option<(RuleId, &'k Action)> {
@@ -200,7 +207,7 @@ impl<'e, O: Observer> Step<'e, O> {
 
     fn release(&mut self, event: KeyEvent) {
         let key = event.switch.key;
-        let Some(at) = self.keys().place(event.switch) else {
+        let Some(at) = self.keys().place(event) else {
             // It was down before the engine started.
             self.note(Decision::PassedThrough { key });
             if self.engine.held.keys().any(|held| held == key) {
@@ -353,7 +360,10 @@ impl<'e, O: Observer> Step<'e, O> {
         let down = core::mem::take(&mut self.keys().down);
         let (stay, go): (Vec<_>, Vec<_>) = down.into_iter().partition(others);
         self.keys().down = stay;
-        for Down { switch, rule, did } in go.into_iter().rev() {
+        for Down {
+            switch, rule, did, ..
+        } in go.into_iter().rev()
+        {
             let key = switch.key;
             self.note(Decision::Input { key, press: false });
             self.note(Decision::ReleasedAsPressed { key, rule });

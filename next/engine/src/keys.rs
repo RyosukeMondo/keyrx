@@ -19,6 +19,8 @@ pub struct Switch {
 #[derive(Clone, Copy, Debug)]
 pub struct KeyEvent {
     pub at: Micros,
+    /// Counts all events in the order they came; two can have the same time.
+    pub order: u64,
     pub switch: Switch,
     pub press: bool,
 }
@@ -82,6 +84,8 @@ impl Did {
 #[derive(Clone, Debug)]
 pub struct Down {
     pub switch: Switch,
+    /// That of its press.
+    pub order: u64,
     pub rule: Option<RuleId>,
     pub did: Did,
 }
@@ -114,6 +118,8 @@ pub struct Keys {
     pub waiting: VecDeque<KeyEvent>,
     /// In the order their keys were pressed.
     pub latches: Vec<Latch>,
+    /// The order of the next event.
+    pub order: u64,
     /// The next [`Did::Once`] turn.
     pub turn: u32,
     /// When the last key that typed something was pressed.
@@ -121,9 +127,33 @@ pub struct Keys {
 }
 
 impl Keys {
-    /// Where `switch` is in `down`.
-    pub fn place(&self, switch: Switch) -> Option<usize> {
-        self.down.iter().position(|d| d.switch == switch)
+    /// The event that comes next.
+    pub fn event(&mut self, at: Micros, switch: Switch, press: bool) -> KeyEvent {
+        let order = self.order;
+        self.order += 1;
+        KeyEvent {
+            at,
+            order,
+            switch,
+            press,
+        }
+    }
+
+    /// Where in `down` the press is that `event` ends or repeats: the latest
+    /// before it. A release that waited can meet a later press of its key, used
+    /// up by a chord meanwhile, which it must not end.
+    pub fn place(&self, event: KeyEvent) -> Option<usize> {
+        let before = |d: &Down| d.switch == event.switch && d.order < event.order;
+        self.down.iter().rposition(before)
+    }
+
+    /// Whether the last that is known of the key of `event` is a press.
+    pub fn is_down(&self, event: KeyEvent) -> bool {
+        let down = self.place(event).and_then(|at| self.down.get(at));
+        let down = down.map(|d| (d.order, true));
+        let waits = self.waiting.iter().filter(|w| w.switch == event.switch);
+        let waits = waits.map(|w| (w.order, w.press));
+        waits.chain(down).max().is_some_and(|(_, press)| press)
     }
 
     /// The place of the key that is not decided yet: a tap-hold key, or the first
@@ -138,18 +168,21 @@ impl Keys {
         self.down.get(self.undecided_at()?)
     }
 
-    /// Whether releasing `switch` changes modifiers or layers. One that was
-    /// down before the engine started does what its name says.
-    pub fn colours_others(&self, switch: Switch) -> bool {
-        let get = |switch| self.place(switch).and_then(|at| self.down.get(at));
-        let down = match get(switch) {
+    /// Whether `release` changes modifiers or layers. A key that was down before
+    /// the engine started does what its name says.
+    pub fn colours_others(&self, release: KeyEvent) -> bool {
+        let get = |switch| {
+            let place = self.place(KeyEvent { switch, ..release });
+            place.and_then(|at| self.down.get(at))
+        };
+        let down = match get(release.switch) {
             Some(Down {
                 did: Did::Member { first },
                 ..
             }) => get(*first),
             down => down,
         };
-        down.map_or(switch.key.is_modifier(), |d| d.did.colours_others())
+        down.map_or(release.switch.key.is_modifier(), |d| d.did.colours_others())
     }
 
     /// A key that did `did` was released. If it is one of a chord, the chord

@@ -200,6 +200,7 @@ and the reader of settings files:
 | A, J, S with the other hand first was `ajs` | the first key says which hand | `the_first_key_that_follows_says_which_hand_it_is` |
 | 70,000 layers took over 100 s | refused with a line in 0.6 s; limits in `next/config/src/limits.rs` | `broken.rs` |
 | A press that a chord used up could stay in the queue unnoticed by tests | the code was right; the mistake only shows as a false "repeats" in the explanation | `only_a_repeated_key_is_said_to_repeat` |
+| A release that waited could end a **later** press of its key: LShift up and down again while a chord with it was forming, and the chord ended as soon as it began (found by the test above with another seed) | events are numbered; a release ends the latest press before it | `a_release_never_ends_a_later_press` |
 | Another configuration while typing was only read | 4,000 random changes with undecided, layer, one-shot and chord keys down: nothing stuck or doubled, then like a fresh start | `next/host/tests/changes.rs` |
 
 Old against new: 294,100,992 events (seeds 101 and 202), **0 differences**, 800,000 of 800,000 streams to their
