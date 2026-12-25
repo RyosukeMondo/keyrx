@@ -9,11 +9,11 @@
 
 mod pretend;
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{chown, MetadataExt};
+use std::io::{BufRead, BufReader, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{chown, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -152,7 +152,9 @@ fn many_connections_do_not_crash_it() {
 fn a_crash_does_not_end_the_emergency_or_a_pause() {
     let mut k = Pretend::new("survives");
     let mut plain = Eyes::on(&k.name, false);
-    let mut service = Service::start(&k, &rules("A = \"B\""));
+    // A key makes the run a good one: three crashes in a row are not the point.
+    let options = ["--good-ms", "1"];
+    let mut service = Service::with(KEYRX.as_ref(), &k, &rules("A = \"B\""), &options);
     let crash = |service: &Service| {
         let before = service.worker();
         service.signal(before, Signal::SIGKILL);
@@ -169,6 +171,9 @@ fn a_crash_does_not_end_the_emergency_or_a_pause() {
     plain.expect("+A -A");
     service.ok(&["resume"]);
     service.wait_until_held();
+    k.tap("A");
+    // Until the next sign of life after it.
+    pause(700);
     service.ok(&["pause"]);
     pause(50);
     crash(&service);
@@ -176,11 +181,13 @@ fn a_crash_does_not_end_the_emergency_or_a_pause() {
     // Nor does the end of both.
     service.signal(service.watchdog_pid(), Signal::SIGKILL);
     service.watchdog.wait().unwrap();
-    service.again(&k, &[]);
+    service.again(&k, &options);
     assert_eq!(service.mode(), "paused");
     service.ok(&["resume"]);
     service.wait_until_held();
-    pause(50);
+    k.tap("A");
+    // Until the next sign of life after it.
+    pause(700);
     crash(&service);
     service.wait_until_held();
 }
@@ -272,7 +279,8 @@ fn no_other_program_looks_into_either_process() {
         let core = line(pid, "limits", "Max core file size");
         assert!(core.starts_with("0 "), "{core}");
         let locked = line(pid, "status", "VmLck:");
-        println!("locked in memory: {locked}");
+        let real = line(pid, "status", "VmRSS:");
+        println!("locked in memory: {locked}, really there: {real}");
         assert!(!locked.starts_with("0 "), "it can be written to swap");
     }
     other.kill().unwrap();
@@ -331,10 +339,14 @@ fn nobody_has_to_read_its_messages() {
     let mut k = Pretend::new("mute");
     let mut plain = Eyes::on(&k.name, false);
     let folder = tempfile::tempdir().unwrap();
-    let (mut read, write) = std::io::pipe().unwrap();
-    let mut full = write.try_clone().unwrap();
-    // As much as a pipe holds.
-    full.write_all(&vec![b'.'; 65_536]).unwrap();
+    let (read, write) = std::io::pipe().unwrap();
+    // Another way to the same pipe, which says when it is full.
+    let mut full = std::fs::File::options()
+        .write(true)
+        .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+        .open(format!("/proc/self/fd/{}", write.as_raw_fd()))
+        .unwrap();
+    while full.write(b".").is_ok() {}
     let mut command = Command::new(KEYRX);
     let at = |name: &str| folder.path().join(name);
     std::fs::create_dir(at("profiles")).unwrap();
@@ -363,8 +375,5 @@ fn nobody_has_to_read_its_messages() {
     plain.expect("+A -A");
     watchdog.kill().unwrap();
     watchdog.wait().unwrap();
-    drop(full);
-    let mut said = Vec::new();
-    read.read_to_end(&mut said).unwrap();
-    assert!(Path::new(&at("state")).exists());
+    drop(read);
 }

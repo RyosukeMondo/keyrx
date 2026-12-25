@@ -12,6 +12,7 @@
 #[cfg(unix)]
 pub mod answers;
 pub mod beat;
+mod board;
 pub mod choice;
 #[cfg(unix)]
 pub mod cli;

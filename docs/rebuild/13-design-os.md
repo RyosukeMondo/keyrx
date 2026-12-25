@@ -59,7 +59,7 @@ with a line number at load, never silently ignored.
 
 | Layer | Works when | Linux | Windows | macOS |
 |---|---|---|---|---|
-| 1. Emergency keys, read before any rule: both Ctrl + Esc, or Esc alone for 3 s | the configuration is bad | exists today | to build | to build |
+| 1. Emergency keys, read before any rule: both Ctrl + Esc, or Esc alone for 5 s | the configuration is bad | exists today | to build | to build |
 | 2. Trial apply: "keep this?" for 15 s, else back | the new configuration locks you out | to build | to build | to build |
 | 3. Watchdog; no heartbeat, let go | the service hangs | to build: a second process kills it | to build: the hook thread itself passes keys through when the engine thread stops answering, and matches the emergency keys itself. Windows removes a hook only if the hook thread hangs | to build |
 | 4. Process death releases the keyboard | it crashes | by the kernel | expected, unconfirmed | expected, unconfirmed |

@@ -38,7 +38,8 @@ StateDirectory=keyrx-%i
 StateDirectoryMode=0700
 UMask=0077
 
-# Keys are handled soon although the computer is busy.
+# Keys are handled soon although the computer is busy. A script that is read
+# goes to 19, the lowest, whatever is said here.
 Nice=-10
 # What was typed is never on a disk: no swap, no memory image.
 LimitMEMLOCK=infinity
@@ -84,6 +85,7 @@ SystemCallErrorNumber=EPERM
 # service must not pay for one that takes all of it.
 MemoryMax=1536M
 OOMPolicy=continue
+# About 25 threads at most: 8 connections with 2 each, and a reader of a profile.
 TasksMax=64
 
 [Install]

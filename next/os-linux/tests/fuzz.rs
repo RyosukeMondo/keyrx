@@ -119,21 +119,40 @@ fn follow(service: &Service, worker: &mut Pid, outputs: &mut Vec<Down>) {
     outputs.push(Down::of(service.output()));
 }
 
-fn round(seed: u64) -> (usize, usize) {
+fn round(seed: u64) -> (usize, usize, usize) {
     let mut random = Random(seed);
     let mut k = Pretend::new("fuzz");
     let options = ["--trial-ms", "400", "--freeze-ms", "300", "--good-ms", "1"];
-    let first = [HOLDS, HOSTILE][usize::from(seed % 2 == 0)];
+    let first = [HOLDS, HOSTILE][usize::from(seed.is_multiple_of(2))];
     let mut service = Service::with(KEYRX.as_ref(), &k, &rules(first), &options);
     service.profile("holds", &rules(HOLDS));
     service.profile("hostile", &rules(HOSTILE));
     let mut plain = Down::of(Eyes::on(&k.name, false));
     let mut outputs = vec![Down::of(service.output())];
     let mut worker = service.worker();
-    let (mut held, mut running) = (BTreeSet::new(), Vec::new());
+    let (mut held, mut running) = (BTreeSet::<&str>::new(), Vec::new());
     let mut story = Vec::new();
-    for _ in 0..250 {
-        let key = random.pick(&KEYS).unwrap();
+    for step in 1..=300 {
+        if step % 30 == 0 {
+            // Else it would rest most of the time: it takes a keyboard only
+            // when no key is down, and the emergency keys last.
+            held.iter().for_each(|key| k.up(key));
+            held.clear();
+            wait_until("an answer", || service.ask(&["resume"]).status.success());
+            wait_until("the keyboard, or a pause", || {
+                let status = service.ask(&["status"]).stdout;
+                let status = String::from_utf8(status).unwrap();
+                status.contains("\"keyboards_held\":1") || status.contains("\"paused\"")
+            });
+            follow(&service, &mut worker, &mut outputs);
+        }
+        // The emergency chord is there, but not all the time.
+        let keys: &[&str] = if random.below(12) > 0 {
+            &KEYS[..7]
+        } else {
+            &KEYS[7..]
+        };
+        let key: &str = random.pick(keys).unwrap();
         let press = held.insert(key);
         if !press {
             held.remove(key);
@@ -170,8 +189,8 @@ fn round(seed: u64) -> (usize, usize) {
     k.tap("F20");
     live.eyes.expect("+F20 -F20");
     service.stop();
-    let seen = plain.seen + outputs.iter().map(|o| o.seen).sum::<usize>();
-    (outputs.len() - 1, seen)
+    let remapped = outputs.iter().map(|o| o.seen).sum();
+    (outputs.len() - 1, remapped, plain.seen)
 }
 
 #[test]
@@ -179,7 +198,10 @@ fn round(seed: u64) -> (usize, usize) {
 fn no_key_stays_down_whatever_happens() {
     let (rounds, seed) = (number("ROUNDS", 6), number("SEED", 1));
     for seed in seed..seed + rounds {
-        let (crashes, seen) = round(seed);
-        println!("seed {seed}: no key down, {crashes} crashes, {seen} key events seen");
+        let (crashes, remapped, plain) = round(seed);
+        println!(
+            "seed {seed}: no key down; {crashes} crashes, {remapped} key events of the \
+             service, {plain} of the plain keyboard"
+        );
     }
 }

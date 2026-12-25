@@ -39,7 +39,13 @@ pub fn open(path: &Path) -> Result<UnixListener, String> {
         make.create(folder).map_err(said)?;
     }
     if path.exists() {
-        if UnixStream::connect(path).is_ok() {
+        // One that was killed this moment may still be there.
+        let mut tries = 20;
+        while UnixStream::connect(path).is_ok() && tries > 0 {
+            std::thread::sleep(Duration::from_millis(50));
+            tries -= 1;
+        }
+        if tries == 0 {
             return Err(format!("{}: another service uses it", path.display()));
         }
         // Left over from one that was killed.

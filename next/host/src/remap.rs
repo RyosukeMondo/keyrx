@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
-use keyrx_engine::{matches_pattern, DeviceId, Emit, Engine, Key, Keymap, Micros, Silent};
+use keyrx_engine::{matches_pattern, Emit, Engine, Keymap, Micros, Silent};
 use keyrx_journal::{Event as Kept, InputMethod, Recorder, Recording, Reveals, What};
 
+use crate::board::{Board, Hold};
 use crate::choice::Choice;
-use crate::os::{Keyboard, KeyboardId, Os, OsError, Signal, State, Taken};
-use crate::protocol::{Device, DeviceState};
+use crate::os::{KeyboardId, Os, OsError, Signal, State, Taken};
+use crate::protocol::Device;
 use crate::sent::Sent;
 
 /// The recorder keeps this many events, none older than this.
@@ -16,29 +17,6 @@ const AGE: Micros = 120_000_000;
 
 /// How long after a failure a keyboard is tried again.
 const RETRY: Micros = 2_000_000;
-
-#[derive(Debug)]
-enum Hold {
-    Untouched,
-    Waiting,
-    /// Taken, and known to the engine by this id.
-    Held(DeviceId),
-    Failed(String),
-}
-
-#[derive(Debug)]
-struct Board {
-    keyboard: Keyboard,
-    /// Whether no other keyrx uses it; `None`: not asked yet.
-    mine: Option<bool>,
-    hold: Hold,
-    /// Keys that are down, by what the keyboard says.
-    down: Vec<Key>,
-    /// Keys that went down under another keymap: their release means nothing
-    /// to this one.
-    stale: Vec<Key>,
-    unnamed_down: Vec<u32>,
-}
 
 pub struct Remap<O> {
     pub os: O,
@@ -102,14 +80,7 @@ impl<O: Os> Remap<O> {
         }
         for keyboard in listed {
             if !self.boards.iter().any(|b| b.keyboard.id == keyboard.id) {
-                self.boards.push(Board {
-                    keyboard,
-                    mine: None,
-                    hold: Hold::Untouched,
-                    down: Vec::new(),
-                    stale: Vec::new(),
-                    unnamed_down: Vec::new(),
-                });
+                self.boards.push(Board::new(keyboard));
             }
         }
         self.retry_at = None;
@@ -360,23 +331,7 @@ impl<O: Os> Remap<O> {
     }
 
     pub fn devices(&self, choice: &Choice) -> Vec<Device> {
-        let device = |board: &Board| {
-            let (state, problem) = match &board.hold {
-                Hold::Held(_) => (DeviceState::Held, None),
-                Hold::Waiting => (DeviceState::WaitingForKeysUp, None),
-                Hold::Failed(why) => (DeviceState::Failed, Some(why.clone())),
-                Hold::Untouched if choice.takes(&board.keyboard.name) => {
-                    (DeviceState::Untouched, None)
-                }
-                Hold::Untouched => (DeviceState::NotChosen, None),
-            };
-            Device {
-                name: board.keyboard.name.clone(),
-                state,
-                problem,
-            }
-        };
-        self.boards.iter().map(device).collect()
+        self.boards.iter().map(|b| b.device(choice)).collect()
     }
 
     /// Another application is in front.
@@ -391,8 +346,7 @@ impl<O: Os> Remap<O> {
 
     /// Whether a key is down on any keyboard that is held.
     pub fn any_down(&self) -> bool {
-        let is_down = |b: &Board| !b.down.is_empty() || !b.unnamed_down.is_empty();
-        self.boards.iter().any(is_down)
+        self.boards.iter().any(Board::any_down)
     }
 
     /// The input method was switched.
