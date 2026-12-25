@@ -1,12 +1,11 @@
 //! The commands that ask more than once or stay until something happened.
 
 use std::io::{BufRead, IsTerminal, Write};
-use std::path::Path;
 use std::process::ExitCode;
 
 use super::{answer_of, Asking};
 use crate::print;
-use crate::protocol::{Answer, Ask, Body, Fault, FaultKind};
+use crate::protocol::{Answer, Ask, Body, Fault};
 
 impl<O> Asking<'_, O> {
     /// Stays until the trial is over: the service goes back when this
@@ -44,46 +43,5 @@ impl<O> Asking<'_, O> {
             self.show(news);
             news = answer_of(client.hear(None))?;
         }
-    }
-
-    /// Stays until somebody confirmed it on the keyboard, or nobody did.
-    pub(super) fn record(&self) -> Result<ExitCode, Fault> {
-        let mut client = self.connect()?;
-        let mut answer = answer_of(client.ask(Ask::Record { on: true }))?;
-        if matches!(answer, Answer::ConfirmOnKeyboard { .. }) {
-            self.show(answer);
-            answer = answer_of(client.hear(None))?;
-        }
-        let began = matches!(answer, Answer::RecordBegan);
-        self.show(answer);
-        Ok(ExitCode::from(u8::from(!began)))
-    }
-
-    pub(super) fn save(
-        &self,
-        file: &Path,
-        all_keys: bool,
-        confirmed: bool,
-    ) -> Result<ExitCode, Fault> {
-        let failed = |e: std::io::Error| {
-            let message = format!("{}: {e}", file.display());
-            Fault::new(FaultKind::Files, message)
-        };
-        let answer = self.ask(Ask::Save {
-            all_keys,
-            confirmed,
-        })?;
-        let Answer::Saved { recording, .. } = &answer else {
-            print::body(&Body::Ok(answer), self.json);
-            return Ok(ExitCode::FAILURE);
-        };
-        // Never over an old file. The umask makes it private.
-        let mut out = std::fs::File::create_new(file).map_err(failed)?;
-        out.write_all(recording.as_bytes()).map_err(failed)?;
-        if self.json {
-            return Ok(self.show(Answer::Done));
-        }
-        println!("Written to {}", file.display());
-        Ok(ExitCode::SUCCESS)
     }
 }

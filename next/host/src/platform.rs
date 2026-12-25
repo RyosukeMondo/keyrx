@@ -46,6 +46,12 @@ pub trait Stream: Send + Sync {
 
     /// Ends it for both sides, whoever is reading or writing.
     fn close(&self);
+
+    /// The program at the other end, for the eyes of the user: its file and its
+    /// process id.
+    fn program(&self) -> String {
+        "(unknown)".into()
+    }
 }
 
 /// Where other programs connect.
@@ -87,6 +93,12 @@ pub trait Platform: Sync {
     /// Where the service listens if nobody says it. `None`: the usual place of
     /// a Unix ([`crate::options::Folders::socket`]).
     fn usual_socket(&self) -> Option<PathBuf>;
+
+    /// Where the service of this user listens if it was installed for the whole
+    /// computer and says so itself. The commands look there first.
+    fn installed_socket(&self) -> Option<PathBuf> {
+        None
+    }
 
     /// Opens the place where programs of this user connect, and nobody else.
     ///

@@ -6,13 +6,21 @@
       "Enter",
       "Space"
     ],
+    "notice": false,
     "seconds": 15.0,
-    "text": "To start recording, hold Enter and Space together for one second."
+    "text": "To allow a recording, hold Enter and Space together for one second. keyrx could not show a notice of its own on the screen."
   },
   "news": {
     "is": "news",
     "status": {
       "crashes_in_a_row": 0,
+      "keyboards": [
+        {
+          "name": "kbd",
+          "problem": null,
+          "state": "untouched"
+        }
+      ],
       "keyboards_held": 0,
       "layers_on": [],
       "mode": "no_profile",
@@ -20,6 +28,10 @@
       "profile": null,
       "record_seconds_left": null,
       "recording": false,
+      "recording_for": null,
+      "recording_notice": null,
+      "recording_seconds_left": null,
+      "returns": null,
       "running": null,
       "session": "unknown",
       "trial_seconds_left": null,
@@ -28,6 +40,13 @@
   },
   "news_on_trial": {
     "crashes_in_a_row": 0,
+    "keyboards": [
+      {
+        "name": "kbd",
+        "problem": null,
+        "state": "held"
+      }
+    ],
     "keyboards_held": 1,
     "layers_on": [],
     "mode": "remapping",
@@ -35,6 +54,10 @@
     "profile": "work",
     "record_seconds_left": null,
     "recording": false,
+    "recording_for": null,
+    "recording_notice": null,
+    "recording_seconds_left": null,
+    "returns": null,
     "running": {
       "fingerprint": "90b7a6e586493cc6",
       "form": "toml",
@@ -43,11 +66,18 @@
       "rules": 2
     },
     "session": "unknown",
-    "trial_seconds_left": 0.599976,
+    "trial_seconds_left": 0.599972,
     "version": "1.1.0"
   },
   "news_plain_keys": {
     "crashes_in_a_row": 0,
+    "keyboards": [
+      {
+        "name": "kbd",
+        "problem": null,
+        "state": "untouched"
+      }
+    ],
     "keyboards_held": 0,
     "layers_on": [],
     "mode": "plain_keys",
@@ -55,6 +85,16 @@
     "profile": "work",
     "record_seconds_left": null,
     "recording": false,
+    "recording_for": null,
+    "recording_notice": null,
+    "recording_seconds_left": null,
+    "returns": {
+      "fingerprint": "90b7a6e586493cc6",
+      "form": "toml",
+      "on_trial": false,
+      "profile": "work",
+      "rules": 2
+    },
     "running": null,
     "session": "unknown",
     "trial_seconds_left": null,
@@ -62,6 +102,13 @@
   },
   "news_recording": {
     "crashes_in_a_row": 0,
+    "keyboards": [
+      {
+        "name": "kbd",
+        "problem": null,
+        "state": "held"
+      }
+    ],
     "keyboards_held": 1,
     "layers_on": [],
     "mode": "remapping",
@@ -69,6 +116,10 @@
     "profile": "work",
     "record_seconds_left": null,
     "recording": true,
+    "recording_for": "/usr/bin/keyrx-app (1)",
+    "recording_notice": false,
+    "recording_seconds_left": 599.999975,
+    "returns": null,
     "running": {
       "fingerprint": "90b7a6e586493cc6",
       "form": "toml",
@@ -142,7 +193,7 @@
         "limit": null,
         "line": 5,
         "pressed": 0,
-        "released": 3,
+        "released": 2,
         "sent": [
           "Escape"
         ],
@@ -156,11 +207,11 @@
             "text": "Sent: Escape down."
           },
           {
-            "at": 3,
+            "at": 2,
             "text": "Released."
           },
           {
-            "at": 3,
+            "at": 2,
             "text": "Sent: Escape up."
           }
         ],
@@ -190,13 +241,13 @@
           "what": "sent"
         },
         {
-          "at": 3,
+          "at": 2,
           "key": "CapsLock",
           "press": false,
           "what": "input"
         },
         {
-          "at": 3,
+          "at": 2,
           "key": "CapsLock",
           "rule": {
             "block": 0,
@@ -205,7 +256,7 @@
           "what": "released_as_pressed"
         },
         {
-          "at": 3,
+          "at": 2,
           "key": "Escape",
           "press": false,
           "what": "sent"

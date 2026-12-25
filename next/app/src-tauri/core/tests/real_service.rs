@@ -317,7 +317,12 @@ fn the_page_and_the_service_mean_the_same_messages() {
     assert_eq!(again["running"], kept["running"]);
     s.holds(true);
     keep("confirm", s.record());
-    keep("news_recording", s.news(|n| n["recording"] == true));
+    let mut recording = s.news(|n| n["recording"] == true);
+    // This test program, which has another place and number each time.
+    let program = recording["recording_for"].take();
+    assert!(program.as_str().unwrap().contains("real_service"));
+    recording["recording_for"] = "/usr/bin/keyrx-app (1)".into();
+    keep("news_recording", recording);
     s.press("CapsLock");
     let ask = Ask::Why {
         all_keys: true,

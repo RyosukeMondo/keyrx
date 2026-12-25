@@ -58,3 +58,37 @@ fn the_files_for_the_system_are_in_the_repository() {
         assert!(listed.contains(&name), "git does not have {name}");
     }
 }
+
+/// The unit, the program and the commands mean the same place.
+#[test]
+fn a_command_looks_where_the_unit_listens_and_names_every_place() {
+    let unit = include_str!("../system/keyrx@.service");
+    assert!(unit.contains("KEYRX_SOCKET=/run/keyrx-%i/control.sock "));
+    assert!(unit.contains("\nRuntimeDirectory=keyrx-%i\n"));
+    let name = Command::new("id").arg("-un").output().unwrap().stdout;
+    let name = String::from_utf8(name).unwrap();
+    let installed = format!("/run/keyrx-{}/control.sock", name.trim());
+    if std::path::Path::new(&installed).exists() {
+        // Somebody uses it here: leave it alone.
+        return;
+    }
+    let run = |socket: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_keyrx"));
+        command.env_remove("KEYRX_SOCKET").arg("status");
+        command.env("XDG_RUNTIME_DIR", "/nowhere");
+        command.args(socket.map(|s| format!("--socket={s}")));
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        let said = [output.stdout, output.stderr].concat();
+        String::from_utf8(said).unwrap()
+    };
+    let said = run(None);
+    let (first, second) = said.split_once(", then ").unwrap();
+    assert!(first.contains(&installed), "{said}");
+    assert!(
+        second.contains("/nowhere/keyrx-next/control.sock"),
+        "{said}"
+    );
+    let said = run(Some("/x/s"));
+    assert!(said.contains("/x/s") && !said.contains("then"), "{said}");
+}

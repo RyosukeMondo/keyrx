@@ -71,11 +71,11 @@ fn a_script_is_a_profile_and_its_mistakes_have_lines() {
     k.tap("A");
     out.expect("+B -B");
     service.use_and_keep("good");
-    service.record(&mut k);
+    let mut recording = service.record(&mut k);
     k.tap("A");
     k.tap("S");
     out.expect("+C -C +C -C");
-    let why = service.ok(&["why", "--all-keys"]);
+    let why = recording.ok("why --all-keys");
     for (at, file) in ["good.rhai", "part.rhai"].into_iter().enumerate() {
         let place = &why["places"][at];
         assert_eq!(place["file"], file, "{why}");

@@ -37,10 +37,12 @@ fn answer(answer: &Answer) {
         Answer::ConfirmOnKeyboard { text, seconds, .. } => {
             println!("{text} You have {seconds:.0} seconds.");
         }
-        Answer::RecordBegan => println!(
-            "Recording. Until `keyrx record off` every program of yours can ask what you typed."
+        Answer::RecordBegan { seconds } => println!(
+            "Recording for {:.0} minutes at most. Only this program can read it.",
+            seconds / 60.0
         ),
         Answer::RecordRefused { because } => refused(*because),
+        Answer::RecordEnded { because } => record_ended(*because),
         Answer::Devices { devices } if devices.is_empty() => println!("No keyboard found"),
         Answer::Devices { devices } => devices.iter().for_each(device),
         Answer::Profiles { profiles } => {
@@ -112,7 +114,9 @@ fn status(status: &Status) {
         println!("layers on  {}", status.layers_on.join(", "));
     }
     if status.recording {
-        println!("RECORDING  the latest keys are kept in memory");
+        let who = status.recording_for.as_deref().unwrap_or("a program");
+        let left = status.recording_seconds_left.unwrap_or_default();
+        println!("RECORDING  for {who}, {left:.0} s left");
     }
     if let Some(left) = status.record_seconds_left {
         println!("waiting    {left:.0} s left to confirm a recording on the keyboard");
@@ -145,6 +149,16 @@ fn refused(because: Refused) {
         Refused::Stopped => "the keyboards or the rules changed meanwhile",
     };
     println!("Nothing is recorded: {why}");
+}
+
+fn record_ended(because: Refused) {
+    let why = match because {
+        Refused::Time => "its time is over",
+        Refused::Asked => "as asked",
+        Refused::Away => "the screen was locked, or another user is there",
+        Refused::Stopped => "the keyboards are not used any more",
+    };
+    println!("The recording is over and forgotten: {why}");
 }
 
 fn trial_ended(profile: &str, kept: bool, because: Ended) {

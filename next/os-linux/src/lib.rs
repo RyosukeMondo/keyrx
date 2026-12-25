@@ -6,20 +6,26 @@
 #![deny(unsafe_code)]
 #![cfg(target_os = "linux")]
 
+mod claim;
 mod clock;
 mod dbus;
 mod find;
+mod handover;
 mod input;
 mod keys;
 mod linux;
+mod node;
+mod notice;
 mod output;
 mod prepare;
+mod rights;
 mod session;
 mod sync;
 
 pub use find::keyboards;
 pub use keys::{code_of, key_of};
 pub use linux::Linux;
+pub use notice::{show as show_notices, show_at as show_notices_at};
 pub use output::{OUTPUT_NAME, OUTPUT_PREFIX};
 pub use prepare::prepare;
 pub use session::{watch as watch_session, watch_at as watch_session_at};

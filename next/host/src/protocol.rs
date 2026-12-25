@@ -15,8 +15,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod fault;
+
 pub use crate::load::{Place, Problem};
 pub use crate::session::Presence;
+pub use fault::{Fault, FaultKind};
 
 pub const VERSION: u32 = 1;
 
@@ -76,11 +79,19 @@ pub enum Ask {
     Pause,
     Resume,
     /// Starts or stops to keep the latest typing in memory. Stopping forgets.
+    ///
     /// Starting has to be confirmed on the keyboard: it answers
     /// [`Answer::ConfirmOnKeyboard`] and later [`Answer::RecordBegan`] or
-    /// [`Answer::RecordRefused`].
+    /// [`Answer::RecordRefused`]. The recording belongs to this connection:
+    /// only here [`Ask::Why`] and [`Ask::Save`] are answered, and it ends when
+    /// the connection closes, or by itself after the time in `RecordBegan`,
+    /// with [`Answer::RecordEnded`]. To go on, ask again while it runs: the
+    /// time begins anew when that is confirmed. Any connection can stop it.
     Record {
         on: bool,
+        /// The language of the notice that keyrx shows.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        japanese: bool,
     },
     /// The latest keys and why they came out like that. Answers
     /// [`Answer::Why`]. Names only keys that decide something, unless
@@ -152,9 +163,19 @@ pub enum Answer {
         seconds: f64,
         /// What to do, in English.
         text: String,
+        /// keyrx itself says on the screen which program asks and what the
+        /// keys mean. If not, that program is the only one who says it.
+        notice: bool,
     },
-    RecordBegan,
+    RecordBegan {
+        /// It ends after this time.
+        seconds: f64,
+    },
     RecordRefused {
+        because: Refused,
+    },
+    /// A recording that had begun is over and forgotten.
+    RecordEnded {
         because: Refused,
     },
     Devices {
@@ -232,11 +253,11 @@ pub struct RunningRule {
     pub place: Option<Place>,
 }
 
-/// Why a recording did not begin.
+/// Why a recording did not begin, or ended.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Refused {
-    /// Nobody confirmed it.
+    /// Nobody confirmed it, or its time was over.
     Time,
     /// Somebody asked to stop it.
     Asked,
@@ -275,13 +296,30 @@ pub struct Status {
     /// The rules that keys go through now; `None` in every mode but
     /// `remapping`.
     pub running: Option<Running>,
+    /// The rules that come back when no program wants plain keys any more;
+    /// `None` in every mode but `plain_keys`.
+    #[serde(default)]
+    pub returns: Option<Running>,
     /// Seconds left to keep it, if it is on trial.
     pub trial_seconds_left: Option<f64>,
     /// How many keyboards the service holds.
     pub keyboards_held: usize,
+    /// Every keyboard that is plugged in, used or not.
+    #[serde(default)]
+    pub keyboards: Vec<Device>,
     pub layers_on: Vec<String>,
     /// The latest typing is kept in memory. A screen must show it.
     pub recording: bool,
+    /// The program it is for.
+    #[serde(default)]
+    pub recording_for: Option<String>,
+    /// It ends then.
+    #[serde(default)]
+    pub recording_seconds_left: Option<f64>,
+    /// Whether keyrx itself shows on the screen that somebody records or asks
+    /// to; `None` if nobody does, or it is not known yet.
+    #[serde(default)]
+    pub recording_notice: Option<bool>,
     /// Seconds left to confirm a recording on the keyboard.
     pub record_seconds_left: Option<f64>,
     pub session: Presence,
@@ -370,44 +408,4 @@ pub struct Profile {
     /// The form it is written in: the ending of its file.
     pub form: String,
     pub in_use: bool,
-}
-
-/// Why a request failed.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct Fault {
-    pub kind: FaultKind,
-    pub message: String,
-    /// What is wrong with the profile, each with its line.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub problems: Vec<Problem>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FaultKind {
-    NotUnderstood,
-    /// The service speaks another [`VERSION`].
-    OtherVersion,
-    NoSuchProfile,
-    /// No rules are running.
-    NoProfile,
-    BadProfile,
-    NotRecording,
-    NoTrial,
-    /// The key loop did not answer in time.
-    Busy,
-    /// Reading or writing a file failed.
-    Files,
-    /// Only said by the CLI: no service listens on the socket.
-    NoService,
-}
-
-impl Fault {
-    pub fn new(kind: FaultKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-            problems: Vec::new(),
-        }
-    }
 }

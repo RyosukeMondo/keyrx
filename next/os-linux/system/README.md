@@ -14,8 +14,14 @@ NAME (a build is `cargo build --release -p keyrx-os-linux`):
 
 `systemctl enable keyrx@NAME` only after it has worked for a while.
 
-- **The commands need the socket**: `export KEYRX_SOCKET=/run/keyrx-NAME/control.sock`,
-  or that line without `export` in `~/.config/environment.d/keyrx.conf`.
+- **The commands find the service by themselves**: first
+  `/run/keyrx-NAME/control.sock` (this unit), then
+  `$XDG_RUNTIME_DIR/keyrx-next/control.sock` (`keyrx run` by hand). With `--socket` or
+  `KEYRX_SOCKET` only that place counts. An error names the places tried.
+- **An older `99-keyrx.rules` can stay.** Its rule comes last and gives
+  `/dev/uinput` to the group `uinput`, so the unit is in that group, too, and the
+  old daemon goes on working. Another rule with yet another group: the start
+  error names the file and the two lines to add.
 - **Nothing happens at first.** Profiles are in `~/.config/keyrx-next/profiles`;
   `keyrx profiles use X` tries one for 15 s and `keyrx profiles keep` keeps it.
 - **The plain keyboard back**: both Ctrl and Esc, or Esc alone for 5 s (for
@@ -23,16 +29,21 @@ NAME (a build is `cargo build --release -p keyrx-os-linux`):
   pressing one does). `keyrx status` and the journal say that it happened, and
   `keyrx resume` uses the keyboard again. Also `systemctl stop keyrx@NAME`.
 - **Not together with the old daemon** on the same keyboard: only one program
-  can hold it. A second keyrx leaves the keyboards of the first one alone.
+  can hold it. A second keyrx leaves the keyboards of the first one alone, also
+  after they were pulled out and plugged in again.
 - **More than one keyboard**: `systemctl edit keyrx@NAME`, an empty `ExecStart=`
   and then one with several `--device`, or `--all-keyboards`.
 - **Who can listen.** The right to read keyboards belongs to the service alone.
   Do not put NAME into the groups `input` or `keyrx`: then every program of NAME
   could read or type keys. No program can begin a recording by itself: somebody
-  has to hold Enter and Space on the keyboard for a second. But **while a
-  recording runs, every program of NAME can ask for it**, with every key in it.
-  `keyrx status` says whether one runs, `keyrx record off` ends and forgets it,
-  and so do the key Pause, a locked screen and another user in front.
+  has to hold Enter and Space on the keyboard for a second. keyrx
+  itself shows a notice on the screen that names the program: **do not hold these
+  keys because another window tells you to**. Only that program can read the
+  recording, which ends with it, or after 10 minutes. `keyrx status` says who
+  records, `keyrx record off` ends and forgets it, and so do the key Pause, a
+  locked screen and another user in front. The notice needs a desktop with a
+  notification service (GNOME, KDE, dunst, ...); without one `keyrx record` says
+  that nothing was shown.
 - **A locked screen** is known from logind. GNOME and KDE tell it; a small screen
   locker often does not, unless it is started by `loginctl lock-session`. Then
   let it run `keyrx lock`. Without logind nothing can be recorded, unless
@@ -49,6 +60,6 @@ does not work, both Ctrl and Esc come first.
     rm /etc/sysusers.d/keyrx.conf /usr/local/bin/keyrx
     rm -r /etc/keyrx /var/lib/keyrx-NAME      # the choice of keyboard, the kept profile
     systemctl daemon-reload && udevadm control --reload && udevadm trigger /dev/uinput
-    groupdel keyrx
+    groupdel keyrx                            # and uinput, if nothing else uses it
 
 What stays are the profiles in `~/.config/keyrx-next`; they are yours.

@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::peer::program_of;
 use crate::platform::{Listener, Stream};
 
 /// Opens the socket. Only this user can reach it.
@@ -77,6 +78,10 @@ impl Stream for UnixStream {
 
     fn close(&self) {
         let _ = self.shutdown(Shutdown::Both);
+    }
+
+    fn program(&self) -> String {
+        program_of(self)
     }
 }
 
