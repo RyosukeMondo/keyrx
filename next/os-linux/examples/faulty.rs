@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use keyrx_engine::{Key, Micros};
 use keyrx_host::cli::{self, System};
 use keyrx_host::in_front::Where;
+use keyrx_host::last_look::LastLook;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use keyrx_os_linux::{keyboards, open_eye, prepare, show_notices, watch_session, Linux};
 
@@ -35,6 +36,9 @@ impl Os for Faulty {
     }
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
         self.0.wait(until, events)
+    }
+    fn last_look(&self) -> Option<Box<dyn LastLook>> {
+        self.0.last_look()
     }
     fn send(&mut self, signals: &[Signal]) -> Result<(), OsError> {
         let sends = |name| {

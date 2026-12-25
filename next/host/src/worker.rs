@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::answers::Answers;
 use crate::in_front::{watch_inside, Where};
+use crate::last_look::watch;
 use crate::load::Loader;
 use crate::notice::{Notices, Showing};
 use crate::options::{Folders, RunOptions};
@@ -142,6 +143,10 @@ fn run<O: Os>(
     });
     let heard = platform.when_asked_to_stop(stop);
     heard.map_err(|e| e.to_string())?;
+    let beat = match os.last_look() {
+        Some(look) => watch(look, beat, options.freeze(), platform).map_err(|e| e.to_string())?,
+        None => beat,
+    };
     let setup = Setup {
         choice,
         profile,

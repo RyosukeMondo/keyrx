@@ -14,6 +14,7 @@ mod find;
 mod handover;
 mod input;
 mod keys;
+mod last_look;
 mod linux;
 mod node;
 mod notice;

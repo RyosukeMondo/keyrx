@@ -99,6 +99,10 @@ impl Input {
         unsafe { BorrowedFd::borrow_raw(self.device.fd()) }
     }
 
+    pub const fn since(&self) -> Micros {
+        self.device.since()
+    }
+
     /// Takes it if no key is down and nobody types.
     ///
     /// The others must have seen the release of every key: from the grab on
@@ -244,6 +248,9 @@ impl Input {
         let _ = self.witness.read_all(theirs);
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 /// `None`: scan codes, lamps and the like, which mean nothing for the others.
 fn understand(event: &InputEvent) -> Option<Raw> {

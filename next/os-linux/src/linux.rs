@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use keyrx_engine::Micros;
+use keyrx_host::last_look::LastLook;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use nix::errno::Errno;
 use nix::poll::{ppoll, PollFd, PollFlags};
@@ -18,6 +19,7 @@ use crate::claim::Claims;
 use crate::clock;
 use crate::find::{find, Found};
 use crate::input::{signal, Grab, Input, Read};
+use crate::last_look;
 use crate::output::Output;
 use crate::sync::Raw;
 
@@ -40,6 +42,8 @@ pub struct Linux {
     next_id: u32,
     /// Keyboards that are taken or watched until their keys are up.
     inputs: Vec<Input>,
+    /// Those that are taken, for a last look if this one hangs.
+    taken: last_look::Taken,
 }
 
 struct Known {
@@ -83,6 +87,7 @@ impl Linux {
             known: Vec::new(),
             next_id: 0,
             inputs: Vec::new(),
+            taken: last_look::Taken::default(),
         })
     }
 
@@ -158,6 +163,8 @@ impl Os for Linux {
         // One that waits for its keys and is unplugged would wake us for ever.
         let known = &self.known;
         self.inputs.retain(|i| known.iter().any(|k| k.id == i.id));
+        self.taken
+            .forget_unless(|id| known.iter().any(|k| k.id == id));
         let keyboards = found.into_iter().map(|f| {
             let id = self.id_of(&f);
             f.keyboard(id)
@@ -182,6 +189,9 @@ impl Os for Linux {
             None => Input::open(id, &node)?,
         };
         let grab = input.take(&node)?;
+        if input.taken {
+            self.taken.add(id, input.fd(), input.since());
+        }
         self.inputs.push(input);
         match grab {
             Grab::Yes => return Ok(Taken::Yes),
@@ -198,6 +208,7 @@ impl Os for Linux {
 
     fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
         let mut last = Vec::new();
+        self.taken.forget_unless(|taken| taken != id);
         if let Some(at) = self.inputs.iter().position(|i| i.id == id) {
             let mut input = self.inputs.swap_remove(at);
             input.let_go(&mut last);
@@ -251,6 +262,7 @@ impl Os for Linux {
             new.sort_by_key(time);
         }
         self.inputs.retain(|i| !gone.contains(&i.id));
+        self.taken.forget_unless(|id| !gone.contains(&id));
         for keyboard in gone {
             events.push(Event::Unplugged { at: now, keyboard });
         }
@@ -258,6 +270,10 @@ impl Os for Linux {
             events.push(Event::KeyboardsChanged);
         }
         Ok(read_up_to)
+    }
+
+    fn last_look(&self) -> Option<Box<dyn LastLook>> {
+        Some(Box::new(self.taken.clone()))
     }
 
     fn send(&mut self, signals: &[Signal]) -> Result<(), OsError> {
