@@ -83,7 +83,7 @@ impl<'d> Text<'d> {
         let text = self.get(line.clone());
         let at = line.start + (text.len() - text.trim_start().len());
         let found = self.comments.binary_search_by_key(&at, |c| c.start);
-        found.is_ok()
+        at < line.end && found.is_ok()
     }
 
     fn is_blank(&self, line: Span) -> bool {
