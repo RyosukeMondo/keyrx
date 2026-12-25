@@ -62,6 +62,30 @@ it('it does not hide how a trial ended', async () => {
   expect(html()).toContain('class="note"');
 });
 
+it('a trial that another program ends is over in this window, too', async () => {
+  const { store, html, at } = await service();
+  void store.apply();
+  await pass(60);
+  expect(store.get().trial).not.toBeNull();
+  at?.wire.runs('仕事', 'version = 1\n[[keyboard]]\n[keyboard.keys]\nS = "Tab"\n');
+  await pass(60);
+  expect(store.get().trial).toBeNull();
+  expect(html()).not.toContain('class="trial');
+});
+
+it('a trial goes on when the next one is refused, and its end is told', async () => {
+  const { store } = await service();
+  const how = vi.fn();
+  const text = 'version = 1\n[[keyboard]]\n[keyboard.keys]\nS = "Tab"\n';
+  const { ended } = await store.backend.apply({ name: 'はじめて', form: 'toml' }, text, (await store.backend.load('はじめて') as { text: string }).text);
+  void ended.then(how);
+  await expect(store.backend.use('nothing like it')).rejects.toThrow();
+  await pass(50);
+  expect(how).not.toHaveBeenCalled();
+  await pass(700);
+  expect(how).toHaveBeenCalledWith('time');
+});
+
 it('how a trial ended is not told again after the trial of another window', async () => {
   const { store, html, at } = await service();
   void store.apply();

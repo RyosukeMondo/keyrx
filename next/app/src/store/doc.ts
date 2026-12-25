@@ -60,7 +60,8 @@ export const undrawn = (doc: Doc, draft: Keymap): Doc => ({ ...doc, draft, confl
 /** What others wrote is still to be seen after the changes of this window were
  * kept over it: what was before gets the same changes. */
 function newsLeft({ news, applied }: Doc, kept: Keymap): Doc['news'] {
-  if (!news) return null;
+  // Without a rule left, on purpose, what others did to the rules does not matter.
+  if (!news || kept.keyboards.every((b) => !b.rules.length)) return null;
   const keymap = withChanges(news.keymap, rebaseOn(changesOf(applied, kept), news.keymap).applies);
   // Nothing of theirs is left; if it was only comments, that is still so.
   return sameKeymap(keymap, kept) && !sameKeymap(news.keymap, applied) ? null : { ...news, keymap };

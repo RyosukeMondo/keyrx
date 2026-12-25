@@ -134,7 +134,8 @@ export class Ledger {
    * be without what is still there of theirs; null: nothing is. */
   private unseen(name: string, text: string): string | null {
     const now = keymapIn(this.now(name));
-    if (!now || !this.isNews(name)) return null;
+    // Nor when every rule was taken away on purpose.
+    if (!now || !rulesIn(now).size || !this.isNews(name)) return null;
     const [old, theirs, mine] = [keymapIn(this.seen.get(name) ?? ''), keymapIn(text), now].map(rulesIn);
     if (!old || !theirs || !mine) return null;
     const changed = [...new Set([...old.keys(), ...theirs.keys()])].filter((at) => !same(old.get(at), theirs.get(at)));

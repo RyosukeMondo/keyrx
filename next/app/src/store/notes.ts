@@ -35,6 +35,9 @@ export type Note =
 const runs = ({ status: { running } }: State, keymap: Keymap | null, profile: string | null): boolean =>
   !running || (running.profile === profile && keymap !== null && sameKeymap(effective(running.keymap), effective(keymap)));
 
+/** Changes that are not applied, or that nobody can apply before choosing. */
+const isChanged = (s: State, profile: string) => pendingOf(s, profile).count > 0 || Boolean(s.docs[profile]?.conflicts.length);
+
 export function holds(s: State, note: Note): boolean {
   const { status } = s;
   switch (note.is) {
@@ -43,7 +46,7 @@ export function holds(s: State, note: Note): boolean {
     case 'undone':
     case 'redone':
     case 'dropped': return s.open === note.profile && draftOf(s) === note.draft;
-    case 'kept': return status.trialLeft === null && status.profile === note.profile && runs(s, note.keymap, note.profile) && !pendingOf(s, note.profile).count;
+    case 'kept': return status.trialLeft === null && status.profile === note.profile && runs(s, note.keymap, note.profile) && !isChanged(s, note.profile);
     case 'back': return status.trialLeft === null && status.profile === note.before.profile && runs(s, note.before.keymap, note.before.profile);
     case 'copied': return s.open === note.name && status.profile === note.using;
     case 'opened': return s.open === note.profile;

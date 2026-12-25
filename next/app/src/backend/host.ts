@@ -88,7 +88,11 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   let plain: ReturnType<typeof setInterval> | null = null;
   /** The plain keys of now are those of this window. */
   let mine = false;
-  let ending: ((how: TrialEnd) => void) | null = null;
+  type Ends = (how: TrialEnd) => void;
+  let ending: Ends | null = null;
+  /** The trial before a new one that was asked for: it ends as "replaced", and
+   * goes on if the new one is refused. */
+  let older: Ends | null = null;
   let ticking: ReturnType<typeof setInterval> | null = null;
   let looking: ReturnType<typeof setInterval> | null = null;
   let again: ReturnType<typeof setTimeout> | null = null;
@@ -231,12 +235,12 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     // Without news nothing depended on it: `listen` knows why.
     if (event.is === 'gone') return told ? lost() : undefined;
     if (event.is === 'trial_ended') {
-      // `begin` has already told whoever waited for the trial before this one.
-      if (event.because === 'replaced') return;
+      const ends = older ?? ending;
+      if (older) older = null;
+      else ending = null;
       // Begun by this page before it was read anew: the file is another one now.
-      if (!ending) fileWatchers.forEach((tell) => tell(event.profile));
-      ending?.(trialEnd(event));
-      ending = null;
+      if (!ends) fileWatchers.forEach((tell) => tell(event.profile));
+      ends?.(trialEnd(event));
       return;
     }
     asked = null;
@@ -253,12 +257,21 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   async function begin(asking: () => Promise<Answer>): Promise<Trial> {
     // The answer to `use` and the end of the trial come on the same line, so
     // whoever waits for the end is there before the question is asked.
-    ending?.('other');
+    const before = ending;
+    older = before;
+    let mine: Ends = () => undefined;
     const ended = new Promise<TrialEnd>((resolve) => {
+      mine = resolve;
       ending = resolve;
     });
-    const { seconds } = await answered(asking(), 'trial');
-    return { seconds, ended };
+    try {
+      const { seconds } = await answered(asking(), 'trial');
+      return { seconds, ended };
+    } catch (error) {
+      if (ending === mine) ending = older;
+      older = null;
+      throw error;
+    }
   }
 
   async function load(name: string): Promise<LoadedProfile> {
