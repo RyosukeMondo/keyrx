@@ -43,8 +43,7 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
 
 - Measure on the Dell first whether a driver is needed (the probe). **Done 2026-12-25: it is.** Raw Input came during the wait of
   the hook for 0 of 52 strokes (document 24, second run).
-- So: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
-  document 24 (`kbdaddid`) is dropped. Design and signing: `27-windows-driver.md`.
+- So: a small driver that only marks each key with its keyboard. (First our own; changed the same day, see below.)
 - A keyboard without its mark: only the rules for that keyboard are off, everything else works, and status, CLI and app
   name the keyboard and offer the repair. Never a guess which keyboard it was. (Where documents 13 and 24 say that the
   whole profile is refused, this is right.)
@@ -55,15 +54,16 @@ Decided 2026-12-25, after the measurement:
 
 - **A version without the driver, good for every day, comes first.** Until the driver has a real signature, rules for one keyboard
   do not work on an ordinary PC, and keyrx says so.
-- **Signature:** a private person cannot get one. A company of the owner will apply when the driver is distributed. Until then the
-  driver has a test signature, which works only where test signing is on and Secure Boot is off. No questions are sent to
-  Microsoft or to a CA.
-- **Assumption, asked and not answered:** the company of the owner is not the maker of `kbdaddid`, an already signed driver that does
-  the same (document 24). So our own driver goes on, as decided. If it is the same company, using the signed driver is better and
-  ours can stop. To keep both open, keyrx reads the number of the keyboard in one small place, and nothing is bought.
+- **Where the number of a keyboard comes from: `kbdaddid`**, a driver that already exists (Applet LLC, MIT source, signed builds for
+  money; document 24). Another company makes it, so our driver cannot be signed in its name. keyrx supports its numbers officially.
+- **Our own driver does not grow.** It stays the smallest thing that shows, inside the test Windows and with a test signature, that a
+  number reaches keyrx. No signature is applied for, and it is not released.
+- **Buying a signed build** (30 USD, for one PC) is asked of the owner once keyrx is ready and works in the test Windows, together with
+  what it brings. Until then nothing of kbdaddid is bought, downloaded or run.
+- MIT code taken from others keeps its copyright notice, and a note says who read it and when. None has been taken so far.
 - **Test Windows:** a virtual machine made with Vagrant on another computer of the owner (8 GB, 4 CPUs at most, off when unused,
   ports on localhost only). Test signing is switched on only there, never on a PC in use.
-- **Licence of `next/windows-driver`:** MIT as well as AGPL, after a check that nobody else's code is in it.
+- Licence of `next/windows-driver`: MIT as well as AGPL, after a check that nobody else's code is in it.
 - Before the driver goes into the VM, somebody who did not write it reviews the code.
 
 ## Proposed, not decided by the owner: yamy (2026-12-25)

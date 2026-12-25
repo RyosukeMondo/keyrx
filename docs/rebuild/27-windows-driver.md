@@ -1,5 +1,9 @@
 # Windows: our own marking driver
 
+> **Only for tests, since 2026-12-25 (document 17).** keyrx uses the numbers of `kbdaddid` on real PCs. This driver shows inside the
+> test Windows that a number reaches keyrx; it is not released, not signed for others and gets no new features. The parts on
+> distribution and on duties of the later product stay only as knowledge.
+
 State of the facts: 2026-12-25. **C** = confirmed in a primary source, **R** = reported by somebody else, **NF** = not
 found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboards.md`, section c.
 
