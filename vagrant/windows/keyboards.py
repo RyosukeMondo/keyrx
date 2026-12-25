@@ -4,7 +4,8 @@
   keyboards.py list                        the keyboards
   keyboards.py press KBD CHORD...          press and release, one chord after the other: a  shift+a  ctrl+alt+delete
   keyboards.py down KBD KEY... | up KBD KEY...
-  keyboards.py type KBD TEXT               small letters, digits, space and newline only (the rest depends on the layout)
+  keyboards.py type KBD TEXT               letters, digits, space and newline only (the rest depends on the layout)
+  keyboards.py type KBD -                  the same, TEXT from standard input: a password is then in no list of processes
   keyboards.py unplug KBD | plug KBD [PORT]
   keyboards.py shot FILE.png               the screen
   keyboards.py boot-cd                     answer "Press any key to boot from CD"
@@ -96,9 +97,10 @@ def text_chords(text):
     names = {" ": "spc", "\n": "ret"}
     chords = []
     for letter in text:
-        if letter not in names and not (letter.isascii() and (letter.islower() or letter.isdigit())):
-            raise ValueError(f"cannot type {letter!r}: use press")
-        chords.append(names.get(letter, letter))
+        if letter not in names and not (letter.isascii() and letter.isalnum()):
+            # Not which one: the text can be a password.
+            raise ValueError("can type only letters, digits, space and newline: use press")
+        chords.append(names.get(letter) or (f"shift+{letter.lower()}" if letter.isupper() else letter))
     return chords
 
 
@@ -142,7 +144,8 @@ def work_keyboard(command, keyboard, rest):
             Qemu().call("device_add", **usb_device(keyboard, rest[0] if rest else None))
         return
     if command == "type":
-        steps = [step for chord in text_chords(" ".join(rest)) for step in chord_steps(chord)]
+        text = sys.stdin.read().removesuffix("\n") if rest == ["-"] else " ".join(rest)
+        steps = [step for chord in text_chords(text) for step in chord_steps(chord)]
     elif command == "press":
         steps = [step for chord in rest for step in chord_steps(chord)]
     else:

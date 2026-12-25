@@ -139,9 +139,6 @@ is there and says nothing. **None may pass**; it is part of `cargo test`. It nee
 The password: 03, 18, 19 and 20 need `KEYRX_VM_PASSWORD`. It is typed only while the sign-in screen itself (`LogonUI.exe`) has the session and none of our
 programs that write keys down runs. It goes by standard input, so it is in no list of processes, and into no log. `trial.exe --watch` writes held modifiers only, never another key.
 
-**A wish to the VM helper**: `windows-vm.sh keys type KEYBOARD -` has to read the text from standard input, on its whole way (`docker exec -i`, ssh without `-n`, `sys.stdin.read()`
-in `keyboards.py`). Until then these four say WRONG and type nothing.
-
 | Order in `run.sh` | Minutes, **a guess** |
 |---|---|
 | 10 unit tests, 01 basics, 06 safety, 04 administrator, 13 number pad | 2, 2, 3, 2, 1 |

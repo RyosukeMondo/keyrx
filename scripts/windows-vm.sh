@@ -9,6 +9,7 @@
 #   windows-vm.sh copy FROM... TO              one side is in the VM: copy a.sys b.inf vm:C:/drv/   copy vm:C:/x.log .
 #   windows-vm.sh run [--desktop|--admin-desktop] COMMAND       PowerShell; over ssh, or on the visible desktop
 #   windows-vm.sh keys press kbd1 shift+a      emulated USB and PS/2 keyboards: windows-vm.sh keys list
+#   windows-vm.sh keys type ps2 - <FILE        the text from standard input, so a password is in no list of processes
 #   windows-vm.sh screenshot FILE.png
 #   windows-vm.sh test-signing                 let this Windows load test-signed drivers
 #   windows-vm.sh destroy --yes                delete the disk and all snapshots (the ISO stays)
@@ -191,7 +192,9 @@ copy() {
 
 keys() {
   need_running
-  docker exec -e "KEYRX_KEY_MS=${KEYRX_KEY_MS:-20}" "$CONTAINER" python3 /vm/keyboards.py "$@"
+  local input=()
+  if [ "${1:-} ${*: -1}" = "type -" ]; then input=(-i); fi
+  docker exec "${input[@]}" -e "KEYRX_KEY_MS=${KEYRX_KEY_MS:-20}" "$CONTAINER" python3 /vm/keyboards.py "$@"
 }
 
 screenshot() {
