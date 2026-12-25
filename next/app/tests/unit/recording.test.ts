@@ -69,13 +69,13 @@ describe('a recording', () => {
   it('is given up after 15 seconds, says so, and can be asked for again', async () => {
     await ask();
     await wait(15_100);
-    expect(now()).toMatchObject({ dialog: 'record', unconfirmed: true, status: { recording: null, confirming: null } });
+    expect(now()).toMatchObject({ dialog: 'record', status: { recording: null, confirming: null, refused: 'time' } });
     both(true);
     await wait(1500);
     both(false);
     expect(now().status.recording).toBeNull();
     await ask();
-    expect(now().unconfirmed).toBe(false);
+    expect(now().status.refused).toBeNull();
   });
 
   it('is no longer waited for after "cancel"', async () => {
@@ -85,7 +85,7 @@ describe('a recording', () => {
     await cancelled;
     both(true);
     await wait(1500);
-    expect(now()).toMatchObject({ dialog: null, unconfirmed: false, status: { recording: null, confirming: null } });
+    expect(now()).toMatchObject({ dialog: null, status: { recording: null, confirming: null, refused: null } });
   });
 });
 
@@ -114,7 +114,7 @@ describe('a recording that runs', () => {
     expect(now()).toMatchObject({ recorded: [], source: 'try', dialog: null, status: { recording: null } });
     // Going on after a pause brings nothing back.
     await Promise.all([store.resume(), wait(50)]);
-    const [kept] = await Promise.all([lab.recorded('ja'), wait(50)]);
+    const [kept] = await Promise.all([lab.recorded(), wait(50)]);
     expect(kept.cards).toEqual([]);
   });
 });

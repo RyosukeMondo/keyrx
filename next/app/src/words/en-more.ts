@@ -36,7 +36,14 @@ export const enMore: typeof jaMore = {
     holdWhy: 'This makes sure that the person at the keyboard starts the recording. Without it, another program could start one without you knowing.',
     holdLeft: (n) => `Waiting ${n} more seconds. If the keys are not held by then, nothing is recorded.`,
     holdCancel: 'On the keyboard, Esc cancels.',
-    unconfirmed: 'The two keys were not held, so nothing is being recorded.',
+    refused: {
+      time: 'The two keys were not held, so nothing is being recorded.',
+      away: 'The screen is locked or somebody else is using the computer, so nothing is being recorded.',
+      stopped: 'keyrx was paused or its settings changed meanwhile, so nothing is being recorded. You can start again.',
+      busy: 'Another program is about to start a recording, too. Wait a moment and try again.',
+      unknown: 'Nothing on this computer tells whether the screen is locked (there is no logind), so nothing can be recorded.',
+      no_keyboard: 'keyrx uses no keyboard now, so nothing can be recorded. First start using a profile that has rules.',
+    },
     saveTitle: 'Save the recording to a file',
     saveLead: 'The names of the keys are hidden, so that the file does not show what you typed. Only these keys keep their names (they are needed to see how the rules worked).',
     saveNoLetters: 'The names of all keys are hidden, so that the file does not show what you typed.',
@@ -112,7 +119,7 @@ export const enMore: typeof jaMore = {
 
   foot: {
     trouble: 'In trouble',
-    emergency: (combo, single) => `${combo} together, or ${single} alone for 3 s, brings the plain keyboard back`,
+    emergency: (combo, single) => `${combo} together, or ${single} alone for 5 s, brings the plain keyboard back`,
     demo: 'not in this demo',
   },
 };

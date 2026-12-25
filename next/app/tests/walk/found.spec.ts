@@ -95,12 +95,12 @@ test('every field for a number takes a whole number', async ({ user: { page } })
   const field = page.locator('.chooser input[type="number"]');
   await page.click('[data-slot="pause"]');
   await expect(page.locator('.chooser')).toContainText('オフ');
-  await field.focus();
+  await field.click();
   // The number on show is a good answer, too.
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-slot="pause"]')).toContainText('150 ミリ秒以内');
   const write = async (at: typeof field, text: string) => {
-    await at.focus();
+    await at.click();
     await page.keyboard.press('Control+a');
     await page.keyboard.type(text, { delay: 30 });
     await expect(at).toBeFocused();
@@ -117,6 +117,19 @@ test('every field for a number takes a whole number', async ({ user: { page } })
   await page.click('[data-slot="within"]');
   await write(field, '1250');
   await expect(page.locator('[data-slot="within"]')).toContainText('1250 ミリ秒以内');
+});
+
+test('the focus does not come late to somebody who has gone elsewhere', async ({ user: { page } }) => {
+  await capsIs(page, 'Escape');
+  await page.click('[data-kind="tap_hold"]');
+  await page.evaluate(() => {
+    const draw = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (work) => window.setTimeout(() => draw(work), 400);
+  });
+  await page.click('[data-slot="pause"]');
+  await page.click('#after');
+  await page.waitForTimeout(700);
+  await expect(page.locator('#after')).toBeFocused();
 });
 
 test('a keyboard of its own begins with what it uses, not with what is on view', async ({ user: { page } }) => {
@@ -199,4 +212,32 @@ test('the page says what is only a demo, and its file viewer is no editor', asyn
   await page.click('[data-profile="vim"]');
   await page.click('[data-open-script]');
   await expect(page.locator('.note')).not.toContainText('エディタで開きました');
+});
+
+test('nothing sticks out of the question of a trial, no legend loses its beginning', async ({ user: { page } }) => {
+  const out = (box: string, parts: string) => page.evaluate(([outer, inner]) => [...document.querySelectorAll(outer ?? '')].flatMap((at) => {
+    const edge = at.getBoundingClientRect();
+    return [...at.querySelectorAll(inner ?? '')].filter((part) => {
+      const it = part.getBoundingClientRect();
+      return it.left < edge.left || it.right > edge.right || it.top < edge.top || it.bottom > edge.bottom;
+    }).map((part) => part.textContent);
+  }), [box, parts]);
+  await page.click('#profile');
+  await page.click('[data-profile="同時押し"]');
+  await page.locator('[data-view*="code"]').click();
+  await expect(page.locator('.cap.long')).not.toHaveCount(0);
+  for (const width of [900, 1024, 1100, 1101, 1440]) {
+    await page.setViewportSize({ width, height: 600 });
+    expect(await out('.cap.long', '.legend'), `legends at ${width}`).toEqual([]);
+  }
+  await page.click('#apply');
+  await expect(page.locator('.trial')).toBeVisible();
+  for (const language of ['ja', 'en']) {
+    await page.evaluate((to) => window.keyrxDemo?.store.prefs({ language: to as 'ja' | 'en' }), language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    for (const width of [900, 1024, 1100, 1101, 1440]) {
+      await page.setViewportSize({ width, height: 600 });
+      expect(await out('.trial', 'p:not(.sr), button'), `${language} at ${width}`).toEqual([]);
+    }
+  }
 });

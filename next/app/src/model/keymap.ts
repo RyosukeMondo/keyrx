@@ -1,6 +1,8 @@
 // The configuration as the screens edit it. The shapes are those of
 // `next/web/src/shape.rs`; nothing here knows the form of the file.
 
+import type { RuleRef } from '../backend/facts.ts';
+
 export type KeyName = string;
 
 export type Hold = { key: KeyName } | { layer: string };
@@ -250,6 +252,14 @@ export function blocksChanged(was: Keymap, now: Keymap): { added: string[]; remo
 }
 
 export const addressIn = (match: string, rule: Rule): Address => ({ match, when: rule.when, key: rule.key, with: rule.with });
+
+/** The rule that the engine means, and where it is. */
+export const ruleRef = (keymap: Keymap, at: RuleRef): Rule | undefined => keymap.keyboards[at.block]?.rules[at.rule];
+
+export function addressAt(keymap: Keymap, at: RuleRef | null): Address | undefined {
+  const [block, rule] = at ? [keymap.keyboards[at.block], ruleRef(keymap, at)] : [];
+  return block && rule && addressIn(block.match, rule);
+}
 
 /** Every rule in the order the engine numbers them (from 1). */
 export const numbered = (keymap: Keymap): Address[] =>

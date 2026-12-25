@@ -66,7 +66,8 @@
 .cap .was ~ .legend { margin-top: 8px; }
 .cap:has(.front) .legend { margin-bottom: 11px; }
 .cap:has(.front):has(.was) .legend { margin-top: 9px; }
-.cap.long .legend { font-size: max(10px, .74em); }
+/* Too long for the cap: the beginning stays readable, the list has all of it. */
+.cap.long .legend { font-size: max(10px, .74em); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .cap.longer .legend { font-size: 10px; letter-spacing: -.03em; }
 .cap .front { position: absolute; bottom: 0; width: 100%; background: var(--front); color: var(--on-front); font-size: 10px; font-weight: 700; line-height: 14px; white-space: nowrap; }
 .cap .chord { position: absolute; top: 1px; right: 3px; font-size: 10px; line-height: 12px; font-weight: 700; white-space: nowrap; }

@@ -1,5 +1,6 @@
 // The same texts in English.
 import { enMore } from './en-more.ts';
+import { enWhy } from './en-why.ts';
 import type { Texts } from './ja.ts';
 
 export const en: Texts = {
@@ -76,16 +77,7 @@ export const en: Texts = {
     others: 'Other sets of keys',
   },
 
-  why: {
-    notSwitched: (set) => `“${set}” was not on`,
-    wasSwitched: (set) => `“${set}” was on`,
-    switchedOn: (set) => `“${set}” came on`,
-    switchedOff: (set) => `“${set}” ended`,
-    staysOn: (set) => `“${set}” stays on`,
-    here: (keyboard) => (keyboard === null ? 'in this set' : `for “${keyboard}”`),
-    hereUnknown: 'on this keyboard',
-    lateChord: (rule, late, first, gap, within) => `“${rule}” did not work: ${late} came ${gap} ms after ${first} (it works within ${within} ms).`,
-  },
+  why: enWhy,
 
   key: {
     LShift: 'left Shift', RShift: 'right Shift', LCtrl: 'left Ctrl', RCtrl: 'right Ctrl', LAlt: 'left Alt', RAlt: 'right Alt', LMeta: 'left Win', RMeta: 'right Win',
@@ -113,6 +105,7 @@ export const en: Texts = {
     paused: 'Paused: every key is as printed',
     emergency: 'Stopped by the emergency keys: every key is as printed',
     unused: 'No profile in use yet: every key is as printed',
+    plainKeys: 'Another program is reading the keys: every key is as printed for now',
     crashed: 'Stopped after several crashes: every key is as printed',
     offline: 'Cannot reach the keyrx service',
     offlineHint: 'The service is not running, so keys are as printed. You can still look at your profiles.',
@@ -136,7 +129,6 @@ export const en: Texts = {
     idle: 'Click here to choose with the real keys',
     on: 'Listening here. Tab moves on',
     off: 'Not listening yet',
-    blocked: { recording: 'While recording, choose from the picture or the list', trial: 'While you check the new settings, type anywhere as usual' },
     readOnly: 'Press a key to see what it does',
   },
 
@@ -307,7 +299,6 @@ export const en: Texts = {
     whyClose: 'Close',
     steps: 'The decisions in order, in ms since the first key of this try',
     toRule: 'Show this rule',
-    ruleInLine: (line) => `the rule in line ${line}`,
     down: 'held',
     ms: (n) => `${n} ms`,
     forget: 'Clear',

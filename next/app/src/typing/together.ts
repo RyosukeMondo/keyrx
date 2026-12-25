@@ -1,24 +1,15 @@
 // What a row can say about other keys that were down with it: modifiers that
 // held, and a chord that was meant but came too late.
 import type { Card } from '../backend/types.ts';
-import { isChord, pressed, ruleAt, type KeyName, type Rule } from '../model/keymap.ts';
-import { isModifier } from '../model/keys.ts';
+import { isChord, pressed, ruleRef, type KeyName, type Rule } from '../model/keymap.ts';
 import type { Entry } from './log.ts';
 
 type Judged = 'card' | 'now';
 
 const holds = (of: Card, at: number) => of.pressed < at && (of.released === null || of.released > at);
 
-/** The modifiers that programs saw as held when this key came. The cards of the
- * service do not say it; then it is worked out, and a one-shot is missed. */
-export function modifiersWith(entry: Entry, entries: Entry[], which: Judged = 'card'): KeyName[] {
-  const { pressed: at, under } = entry[which];
-  if (under) return under.filter((k) => !entry[which].sent.includes(k));
-  return entries
-    .filter((o) => o.id !== entry.id && o[which].kind !== 'tap' && holds(o[which], at))
-    .flatMap((o) => o[which].sent.filter(isModifier))
-    .filter((k, i, all) => all.indexOf(k) === i && !entry[which].sent.includes(k));
-}
+/** The modifiers that programs saw as held when this key came. */
+export const modifiersWith = (entry: Entry, which: Judged = 'card'): KeyName[] => entry[which].under.filter((k) => !entry[which].sent.includes(k));
 
 /** A chord whose keys were down together, only not soon enough. */
 export interface Late {
@@ -47,10 +38,9 @@ function lateIn(rule: Rule, within: number, last: Entry, entries: Entry[]): Late
   return { rule, first: first.card.key, late: last.card.key, gap, within };
 }
 
-const workedAsChord = ({ card, rules, keymap }: Entry) => {
-  const at = card.line === null ? undefined : rules[card.line];
-  const rule = at && ruleAt(keymap, at);
-  return rule !== undefined && isChord(rule);
+const workedAsChord = ({ card, keymap }: Entry) => {
+  const rule = card.rule && ruleRef(keymap, card.rule);
+  return rule ? isChord(rule) : false;
 };
 
 /** Which rows belong to a chord that came too late. Only chords that need no

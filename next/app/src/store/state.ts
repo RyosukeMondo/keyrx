@@ -1,5 +1,5 @@
 // The one state of the app, and what is worked out from it.
-import type { BadProfile, GoodProfile, PlainKeys, Place, ProfileInfo, Status } from '../backend/types.ts';
+import type { BadProfile, GoodProfile, Place, ProfileInfo, Status } from '../backend/types.ts';
 import {
   addressId, blocksChanged, changesBetween, countRules, effective, emptyKeymap, numbered, ruleAt, sameAction, sameKeymap,
   type Address, type Change, type Keymap, type KeyName, type Term,
@@ -62,12 +62,8 @@ export interface State {
   recorded: Entry[];
   inTheMiddle: boolean;
   source: 'try' | 'record';
-  /** Nobody held the keys in time, so nothing is recorded. */
-  unconfirmed: boolean;
   openRow: number | null;
   offer: Offer | null;
-  /** Whether a field of this window can get plain keys. */
-  plain: PlainKeys;
   readable: KeyName[];
   dialog: DialogName | null;
   /** `about`: the profile whose changes are told beside it, as they are now. */
@@ -75,12 +71,12 @@ export interface State {
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null };
+export const OFFLINE_STATUS: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null, refused: null };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
-  selected: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try', unconfirmed: false,
-  openRow: null, offer: null, plain: 'plain', readable: [], dialog: null, note: null, busy: false,
+  selected: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try',
+  openRow: null, offer: null, readable: [], dialog: null, note: null, busy: false,
 });
 
 const NOTHING = emptyKeymap();

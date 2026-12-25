@@ -14,6 +14,7 @@ const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
   no_profile: (t) => t.top.unused,
   emergency: (t) => t.top.emergency,
   pass_through: (t) => t.top.crashed,
+  plain_keys: (t) => t.top.plainKeys,
   offline: (t) => t.top.offline,
 };
 

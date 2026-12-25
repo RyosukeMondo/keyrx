@@ -47,19 +47,19 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/ta
 | Cost of that | the Tab key is chosen in the picture or list, not by pressing it | |
 | Trial | the question lies over the field for choosing, which rests then; no dialog | one has to type to judge it, and nothing on the screen may move under the pointer |
 | A trial nobody keeps | old settings back, the change stays on the screen. If it was undone meanwhile, the note says so, and やり直す brings it back | |
-| Keys for the try field | `plain_keys` while a field of the window has the focus. It ends with the connection, and in the shell also when the page has not renewed it for 6 s | else a remapped key would be remapped twice; a window that dies leaves nothing paused |
+| Keys for the try field | `plain_keys` while a field of the window has the focus. It ends with the connection, and in the shell also when the page has not renewed it for 6 s. A trial and a recording go on meanwhile | else a remapped key would be remapped twice; a window that dies leaves nothing paused |
 | Which rules really run | one line above the picture says it always, with the names of the keyboards if they differ; a key that differs says "今 …" or "未反映". All of it is worked out in one place, see "In force" | the picture is of the draft, not of the keyboard |
 | "All keyboards" | is called 個別設定のないキーボード as soon as one keyboard has rules of its own, and names those that have | it is then not about all |
 | Rules of its own for a keyboard | begin as a copy of what this keyboard uses now, never of what is on view | |
 | Going back without "これで使う" | rules are kept at once, without a trial to confirm, **only if they are known to be livable: no rules at all, or rules somebody kept earlier in this session**. Everything else is on trial | the trial protects from rules one cannot type with; these were typed with, or are the bare keyboard |
 | Mending a limit | the whole recording is judged again for each limit that helps; the one that changes the fewest other tries is offered, with a table of every try that changes and what is typed then | a longer or shorter limit always has a price |
 | Chords, `chord_within`, `hands`, `app` | shown (list, picture, "why?"), not editable; the panel says in which file and line they are written. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
-| Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until `set_app` is connected; it is said on the tab, above the picture and in the list |
-| Consent to recording | what, where, how long, how to erase; then two keys held on the keyboard. **The last step is only in the demo so far**, see below | |
+| Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until somebody tells the service with `set_app`; it is said on the tab, above the picture and in the list |
+| Consent to recording | what, where, how long, how to erase; then two keys held on the keyboard. If it does not begin, the dialog says why (not in time, locked, stopped, another program, no logind, no keyboard) | |
 | Scripts | read-only: `Backend.apply` takes an `EditableProfile`, which cannot be made of a script; the store, both backends and the shell each refuse as well | each guard was removed once: a test failed each time |
 | Running scripts | browser: a worker with the larger engine, loaded at the first script. Program: a process of its own (`keyrx_profile::apart`) | a script can end what runs it |
 | Editable copy | the text comes from `keyrx_profile::editable_copy`, never over an existing file | |
-| Port, network | none. Strict CSP, 8 commands and 2 events, one window | |
+| Port, network | none. Strict CSP, 8 commands and 2 events (`service`, `profile-changed`), one window | |
 
 ## In force
 
@@ -76,9 +76,26 @@ join, edit, undo, redo, apply, keep, run out, type, pause, open) on both backend
 every step it types on an engine of its own for each keyboard, with the files on disk and
 with the draft, and compares that with what the screen claims.
 
-What the service runs is known in `host.ts` from what it was given, or else from the file.
-Another program that puts a changed file to use under the same name is not noticed until
-`running.fingerprint` is connected.
+## The service
+
+`host.ts` asks for `news` once and is then told; only while a recording runs does it ask
+`why` every second, because no news come with a key. The rules that run are those of
+`rules`, by their `fingerprint`: whatever the file says and whoever put them to use. The
+seconds of a trial count down in the page. When the connection is lost the page asks again
+every second, and a field that still listens gets plain keys from the next service, too.
+
+`src-tauri/core/src/link.rs` passes on everything that comes without a question as the
+event `service`, with `gone` for a lost connection. The answers of the real service are
+written down by a test of the shell (`tests/unit/service-answers.json`) and read by a test
+of the page, so neither side can change alone.
+
+**Reasons** are made of `facts`, not of the text on the cards. `src/typing/why.ts` turns
+them into named sentences with blanks, `src/words/ja-why.ts` and `en-why.ts` have the
+words. The same code (`next/host/src/facts.rs`) makes the facts in the page, taken in by
+path in `next/web`: it belongs in `next/journal`. Two judges that did not write it:
+`tests/unit/reason.test.ts` types 400 random series and compares every reason and step
+with the text of `next/journal`, in both languages, and the modifiers that were down with
+the order in which the engine sent them.
 
 ## Where things are
 
@@ -135,7 +152,7 @@ On um690-01, a desktop in use, in the container with software drawing:
 | start to keyboard drawn | 333 to 856 ms, **median 525** | the same |
 | an empty page in the same shell, drawn | 474 to 693 ms, 5 starts | the same |
 | program | 6.2 MB (3.9 before scripts) | `ls -l target/app-docker/release/keyrx-app` |
-| page, gzip | 110 kB code, 252 kB engine, 5 kB style | `pnpm build` |
+| page, gzip | 112 kB code, 257 kB engine, 5 kB style | `pnpm build` |
 | engine for scripts, browser only | 2.6 MB, not compressed | `ls -l src/engine-scripts` |
 
 The goal of 500 ms holds for the window. The keyboard was drawn within it in 7 of 15
@@ -148,40 +165,31 @@ file. Keeping a trial, recording and closing in the usual way were only tested w
 
 The times of the window are of the first version, not measured again.
 
-Checks of 2026-12-25, after the second walk by somebody new (`pnpm check`):
+Checks of 2026-12-25, after the service was connected (`pnpm check`):
 
 | Check | Result |
 |---|---|
-| unit tests | 132 of 132; one of them takes 3,200 random steps (40 seeds, 40 steps, both backends) and compares every text about what runs, and the trial, with engines of its own |
-| walks in a browser | 70 of 70; 38 of them ask axe, 0 violations |
-| engine for the page | 8 of 8 |
-| shell without a window | 32 of 32 |
+| unit tests | 148 of 148; one of them takes 3,200 random steps (40 seeds, 40 steps, both backends) and compares every text about what runs, and the trial, with engines of its own |
+| walks in a browser | 72 of 72; 38 of them ask axe, 0 violations |
+| engine for the page | 10 of 10 |
+| shell without a window | 35 of 35; some of them talk to the real service on a pretend computer |
+| parts broken on purpose, one at a time | 23 of 23 noticed by the unit tests |
 
 ## Needed from others
 
-1. **Reasons as parts** (`next/journal`). `src/words/reason.ts` cuts the finished text
-   with patterns; one changed word there breaks it. Needed: `because` and each step as a
-   list of `Text | Key(name) | Rule(id) | Layer { name, on } | Ms`, and the id of the rule on
-   each card. Words: ルール for 規則, 割り当て for レイヤー. Then `reason.ts` is deleted.
-   **A chord that was missed**: `Decision::Alone { key, why }` does not say which chord rules
-   the key waited for, and `because` of the card then says only "no rule for this key". Needed:
-   the ids of these rules in `Alone`, how much later the other key came, and `because` made of
-   that. Until then `src/typing/together.ts` finds it from the times of the presses, for chords
-   without conditions. **Modifiers**: a card does not say which modifiers were down when its key was sent (a
-   one-shot shows nowhere); needed as `under` on each card. In the page it comes from `Lab::sent`.
-2. **Service**: `21-linux-host.md` on `rebuild/2026-12-host` now describes what was asked
-   for. It was published when this was done and its code was not there. To connect:
-   - `record`: `confirm_on_keyboard` gives `Status.confirming` (keys, hold_seconds,
-     seconds); `record_began` and `record_refused` come later under the same id, so the
-     shell has to pass them on like `trial_ended`. Then `confirmsRecording: true` in
-     `src/backend/host.ts`. The dialog, its texts and the store are ready and tested with
-     the demo. The consent text can then say that a locked screen erases the recording.
-   - `plain_keys`: the same request; new is the mode `plain_keys` where this branch says
-     `paused` (`look` in `host.ts`). The small version here (`3286d73c`) gives way to it.
-   - `news` instead of asking every second; `running` with `on_trial` and `fingerprint`
-     instead of `known` in `host.ts`, which does not see a file that another program
-     put to use.
-   - `rules` of `why` instead of `sureRule`; `facts` instead of `reason.ts` (item 1).
+1. **Engine or journal: a chord that was missed.** `alone` does not say which chord rules
+   the key waited for, nor how much later the other key came. `src/typing/together.ts`
+   finds both from the times of the presses, only for chords without conditions.
+2. **Facts of the service** that the app has to work out or leave out:
+   - `just_typed` without `ago` and `not_latched: held` without its time: worked out, and
+     the same as in the journal in the random test.
+   - An unplugged keyboard: the card says "not decided yet".
+   - No common order of what was sent in one moment (`src/typing/under.ts`).
+   - During `plain_keys` nobody says which rules come back (`running` is null, `rules`
+     refuses). If a trial ends in that time, the line above the picture is empty until the
+     field is left.
+   - A keyboard that is plugged in but not used makes no news; the list of keyboards shows
+     it at the next one.
    - `set_app`: nobody tells the app in front yet; then the note goes.
 3. **`keyrx-config`**: an edit that keeps comments and order. Now writing loses them; the
    list of changes says so before. Mistakes in files are in English only.

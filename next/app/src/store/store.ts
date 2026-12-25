@@ -1,6 +1,6 @@
 // The one store: the state, and everything that can be done to it.
 import { BackendError, type Backend, type Card, type LoadedProfile, type Place, type Status, type Trial } from '../backend/types.ts';
-import { effective, emptyKeymap, numbered, addressId, ruleAt, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import { addressAt, effective, emptyKeymap, numbered, addressId, ruleAt, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import { adviceFor, type Offer } from '../typing/advice.ts';
 import { createLog, startsOf, type Entry } from '../typing/log.ts';
 import { startSession, type Clock, type Session, realClock } from '../typing/session.ts';
@@ -31,7 +31,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   function put(step: Partial<State>) {
     const before = state;
     state = { ...state, ...step };
-    if (before.docs !== state.docs || before.match !== state.match || before.open !== state.open || before.prefs.language !== state.prefs.language) follow();
+    if (before.docs !== state.docs || before.match !== state.match || before.open !== state.open) follow();
     listeners.forEach((l) => l());
   }
 
@@ -39,7 +39,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   function follow() {
     if (!docOf(state)) return;
     const next = tryingOf(state);
-    const start = { keymap: next.keymap, keyboard: next.keyboard, language: state.prefs.language };
+    const start = { keymap: next.keymap, keyboard: next.keyboard };
     if (!session) {
       trying = next;
       session = startSession(start, ({ cards, down }) => heard(cards, down), clock);
@@ -48,7 +48,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     // Keys that are still down are released under the old rules first.
     session.releaseAll();
     trying = next;
-    session.use(start.keymap, start.keyboard, start.language);
+    session.use(start.keymap, start.keyboard);
   }
 
   function heard(cards: Card[], down: KeyName[]) {
@@ -65,7 +65,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     // old verdict that has changed since is no news.
     const mine = entries.filter((e) => e.setting.profile === setting.profile && e.setting.match === setting.match);
     const last = mine.findLast((e) => e.now.kind === 'tap' || e.now.kind === 'hold');
-    const at = last?.now.line ? numbered(keymap)[last.now.line - 1] : undefined;
+    const at = last && addressAt(keymap, last.now.rule);
     const rule = at && ruleAt(keymap, at);
     if (!last || !at || rule?.action.do !== 'tap_hold') return null;
     const { action } = rule;
@@ -163,10 +163,10 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   }
 
   async function lookBack() {
-    const { cards, rules, keymap, inTheMiddle } = await backend.recorded(state.prefs.language);
+    const { cards, keymap, inTheMiddle } = await backend.recorded();
     const starts = startsOf(cards);
     const setting = { profile: state.status.profile ?? '', match: null, split: false, changed: false };
-    const recorded = cards.map((card, id) => ({ id, setting, card, now: card, keymap, rules: rules[id] ?? {}, start: starts[id] ?? 0 }));
+    const recorded = cards.map((card, id) => ({ id, setting, card, now: card, keymap, start: starts[id] ?? 0 }));
     if (state.status.recording !== null) put({ recorded, inTheMiddle });
   }
 
@@ -174,7 +174,6 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     const before = state.status;
     put({ status });
     if (state.dialog === 'record' && status.recording !== null) put({ dialog: null, recorded: [], openRow: null, source: 'record' });
-    else if (state.dialog === 'record' && before.confirming !== null && status.confirming === null) put({ unconfirmed: true });
     // It can end without this window: at the Pause key, or with a pause.
     if (before.recording !== null && status.recording === null) put({ recorded: [], openRow: null, source: 'try', dialog: state.dialog === 'save' ? null : state.dialog });
     // Also without a new key: the last one may have been released.
@@ -220,11 +219,6 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
       const next = { ...state.prefs, ...step };
       savePrefs?.(next);
       put({ prefs: next });
-      if (step.language && session && trying) {
-        log.retell(session.compare);
-        heard(session.compare(trying.keymap), state.down);
-      }
-      if (step.language && state.status.recording !== null) void doing(lookBack);
     },
 
     // Changing
@@ -285,7 +279,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     // Typing
     tryKey: (key: KeyName, press: boolean) => session?.key(key, press),
     releaseAll: () => session?.releaseAll(),
-    plainKeys: (wanted: boolean) => doing(async () => put({ plain: await backend.plainKeys(wanted) })),
+    plainKeys: (wanted: boolean) => doing(() => backend.plainKeys(wanted)),
     forget: () => {
       log.clear();
       put({ openRow: null, lit: [] });
@@ -299,7 +293,6 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     source: (source: State['source']) => put({ source, openRow: null, lit: [] }),
     record: (on: boolean) =>
       doing(async () => {
-        put({ unconfirmed: false });
         // `onStatus` closes the dialog when the recording really runs.
         if (on) return backend.record(true);
         put({ dialog: null });
@@ -314,7 +307,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
 
   function offerAddress(offer: Offer): Address | undefined {
     const entry = state.entries.find((e) => e.id === offer.id);
-    const at = entry?.now.line && trying ? numbered(trying.keymap)[entry.now.line - 1] : undefined;
+    const at = entry && trying ? addressAt(trying.keymap, entry.now.rule) : undefined;
     return at && numbered(draftOf(state)).find((a) => addressId(a) === addressId(at));
   }
 }

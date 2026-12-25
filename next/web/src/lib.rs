@@ -3,11 +3,17 @@
 //!
 //! Structured results are JSON text. Times are microseconds.
 
+/// The service says of each key what the engine decided; so does the page, with
+/// the same code. `keyrx-host` itself is not for a web page.
+#[path = "../../host/src/facts.rs"]
+mod facts;
 mod files;
+mod protocol;
 #[cfg(feature = "scripts")]
 pub mod script;
 pub mod shape;
 
+use facts::facts;
 pub use files::{
     action_kinds, fits, key_names, keymap_of, notes, problems, readable_keys, text_of,
 };
@@ -122,7 +128,8 @@ impl Lab {
         serde_json::Value::Array(names.map(|n| n.as_str().into()).collect()).to_string()
     }
 
-    /// Explains every key typed so far, as JSON cards.
+    /// Explains every key typed so far, as JSON cards. Each has `facts`, as in
+    /// the answer to `why` in `docs/rebuild/21-linux-host.md`.
     ///
     /// # Errors
     ///
@@ -282,7 +289,16 @@ impl Lab {
     fn explained(&self, keymap: &Arc<Keymap>) -> Result<String, String> {
         let handled = replay_until(&self.recording, keymap, self.now);
         let cards = explain(&self.recording, &handled, keymap, self.language);
-        serde_json::to_string(&cards).map_err(|e| e.to_string())
+        let facts = facts(&self.recording, &handled, keymap);
+        let told = cards.iter().zip(facts).map(|(card, facts)| {
+            let mut card = serde_json::to_value(card)?;
+            if let serde_json::Value::Object(fields) = &mut card {
+                fields.insert("facts".into(), facts.into());
+            }
+            Ok(card)
+        });
+        let told: Result<Vec<_>, serde_json::Error> = told.collect();
+        serde_json::to_string(&told.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
 }
 

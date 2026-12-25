@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isModifier, keyFromCode } from '../model/keys.ts';
 import type { Card } from '../backend/types.ts';
-import { ruleAt, sameKeymap, switches, type KeyName } from '../model/keymap.ts';
+import { ruleRef, sameKeymap, switches, type KeyName } from '../model/keymap.ts';
 import { tryingOf } from '../store/inforce.ts';
 import { draftOf } from '../store/state.ts';
 import type { Entry } from '../typing/log.ts';
@@ -31,7 +31,6 @@ function Pad() {
     store.releaseAll,
     takesTab,
   );
-  const blocked = s.plain === 'plain' ? null : t.ear.blocked[s.plain];
   const ask = s.when.length ? t.tryIt.askIn(words.phrase(draftOf(s), s.when)) : t.tryIt.ask;
   return (
     <div className="pad-line">
@@ -39,7 +38,7 @@ function Pad() {
       <div id={PAD} className="field pad" role="application" aria-label={t.tryIt.label} aria-describedby="pad-hint" data-on={field.listening} {...field.props}>
         <strong>{t.tryIt.badge}</strong>
         <span className="ask">{field.listening ? ask : t.tryIt.idle}</span>
-        <small id="pad-hint">{blocked ?? (field.listening ? (takesTab ? t.tryIt.onTab : t.tryIt.on) : tryingOf(s).setting.changed ? t.tryIt.draft : t.ear.off)}</small>
+        <small id="pad-hint">{field.listening ? (takesTab ? t.tryIt.onTab : t.tryIt.on) : tryingOf(s).setting.changed ? t.tryIt.draft : t.ear.off}</small>
       </div>
       {s.entries.length > 0 && <button type="button" className="link" id="forget" onClick={() => { store.forget(); focusOn(`#${PAD}`); }}>{t.tryIt.forget}</button>}
       <label className="check"><input type="checkbox" checked={takesTab} onChange={(e) => setTakesTab(e.target.checked)} />{t.tryIt.withTab}</label>
@@ -56,8 +55,7 @@ function arrived(card: Card, entry: Entry, words: Words, alone: boolean, held: K
   const under = card.sent.every(isModifier) ? [] : held;
   if (under.length && card.sent.length) return words.chord([...under, ...card.sent]);
   if (card.sent.length) return card.sent.map((k) => (k === '•' ? k : words.chord([k]))).join(' + ');
-  const at = card.line === null ? undefined : entry.rules[card.line];
-  const rule = at && ruleAt(entry.keymap, at);
+  const rule = card.rule && ruleRef(entry.keymap, card.rule);
   if (!rule || !switches(rule.action) || card.kind === 'tap') return t.tryIt.nothingSent;
   const missed = rule.action.do === 'tap_hold' && alone && card.released !== null ? rule.action.tap : null;
   return missed === null ? t.tryIt.onlySwitch : t.tryIt.notTyped(words.key(missed));
@@ -89,8 +87,8 @@ function Row({ entry, before, entries, late, open }: RowProps) {
   const { t } = words;
   const { card, now, start } = entry;
   const alone = typedAlone(entry, entries);
-  const got = arrived(card, entry, words, alone, modifiersWith(entry, entries));
-  const today = arrived(now, entry, words, alone, modifiersWith(entry, entries, 'now'));
+  const got = arrived(card, entry, words, alone, modifiersWith(entry));
+  const today = arrived(now, entry, words, alone, modifiersWith(entry, 'now'));
   // Only of its own rules: what others would have done is no news.
   const differs = entry.setting.profile === s.open && entry.setting.match === s.match && now.kind !== 'undecided' && today !== got;
   const names = [card.pressed === start && 'start', open && 'open'].filter(Boolean).join(' ');
@@ -102,14 +100,14 @@ function Row({ entry, before, entries, late, open }: RowProps) {
         <span className={card.sent.length ? 'got' : 'got none'}>{got}{differs && <span className="then">{t.tryIt.now(today, entry.setting.profile)}</span>}</span>
         <span className="why">
           {late && <span className="late">{lateText(late, entry, words)} </span>}
-          {!(late && card.kind === 'unchanged') && <Reason text={card.because} entry={entry} />}
+          {!(late && card.kind === 'unchanged') && <Reason said={card.because} entry={entry} />}
           <button type="button" className="link" aria-expanded={open} onClick={() => store.toggleRow(entry.id)}>{open ? t.tryIt.whyClose : t.tryIt.whyOpen}</button>
         </span>
         <span className="time">{card.released === null ? t.tryIt.down : t.tryIt.ms(ms(card.released - card.pressed))}</span>
       </div>
       {open && (
         <ol className="steps" aria-label={t.tryIt.steps}>
-          {card.steps.map((step, i) => <li key={i}><time>+{ms(step.at - start)}</time><span><Reason text={step.text} entry={entry} /></span></li>)}
+          {card.steps.map((step, i) => <li key={i}><time>+{ms(step.at - start)}</time><span><Reason said={[step.said]} entry={entry} /></span></li>)}
         </ol>
       )}
     </li>

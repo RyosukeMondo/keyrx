@@ -1,0 +1,231 @@
+{
+  "confirm": {
+    "hold_seconds": 1.0,
+    "is": "confirm_on_keyboard",
+    "keys": [
+      "Enter",
+      "Space"
+    ],
+    "seconds": 15.0,
+    "text": "To start recording, hold Enter and Space together for one second."
+  },
+  "news": {
+    "is": "news",
+    "status": {
+      "crashes_in_a_row": 0,
+      "keyboards_held": 0,
+      "layers_on": [],
+      "mode": "no_profile",
+      "notes": [],
+      "profile": null,
+      "record_seconds_left": null,
+      "recording": false,
+      "running": null,
+      "session": "unknown",
+      "trial_seconds_left": null,
+      "version": "1.1.0"
+    }
+  },
+  "news_on_trial": {
+    "crashes_in_a_row": 0,
+    "keyboards_held": 1,
+    "layers_on": [],
+    "mode": "remapping",
+    "notes": [],
+    "profile": "work",
+    "record_seconds_left": null,
+    "recording": false,
+    "running": {
+      "fingerprint": "90b7a6e586493cc6",
+      "form": "toml",
+      "on_trial": true,
+      "profile": "work",
+      "rules": 2
+    },
+    "session": "unknown",
+    "trial_seconds_left": 0.599976,
+    "version": "1.1.0"
+  },
+  "news_plain_keys": {
+    "crashes_in_a_row": 0,
+    "keyboards_held": 0,
+    "layers_on": [],
+    "mode": "plain_keys",
+    "notes": [],
+    "profile": "work",
+    "record_seconds_left": null,
+    "recording": false,
+    "running": null,
+    "session": "unknown",
+    "trial_seconds_left": null,
+    "version": "1.1.0"
+  },
+  "news_recording": {
+    "crashes_in_a_row": 0,
+    "keyboards_held": 1,
+    "layers_on": [],
+    "mode": "remapping",
+    "notes": [],
+    "profile": "work",
+    "record_seconds_left": null,
+    "recording": true,
+    "running": {
+      "fingerprint": "90b7a6e586493cc6",
+      "form": "toml",
+      "on_trial": false,
+      "profile": "work",
+      "rules": 2
+    },
+    "session": "unknown",
+    "trial_seconds_left": null,
+    "version": "1.1.0"
+  },
+  "not_recording": {
+    "kind": "not_recording",
+    "message": "nothing can be recorded while the keyboards are untouched",
+    "problems": []
+  },
+  "record_refused": {
+    "because": "asked",
+    "is": "record_refused"
+  },
+  "rules": {
+    "blocks": [
+      {
+        "match": "*",
+        "rules": [
+          {
+            "keys": [
+              "F"
+            ],
+            "place": {
+              "file": "work.toml",
+              "line": 4
+            }
+          },
+          {
+            "keys": [
+              "CapsLock"
+            ],
+            "place": {
+              "file": "work.toml",
+              "line": 5
+            }
+          }
+        ]
+      }
+    ],
+    "fingerprint": "90b7a6e586493cc6",
+    "is": "rules",
+    "layers": [],
+    "text": "# Made from the script that was kept.\n# Its loops, functions and variables are written out here as single rules.\n# The two files do not follow each other: a change in one is not in the other.\nversion = 1\n\n[[keyboard]]\nmatch = \"*\"\n\n[keyboard.keys]\nF = { tap = \"F\", hold = \"LCtrl\" }\nCapsLock = \"Escape\"\n"
+  },
+  "trial": {
+    "is": "trial",
+    "notes": [],
+    "profile": "work",
+    "seconds": 0.6
+  },
+  "trial_ended": {
+    "because": "kept",
+    "is": "trial_ended",
+    "kept": true,
+    "profile": "work"
+  },
+  "why": {
+    "cards": [
+      {
+        "because": "Did what the rule says: CapsLock → Escape [line 5].",
+        "key": "CapsLock",
+        "keyboard": 1,
+        "kind": "rule",
+        "limit": null,
+        "line": 5,
+        "pressed": 0,
+        "released": 3,
+        "sent": [
+          "Escape"
+        ],
+        "steps": [
+          {
+            "at": 0,
+            "text": "Used: CapsLock → Escape [line 5]"
+          },
+          {
+            "at": 0,
+            "text": "Sent: Escape down."
+          },
+          {
+            "at": 3,
+            "text": "Released."
+          },
+          {
+            "at": 3,
+            "text": "Sent: Escape up."
+          }
+        ],
+        "waited": 0
+      }
+    ],
+    "facts": [
+      [
+        {
+          "at": 0,
+          "key": "CapsLock",
+          "press": true,
+          "what": "input"
+        },
+        {
+          "at": 0,
+          "rule": {
+            "block": 0,
+            "rule": 1
+          },
+          "what": "matched"
+        },
+        {
+          "at": 0,
+          "key": "Escape",
+          "press": true,
+          "what": "sent"
+        },
+        {
+          "at": 3,
+          "key": "CapsLock",
+          "press": false,
+          "what": "input"
+        },
+        {
+          "at": 3,
+          "key": "CapsLock",
+          "rule": {
+            "block": 0,
+            "rule": 1
+          },
+          "what": "released_as_pressed"
+        },
+        {
+          "at": 3,
+          "key": "Escape",
+          "press": false,
+          "what": "sent"
+        }
+      ]
+    ],
+    "fingerprint": "90b7a6e586493cc6",
+    "in_the_middle": false,
+    "is": "why",
+    "places": [
+      {
+        "file": "work.toml",
+        "line": 5
+      }
+    ],
+    "rules": [
+      {
+        "block": 0,
+        "rule": 1
+      }
+    ]
+  }
+}

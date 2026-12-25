@@ -12,6 +12,7 @@ import { docOf, draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 import { fakeHost } from './fake-host.ts';
+import { random } from './random.ts';
 
 beforeAll(engineFromDisk);
 beforeEach(() => vi.useFakeTimers());
@@ -25,19 +26,9 @@ const PROFILES = ['はじめて', '仕事'];
 const PRESSES = [20, 150, 300];
 const LIMITS = [100, 200];
 
-const random = (seed: number) => {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-};
-
 /** What the engine sends for one press of `key` on this keyboard. */
 function press(keymap: Keymap, keyboard: string, key: KeyName, ms: number): string {
-  const typed = typeWith(keymap, keyboard, 'ja');
+  const typed = typeWith(keymap, keyboard);
   typed.key(1000, key, true);
   typed.advance(1000 + ms * 1000);
   typed.key(1000 + ms * 1000, key, false);

@@ -1,59 +1,79 @@
-// A reason of the engine, with its keys drawn as keys and its rule as a link.
+// A reason, with its keys drawn as keys and its rule as a link.
 import { Fragment } from 'react';
-import { EVERY_KEYBOARD, ruleAt, type Keymap } from '../model/keymap.ts';
-import { allKeyNames } from '../backend/engine.ts';
+import type { RuleRef } from '../backend/facts.ts';
+import { addressAt, EVERY_KEYBOARD, ruleRef, type Address, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import type { Entry } from '../typing/log.ts';
-import { reasonParts, type ReasonPart } from '../words/reason.ts';
+import type { Filling, Said } from '../typing/why.ts';
 import type { Words } from '../words/words.ts';
 import { useStore, useWords } from './context.ts';
 import { focusRule } from './focus.ts';
 
-let names: Set<string> | null = null;
-const isKey = (name: string) => (names ??= new Set(allKeyNames())).has(name);
+type Piece = { text: string } | { key: KeyName } | { rule: string; at: Address };
 
-const layerText = (part: Extract<ReasonPart, { layer: string }>, keymap: Keymap, words: Words) =>
-  words.t.why[part.state](words.set(keymap, [{ is: 'layer', layer: part.layer, on: true }]));
+const layerSet = (keymap: Keymap, layer: string, words: Words) => words.set(keymap, [{ is: 'layer', layer, on: true }]);
 
-/** A recording does not say which keyboard it was: then the text stays. */
+/** A recording does not say which keyboard it was. */
 const hereText = ({ setting }: Entry, { t }: Words) => (setting.match === null ? t.why.hereUnknown : t.why.here(setting.match === EVERY_KEYBOARD ? null : setting.match));
 
-const quoted = (text: string, words: Words) => (words.language === 'ja' ? `「${text}」` : `“${text}”`);
-
-function ruleText(line: number, entry: Entry, words: Words): string | null {
-  const at = entry.rules[line];
-  const rule = at && ruleAt(entry.keymap, at);
-  return at && rule ? quoted(words.rule(entry.keymap, at, rule.action), words) : null;
+/** The condition as it was, which is not as `term` wants it. */
+function otherwise(term: Term, keymap: Keymap, words: Words): string {
+  const { why, view } = words.t;
+  switch (term.is) {
+    case 'layer': return why.layer(layerSet(keymap, term.layer, words), !term.on);
+    case 'ime': return why.ime(!term.on);
+    case 'language': return why.language(term.language, !term.on);
+    case 'app': return why.app(term.apps.map(view.quote).join(view.orNamed), !term.on);
+    case 'device': return why.device(term.device);
+  }
 }
 
-/** The rule is not known for sure: its line is all there is to say. */
-function ruleOrLine(line: number, entry: Entry, words: Words): string {
-  return ruleText(line, entry, words) ?? words.t.tryIt.ruleInLine(line);
+/** Micros as milliseconds; the first ten with a tenth. */
+function msText(micros: number): string {
+  if (micros === 0) return '0';
+  return micros < 10_000 ? (Math.floor(micros / 100) / 10).toFixed(1) : String(Math.floor(micros / 1000));
 }
+
+function rulePiece(ref: RuleRef, { keymap }: Entry, words: Words): Piece {
+  const [at, rule] = [addressAt(keymap, ref), ruleRef(keymap, ref)];
+  return at && rule ? { rule: words.t.view.quote(words.rule(keymap, at, rule.action)), at } : { text: words.t.why.someRule };
+}
+
+function fill(it: Filling, entry: Entry, words: Words): Piece[] {
+  if ('key' in it) return [it.key === '•' ? { text: it.key } : { key: it.key }];
+  if ('ms' in it) return [{ text: msText(it.ms) }];
+  if ('rule' in it) return [rulePiece(it.rule, entry, words)];
+  if ('layer' in it) return [{ text: words.t.why.set(layerSet(entry.keymap, it.layer, words)) }];
+  if ('here' in it) return [{ text: hereText(entry, words) }];
+  if ('said' in it) return pieces(it.said, entry, words);
+  const term = ruleRef(entry.keymap, it.not)?.when[it.term];
+  return term ? [{ text: otherwise(term, entry.keymap, words) }] : [];
+}
+
+const pieces = (said: Said, entry: Entry, words: Words): Piece[] =>
+  words.t.why.said[said.say].split(/\{(\w+)\}/).flatMap((part, i): Piece[] => {
+    const filling = i % 2 ? said.with[part] : undefined;
+    if (filling) return fill(filling, entry, words);
+    return part ? [{ text: part }] : [];
+  });
 
 /** The same in one line of text, for a screen reader. */
-export const reasonText = (text: string, entry: Entry, words: Words): string =>
-  reasonParts(text, isKey)
-    .map((part) => {
-      if ('text' in part) return part.text;
-      if ('key' in part) return words.spokenKey(part.key);
-      if ('here' in part) return hereText(entry, words);
-      return 'rule' in part ? ruleOrLine(part.rule, entry, words) : layerText(part, entry.keymap, words);
-    })
-    .join('');
+export const reasonText = (said: Said[], entry: Entry, words: Words): string =>
+  said
+    .map((one) => pieces(one, entry, words).map((p) => ('text' in p ? p.text : 'key' in p ? words.spokenKey(p.key) : p.rule)).join(''))
+    .join(words.language === 'en' ? ' ' : '');
 
-export function Reason({ text, entry }: { text: string; entry: Entry }) {
+export function Reason({ said, entry }: { said: Said[]; entry: Entry }) {
   const store = useStore();
   const words = useWords();
-  return reasonParts(text, isKey).map((part, i) => {
-    if ('text' in part) return <Fragment key={i}>{part.text}</Fragment>;
-    if ('key' in part) return <b key={i}>{words.key(part.key)}</b>;
-    if ('here' in part) return <Fragment key={i}>{hereText(entry, words)}</Fragment>;
-    if ('layer' in part) return <Fragment key={i}>{layerText(part, entry.keymap, words)}</Fragment>;
-    const at = entry.rules[part.rule];
-    const said = ruleText(part.rule, entry, words);
-    if (!at || said === null) return <Fragment key={i}>{ruleOrLine(part.rule, entry, words)}</Fragment>;
-    return (
-      <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusRule(at); }}>{said}</a>
-    );
-  });
+  return said.map((one, n) => (
+    <Fragment key={n}>
+      {n > 0 && words.language === 'en' && ' '}
+      {pieces(one, entry, words).map((piece, i) => {
+        if ('text' in piece) return <Fragment key={i}>{piece.text}</Fragment>;
+        if ('key' in piece) return <b key={i}>{words.key(piece.key)}</b>;
+        const { at } = piece;
+        return <a key={i} href="#panel" title={words.t.tryIt.toRule} data-to-rule={at.key} onClick={(e) => { e.preventDefault(); store.lookAt(at); focusRule(at); }}>{piece.rule}</a>;
+      })}
+    </Fragment>
+  ));
 }

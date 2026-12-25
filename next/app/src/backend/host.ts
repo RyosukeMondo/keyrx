@@ -1,31 +1,28 @@
-// The backend of the program: the service that holds the keyboards.
-import { emptyKeymap, numbered, pressed, type Address, type Keymap } from '../model/keymap.ts';
-import { readFile, writeFile } from './engine.ts';
+// The backend of the program: the service that holds the keyboards. It tells
+// what changed; only while a recording runs it is asked again and again.
+import { emptyKeymap, type Keymap } from '../model/keymap.ts';
+import { withUnder } from '../typing/under.ts';
+import { readFile, withWhy, writeFile } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
-  type Backend, type Card, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Place, type Problem, type Status, type Trial, type TrialEnd,
+  type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Mode, type Place, type Problem, type Refused, type Running, type Status, type Trial, type TrialEnd,
 } from './types.ts';
-import type { Language } from '../words/words.ts';
-import type { Answer, Ask, HostProblem, Refusal, Wire } from './wire.ts';
+import type { Answer, Ask, Heard, HostDevice, HostProblem, HostStatus, Refusal, TrialEnded, Wire } from './wire.ts';
 
 export interface HostOptions {
-  /** Milliseconds between questions about the state. */
+  /** Milliseconds between two looks at a recording, and between two tries to
+   * find a service that is gone. */
   every?: number;
 }
 
 /** Milliseconds between two wishes for plain keys; the shell gives up after 6 s. */
 const RENEW = 2000;
+/** Milliseconds between two steps of a countdown on the screen. */
+const TICK = 250;
 
-/** The rules of the service, as far as this program can know them: what it
- * handed over itself, else the file. To be replaced by the answer to `rules`,
- * see docs/rebuild/21-linux-host.md. */
-interface Known {
-  profile: string;
-  keymap: Keymap;
-  places: (Place | null)[];
-}
+const OFFLINE: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null, refused: null };
 
-const OFFLINE: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null };
+type Why = Extract<Answer, { is: 'why' }>;
 
 const isRefusal = (error: unknown): error is Refusal => typeof error === 'object' && error !== null && 'message' in error && 'kind' in error;
 
@@ -34,46 +31,48 @@ function problem(file: string, from: HostProblem): Problem {
   return { place, message: from.message };
 }
 
-const refused = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
+const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
 
 const placesIn = (keymap: Keymap, file: string): Place[] => keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
 
 const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
 
-/**
- * The service names a rule by its line. A loop in a script makes many rules in
- * one line, so the key or chord decides, and without a sure answer there is none.
- */
-function sureRule(card: Card, file: string | null, all: Address[], places: (Place | null)[]): Record<number, Address> {
-  const { line, key } = card;
-  if (line === null) return {};
-  const same = (path: string) => file === null || path === file || file.endsWith(`/${path}`);
-  const here = all.filter((_, i) => places[i]?.line === line && same(places[i]?.file ?? ''));
-  const own = here.filter((at) => pressed(at).includes(key));
-  const sure = own.length ? own : here;
-  return sure.length === 1 && sure[0] ? { [line]: sure[0] } : {};
+const trialEnd = ({ kept, because }: TrialEnded): TrialEnd => (kept ? 'kept' : because === 'time' || because === 'asked' ? because : 'other');
+
+/** Why no recording can begin now, from a refusal at once. */
+function cannotRecord(error: Refusal, status: HostStatus | null): Refused | null {
+  if (error.kind === 'busy') return 'busy';
+  if (error.kind !== 'not_recording') return null;
+  return status?.session === 'away' || status?.session === 'unknown' ? status.session : 'no_keyboard';
 }
 
 export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   const every = options.every ?? 1000;
+  const watchers = new Set<(status: Status) => void>();
   let last: Status = OFFLINE;
+  /** What the service said last, and when. */
+  let told: { status: HostStatus; at: number } | null = null;
+  let devices: HostDevice[] = [];
+  let rules: { fingerprint: string; keymap: Keymap } | null = null;
+  /** This window asked for a recording, and these keys start it. */
+  let asked: { keys: string[]; holdSeconds: number } | null = null;
+  let refused: Refused | null = null;
+  /** The recording as it was just looked at, for whoever is told of it. */
+  let looked: Why | null = null;
+  let recorded: number | null = null;
   /** A field of this window has plain keys; asked for again and again. */
   let plain: ReturnType<typeof setInterval> | null = null;
+  /** The plain keys of now are those of this window. */
+  let mine = false;
   let ending: ((how: TrialEnd) => void) | null = null;
-  let kept: Known | null = null;
-  let onTrial: Known | null = null;
-  const watchers = new Set<(status: Status) => void>();
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let ticking: ReturnType<typeof setInterval> | null = null;
+  let looking: ReturnType<typeof setInterval> | null = null;
+  let again: ReturnType<typeof setTimeout> | null = null;
 
   async function answered<I extends Answer['is']>(waiting: Promise<Answer>, is: I): Promise<Extract<Answer, { is: I }>> {
-    try {
-      const answer = await waiting;
-      if (answer.is === is) return answer as Extract<Answer, { is: I }>;
-      throw new BackendError(`the service answered "${answer.is}" instead of "${is}"`);
-    } catch (error) {
-      if (!isRefusal(error)) throw error;
-      throw refused(error);
-    }
+    const answer = await shell(waiting);
+    if (answer.is === is) return answer as Extract<Answer, { is: I }>;
+    throw new BackendError(`the service answered "${answer.is}" instead of "${is}"`);
   }
 
   const ask = <I extends Answer['is']>(request: Ask, is: I) => answered(wire.ask(request), is);
@@ -82,88 +81,132 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     try {
       return await work;
     } catch (error) {
-      throw isRefusal(error) ? refused(error) : error;
+      throw isRefusal(error) ? refusal(error) : error;
     }
   }
 
-  const why = (language: Language) => ask({ ask: 'why', all_keys: true, japanese: language === 'ja' }, 'why');
+  const why = () => ask({ ask: 'why', all_keys: true, japanese: false }, 'why');
 
-  /** What runs under this name; the file of a profile that this window did not
-   * put to use. Null if that cannot be read. */
-  async function known(profile: string, trial: boolean): Promise<Known | null> {
-    if (trial && onTrial?.profile === profile) return onTrial;
-    if (kept?.profile !== profile) kept = await readKnown(profile).catch(() => null);
-    return kept;
-  }
-
-  async function readKnown(profile: string): Promise<Known | null> {
-    const found = await load(profile);
-    return found.good ? { profile, keymap: found.keymap, places: found.places } : null;
-  }
-
-  // One after the other: an older answer never comes after a newer one.
-  let looking = Promise.resolve();
-  const look = () => (looking = looking.then(lookNow));
-
-  async function lookNow() {
-    try {
-      const [status, { devices }] = await Promise.all([ask({ ask: 'status' }, 'status'), ask({ ask: 'devices' }, 'devices')]);
-      const count = status.recording ? (await why('en')).cards.length : null;
-      const mode = plain && status.mode === 'paused' ? 'remapping' : status.mode;
-      const trial = status.trial_seconds_left !== null;
-      const running = mode === 'remapping' && status.profile !== null ? await known(status.profile, trial) : null;
-      last = {
-        mode,
-        profile: status.profile,
-        running: running && { profile: running.profile, keymap: running.keymap, trial },
-        trialLeft: status.trial_seconds_left,
-        keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })),
-        recording: count,
-        // The service of today starts at once; it is to tell this later.
-        confirming: null,
-      };
-    } catch {
-      last = OFFLINE;
+  /** The rules with this fingerprint, if they are running; ids and all. */
+  async function rulesOf(fingerprint: string): Promise<Keymap | null> {
+    if (rules?.fingerprint !== fingerprint) {
+      const now = await ask({ ask: 'rules' }, 'rules').catch(() => null);
+      const read = now && readFile(now.text);
+      if (now && read?.good) rules = { fingerprint: now.fingerprint, keymap: read.keymap };
     }
+    return rules?.fingerprint === fingerprint ? rules.keymap : null;
+  }
+
+  async function runningNow({ mode, running, profile, trial_seconds_left }: HostStatus): Promise<Running | null> {
+    if (running) {
+      const keymap = await rulesOf(running.fingerprint);
+      return keymap && { profile: running.profile, keymap, trial: running.on_trial };
+    }
+    // While a field of this window listens, the service does not name the rules
+    // that come back afterwards. They are the ones before, unless a trial ended.
+    const before = last.running;
+    const same = before && before.profile === profile && before.trial === (trial_seconds_left !== null);
+    return mode === 'plain_keys' && mine && same ? before : null;
+  }
+
+  const left = (seconds: number | null) => (told && seconds !== null ? Math.max(0, seconds - (performance.now() - told.at) / 1000) : null);
+
+  function counted(): Pick<Status, 'trialLeft' | 'confirming' | 'recording' | 'refused'> {
+    const waits = left(told?.status.record_seconds_left ?? null);
+    return {
+      trialLeft: left(told?.status.trial_seconds_left ?? null), recording: recorded, refused,
+      confirming: asked && waits !== null ? { ...asked, left: waits } : null,
+    };
+  }
+
+  function tell(step: Partial<Status> = {}) {
+    last = told ? { ...last, ...step, ...counted() } : OFFLINE;
+    const counts = last.trialLeft !== null || last.confirming !== null;
+    if (counts && !ticking) ticking = setInterval(() => tell(), TICK);
+    if (!counts) ticking = stop(ticking);
     watchers.forEach((w) => w(last));
+    looked = null;
   }
 
-  function stopRenewing() {
-    if (plain) clearInterval(plain);
-    plain = null;
+  function stop(timer: ReturnType<typeof setInterval> | null): null {
+    if (timer) clearInterval(timer);
+    return null;
   }
 
-  async function poll() {
-    await look();
-    if (watchers.size) timer = setTimeout(() => void poll(), last.trialLeft === null ? every : Math.min(every, 250));
+  // One after the other: older news never come after newer ones.
+  let turn = Promise.resolve();
+  const heard = (status: HostStatus) => {
+    told = { status, at: performance.now() };
+    turn = turn.then(() => take(status)).catch(lost);
+    return turn;
+  };
+
+  async function take(status: HostStatus) {
+    const found = await ask({ ask: 'devices' }, 'devices');
+    const running = await runningNow(status);
+    if (told?.status !== status) return;
+    ({ devices } = found);
+    if (!status.recording) [recorded, looking] = [null, stop(looking)];
+    else if (!looking) {
+      looking = setInterval(() => void look().then(() => tell()), every);
+      await look();
+    }
+    if (status.mode !== 'plain_keys' && !plain) mine = false;
+    // A field of this window that listens is no news for the user.
+    const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : status.mode;
+    tell({ mode, profile: status.profile, running, keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })) });
   }
 
-  wire.onTrialEnded((end) => {
-    // `begin` has already told whoever waited for the trial before this one.
-    if (end.because === 'replaced') return;
-    if (end.kept) kept = onTrial;
-    onTrial = null;
-    const how: TrialEnd = end.kept ? 'kept' : end.because === 'time' ? 'time' : end.because === 'asked' ? 'asked' : 'other';
-    ending?.(how);
-    ending = null;
-    void look();
-  });
+  /** There are no news of each key, so a recording is looked at. */
+  async function look() {
+    const now = await why().catch(() => null);
+    // It can end while the answer is on its way: the news say so.
+    if (!now || !told?.status.recording) return;
+    [looked, recorded] = [now, now.cards.length];
+  }
 
-  async function begin(next: Known | null, asking: () => Promise<Answer>): Promise<Trial> {
+  async function listen() {
+    if (again) clearTimeout(again);
+    again = null;
+    const before = told;
+    try {
+      const { status } = await ask({ ask: 'news' }, 'news');
+      if (told === before) await heard(status);
+    } catch {
+      lost();
+    }
+  }
+
+  function lost() {
+    [told, asked, recorded, looking] = [null, null, null, stop(looking)];
+    tell();
+    if (watchers.size && !again) again = setTimeout(() => void listen(), every);
+  }
+
+  function hear(event: Heard) {
+    if (event.is === 'news') return void heard(event.status);
+    if (event.is === 'gone') return lost();
+    if (event.is === 'trial_ended') {
+      // `begin` has already told whoever waited for the trial before this one.
+      if (event.because === 'replaced') return;
+      ending?.(trialEnd(event));
+      ending = null;
+      return;
+    }
+    asked = null;
+    if (event.is === 'record_refused') refused = event.because === 'asked' ? null : event.because;
+    tell();
+  }
+  wire.onHeard(hear);
+
+  async function begin(asking: () => Promise<Answer>): Promise<Trial> {
     // The answer to `use` and the end of the trial come on the same line, so
     // whoever waits for the end is there before the question is asked.
     ending?.('other');
     const ended = new Promise<TrialEnd>((resolve) => {
       ending = resolve;
     });
-    // Known before the first answer about the state that already has it.
-    const before = onTrial;
-    onTrial = next;
-    const { seconds } = await answered(asking(), 'trial').catch((error: unknown) => {
-      onTrial = before;
-      throw error;
-    });
-    void look();
+    const { seconds } = await answered(asking(), 'trial');
     return { seconds, ended };
   }
 
@@ -195,20 +238,34 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     return { name, form: 'toml' };
   }
 
+  async function startRecording() {
+    refused = null;
+    try {
+      const answer = await wire.ask({ ask: 'record', on: true });
+      if (answer.is === 'confirm_on_keyboard') asked = { keys: answer.keys, holdSeconds: answer.hold_seconds };
+    } catch (error) {
+      if (!isRefusal(error)) throw error;
+      refused = cannotRecord(error, told?.status ?? null);
+      if (!refused) throw refusal(error);
+    }
+    tell();
+  }
+
   return {
     kind: 'host',
-    confirmsRecording: false,
     hasEditor: true,
     watch: (w) => {
       watchers.add(w);
       w(last);
-      if (watchers.size === 1) void poll();
+      if (watchers.size === 1) void listen();
       return () => {
         watchers.delete(w);
-        if (!watchers.size && timer) clearTimeout(timer);
+        if (watchers.size) return;
+        if (again) clearTimeout(again);
+        [ticking, looking, again] = [stop(ticking), stop(looking), null];
       };
     },
-    watchFiles: (tell) => wire.onFileChanged(tell),
+    watchFiles: (w) => wire.onFileChanged(w),
     profiles: async () => {
       const { profiles } = await ask({ ask: 'profiles' }, 'profiles');
       return profiles.map((p) => ({ name: p.name, form: formOf(p.form), inUse: p.in_use }));
@@ -216,13 +273,9 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     load,
     apply: async (profile, keymap) => {
       mustBeEditable(profile);
-      const text = writeFile(keymap);
-      const read = readFile(text);
-      const { file } = await shell(wire.read(profile.name));
-      const ran = read.good ? read.keymap : keymap;
-      return begin({ profile: profile.name, keymap: ran, places: placesIn(ran, file) }, () => wire.tryText(profile.name, text));
+      return begin(() => wire.tryText(profile.name, writeFile(keymap)));
     },
-    use: async (profile) => begin(await readKnown(profile), () => wire.ask({ ask: 'use', profile })),
+    use: (profile) => begin(() => wire.ask({ ask: 'use', profile })),
     keep: async () => void (await ask({ ask: 'keep' }, 'done')),
     back: async () => void (await ask({ ask: 'back' }, 'done')),
     create: (name) => make(name, writeFile(emptyKeymap())),
@@ -231,42 +284,28 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       return make(copy, script.copy ?? writeFile(script.keymap));
     },
     openInEditor: (name, place) => shell(wire.openEditor(name, place)),
-    pause: async () => {
-      await ask({ ask: 'pause' }, 'done');
-      await look();
-    },
-    resume: async () => {
-      await ask({ ask: 'resume' }, 'done');
-      await look();
-    },
+    pause: async () => void (await ask({ ask: 'pause' }, 'done')),
+    resume: async () => void (await ask({ ask: 'resume' }, 'done')),
     plainKeys: async (wanted) => {
-      if (!wanted) {
-        if (!plain) return 'plain';
-        stopRenewing();
-        await answered(wire.plainKeys(false), 'done');
-        return 'plain';
-      }
-      // Plain keys make the recorder forget, and hide what is on trial.
-      if (last.recording !== null) return 'recording';
-      if (last.trialLeft !== null) return 'trial';
-      if (last.mode === 'remapping') {
-        stopRenewing();
-        plain = setInterval(() => void wire.plainKeys(true).catch(stopRenewing), RENEW);
+      const had = plain !== null;
+      plain = stop(plain);
+      if (wanted && last.mode !== 'offline') {
+        mine = true;
+        // Again after a loss, too: a new connection has to be told.
+        plain = setInterval(() => void wire.plainKeys(true).catch(() => undefined), RENEW);
         await answered(wire.plainKeys(true), 'done');
-      }
-      return 'plain';
+      } else if (had) await wire.plainKeys(false).catch(() => undefined); // Gone: then they have ended, too.
     },
     record: async (on) => {
+      if (on) return startRecording();
+      [asked, refused] = [null, null];
       await ask({ ask: 'record', on }, 'done');
-      await look();
     },
-    recorded: async (language) => {
-      const told = await why(language);
-      const status = await ask({ ask: 'status' }, 'status');
-      const used = status.profile === null ? null : await known(status.profile, status.trial_seconds_left !== null);
-      const { keymap, places } = used ?? { keymap: emptyKeymap(), places: [] };
-      const rules = told.cards.map((card, i) => sureRule(card, told.places[i]?.file ?? null, numbered(keymap), places));
-      return { cards: told.cards, rules, keymap, inTheMiddle: told.in_the_middle };
+    recorded: async () => {
+      const now = looked ?? (await why());
+      const keymap = (await rulesOf(now.fingerprint)) ?? emptyKeymap();
+      const cards = now.cards.map((card, i) => ({ ...card, facts: now.facts[i] ?? [] }));
+      return { cards: withWhy(withUnder(cards), keymap), keymap, inTheMiddle: now.in_the_middle };
     },
     readable: async () => {
       const answer = await wire.ask({ ask: 'save', all_keys: false, confirmed: false });

@@ -1,0 +1,76 @@
+// The same texts in English.
+import type { jaWhy } from './ja-why.ts';
+
+export const enWhy: typeof jaWhy = {
+  said: {
+    unchanged: 'No rule for this key {here}, so it was sent as it is.',
+    unchangedFor: 'Sent as it is. {why}.',
+    tooEarly: '{key} was down when this key was pressed, but was released too soon to switch the keys.',
+    byRule: 'Did what the rule says: {rule}.',
+    joins: 'Part of a chord with {key}, which did the work: {rule}.',
+    hidden: 'Hidden: the recording does not say which key this was, nor whether a rule applied.',
+    undecided: 'Not decided yet: this key is still waiting.',
+
+    tap: 'Tap: released after {after} ms. {short} ms more would have made it a hold (limit {limit} ms).',
+    tapSameHand: 'Tap: {other} of the same hand was typed next, after {after} ms, and only the other hand makes a hold.',
+    tapJustTyped: 'Tap at once: a key was typed only {ago} ms before (a hold needs a pause of {pause} ms).',
+    nothing: 'Nothing: released after {after} ms, before the {limit} ms limit, and it has no tap key.',
+    nothingSameHand: 'Nothing: {other} of the same hand was typed next, after {after} ms, so it is no hold, and it has no tap key.',
+    nothingJustTyped: 'Nothing: a key was typed only {ago} ms before (a hold needs a pause of {pause} ms), and it has no tap key.',
+    hold: 'Hold: it was still down at the {limit} ms limit.',
+    holdOtherKey: 'Hold: {other} was pressed and released while it was down, after {after} ms (the {limit} ms limit did not matter).',
+    holdTooMany: 'Hold: too many keys were waiting ({after} ms, limit {limit} ms).',
+
+    waits: 'Pressed, but waited: {key} was not yet a tap or a hold.',
+    waitsForOther: 'Pressed, but waited: {key} on another keyboard was not yet a tap or a hold, and it could change this key.',
+    waitsForChord: 'Pressed, but waited: {key} could still begin a chord.',
+    releaseWaits: 'Released, still waiting for {key}.',
+    releaseCountsLater: 'Released, but {key} was pressed before that and is not decided, so what this key does ends after it.',
+    stillCounts: '{key} was released first, but still counts: it was down when this key was pressed.',
+    resumes: 'The wait is over.',
+    released: 'Released.',
+    repeat: 'Repeated by the keyboard.',
+
+    skipped: 'Not used: {rule} — {but}',
+    skippedLayer: 'Not used: {rule} — {but}',
+    matched: 'Used: {rule}',
+    gathers: 'It can begin a chord, so it waits up to {within} ms for the other keys.',
+    aloneTime: 'No chord: the other keys did not follow within {within} ms.',
+    aloneReleased: 'No chord: {other} was released before it was complete.',
+    aloneOtherKey: 'No chord: {other} was pressed, which does not belong to one.',
+
+    layerOn: '{set} came on.',
+    layerOff: '{set} ended.',
+    layerStays: '{set} stays on: something else keeps it on.',
+
+    latched: '{key} stays down for the next key.',
+    onceUsed: 'Another key was typed while it was down, so {key} ends here and does not wait for the next key.',
+    onceUsedElsewhere: 'A key was typed on another keyboard while it was down, so {key} ends here and does not wait for the next key.',
+    onceHeld: 'Held for {after} ms, so this was an ordinary {key}: it does not wait for the next key (a tap is shorter than {limit} ms).',
+    oncePressedAgain: 'Pressed again: {key} was waiting for a key and no longer does.',
+    outlasts: 'The time of {key} is over, but {behind} was pressed in time and is not decided, so it stays until then.',
+    inTimeFor: '{key} was waiting for a key, and this one was pressed in time.',
+    latchUsed: '{key} was for one key only and ends.',
+    latchTimeUp: '{key} ends: its time ran out.',
+    latchPressedAgain: '{key} no longer waits for a key: its key was pressed again.',
+    latchCancelled: '{key} is taken back.',
+
+    sentDown: 'Sent: {key} down.',
+    sentUp: 'Sent: {key} up.',
+    sharedDown: '{key} is already down; nothing sent.',
+    sharedUp: 'Something else still holds {key}; nothing sent.',
+    again: 'Something else holds {key}, so it goes up and down again to be typed.',
+  },
+
+  layer: (set, on) => (on ? `“${set}” was on` : `“${set}” was not on`),
+  ime: (on) => (on ? 'input method on' : 'input method off'),
+  language: (tag, is) => (is ? `language ${tag}` : `language not ${tag}`),
+  app: (names, is) => (is ? `application ${names}` : `application not ${names}`),
+  device: (name) => `keyboard not “${name}”`,
+
+  set: (set) => `“${set}”`,
+  here: (keyboard) => (keyboard === null ? 'in this set' : `for “${keyboard}”`),
+  hereUnknown: 'on this keyboard',
+  someRule: 'a rule that is gone',
+  lateChord: (rule, late, first, gap, within) => `“${rule}” did not work: ${late} came ${gap} ms after ${first} (it works within ${within} ms).`,
+};

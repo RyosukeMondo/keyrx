@@ -37,6 +37,9 @@
   .top, .foot { padding-inline: 12px; }
   .panel { padding-inline: 14px; }
   .field { gap: 8px; padding-inline: 10px; }
+  .trial { gap: 8px; padding-inline: 8px; font-size: 13px; line-height: 1.2; }
+  .trial p { white-space: normal; }
+  .trial button { flex: none; padding-inline: 9px; }
   .cells { grid-template-columns: 90px 90px minmax(0, 1fr) 64px; gap: 8px; }
   .steps { padding-left: 106px; }
   .foot { font-size: 12px; }

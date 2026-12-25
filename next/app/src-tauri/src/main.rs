@@ -91,8 +91,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
-            let tell = move |end| {
-                let _ = handle.emit("trial-ended", end);
+            let tell = move |heard| {
+                let _ = handle.emit("service", heard);
             };
             let shell = Arc::new(Shell::new(&folders, tell));
             watch(app.handle().clone(), Arc::clone(&shell));

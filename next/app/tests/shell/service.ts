@@ -30,21 +30,25 @@ function readFolder() {
 
 rmSync(socket, { force: true });
 createServer((stream) => {
-  let trial = 0;
+  /** Later answers have the number of the question that they belong to. */
+  const asked = { trial: 0, record: 0, news: 0 };
   const say = (id: number, body: object) => stream.write(`${JSON.stringify({ v: 1, id, ...body })}\n`);
-  const stop = host.onTrialEnded((ok) => say(trial, { ok }));
+  const stop = host.onHeard((ok) => {
+    if (ok.is !== 'gone') say(ok.is === 'news' ? asked.news : ok.is === 'trial_ended' ? asked.trial : asked.record, { ok });
+  });
   const leave = () => {
     stop();
     void host.ask({ ask: 'back' }).catch(() => undefined);
   };
   stream.on('error', leave).on('close', leave);
   createInterface({ input: stream }).on('line', (line) => {
-    const { id, ...request } = JSON.parse(line) as Ask & { id: number };
-    if (request.ask !== 'status' && request.ask !== 'devices') console.log(line);
+    const { id, ...request } = JSON.parse(line) as Ask & { id: number; v: number };
+    if (request.ask !== 'news' && request.ask !== 'devices' && request.ask !== 'why') console.log(line);
+    if (request.ask === 'news' || request.ask === 'record') asked[request.ask] = id;
     readFolder();
     host.ask(request).then(
       (ok) => {
-        if (ok.is === 'trial') trial = id;
+        if (ok.is === 'trial') asked.trial = id;
         say(id, { ok });
       },
       (error: unknown) => say(id, { error }),

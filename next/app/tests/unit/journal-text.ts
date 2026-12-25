@@ -1,10 +1,6 @@
-// The reasons come from `next/journal` as text. This file cuts that text into
-// parts, so that keys look like keys, layers have their plain name and a rule
-// is a link. It adds no reason and no sentence of its own.
-//
-// To be deleted when the journal gives parts: see "Reasons as parts" in
-// docs/rebuild/26-app.md.
-import type { KeyName } from '../model/keymap.ts';
+// Cuts the texts of `next/journal` into parts, to compare them with what the
+// app makes of the decisions (`reason.test.ts`).
+import type { KeyName } from '../../src/model/keymap.ts';
 
 export type LayerState = 'notSwitched' | 'wasSwitched' | 'switchedOn' | 'switchedOff' | 'staysOn';
 

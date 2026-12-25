@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from '../../src/backend/engine.ts';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
-import { ruleAt, sameKeymap, type Term } from '../../src/model/keymap.ts';
+import { addressAt, ruleAt, sameKeymap, type Term } from '../../src/model/keymap.ts';
 import { actionAt, docOf, draftOf, inUse, pendingIn } from '../../src/store/state.ts';
 import { standing } from '../../src/store/inforce.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
@@ -133,6 +133,27 @@ describe('changes', () => {
     expect(count()).toBe(1);
     expect(store.get().note?.text).toContain('前の設定に戻しました');
     expect(lab.files.get('はじめて')?.text).not.toContain('Escape');
+  });
+
+  it('can be taken back and done again, until something else is changed', () => {
+    hear('CapsLock', 'Escape');
+    const done = draftOf(store.get());
+    store.undo();
+    store.redo();
+    expect(draftOf(store.get())).toBe(done);
+    store.undo();
+    store.unselect();
+    hear('A', 'B');
+    store.redo();
+    expect([actionAt(store.get(), 'CapsLock'), count()]).toEqual([null, 1]);
+  });
+
+  it('of a new keyboard begin with what it uses, not with what is on view', () => {
+    store.ownKeyboard('Desk Keyboard');
+    hear('CapsLock', 'Escape');
+    store.ownKeyboard('Travel Keyboard');
+    expect(store.get().match).toBe('Travel Keyboard');
+    expect(actionAt(store.get(), 'CapsLock')).toBeNull();
   });
 
   it('go back to the start in one step, which can be undone', async () => {
@@ -284,7 +305,7 @@ describe('what the sentence does not show', () => {
     store.tryKey('J', false); store.tryKey('K', false); pass(300);
     const [j, k] = store.get().entries;
     expect([j?.card.sent, k?.card.sent]).toEqual([['Escape'], []]);
-    const at = k?.rules[k.card.line ?? 0];
+    const at = k && addressAt(k.keymap, k.card.rule);
     expect(at).toMatchObject({ key: 'J', with: ['K'] });
     if (at) store.lookAt(at);
     expect(store.get()).toMatchObject({ selected: 'J', lit: ['J', 'K'], editing: { slot: null } });
@@ -351,7 +372,7 @@ describe('trying and why', () => {
     spaceAndH();
     roll(300);
     const h = store.get().entries[1];
-    const at = h?.rules[h.card.line ?? 0];
+    const at = h && addressAt(h.keymap, h.card.rule);
     expect(at).toEqual({ match: '*', when: held, key: 'H', with: [] });
     store.look([]);
     if (at) store.lookAt(at);

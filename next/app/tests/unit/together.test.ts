@@ -21,7 +21,7 @@ const late = () => {
 };
 const under = () => {
   const { entries } = store.get();
-  return entries.map((e) => [...modifiersWith(e, entries), '>', ...e.card.sent].join(' '));
+  return entries.map((e) => [...modifiersWith(e), '>', ...e.card.sent].join(' '));
 };
 
 beforeEach(async () => {
@@ -42,6 +42,7 @@ describe('a chord that came too late', () => {
     ['in time', '+J 50 +K 60 -J 10 -K 300'],
     ['one after the other', '+J 100 -J 20 +K 40 -K 300'],
     ['far apart', '+J 700 +K 60 -J 10 -K 300'],
+    ['broken by another key', '+J 20 +L 20 +K 60 -J 10 -K 10 -L 300'],
     ['no chord', '+J 120 +L 60 -J 10 -L 300'],
   ])('is not claimed: %s', (_, keys) => {
     play(keys);

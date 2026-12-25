@@ -1,10 +1,11 @@
 // Every text of the screens in Japanese. `en.ts` has the same shape; nothing
 // else in the app holds a text for the user. `{name}` is a blank of a sentence.
 //
-// The reasons ("why") are not here: they come from `next/journal`.
+// The reasons ("why") are in `ja-why.ts`, the dialogs in `ja-more.ts`.
 
 import type { Typing } from '../model/keymap.ts';
 import { jaMore } from './ja-more.ts';
+import { jaWhy } from './ja-why.ts';
 
 export const ja = {
   title: 'keyrx',
@@ -80,18 +81,7 @@ export const ja = {
     others: 'ほかの割り当て',
   },
 
-  why: {
-    notSwitched: (set: string) => `「${set}」に切り替わっていなかった`,
-    wasSwitched: (set: string) => `「${set}」に切り替わっていた`,
-    switchedOn: (set: string) => `「${set}」に切り替わった`,
-    switchedOff: (set: string) => `「${set}」が終わった`,
-    staysOn: (set: string) => `「${set}」のまま`,
-    /** In front of "there is no rule for this key". */
-    here: (keyboard: string | null) => (keyboard === null ? 'この割り当て' : `「${keyboard}」の割り当て`),
-    hereUnknown: 'このキーボード',
-    lateChord: (rule: string, late: string, first: string, gap: number, within: number) =>
-      `「${rule}」は働きませんでした。${late} が ${first} の ${gap} ミリ秒後だったためです（${within} ミリ秒以内なら働きます）。`,
-  },
+  why: jaWhy,
 
   key: {
     LShift: '左Shift', RShift: '右Shift', LCtrl: '左Ctrl', RCtrl: '右Ctrl', LAlt: '左Alt', RAlt: '右Alt', LMeta: '左Win', RMeta: '右Win',
@@ -119,6 +109,7 @@ export const ja = {
     paused: '一時停止中: どのキーも刻印どおり',
     emergency: '非常キーで止まっています: どのキーも刻印どおり',
     unused: 'まだ使う設定がありません: どのキーも刻印どおり',
+    plainKeys: '別のプログラムがキーを調べているので、いまはどのキーも刻印どおり',
     crashed: '何度も異常終了したので止めています: どのキーも刻印どおり',
     offline: 'keyrx 本体につながりません',
     offlineHint: '本体が動いていないので、キーは刻印どおりです。設定を見ることはできます。',
@@ -142,7 +133,6 @@ export const ja = {
     idle: 'ここをクリックすると、実物のキーで選べます',
     on: 'この欄で受付中。Tab で次へ',
     off: 'まだ受付していません',
-    blocked: { recording: '記録中は、絵か一覧から選んでください', trial: '新しい設定を確かめている間は、ふつうに打ってみてください' },
     readOnly: 'キーを押すと、そのキーの働きが出ます',
   },
 
@@ -316,7 +306,6 @@ export const ja = {
     whyClose: 'とじる',
     steps: 'この組で最初のキーを押してからの、判定の順番（ミリ秒）',
     toRule: 'このルールを見る',
-    ruleInLine: (line: number) => `${line}行目のルール`,
     down: '押しています',
     ms: (n: number) => `${n} ミリ秒`,
     forget: '消す',

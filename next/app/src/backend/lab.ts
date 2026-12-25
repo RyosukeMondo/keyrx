@@ -1,7 +1,7 @@
 // The backend of the demo page: the real engine, files in memory, two made-up
 // keyboards. "Recording" sees only what is typed into this page.
 import type { Keymap } from '../model/keymap.ts';
-import { emptyKeymap, numbered } from '../model/keymap.ts';
+import { emptyKeymap } from '../model/keymap.ts';
 import { keyFromCode, type Layout } from '../model/keys.ts';
 import { demoFiles, type DemoFile } from './demo-files.ts';
 import type { RunScript } from './scripts.ts';
@@ -9,7 +9,7 @@ import { waitForKeys, type HeldKeys } from './held-keys.ts';
 import { readableKeys, readFile, typeWith, writeFile, type Typed } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
-  type Backend, type EditableProfile, type LoadedProfile, type Status, type Trial, type TrialEnd,
+  type Backend, type EditableProfile, type LoadedProfile, type Refused, type Status, type Trial, type TrialEnd,
 } from './types.ts';
 
 export interface LabOptions {
@@ -62,6 +62,7 @@ export function createLab(options: LabOptions): LabBackend {
   let count = 0;
   const { hold, wait } = options.confirm ?? { hold: 1000, wait: 15_000 };
   let confirming: HeldKeys | null = null;
+  let refused: Refused | null = null;
   const down = new Set<string>();
   let recordedWith: Keymap = emptyKeymap();
 
@@ -102,6 +103,7 @@ export function createLab(options: LabOptions): LabBackend {
     ],
     recording: recorder ? count : null,
     confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left() },
+    refused,
   });
   const tell = () => watchers.forEach((w) => w(status()));
 
@@ -113,6 +115,7 @@ export function createLab(options: LabOptions): LabBackend {
 
   /** Like the service: also on a pause and at the Pause key. */
   function erase() {
+    if (confirming) refused = 'stopped';
     confirming?.stop();
     confirming = null;
     recorder?.free();
@@ -123,14 +126,16 @@ export function createLab(options: LabOptions): LabBackend {
   function startRecorder(keymap: Keymap) {
     recorder?.free();
     recordedWith = keymap;
-    recorder = typeWith(recordedWith, 'Desk Keyboard', 'ja');
+    recorder = typeWith(recordedWith, 'Desk Keyboard');
     count = 0;
   }
 
   function askForKeys() {
+    refused = null;
     confirming?.stop();
     const over = (held: boolean) => {
       confirming = null;
+      refused = held ? null : 'time';
       if (held) startRecorder(rules ?? emptyKeymap());
       tell();
     };
@@ -192,7 +197,6 @@ export function createLab(options: LabOptions): LabBackend {
 
   return {
     kind: 'lab',
-    confirmsRecording: true,
     hasEditor: false,
     files,
     watch: (w) => {
@@ -224,23 +228,25 @@ export function createLab(options: LabOptions): LabBackend {
     openInEditor: (name, place) => later(() => options.show?.(fileOf(name), place?.line ?? 0)),
     pause: () => later(() => { erase(); paused = true; tell(); }),
     resume: () => later(() => { paused = false; tell(); }),
-    plainKeys: () => later(() => 'plain' as const),
+    plainKeys: () => later(() => undefined),
     record: (on) =>
       later(() => {
         if (on) askForKeys();
-        else erase();
+        else {
+          erase();
+          refused = null;
+        }
         tell();
       }),
-    recorded: (language) =>
+    recorded: () =>
       later(() => {
-        if (!recorder) return { cards: [], rules: [], keymap: emptyKeymap(), inTheMiddle: false };
+        if (!recorder) return { cards: [], keymap: emptyKeymap(), inTheMiddle: false };
         recorder.advance(micros());
-        const copy = typeWith(recordedWith, 'Desk Keyboard', language);
+        const copy = typeWith(recordedWith, 'Desk Keyboard');
         copy.load(recorder.recording(false), micros());
         const cards = copy.cards();
         copy.free();
-        const rules = Object.fromEntries(numbered(recordedWith).map((at, i) => [i + 1, at]));
-        return { cards, rules: cards.map(() => rules), keymap: recordedWith, inTheMiddle: false };
+        return { cards, keymap: recordedWith, inTheMiddle: false };
       }),
     readable: () => later(() => readableKeys(recordedWith)),
     saveRecording: () =>

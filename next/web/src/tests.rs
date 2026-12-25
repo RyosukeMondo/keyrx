@@ -127,3 +127,18 @@ fn explanations_name_the_number_of_the_rule() {
     assert!(cards.contains("[line 3]"), "{cards}");
     assert_eq!(readable_keys(&json).unwrap(), r#"["Space"]"#);
 }
+
+#[test]
+fn every_card_has_what_the_engine_decided() {
+    let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
+    lab.key(0.0, "Space", true).unwrap();
+    lab.advance(300_000.0);
+    lab.key(400_000.0, "Space", false).unwrap();
+    let cards: serde_json::Value = serde_json::from_str(&lab.cards().unwrap()).unwrap();
+    let facts = cards.pointer("/0/facts").unwrap().as_array().unwrap();
+    let is = |f: &serde_json::Value, field: &str, value: &str| f.get(field).unwrap() == value;
+    let hold = facts.iter().find(|f| is(f, "what", "decided")).unwrap();
+    assert!(is(hold, "outcome", "hold") && is(hold, "why", "time_up"));
+    let rule = serde_json::json!({"block": 0, "rule": 0});
+    assert_eq!(hold.get("rule").unwrap(), &rule);
+}
