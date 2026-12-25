@@ -331,14 +331,14 @@ Checks of 2026-12-25, after the fourth walk of a first-time user (`pnpm check`, 
 
 | Check | Result |
 |---|---|
-| unit tests | 271 of 271, with the two of "What the screen claims": 652 of 652 pairs of states that can be, and 4,800 random steps (40 and 60 seeds, 48 steps) |
+| unit tests | 272 of 272, with the two of "What the screen claims": 652 of 652 pairs of states that can be, and 4,800 random steps (40 and 60 seeds, 48 steps) |
 | the same two on the app as it was before (`0fd80a03`) | they find seven of the eight blocking points of that walk: 385 times no question before closing, 14 changes lost, and false texts about the keyboards, the trial and the try-it field |
 | walks in a browser | 104 of 104; 38 of them ask axe, 0 violations |
 | the walk for narrow windows on the app before | 8 of its 18 fail, the eighth point |
 | engine for the page | 9 of 9, not run again since |
 | shell without a window | 42 of 42; some of them talk to the real service on a pretend computer |
 | the real window (`tests/shell/close.sh`) | asks before it closes with a change, stays, closes when told so, and at once with nothing to lose |
-| parts broken on purpose, one at a time | 29 for the parts of this round: not run yet |
+| parts broken on purpose, one at a time | of 29 for this round 23 were noticed; after two tests, a stricter judge and a check that what has to be said is there, all 29 |
 
 ## Needed from others
 

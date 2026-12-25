@@ -6,7 +6,7 @@ import type { Keymap } from '../../src/model/keymap.ts';
 import { draftOf, isScript } from '../../src/store/state.ts';
 import { wouldLose } from '../../src/store/leaving.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
-import { CLAIMS, type Case, type Log } from './claims.ts';
+import { CLAIMS, missing, type Case, type Log } from './claims.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 import { listenToTexts, screenOf, type Screen } from './spoken.ts';
 import { DESK as PLUGS } from './fake-host.ts';
@@ -361,11 +361,11 @@ export class Worker {
     const { world, log, s } = this;
     const onDisk = (name: string) => this.onDisk(name);
     const now: Case = { s, world, truth: world.truth(), onDisk, html: this.screen.html, log };
-    return this.screen.texts.flatMap(({ path, args, text }) => {
+    return [...missing(now), ...this.screen.texts.flatMap(({ path, args, text }) => {
       const judge = CLAIMS[path];
       if (!judge) return [];
       count.set(path, (count.get(path) ?? 0) + 1);
       return judge(now, args, text) ? [] : [`${path}: ${text}`];
-    });
+    })];
   }
 }

@@ -19,7 +19,7 @@ export function Notices() {
   return (
     <div className="notices" role="status">
       {full && <p data-notice="full">{notices.full}</p>}
-      {keyboards?.map((k) => k.is === 'failed' && <p key={k.name} data-notice="failed">{notices.failed(k.name)}{k.problem !== null && <> <Mistake message={k.problem} /></>}</p>)}
+      {keyboards?.map((k) => k.is === 'failed' && <p key={k.name} data-notice="failed" data-failed={k.name}>{notices.failed(k.name)}{k.problem !== null && <> <Mistake message={k.problem} /></>}</p>)}
       {stuck.length > 0 && <p data-notice="stuck">{notices.stuck(stuck.map(words.key))}</p>}
       {rulesOff.map((off) => {
         const at = linesOf(off);

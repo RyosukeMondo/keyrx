@@ -117,6 +117,12 @@ const changedOn = (c: Case, name: string) => {
 /** The keymap with nothing but one block. */
 const only = (keymap: Keymap | null, match: string) => ({ keyboards: keymap?.keyboards.filter((b) => b.match === match) ?? [] });
 
+/** What has to be said, and is not. */
+export const missing = (c: Case): string[] => [
+  ...(lives(c) && !works(c) && c.s.status.mode !== 'unknown' && c.html.includes('id="pad"') && !c.html.includes('data-stopped') ? ['NOT SAID: that no rules work, at the try-it field'] : []),
+  ...(lives(c) ? c.world.desk() : []).filter((d) => d.state === 'failed' && !c.html.includes(`data-failed="${d.name}"`)).map((d) => `NOT SAID: that ${d.name} cannot be used`),
+];
+
 /** By path in `words/ja.ts`. */
 export const CLAIMS: Record<string, Judge> = {
   'top.working': works,
@@ -307,7 +313,9 @@ function cameBack({ truth, log: { calm } }: Case): boolean {
 }
 
 /** A new start begins with the rules that run. */
-function stays({ truth }: Case): boolean {
+function stays({ truth, log }: Case): boolean {
+  // "This rule" beside changes that are not applied would be the wrong one.
+  if (log.unsaved.includes(truth.active ?? '')) return false;
   return truth.next !== null && truth.next.active === truth.active && word(truth.next.rules, truth.set);
 }
 

@@ -125,9 +125,12 @@ describe('advice', () => {
   });
 
   it('is not there for a picture with other rules than those', async () => {
-    await rollOnDesk(155);
+    // Even with the same rule: it is not the one that was typed with.
+    lab.editOutside('仕事', lab.files.get('はじめて')?.text ?? '');
     await store.open('仕事');
-    escape();
+    await rollOnDesk(155);
+    expect(actionAt(now(), 'Space', [])).toMatchObject({ do: 'tap_hold' });
+    expect(now().recorded).toHaveLength(2);
     expect(now().recordedOffer).toBeNull();
   });
 

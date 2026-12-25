@@ -106,8 +106,9 @@ describe.each(Object.keys(WORLDS))('what the window says is true: %s', (name) =>
       appendFileSync(REPORT, [...lines, ...[...found].map(([kind, { times, first }]) => `FOUND ${name} ${times}x ${kind}\n   ${first}`)].join('\n') + '\n');
       return;
     }
-    // The work leads to every claim, or it would prove little.
-    expect(Object.keys(CLAIMS).filter((path) => !count.has(path) && !NOT_IN[name]?.includes(path) && !SELDOM.includes(path)), `not seen: ${name}`).toEqual([]);
+    // The work leads to every claim, or it would prove little; not if somebody
+    // asked for fewer seeds.
+    if (!SOME) expect(Object.keys(CLAIMS).filter((path) => !count.has(path) && !NOT_IN[name]?.includes(path) && !SELDOM.includes(path)), `not seen: ${name}`).toEqual([]);
     expect(impossible, 'said to be impossible').toEqual([]);
   }, 1_200_000);
 });
