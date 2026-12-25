@@ -1,4 +1,5 @@
 # Rules for one program: by the name of its file, without .exe.
+# Windows sends no event for the click that brings `trial-other` to the front.
 . "$(dirname "$0")/lib.sh"
 profile vm 'C = "D"
 [[keyboard.when]]
@@ -22,7 +23,7 @@ for round in 1 2 3; do
 done
 check "status has nothing to complain about" '! k status | grep -qi "not known"'
 desk "Start-Process -WindowStyle Hidden $exe -ArgumentList 'apps --show' -RedirectStandardOutput $there\\names.txt"
-sleep 1; desk 'Start-Process calc.exe'; sleep 8
+sleep 1; desk 'Start-Process calc.exe'; sleep 8; keys click 700 400; sleep 2
 names=$(admin "Get-Content $there\\names.txt" | paste -sd' '); echo "names: $names"
 check "a program of the store has its own name" 'echo "$names" | grep -qi calc && ! echo "$names" | grep -qi framehost'
 admin 'Get-Process Calc* -ErrorAction SilentlyContinue | Stop-Process -Force; Get-Process keyrx | Stop-Process -Force' > /dev/null

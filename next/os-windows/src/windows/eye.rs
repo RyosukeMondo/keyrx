@@ -3,7 +3,7 @@
 
 use std::io::{Error, Result};
 use std::sync::{Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use keyrx_host::in_front::{Eye, Seen};
 use windows_sys::Win32::Foundation::HWND;
@@ -28,36 +28,65 @@ pub fn changed() {
     CHANGED.notify_all();
 }
 
+/// Windows tells of no change when the user clicks a window that wanted to be
+/// in front when its program started and was not let. So it is also asked, more
+/// often than anybody types after a click.
+const ASK: Duration = Duration::from_millis(100);
+
 struct Desktop {
     /// The changes that were looked at.
     known: Option<u64>,
+    /// The number of the window that was in front then.
+    window: usize,
 }
 
 /// # Errors
 ///
 /// Never: every program of the user may ask this.
 pub fn open() -> std::result::Result<Box<dyn Eye>, String> {
-    Ok(Box::new(Desktop { known: None }))
+    Ok(Box::new(Desktop {
+        known: None,
+        window: 0,
+    }))
 }
 
 impl Eye for Desktop {
     fn look(&mut self, within: Duration) -> Result<Seen> {
+        let end = Instant::now() + within;
+        let mut told = self.is_told(ASK.min(within));
+        while !told && window_in_front() as usize == self.window && Instant::now() < end {
+            told = self.is_told(ASK);
+        }
+        let window = window_in_front() as usize;
+        if !told && window != self.window {
+            super::eyes::look(&[]);
+        }
+        self.window = window;
+        Ok(in_front())
+    }
+}
+
+impl Desktop {
+    /// Waits until Windows tells of a change, at most this long.
+    fn is_told(&mut self, within: Duration) -> bool {
         let changes = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
         let nothing_new = |changes: &mut u64| self.known == Some(*changes);
         let waited = CHANGED.wait_timeout_while(changes, within, nothing_new);
         let (changes, _) = waited.unwrap_or_else(PoisonError::into_inner);
-        self.known = Some(*changes);
-        drop(changes);
-        Ok(in_front())
+        self.known.replace(*changes) != Some(*changes)
     }
+}
+
+fn window_in_front() -> HWND {
+    // SAFETY: only asks for a number.
+    unsafe { GetForegroundWindow() }
 }
 
 fn in_front() -> Seen {
     if !desktop_is_there() {
         return Seen::Nothing;
     }
-    // SAFETY: only asks for a number.
-    let window = unsafe { GetForegroundWindow() };
+    let window = window_in_front();
     if window.is_null() {
         return Seen::Nothing;
     }
