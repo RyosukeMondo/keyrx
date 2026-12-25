@@ -178,7 +178,7 @@ enum { FALSE = 0, TRUE = 1, KEY_READ = 1, KEY_WRITE = 2, REG_OPTION_NON_VOLATILE
 enum { WdfFalse = 0, WdfTrue = 1, WdfUseDefault = 2, LOCALE_NEUTRAL = 0, DEVPROP_TYPE_UINT32 = 7 };
 enum { WdfIoQueueDispatchSequential = 1, WdfIoQueueDispatchParallel, WdfIoQueueDispatchManual };
 enum { WdfRequestTypeRead = 3, WdfRequestTypeWrite, WdfRequestTypeDeviceControl = 14, WdfRequestTypeDeviceControlInternal };
-enum { WDF_REQUEST_SEND_OPTION_TIMEOUT = 1, WDF_REQUEST_SEND_OPTION_SYNCHRONOUS = 2, WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET = 8 };
+enum { WDF_REQUEST_SEND_OPTION_TIMEOUT = 1, WDF_REQUEST_SEND_OPTION_SYNCHRONOUS = 2, WDF_REQUEST_SEND_OPTION_IGNORE_TARGET_STATE = 4, WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET = 8 };
 
 static inline int FakeSend(WDFREQUEST request, WDF_REQUEST_SEND_OPTIONS *options)
 {
@@ -187,6 +187,8 @@ static inline int FakeSend(WDFREQUEST request, WDF_REQUEST_SEND_OPTIONS *options
     /* Microsoft: format before sending with a completion routine; none with send-and-forget. */
     FakeNeed(request->Done == NULL || request->Formatted, "a completion routine for a request that was not formatted");
     FakeNeed((request->Done != NULL) != (request->SentHow == WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET), "nobody or two complete the request");
+    FakeNeed(request->SentHow == WDF_REQUEST_SEND_OPTION_SEND_AND_FORGET || (request->SentHow & WDF_REQUEST_SEND_OPTION_IGNORE_TARGET_STATE),
+             "a stopped target holds the request back");
     return NT_SUCCESS(FakeCall());
 }
 

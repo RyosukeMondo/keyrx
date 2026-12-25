@@ -10,7 +10,7 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
 ## Answer
 
 - **Needed:** measured on the owner's PC, Raw Input never came in time (document 24, second run). **Possible:** `next/windows-driver/`
-  (driver 347 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **It was never installed, loaded or run.**
+  (driver 351 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **It was never installed, loaded or run.**
 - **Only on external keyboards the user chose.** The built-in one is never marked. This makes a lock-out unlikely, not impossible.
 - **Windows can take the driver off a keyboard again** (driver update, another USB port). The keyboard then types, its own rules stop,
   keyrx says so and offers one click to repair.
@@ -217,12 +217,12 @@ reports and cannot write `ExtraInformation` (*I*). It could announce "keyboard 2
 
 | Check | Result (M, 2026-12-25) |
 |---|---|
-| `next/windows-driver/check.sh` | 36 mark vectors in C, the same file in Rust; `driver.c` on a pretend Windows with 11 forced failures: pass. It checks setup, order of calls, kinds of objects and contexts, IRQL, open handles and pageable code. 36 deliberate mistakes: 0 missed. Two reviews found 8 and 6 that earlier versions missed; all are in `test/mistakes.sh` |
+| `next/windows-driver/check.sh` | 36 mark vectors in C, the same file in Rust; `driver.c` on a pretend Windows with 11 forced failures: pass. It checks setup, order of calls, kinds of objects and contexts, IRQL, open handles and pageable code. 38 deliberate mistakes: 0 missed. Two reviews found 8 and 6 that earlier versions missed; all are in `test/mistakes.sh` |
 | `build.sh` in a container, no network: clang-cl 19, WDK and SDK 10.0.28000.3231 from NuGet, `/W4 /WX /kernel /guard:cf` | no warning; `keyrxmark.sys` 22,016 bytes, unsigned. Container: `debian:stable-slim` with clang, clang-tools, lld, llvm; `LLVM=-19` |
 | Microsoft's `infverif.exe` in Wine, `/w` and `/h` | valid; three broken or class-wide variants refused by `/w` |
 | `clang-cl --analyze` | nothing reported; a planted null pointer is found. It knows no Windows rules such as IRQL. (The clang-tidy run named here before had checked nothing) |
-| `build.sh`, then `vm/sign.sh` twice, in the container of `Dockerfile`, no network | no warning; `keyrxmark.sys` 24,984 bytes with the test signature; `osslsigncode` accepts the signature and finds the `.sys` in the catalog. It cannot check the INF against the catalog. A key folder inside a repository is refused |
-| `test/test_vm.ps1`, PowerShell 7.4 on a pretend Windows | the commands, each twice; 38 refusals change nothing; 17 mistakes put into `lib.ps1` by hand all caught (one only after the test was improved); the analyzer finds nothing PowerShell 5.1 lacks |
+| `build.sh`, then `vm/sign.sh` twice, in the container of `Dockerfile`, no network | no warning; `keyrxmark.sys` 24,984 bytes with the test signature; `osslsigncode` accepts the signature and finds the `.sys` in the catalog. It cannot check the INF against the catalog. A key folder inside a repository, or inside the folder for the VM (or the other way round), is refused: `test/test_sign.sh` |
+| `test/test_vm.ps1`, PowerShell 7.4 on a pretend Windows | the commands, each twice; 40 refusals change nothing; 22 mistakes put into `lib.ps1` by hand all caught (two only after the test was improved); the analyzer finds nothing PowerShell 5.1 lacks |
 | **Loaded, run; `/analyze`, CodeQL, Driver Verifier, HLK** | **not done**; need Windows |
 
 - **Licence of the WDK:** "install and use any number of copies … to design, develop and test your programs" for Windows; not "publish the
