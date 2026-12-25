@@ -1,0 +1,4 @@
+# keyrx makes one keyboard with /dev/uinput. Only the group `keyrx` may: who can
+# write there can type anything. Reading keyboards needs the group `input`,
+# which the rules of systemd set already.
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="keyrx", MODE="0660", OPTIONS+="static_node=uinput"

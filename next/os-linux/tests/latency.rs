@@ -92,7 +92,7 @@ fn measure(recording: bool) -> f64 {
     let mut held = Pretend::new("held");
     let service = Service::start(&held, &text);
     if recording {
-        service.ok(&["record", "on"]);
+        service.record(&mut held);
     }
     let direct = arrivals(&other.name);
     let through = arrivals(&service.output_name());

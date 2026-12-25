@@ -41,14 +41,27 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
 
 "No driver, so no rules per keyboard" is withdrawn. Compared in `24-windows-keyboards.md`. Decided 2026-12-25:
 
-- Measure on the Dell first whether a driver is needed (the probe).
-- If it is: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
+- Measure on the Dell first whether a driver is needed (the probe). **Done 2026-12-25: it is.** Raw Input came during the wait of
+  the hook for 0 of 52 strokes (document 24, second run).
+- So: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
   document 24 (`kbdaddid`) is dropped. Design and signing: `27-windows-driver.md`.
 - A keyboard without its mark: only the rules for that keyboard are off, everything else works, and status, CLI and app
   name the keyboard and offer the repair. Never a guess which keyboard it was. (Where documents 13 and 24 say that the
   whole profile is refused, this is right.)
 - The process that holds the hook and Raw Input never owns a visible window (finding of the first measurement, document 24).
 
+
+Decided 2026-12-25, after the measurement:
+
+- **A version without the driver, good for every day, comes first.** Until the driver has a real signature, rules for one keyboard
+  do not work on an ordinary PC, and keyrx says so.
+- **Signature:** a private person cannot get one. A company of the owner will apply when the driver is distributed. Until then the
+  driver has a test signature, which works only where test signing is on and Secure Boot is off. No questions are sent to
+  Microsoft or to a CA.
+- **Test Windows:** a virtual machine made with Vagrant on another computer of the owner (8 GB, 4 CPUs at most, off when unused,
+  ports on localhost only). Test signing is switched on only there, never on a PC in use.
+- **Licence of `next/windows-driver`:** MIT as well as AGPL, after a check that nobody else's code is in it.
+- Before the driver goes into the VM, somebody who did not write it reviews the code.
 
 ## Proposed, not decided by the owner: yamy (2026-12-25)
 

@@ -9,7 +9,8 @@ use common::{key, profile, profile_text, Bench, TRIAL};
 use keyrx_host::choice::Choice;
 use keyrx_host::orders::{Order, TrialNews};
 use keyrx_host::os::{Signal, State};
-use keyrx_host::protocol::{DeviceState, Ended, Mode};
+use keyrx_host::protocol::{DeviceState, Ended, Mode, Presence};
+use keyrx_host::trial::Block;
 use keyrx_journal::Reveals;
 
 const SPACE: &str = r#"Space = { tap = "Space", hold = "LCtrl", after = 200 }"#;
@@ -123,11 +124,51 @@ fn escape_held_alone_works_too() {
     let mut b = Bench::new(Some(profile("hostile", HOSTILE)));
     let k = b.plug("kbd");
     b.key(k, "Escape", true);
-    b.pass(2_999_000);
-    assert!(b.computer.is_taken(k));
+    b.pass(4_999_000);
+    assert!(b.computer.is_taken(k), "games ask for up to three seconds");
     b.pass(1_000);
     assert!(!b.computer.is_taken(k));
     assert_eq!(b.typed(), "+A -A");
+    let notes = b.status().notes;
+    assert!(notes[0].contains("emergency"), "{notes:?}");
+    b.give(Order::Resume);
+    assert_eq!(b.status().notes, Vec::<String>::new());
+}
+
+#[test]
+fn escape_works_with_a_stuck_key_but_not_while_typing() {
+    let mut b = ab();
+    let k = b.plug("kbd");
+    b.key(k, "C", true);
+    b.key(k, "Escape", true);
+    b.pass(5_000_000);
+    assert_eq!(b.status().mode, Mode::Emergency);
+    let mut b = ab();
+    let k = b.plug("kbd");
+    b.key(k, "Escape", true);
+    b.pass(4_000_000);
+    b.key(k, "C", true);
+    b.key(k, "C", false);
+    b.pass(10_000_000);
+    assert_eq!(b.status().mode, Mode::Remapping);
+}
+
+#[test]
+fn a_keyboard_of_another_keyrx_is_left_alone_until_asked() {
+    let mut b = ab();
+    b.computer.another_keyrx(true);
+    let k = b.plug("kbd");
+    assert!(!b.computer.is_taken(k));
+    let device = b.devices().remove(0);
+    assert_eq!(device.state, DeviceState::Failed);
+    assert!(device.problem.unwrap().contains("another keyrx"));
+    // Its end is not an invitation: the user may have stopped it with the
+    // emergency keys.
+    b.computer.another_keyrx(false);
+    b.pass(60_000_000);
+    assert!(!b.computer.is_taken(k));
+    b.give(Order::Resume);
+    assert!(b.computer.is_taken(k));
 }
 
 #[test]
@@ -210,53 +251,6 @@ fn a_trial_during_a_pause_goes_back_to_the_pause() {
 }
 
 #[test]
-fn plain_keys_end_with_the_program_that_asked() {
-    let mut b = ab();
-    let k = b.plug("kbd");
-    b.key(k, "A", true);
-    b.give(Order::PlainKeys(7, true));
-    assert_eq!(b.typed(), "+B -B", "nothing stays down");
-    assert!(!b.computer.is_taken(k));
-    assert_eq!(b.status().mode, Mode::Paused);
-    b.key(k, "A", false);
-    b.give(Order::PlainKeys(8, true));
-    b.give(Order::Gone(7));
-    assert!(!b.computer.is_taken(k), "the other one still wants them");
-    b.give(Order::Gone(8));
-    assert!(b.computer.is_taken(k));
-    assert_eq!(b.status().mode, Mode::Remapping);
-}
-
-#[test]
-fn the_end_of_plain_keys_does_not_end_a_pause_of_the_user() {
-    for end in [Order::PlainKeys(7, false), Order::Gone(7)] {
-        let mut b = ab();
-        let k = b.plug("kbd");
-        b.give(Order::PlainKeys(7, true));
-        b.give(Order::Pause);
-        b.give(end);
-        assert_eq!(b.status().mode, Mode::Paused);
-        assert!(!b.computer.is_taken(k));
-        b.give(Order::Resume);
-        assert!(b.computer.is_taken(k));
-    }
-}
-
-#[test]
-fn a_trial_or_the_user_ends_plain_keys() {
-    let mut b = ab();
-    let k = b.plug("kbd");
-    b.give(Order::PlainKeys(7, true));
-    b.give(Order::Resume);
-    assert!(b.computer.is_taken(k));
-    b.give(Order::PlainKeys(7, true));
-    b.try_out(profile("ac", r#"A = "C""#), 1);
-    assert!(b.computer.is_taken(k), "a trial nobody can type in is none");
-    b.pass(TRIAL);
-    assert_eq!(b.status().mode, Mode::Remapping);
-}
-
-#[test]
 fn emergency_keys_end_a_trial() {
     let mut b = ab();
     let k = b.plug("kbd");
@@ -328,7 +322,7 @@ fn a_refused_keyboard_is_tried_again() {
 #[test]
 fn after_crashes_no_keyboard_is_touched_until_asked() {
     let ab = Some(profile("ab", r#"A = "B""#));
-    let mut b = Bench::with(ab, |s| (s.crashes, s.pass_through) = (3, true));
+    let mut b = Bench::with(ab, |s| (s.crashes, s.block) = (3, Some(Block::Crashes)));
     let k = b.plug("kbd");
     assert!(!b.computer.is_taken(k));
     let status = b.status();
@@ -356,27 +350,27 @@ fn keys_without_a_name_and_motion_pass_through() {
 #[test]
 fn a_recording_is_forgotten_on_pause_lock_pause_key_and_emergency() {
     type Act = fn(&mut Bench, keyrx_host::os::KeyboardId);
-    let acts: [(&str, Act); 6] = [
+    let acts: [(&str, Act); 7] = [
         ("off", |b, _| {
-            let (reply, _answer) = channel();
-            b.give(Order::Record(false, reply));
+            b.give(Order::RecordOff);
         }),
         ("lock", |b, _| b.give(Order::Locked)),
+        ("away", |b, _| b.give(Order::Session(Presence::Away))),
+        ("no logind", |b, _| {
+            b.give(Order::Session(Presence::Unknown))
+        }),
         ("pause", |b, _| b.give(Order::Pause)),
-        ("plain keys", |b, _| b.give(Order::PlainKeys(1, true))),
         ("the Pause key", |b, k| b.key(k, "Pause", true)),
         ("emergency", |b, k| {
             b.key(k, "Escape", true);
-            b.pass(3_000_000);
+            b.pass(5_000_000);
         }),
     ];
     for (name, act) in acts {
         let mut b = ab();
         let k = b.plug("kbd");
         assert!(!b.status().recording, "off after a start");
-        let (reply, on) = channel();
-        b.give(Order::Record(true, reply));
-        assert!(on.recv().unwrap());
+        b.record(k);
         b.key(k, "A", true);
         b.key(k, "A", false);
         let (reply, taken) = channel();

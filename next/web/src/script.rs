@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use keyrx_profile::{
-    editable_copy, here, load_text, numbered, Form, Imported, Importer, Loaded, Problem,
+    beside, editable_copy, here, load_text, numbered, Form, Imported, Importer, Loaded, Problem,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -15,13 +15,15 @@ use crate::{shape, Lab};
 struct Texts(BTreeMap<String, String>);
 
 impl Importer for Texts {
-    fn import(&self, _: &str, path: &str, _: usize) -> Result<Imported, String> {
-        let text = self.0.get(path);
-        let text = text.ok_or_else(|| format!("there is no file \"{path}\" here"))?;
-        Ok(Imported {
-            name: path.to_owned(),
-            text: text.clone(),
-        })
+    /// Looks in the same places as a program with files; `stdlib` at the top
+    /// stands for the folder that all scripts share.
+    fn import(&self, from: &str, path: &str, _: usize) -> Result<Imported, String> {
+        let mut places = beside(from, path)?.to_vec();
+        places.extend(beside("", path)?.into_iter().skip(1));
+        let mut names = places.iter().map(|p| p.display().to_string());
+        let found = names.find_map(|name| Some((self.0.get(&name)?.clone(), name)));
+        let (text, name) = found.ok_or_else(|| format!("there is no file \"{path}\" here"))?;
+        Ok(Imported { name, text })
     }
 }
 
@@ -117,6 +119,20 @@ mod tests {
         assert_eq!(lab.key(1.0, "A", true).unwrap(), r#"[["B",true]]"#);
         let wrong = script_problems(script, r#"{"a.rhai": "\nmap();"}"#);
         assert!(wrong.contains(r#""file":"a.rhai","line":2"#), "{wrong}");
+    }
+
+    #[test]
+    fn a_file_is_looked_for_beside_the_one_that_asks() {
+        let files = r#"{"lib/a.rhai": "load(\"b.rhai\"); load(\"c.rhai\");",
+            "lib/b.rhai": "map(\"A\", \"VK_B\");", "lib/stdlib/c.rhai": "load(\"d.rhai\");",
+            "stdlib/d.rhai": "map(\"D\", \"VK_E\");", "e.rhai": "map(\"E\", \"VK_F\");"}"#;
+        let with = |calls: &str| {
+            let script = format!("device_start(\"*\"); {calls} device_end();");
+            script_problems(&script, files)
+        };
+        assert_eq!(with("load(\"lib/a.rhai\"); load(\"./e.rhai\");"), "[]");
+        assert!(with("load(\"b.rhai\");").contains("there is no file"));
+        assert!(with("load(\"../e.rhai\");").contains("without"));
     }
 
     #[test]

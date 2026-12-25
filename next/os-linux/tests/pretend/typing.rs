@@ -6,7 +6,7 @@ use keyrx_engine::{DeviceId, Engine, Key, Keymap, Micros, KEY_NAMES};
 use keyrx_migrate::ahead::Log;
 use keyrx_migrate::changed::Watching;
 use keyrx_migrate::known::{old_key, Watch};
-use keyrx_migrate::random::Random;
+pub use keyrx_migrate::random::Random;
 
 use super::{key, DANGEROUS};
 

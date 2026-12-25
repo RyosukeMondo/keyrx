@@ -104,6 +104,26 @@ fn links_lead_to_scripts_only() {
     assert_eq!(texts(&problems, &folder), [wanted]);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_profile_can_be_a_link_to_a_profile_only() {
+    let (folder, away) = (folder("link-main"), folder("link-away"));
+    let text = "device_start(\"*\");\nmap(\"A\", \"VK_B\");\ndevice_end();";
+    let link = |to: &str, name: &str| {
+        let link = folder.join(name);
+        std::os::unix::fs::symlink(away.join(to), &link).unwrap();
+        load(&link)
+    };
+    file(&away, "mine.rhai", text);
+    file(&away, "secret", "password: hunter2");
+    assert!(link("mine.rhai", "a.rhai").is_ok());
+    for (name, wanted) in [("b.rhai", ".rhai"), ("b.toml", ".toml")] {
+        let problems = texts(&link("secret", name).unwrap_err(), &folder);
+        let said = format!("{name}: this is a link to something that is not a {wanted} file");
+        assert_eq!(problems, [said]);
+    }
+}
+
 /// Every example, and one with everything the examples lack.
 fn scripts() -> Vec<PathBuf> {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");

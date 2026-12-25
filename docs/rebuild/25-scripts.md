@@ -453,14 +453,19 @@ an earlier one takes.
 
 | | Limit | Defined by |
 |---|---:|---|
-| steps, all files together; a loaded file costs 2,000 and one per byte | 2,500,000 | same everywhere |
+| steps, all files together; a loaded file costs 2,000 and one per byte; leaving out what has no effect counts, too | 2,500,000 | same everywhere |
 | rules and blocks of conditions | 10,000 | same everywhere |
 | `device_start` blocks | 500 | same everywhere |
 | one file | 256 KB | same everywhere |
+| lines of the script with its imported files | 65,535 | same everywhere |
+| blocks `{ }` of a file, times its statements | 200 million (14,000 blocks alone) | same everywhere |
+| constants of a file, counted at every use | 4 MB | same everywhere |
 | files loading files / importing files | 16 / 4 deep | same everywhere |
 | functions calling functions, over all loaded files | 100 deep | same everywhere |
 | brackets and blocks inside each other | 100 deep | same everywhere |
 | one text / list / object map | 64 KB / 10,000 / 4,000 | same everywhere |
+| one name of a keyboard or application | 64 KB, like a text | same everywhere |
+| names of all `device_start` / in the conditions of all rules | 100 KB / 8 MB | same everywhere |
 | variables, functions | 1,000 each | same everywhere |
 | memory | 32 MB more than before | last resort, this computer |
 | time | 10 s | last resort, this computer |
@@ -478,17 +483,30 @@ What bounds what:
 - **Stack**: calls and brackets have fixed limits. Values can still be nested as deep as the
   memory allows (a closure in a closure in ...), and freeing them needs stack: measured up to
   55 MB of stack at 32 MB. A script runs in its own thread with 256 MB of stack.
-- **Inside one step** nothing can stop a script from within its own process.
-  The limits above are tested against the hostile scripts below, which is evidence and not a
-  proof. **The true bound is another process**: a program that must not
-  die, such as the one that holds the keyboard, uses `keyrx_profile::apart`: it starts
-  itself as a child that prints `apart::answer(path)`, and reads that with
-  `apart::load_apart(command, path)`. The child gets 1 GB of address space (on Linux and
-  macOS) and 20 s, then it is killed. **The host should do this for scripts.** On Windows
-  only the time is enforced; a job object belongs into `os-windows`.
-- **In a web page** there are no threads and about 1 MB of stack. A hostile script (not a
-  usual one: all examples run) can make the page's engine stop with "memory access out of
-  bounds"; the page must then create it again. The app should let the host run scripts.
+- **Inside one step** nothing can stop a script from within its own process. Built-in functions
+  that could make something huge in one step are replaced (`bounded.rs`): `replace` and
+  `to_json` stop at the size of a text, `sort` never panics. The others make at most what the
+  limits for values allow. That no other is missing was looked for by hand and with the scripts below;
+  it is evidence and not a proof. The *time* of one step has no bound here: a search in a long text
+  can take long, and is only noticed afterwards.
+- **Leaving out what has no effect** (`CapsLock;`, `if nosuch {}`) is done by Rhai before the script
+  runs, as it always was. Nothing can stop that either, and 256 KB of `{}` took 90 s
+  (not optimized). So `compile.rs` counts blocks, statements and constants first, and refuses
+  the file if it is too much.
+- **The true bound is another process.** `keyrx_profile::apart::load(path)` starts the program
+  again as a child (`read-profile FILE`), which reads the script and prints the rules. The child gets
+  1 GB of address space (on Linux and macOS) and 20 s, then it is killed. `keyrx-lab` and
+  the host load scripts only like this; a test (`next/lab/tests/architecture.rs`) fails if a
+  program under `next/` runs one itself. Two exceptions: `keyrx-migrate`, which runs once for a
+  file you name and needs the old compiler, too; and the web page. On Windows only the time is
+  enforced; a job object belongs into `os-windows`.
+- **In a web page** there is no other process, no clock for the 10 s, no thread, and about 1 MB of stack.
+  What holds there: the steps, all limits for sizes, the bounded functions, and
+  the memory gauge. What does not: a script made to fill the stack ends the
+  instance of the module ("Maximum call stack size exceeded" or "memory access out of bounds"),
+  and the page must load it again. The app should let the host run scripts.
+
+A main profile that is a link must lead to a file of the same form (`.rhai` to `.rhai`).
 
 A script cannot see the time, chance, the network, or any file except scripts that it
 loads. `eval`, `sleep` and `timestamp` give an error. Paths with `..` or from `/` are refused; a
@@ -498,45 +516,49 @@ their profiles elsewhere. The same script always gives the same keymap.
 ### Hostile scripts, measured
 
 `cargo test --release -p keyrx-profile --test hostile -- --nocapture`: each in a process of its own
-under `ulimit -v` of 1 GB, on um690-01 with much other work running. Peak MB is `VmHWM`, of which
-the test program itself needs about 5 (release) to 10 (not optimized). Address space was at most 463 MB,
-256 of it for the stack. 56 scripts, no crash.
+under `ulimit -v` of 1 GB, on um690-01 while it was very busy; on a quieter run most took a third to
+a half of the time (endless loop: 1,063 ms). Peak MB is `VmHWM`, of which the test program itself needs about 5.
+Address space was at most 457 MB, 256 of it for the stack. 74 scripts, no crash.
 
-| Script | ms | Peak MB, release | tests | not optimized | Stopped by |
-|---|---:|---:|---:|---:|---|
-| endless loop | 1,365 | 5 | 6 | 9 | steps |
-| endless loop in try | 1,397 | 5 | 6 | 9 | steps |
-| list in itself | 5,201 | 7 | 7 | 15 | size of a list |
-| map in itself | 1,901 | 10 | 10 | 19 | size of a map |
-| map grows | 3,348 | 19 | 20 | 23 | steps |
-| many full variables | 60 | 35 | 36 | 38 | memory |
-| calls with calls | 10,020 | 34 | 35 | 38 | time |
-| closures keep lists | 115 | 35 | 35 | 38 | memory |
-| curry doubles | 125 | 41 | 42 | 46 | memory |
-| curry of lists doubles | 119 | 37 | 38 | 42 | memory |
-| chain of closures | 1,453 | 65 | 65 | 97 | memory |
-| chain of closures, compared | 222 | 14 | 15 | 24 | an ordinary error |
-| curry shares, printed | 86 | 36 | 37 | 40 | memory |
-| deep chain of lists | 4,229 | 80 | 82 | 95 | steps |
-| deep chain of maps | 749 | 48 | 49 | 87 | memory |
-| closure keeps itself | 2,038 | 5 | 6 | 9 | steps |
-| deep calls in deep brackets | 6 | 8 | 8 | 23 | depth |
-| the same through four imports | 25 | 14 | 14 | 38 | depth |
-| sorts long lists | 10,011 | 5 | 6 | 10 | time |
-| searches long texts | 10,003 | 5 | 6 | 10 | time |
-| splits long texts | 10,004 | 5 | 6 | 10 | time |
-| largest file of names | 313 | 25 | 26 | 29 | nothing: it is allowed |
-| many variables in a file | 73 | 16 | 17 | 20 | an ordinary error |
-| prints without end | 2,640 | 5 | 6 | 10 | steps |
+| Script | ms | Peak MB | Stopped by |
+|---|---:|---:|---|
+| endless loop | 3,360 | 6 | steps |
+| endless loop in try | 3,837 | 5 | steps |
+| list in itself | 10,441 | 7 | time |
+| map in itself | 11,628 | 9 | time |
+| map grows | 3,418 | 18 | steps |
+| many full variables | 99 | 35 | memory |
+| calls with calls | 10,032 | 35 | time |
+| closures keep lists | 109 | 35 | memory |
+| curry doubles | 147 | 42 | memory |
+| curry of lists doubles | 107 | 37 | memory |
+| chain of closures | 2,544 | 64 | memory |
+| curry shares, printed | 458 | 36 | memory |
+| deep chain of lists | 7,350 | 81 | steps |
+| deep chain of maps | 1,761 | 48 | memory |
+| closure keeps itself | 3,334 | 6 | steps |
+| sorts long lists | 10,024 | 6 | time |
+| searches long texts | 10,055 | 6 | time |
+| splits long texts | 10,034 | 5 | time |
+| sort that contradicts itself | 1,788 | 6 | nothing: it is allowed |
+| blocks side by side | 975 | 30 | blocks and statements |
+| blocks in blocks | 679 | 22 | blocks and statements |
+| empty maps | 3,222 | 27 | nothing: it is allowed |
+| most blocks | 5,163 | 13 | an ordinary error |
+| many cases | 1,290 | 18 | nothing: it is allowed |
+| large files without end | 6,193 | 34 | steps |
+| largest file of names | 110 | 26 | blocks and statements |
+| many variables in a file | 4,598 | 24 | an ordinary error |
+| prints without end | 2,818 | 6 | steps |
+| loads without end | 1,006 | 6 | steps |
 
-The other 32 ended in under 1 s with at most 16 MB in all three builds: text doubles, list doubles, list in list doubles, list of long texts, closures share closures, printed, deep calls, deep calls by closures, sorts long texts, many rules, many rules for one key, many blocks, many conditions, many functions, deep brackets, deep blocks, large file, throws a chain, loads itself, imports itself, loads in a ring, loads by calls, loads without end, loads a huge file, path out of the folder, absolute path, import out of the folder, link to a secret, a folder, a device, reads the time, sleeps, evaluates.
+The other 45 ended in under 1 s with at most 20 MB: text doubles; list doubles; list in list doubles; list of long texts; chain of closures, compared; closures share closures, printed; deep calls; deep calls in deep brackets; the same through four imports; deep calls by closures; sorts long texts; replace multiplies; replace multiplies in try; replace of nothing and of a letter; closures share closures, as texts; closures share closures, compared; a huge blob; pads lists with lists; constants double; constant texts add up; blocks of nothing; empty statements; many rules; many rules for one key; many blocks; many conditions; many functions; deep brackets; deep blocks; large file; throws a chain; loads itself; imports itself; loads in a ring; loads by calls; loads a huge file; path out of the folder; absolute path; import out of the folder; link to a secret; a folder; a device; reads the time; sleeps; evaluates.
 
 ## In a web page
 
 `keyrx-web` runs scripts with the cargo feature `scripts`, which is off by default because of its
-size: `wasm-pack build --release --target nodejs next/web` makes 453,027 bytes without it and
-2,423,386 with it (171,046 and 697,031 with `gzip -9`). A page has no process apart: a script made
-to fill the stack ends the instance of the module, and the page must load it again.
+size: `wasm-pack build --release --target nodejs next/web` makes 704,881 bytes without it and
+2,799,727 with it (247,572 and 817,851 with `gzip -9`). What bounds a script there is said above.
 
 ## Same as before
 
@@ -548,14 +570,16 @@ Measured with `KEYRX_EVENTS=1000000 KEYRX_SCRIPTS=60000 cargo test --release -p 
 
 | What | Compared | Differences |
 |---|---|---:|
-| Random scripts with all functions, loops, functions, loaded files | 60,000 (54,988 accepted by both, the rest by neither; 848,709 rules; 111,939 loaded files) | 0 |
+| Random scripts with all functions, loops, functions, loaded files, statements without effect, constant expressions, `try` | 60,000 (41,196 accepted by both, the rest by neither; 548,864 rules; 60,670 loaded files) | 0 |
 | Scripts of this repository | 29 (26 accepted by both, 3 by neither) | 0 |
-| Typing: old engine and compiler against the new ones, 9 examples | 8,244,300 key events | 0 |
+| Typing: old engine and compiler against the new ones, 9 examples | 8,283,180 key events | 0 |
 
 The 3 are two parts of a stdlib that only work inside a block, and `keyrx_compiler/examples/advanced.rhai`.
 
 24 deliberate mistakes in the new code: the tests caught 22 at first. One of the two others showed
-a missing test (calls over loaded files), the other a check that was there twice. Now 24 of 24.
+a missing test (calls over loaded files), the other a check that was there twice. Now 24 of 24. A review from outside then found faults that no test looked
+for: wrong files in *why*, memory in one step, statements without effect. After the repair 16 more
+deliberate mistakes in that code: 16 of 16 caught.
 
 ### Different from before, on purpose
 
@@ -566,6 +590,10 @@ a missing test (calls over loaded files), the other a check that was there twice
 | `try` around a block that is not closed, or a block in a block | went on, rules got lost silently | ends the script | nobody could say where a rule belongs |
 | `try` around a limit in a loaded file | went on | ends the script | the limits are for all files together |
 | more than 16 conditions, 10,000 rules, 500 `device_start`, 256 KB, values over the limits above | allowed | error | memory |
+| more than 1,000 variables at once; very many blocks or files (see Limits) | allowed | error | time and memory |
+| text of an error that `catch` gets | Rhai's | the messages of this document, for our functions and limits | they say what to do |
+| line of an error that `catch` gets (`e.line`), inside a function of an `import`ed file | line in that file | a higher number | the lines of all files are numbered through, so that a message always names the right file |
+| how often and in which order `sort` calls its function | Rust's sort | another | one that contradicts itself must not panic |
 | 2 to 2.5 million steps in one file | error | allowed | the steps are now for all files together |
 | `print` | to the terminal | into the notes | a host has no terminal |
 | a missing `device_end` before the next `device_start` | silent | allowed with a note | probably a slip |
@@ -573,7 +601,8 @@ a missing test (calls over loaded files), the other a check that was there twice
 ## Not possible
 
 - A program never changes a script. `write_editable_copy` writes a new settings file with the
-  same rules instead, never over an existing file.
+  same rules instead, never over an existing file. `keyrx-migrate convert FILE --out NEW` does not
+  replace a file either.
 - A script does not run while typing: no rule can depend on what was typed before,
   except through layers.
 - Names for layers: `MD_00` is called `md_00` in explanations.
@@ -593,7 +622,8 @@ here; the test of this document fails for a function without a section.
 
 ## For the next person
 
-- `next/script/src`: `run.rs` files and limits, `api.rs` the functions, `extras.rs` those for new features, `conditions.rs` the `when_...` blocks, `state.rs` open blocks and
+- `next/script/src`: `run.rs` files and limits, `compile.rs` what is done before a script runs, `lines.rs` which
+  file a line belongs to, `bounded.rs` built-in functions with a limit, `printing.rs` `print`, `api.rs` the functions, `extras.rs` those for new features, `conditions.rs` the `when_...` blocks, `state.rs` open blocks and
   rules so far, `finish.rs` the keymap in the order of the old compiler, `errors.rs` and
   `usage.rs` the messages, `names.rs` keys and layers.
 - `next/profile/src`: `lib.rs` both forms, `files.rs` disk, clock and memory, `copy.rs` the editable

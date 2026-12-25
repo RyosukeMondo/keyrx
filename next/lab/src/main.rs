@@ -158,6 +158,9 @@ fn show(card: &Card, steps: bool) {
 }
 
 fn main() -> ExitCode {
+    if keyrx_profile::apart::answer_if_asked() {
+        return ExitCode::SUCCESS;
+    }
     run().unwrap_or_else(|error| {
         eprintln!("Error: {error:?}");
         ExitCode::from(2)

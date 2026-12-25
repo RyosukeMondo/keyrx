@@ -2,7 +2,9 @@
 //!
 //! They are read from what the keyboards say, before any rule, so no
 //! configuration can take them away: both Ctrl and Escape together, or Escape
-//! alone for three seconds (for one hand).
+//! held for five seconds without pressing anything else (for one hand, for
+//! keyboards without a right Ctrl, and when another key is stuck). Not less:
+//! games let you hold Escape for one to three seconds to skip something.
 
 use keyrx_engine::{Key, Micros};
 
@@ -12,13 +14,13 @@ const ESCAPE: Key = Key(0x200);
 const CHORD: [Key; 3] = [Key(0x102), Key(0x103), ESCAPE];
 
 /// How long Escape has to be held.
-pub const HOLD: Micros = 3_000_000;
+pub const HOLD: Micros = 5_000_000;
 
 /// Watches all keyboards together.
 #[derive(Debug, Default)]
 pub struct Emergency {
     down: Vec<(KeyboardId, Key)>,
-    /// When Escape went down while no other key was.
+    /// When Escape went down, if nothing was pressed since.
     alone_since: Option<Micros>,
 }
 
@@ -33,7 +35,7 @@ impl Emergency {
             }
             return false;
         }
-        self.alone_since = (key == ESCAPE && self.down.is_empty()).then_some(at);
+        self.alone_since = (key == ESCAPE).then_some(at);
         if !self.down.contains(&this) {
             self.down.push(this);
         }
@@ -108,6 +110,6 @@ mod tests {
         assert_eq!(e.deadline(), None);
         e.see(11, ONE, A, true);
         e.see(12, ONE, ESCAPE, true);
-        assert_eq!(e.deadline(), None, "another key is down");
+        assert_eq!(e.deadline(), Some(12 + HOLD), "a stuck key does not matter");
     }
 }

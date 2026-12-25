@@ -1,6 +1,7 @@
 //! The control socket: a Unix socket for this user only. There is no network.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::Shutdown;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
@@ -12,10 +13,14 @@ use std::time::Duration;
 use crate::answers::Answers;
 use crate::orders::Order;
 use crate::protocol::{Body, Fault, FaultKind, Reply, Request, LONGEST_LINE, VERSION};
-use crate::supervise::say;
+use crate::say::say;
 
-/// Programs connected at the same time.
-const MOST: usize = 32;
+/// Programs connected at the same time. Each takes two threads, and the unit
+/// allows 64 for everything.
+const MOST: usize = 8;
+/// A program that asks nothing for this long after it connected is cut off, or
+/// a few of them would keep everybody else out.
+const FIRST: Duration = Duration::from_secs(10);
 /// Replies that wait for a program that does not read.
 const WAITING: usize = 64;
 /// A program that does not read for this long is cut off.
@@ -34,7 +39,13 @@ pub fn open(path: &Path) -> Result<UnixListener, String> {
         make.create(folder).map_err(said)?;
     }
     if path.exists() {
-        if UnixStream::connect(path).is_ok() {
+        // One that was killed this moment may still be there.
+        let mut tries = 20;
+        while UnixStream::connect(path).is_ok() && tries > 0 {
+            std::thread::sleep(Duration::from_millis(50));
+            tries -= 1;
+        }
+        if tries == 0 {
             return Err(format!("{}: another service uses it", path.display()));
         }
         // Left over from one that was killed.
@@ -51,31 +62,76 @@ pub fn open(path: &Path) -> Result<UnixListener, String> {
 }
 
 /// Answers every program that connects, on threads of their own.
-pub fn serve(listener: UnixListener, answers: Arc<Answers>) {
+///
+/// # Errors
+///
+/// When the system gives no thread for it.
+pub fn serve(listener: UnixListener, answers: Arc<Answers>) -> std::io::Result<()> {
     let (next, now) = (AtomicU64::new(1), Arc::new(AtomicUsize::new(0)));
-    std::thread::spawn(move || {
+    std::thread::Builder::new().spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else {
                 // Out of files, say. Not worth a busy loop.
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             };
-            if !is_me(&stream) || now.load(Ordering::Acquire) >= MOST {
+            if !is_me(&stream) {
                 continue;
             }
+            let place = Place::take(&now);
+            let stream = Arc::new(stream);
             let owner = next.fetch_add(1, Ordering::Relaxed);
-            now.fetch_add(1, Ordering::AcqRel);
-            let (answers, now) = (Arc::clone(&answers), Arc::clone(&now));
-            std::thread::spawn(move || {
-                if let Err(e) = connection(&stream, owner, &answers) {
-                    say(&format!("a connection ended: {e}"));
-                }
-                // Whatever it had begun ends with it.
-                answers.desk.give(Order::Gone(owner));
-                now.fetch_sub(1, Ordering::AcqRel);
+            let answers = Arc::clone(&answers);
+            let begun = place.map(|place| {
+                let stream = Arc::clone(&stream);
+                std::thread::Builder::new().spawn(move || {
+                    let _place = place;
+                    if let Err(e) = connection(&stream, owner, &answers) {
+                        say(&format!("a connection ended: {e}"));
+                    }
+                    // Whatever it had begun ends with it.
+                    answers.desk.give(Order::Gone(owner));
+                })
             });
+            if !matches!(begun, Some(Ok(_))) {
+                refuse(&stream);
+            }
         }
-    });
+    })?;
+    Ok(())
+}
+
+/// One of the few connections. It is free again when this is dropped, also if
+/// no thread could be made for it.
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    fn take(now: &Arc<AtomicUsize>) -> Option<Self> {
+        // Only one thread takes places.
+        if now.load(Ordering::Acquire) >= MOST {
+            return None;
+        }
+        now.fetch_add(1, Ordering::AcqRel);
+        Some(Self(Arc::clone(now)))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Says why, without waiting for a program that does not read.
+fn refuse(mut stream: &UnixStream) {
+    let message = format!("too many programs are connected (at most {MOST})");
+    let body = Body::Error(Fault::new(FaultKind::Busy, message));
+    let (v, id) = (VERSION, 0);
+    if let Ok(mut line) = serde_json::to_vec(&Reply { v, id, body }) {
+        line.push(b'\n');
+        let _ = stream.set_nonblocking(true);
+        let _ = stream.write_all(&line);
+    }
 }
 
 /// The rights of the file already say so; this holds if somebody changes them.
@@ -99,13 +155,17 @@ fn peer(stream: &UnixStream) -> nix::Result<u32> {
 #[derive(Clone)]
 pub struct Replies {
     out: SyncSender<Reply>,
+    stream: Arc<UnixStream>,
     pub id: u64,
 }
 
 impl Replies {
-    /// From the key loop: a program with too many unread replies misses it.
+    /// From the key loop, which does not wait. A program with too many unread
+    /// replies is cut off: with a part of the news it would show what is wrong.
     pub fn from_loop(&self, body: Body) {
-        let _ = self.out.try_send(self.reply(body));
+        if self.out.try_send(self.reply(body)).is_err() {
+            let _ = self.stream.shutdown(Shutdown::Both);
+        }
     }
 
     fn reply(&self, body: Body) -> Reply {
@@ -114,12 +174,20 @@ impl Replies {
     }
 }
 
-fn connection(stream: &UnixStream, owner: u64, answers: &Answers) -> std::io::Result<()> {
+/// How a connection ends without anything being wrong here.
+const ENDS: [ErrorKind; 3] = [
+    ErrorKind::ConnectionReset,
+    ErrorKind::WouldBlock,
+    ErrorKind::TimedOut,
+];
+
+fn connection(stream: &Arc<UnixStream>, owner: u64, answers: &Answers) -> std::io::Result<()> {
     let (out, replies) = sync_channel(WAITING);
-    let writer = stream.try_clone()?;
-    writer.set_write_timeout(Some(PATIENCE))?;
-    std::thread::spawn(move || write(writer, &replies));
-    let mut lines = BufReader::new(stream);
+    stream.set_write_timeout(Some(PATIENCE))?;
+    stream.set_read_timeout(Some(FIRST))?;
+    let writer = Arc::clone(stream);
+    std::thread::Builder::new().spawn(move || write(&writer, &replies))?;
+    let mut lines = BufReader::new(&**stream);
     loop {
         let mut line = Vec::new();
         let longest = LONGEST_LINE as u64 + 1;
@@ -129,12 +197,15 @@ fn connection(stream: &UnixStream, owner: u64, answers: &Answers) -> std::io::Re
             Ok(_) if line.ends_with(b"\n") => {}
             // A closed connection in the middle of a line, or a line too long.
             Ok(_) => return Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => return Ok(()),
+            Err(e) if ENDS.contains(&e.kind()) => return Ok(()),
             Err(e) => return Err(e),
         }
+        // It asked something, so it may stay for as long as it likes.
+        stream.set_read_timeout(None)?;
         let (id, request) = understand(&line);
         let replies = Replies {
             out: out.clone(),
+            stream: Arc::clone(stream),
             id,
         };
         let body = match request.and_then(|r| answers.to(r.ask, owner, &replies)) {
@@ -170,7 +241,7 @@ fn understand(line: &[u8]) -> (u64, Result<Request, Fault>) {
     (head.id, serde_json::from_slice(line).map_err(not))
 }
 
-fn write(mut stream: UnixStream, replies: &Receiver<Reply>) {
+fn write(mut stream: &UnixStream, replies: &Receiver<Reply>) {
     for reply in replies {
         let Ok(mut line) = serde_json::to_vec(&reply) else {
             continue;
@@ -180,5 +251,5 @@ fn write(mut stream: UnixStream, replies: &Receiver<Reply>) {
             break;
         }
     }
-    let _ = stream.shutdown(std::net::Shutdown::Both);
+    let _ = stream.shutdown(Shutdown::Both);
 }

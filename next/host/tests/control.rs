@@ -2,158 +2,14 @@
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use std::path::Path;
-use std::sync::{Arc, Mutex};
+#[path = "common/running.rs"]
+mod running;
+
 use std::time::{Duration, Instant};
 
-use keyrx_engine::Key;
-use keyrx_host::answers::Answers;
-use keyrx_host::beat::Unwatched;
-use keyrx_host::choice::Choice;
-use keyrx_host::client::Client;
 use keyrx_host::control;
-use keyrx_host::fake::Computer;
-use keyrx_host::load::{Loaded, Loader, Problem, ProfileFiles};
-use keyrx_host::orders::Desk;
-use keyrx_host::os::KeyboardId;
-use keyrx_host::profiles::{Kept, Profiles};
-use keyrx_host::protocol::{Answer, Ask, Body, Ended, Fault, FaultKind, Mode, Status};
-use keyrx_host::{Os, Service, Setup};
-use tempfile::TempDir;
-
-struct Running {
-    folder: TempDir,
-    computer: Computer,
-    keyboard: KeyboardId,
-    client: Client,
-}
-
-fn rules(rules: &str) -> String {
-    format!("version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n{rules}\n")
-}
-
-/// `ProfileFiles`, and a form that takes for ever.
-struct Slow;
-
-impl Loader for Slow {
-    fn endings(&self) -> &[&str] {
-        &["toml", "slow"]
-    }
-    fn load(&self, file: &Path, limit: Duration) -> Result<Loaded, Vec<Problem>> {
-        if file.extension().unwrap() == "slow" {
-            std::thread::sleep(Duration::from_millis(600));
-        }
-        ProfileFiles::in_this_process().load(file, limit)
-    }
-    fn plain(&self, keymap: &keyrx_engine::Keymap) -> Result<String, Problem> {
-        ProfileFiles::in_this_process().plain(keymap)
-    }
-    fn read_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>> {
-        ProfileFiles::in_this_process().read_plain(text)
-    }
-}
-
-impl Running {
-    fn new() -> Self {
-        Self::in_folder(tempfile::tempdir().unwrap())
-    }
-
-    fn in_folder(folder: TempDir) -> Self {
-        let place = folder.path();
-        std::fs::create_dir_all(place.join("profiles")).unwrap();
-        let limit = Duration::from_millis(200);
-        let profiles = Profiles::new(place.join("profiles"), Arc::new(Slow), limit);
-        let kept = Kept::new(place, Arc::new(Slow));
-        let (profile, notes) = kept.read(&profiles);
-        let computer = Computer::live();
-        let keyboard = computer.plug(&["kbd"]);
-        let (desk, orders) = Desk::new(computer.waker());
-        let setup = Setup {
-            choice: Choice::Named(vec!["kbd".into()]),
-            profile,
-            trial: 300_000,
-            crashes: 0,
-            pass_through: false,
-            notes,
-        };
-        let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
-        let _ = std::fs::remove_file(place.join("socket"));
-        let listener = control::open(&place.join("socket")).unwrap();
-        let kept = Mutex::new(kept);
-        let answers = Answers {
-            desk,
-            profiles,
-            kept,
-        };
-        control::serve(listener, Arc::new(answers));
-        std::thread::spawn(move || service.run().unwrap());
-        let client = Client::connect(&place.join("socket")).unwrap();
-        Self {
-            folder,
-            computer,
-            keyboard,
-            client,
-        }
-    }
-
-    fn profile(&self, file: &str, text: &str) {
-        std::fs::write(self.folder.path().join("profiles").join(file), text).unwrap();
-    }
-
-    fn other_client(&self) -> Client {
-        Client::connect(&self.folder.path().join("socket")).unwrap()
-    }
-
-    fn ok(&mut self, ask: Ask) -> Answer {
-        match self.client.ask(ask).unwrap().body {
-            Body::Ok(answer) => answer,
-            Body::Error(fault) => panic!("{fault:?}"),
-        }
-    }
-
-    fn fault(&mut self, ask: Ask) -> Fault {
-        match self.client.ask(ask).unwrap().body {
-            Body::Ok(answer) => panic!("{answer:?}"),
-            Body::Error(fault) => fault,
-        }
-    }
-
-    fn status(&mut self) -> Status {
-        match self.ok(Ask::Status) {
-            Answer::Status(status) => status,
-            other => panic!("{other:?}"),
-        }
-    }
-
-    fn try_out(&mut self, profile: &str) -> Answer {
-        let profile = profile.to_owned();
-        self.ok(Ask::Use { profile })
-    }
-
-    fn keep(&mut self, profile: &str) {
-        self.try_out(profile);
-        self.client.say(Ask::Keep).unwrap();
-        // The end of the trial comes first, or the answer to `keep`.
-        let limit = Some(Duration::from_secs(2));
-        let two = [(); 2].map(|()| self.client.hear(limit).unwrap().body);
-        assert!(two.contains(&Body::Ok(Answer::Done)), "{two:?}");
-    }
-
-    fn tap(&self, name: &str) -> Vec<Key> {
-        let key = Key::from_name(name).unwrap();
-        let _ = self.computer.typed_keys();
-        self.computer.key(self.keyboard, key, true);
-        self.computer.key(self.keyboard, key, false);
-        std::thread::sleep(Duration::from_millis(30));
-        let typed = self.computer.typed_keys().into_iter();
-        typed.filter(|t| t.1).map(|t| t.0).collect()
-    }
-}
-
-fn keys(names: &[&str]) -> Vec<Key> {
-    let key = |n: &&str| Key::from_name(n).unwrap();
-    names.iter().map(key).collect()
-}
+use keyrx_host::protocol::{Answer, Ask, Body, Ended, FaultKind, Mode};
+use running::{keys, rules, Running};
 
 #[test]
 fn a_bad_file_never_replaces_a_good_profile() {
@@ -287,7 +143,7 @@ fn why_names_the_line_and_hides_the_other_keys() {
     let space = r#"Space = { tap = "Space", hold = "LCtrl", after = 200 }"#;
     r.profile("p.toml", &rules(space));
     r.keep("p");
-    r.ok(Ask::Record { on: true });
+    r.record();
     r.tap("Space");
     r.tap("Q");
     let mut why = |all_keys| {

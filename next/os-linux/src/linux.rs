@@ -1,7 +1,9 @@
 //! The [`Os`] of Linux.
 
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read as _, Write as _};
 use std::os::fd::AsFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,6 +12,7 @@ use std::time::Duration;
 use keyrx_engine::Micros;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use nix::errno::Errno;
+use nix::fcntl::OFlag;
 use nix::poll::{ppoll, PollFd, PollFlags};
 use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
 use nix::sys::time::TimeSpec;
@@ -32,10 +35,18 @@ pub struct Linux {
     waker: Arc<UnixStream>,
     woken: UnixStream,
     /// Every keyboard seen, by its place in sysfs.
-    known: Vec<(KeyboardId, PathBuf, PathBuf)>,
+    known: Vec<Known>,
     next_id: u32,
     /// Keyboards that are taken or watched until their keys are up.
     inputs: Vec<Input>,
+}
+
+struct Known {
+    id: KeyboardId,
+    device: PathBuf,
+    node: PathBuf,
+    /// Locked, as long as this process uses the keyboard.
+    claim: Option<File>,
 }
 
 fn failed(what: &str) -> impl Fn(Errno) -> OsError + '_ {
@@ -75,13 +86,18 @@ impl Linux {
 
     fn id_of(&mut self, found: &Found) -> KeyboardId {
         let mut known = self.known.iter();
-        if let Some((id, ..)) = known.find(|(_, device, _)| *device == found.device) {
-            return *id;
+        if let Some(known) = known.find(|k| k.device == found.device) {
+            return known.id;
         }
         let id = KeyboardId(self.next_id);
         self.next_id += 1;
         let (device, node) = (found.device.clone(), found.node.clone());
-        self.known.push((id, device, node));
+        self.known.push(Known {
+            id,
+            device,
+            node,
+            claim: None,
+        });
         id
     }
 
@@ -137,11 +153,10 @@ impl Os for Linux {
     fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError> {
         let found = find().map_err(|e| OsError(format!("looking for keyboards: {e}")))?;
         self.known
-            .retain(|(_, device, _)| found.iter().any(|f| f.device == *device));
+            .retain(|k| found.iter().any(|f| f.device == k.device));
         // One that waits for its keys and is unplugged would wake us for ever.
         let known = &self.known;
-        self.inputs
-            .retain(|i| known.iter().any(|(id, ..)| *id == i.id));
+        self.inputs.retain(|i| known.iter().any(|k| k.id == i.id));
         let keyboards = found.into_iter().map(|f| {
             let id = self.id_of(&f);
             f.keyboard(id)
@@ -149,9 +164,30 @@ impl Os for Linux {
         Ok(keyboards.collect())
     }
 
+    /// The lock is on the device file, so it holds for every keyrx of the
+    /// computer, whoever started it, and goes with the process.
+    fn claim(&mut self, id: KeyboardId) -> Result<bool, OsError> {
+        let known = self.known.iter_mut().find(|k| k.id == id);
+        let known = known.ok_or_else(|| OsError("it is gone".into()))?;
+        let said = |e: std::io::Error| OsError(format!("{}: {e}", known.node.display()));
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(OFlag::O_NONBLOCK.bits())
+            .open(&known.node)
+            .map_err(said)?;
+        match file.try_lock() {
+            Ok(()) => {
+                known.claim = Some(file);
+                Ok(true)
+            }
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(e)) => Err(said(e)),
+        }
+    }
+
     fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {
-        let node = self.known.iter().find(|(known, ..)| *known == id);
-        let node = node.map(|(.., node)| node.clone());
+        let node = self.known.iter().find(|k| k.id == id);
+        let node = node.map(|k| k.node.clone());
         let node = node.ok_or_else(|| OsError("it is gone".into()))?;
         let open = self.inputs.iter().position(|i| i.id == id);
         let mut input = match open {

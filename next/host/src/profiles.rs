@@ -1,14 +1,15 @@
 //! The profiles of a user, and the one that was kept.
 
 use std::ffi::OsStr;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
+use keyrx_engine::Keymap;
 use serde::{Deserialize, Serialize};
 
+use crate::files::replace;
 use crate::load::{Loader, Problem};
 use crate::orders::Profile;
 use crate::protocol::{Fault, FaultKind};
@@ -74,6 +75,15 @@ impl Profiles {
         Ok(found)
     }
 
+    /// See [`Loader::plain`].
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written down.
+    pub fn plain(&self, keymap: &Keymap) -> Result<String, Problem> {
+        self.loader.plain(keymap)
+    }
+
     fn unreadable(&self, error: &std::io::Error) -> Fault {
         let folder = self.folder.display();
         Fault::new(FaultKind::Files, format!("{folder}: {error}"))
@@ -113,12 +123,19 @@ impl Profiles {
         let (done, result) = mpsc::channel();
         let (loader, busy) = (Arc::clone(&self.loader), Arc::clone(&self.busy));
         let (path, limit) = (found.path.clone(), self.limit);
-        std::thread::spawn(move || {
+        let reading = std::thread::Builder::new().spawn(move || {
             let loaded = loader.load(&path, limit);
             busy.store(false, Ordering::Release);
             // Nobody listens any more if it took too long.
             let _ = done.send(loaded);
         });
+        if let Err(e) = reading {
+            self.busy.store(false, Ordering::Release);
+            return Err(Fault::new(
+                FaultKind::Busy,
+                format!("no thread for it: {e}"),
+            ));
+        }
         result.recv_timeout(self.limit).map_err(|_| {
             let limit = self.limit.as_secs_f32();
             let message = format!(
@@ -201,15 +218,4 @@ impl Kept {
         };
         (Some(old), vec![note])
     }
-}
-
-/// Writes a file so that a crash leaves either the old one or the new one.
-pub(crate) fn replace(file: &Path, text: &str) -> std::io::Result<()> {
-    let folder = file.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder)?;
-    let new = file.with_extension("new");
-    let mut out = std::fs::File::create(&new)?;
-    out.write_all(text.as_bytes())?;
-    out.sync_all()?;
-    std::fs::rename(&new, file)
 }

@@ -4,10 +4,13 @@
 mod common;
 
 use common::{key, profile, Bench};
+use keyrx_host::facts::facts;
 use keyrx_host::fake::left_down;
 use keyrx_host::orders::{Order, Profile};
 use keyrx_host::os::{Signal, State};
+use keyrx_host::protocol::Presence;
 use keyrx_host::Os;
+use keyrx_journal::{explain, replay, Language, Reveals};
 use proptest::prelude::*;
 
 const KEYS: [&str; 7] = ["A", "Space", "F", "LCtrl", "RCtrl", "Escape", "Enter"];
@@ -47,8 +50,11 @@ enum Act {
     Keep,
     Gone,
     Pause,
-    Plain(bool),
     Resume,
+    Record,
+    Here(bool),
+    PlainKeys(bool),
+    App(bool),
     Turn,
 }
 
@@ -65,8 +71,11 @@ fn act() -> impl Strategy<Value = Act> {
         1 => Just(Act::Keep),
         1 => Just(Act::Gone),
         1 => Just(Act::Pause),
-        1 => any::<bool>().prop_map(Act::Plain),
         2 => Just(Act::Resume),
+        2 => Just(Act::Record),
+        1 => any::<bool>().prop_map(Act::Here),
+        1 => any::<bool>().prop_map(Act::PlainKeys),
+        1 => any::<bool>().prop_map(Act::App),
         10 => Just(Act::Turn),
     ]
 }
@@ -101,8 +110,15 @@ fn run(start: usize, acts: &[Act]) -> (Bench, [Option<keyrx_host::os::KeyboardId
             Act::Keep => b.give(Order::Keep(std::sync::mpsc::channel().0)),
             Act::Gone => b.give(Order::Gone(1)),
             Act::Pause => b.give(Order::Pause),
-            Act::Plain(on) => b.give(Order::PlainKeys(1, on)),
             Act::Resume => b.give(Order::Resume),
+            Act::Record => drop(b.ask_to_record(1)),
+            Act::Here(true) => b.give(Order::Session(Presence::Present)),
+            Act::Here(false) => b.give(Order::Session(Presence::Away)),
+            Act::PlainKeys(on) => b.give(Order::PlainKeys(on, 2)),
+            Act::App(on) => {
+                let names = on.then(|| "game".to_owned()).into_iter().collect();
+                b.give(Order::App(names, 2, std::sync::mpsc::channel().0));
+            }
             Act::Turn => b.turn(),
             Act::Plug(_) => {}
         }
@@ -170,6 +186,40 @@ proptest! {
             b.typed()
         };
         prop_assert_eq!(sent(false), sent(true));
+    }
+}
+
+proptest! {
+    /// Programs put the two side by side.
+    #[test]
+    fn facts_are_about_the_same_presses_as_the_cards(
+        start in 0..3usize,
+        typing in prop::collection::vec((0..2usize, 0..7usize, any::<bool>(), 0..250_000u64), 1..60),
+    ) {
+        let mut b = Bench::new(Some(profiles()[start].clone()));
+        let ids = ["kbd", "two"].map(|n| b.plug(n));
+        b.record(ids[0]);
+        for (k, n, press, time) in typing {
+            b.computer.key(ids[k], key(KEYS[n]), press);
+            b.pass(time);
+        }
+        let (reply, taken) = std::sync::mpsc::channel();
+        b.give(Order::Take(Reveals::AllKeys, reply));
+        // The emergency keys ended it.
+        let Some((recording, loaded)) = taken.recv().unwrap() else { return Ok(()) };
+        let handled = replay(&recording, &loaded.keymap);
+        let cards = explain(&recording, &handled, &loaded.keymap, Language::English);
+        let facts = facts(&recording, &handled, &loaded.keymap);
+        prop_assert_eq!(cards.len(), facts.len());
+        for (card, facts) in cards.iter().zip(&facts) {
+            let presses = |f: &&serde_json::Value| {
+                f["what"] == "input" && f["press"] == true && f["key"] == card.key.as_str()
+            };
+            prop_assert!(facts.iter().filter(presses).count() == 1, "{card:?} {facts:?}");
+            let sent = facts.iter().filter(|f| f["what"] == "sent" && f["press"] == true);
+            let sent: Vec<_> = sent.map(|f| f["key"].as_str().unwrap().to_owned()).collect();
+            prop_assert_eq!(&card.sent, &sent);
+        }
     }
 }
 

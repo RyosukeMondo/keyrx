@@ -13,13 +13,17 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod bounded;
+mod compile;
 mod conditions;
 mod errors;
 mod extras;
 mod finish;
 pub mod limits;
+mod lines;
 mod names;
 mod place;
+mod printing;
 mod run;
 mod state;
 mod usage;

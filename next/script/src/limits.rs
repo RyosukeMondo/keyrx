@@ -49,8 +49,17 @@ pub const LIST_ENTRIES: usize = 10_000;
 pub const MAP_ENTRIES: usize = 4_000;
 pub const VARIABLES: usize = 1_000;
 pub const FUNCTIONS: usize = 1_000;
-/// Bytes of the name of a keyboard, layer or language.
-pub const NAME_BYTES: usize = 200;
+/// Bytes of the names of all `device_start` together.
+pub const DEVICE_NAME_BYTES: usize = 100 * 1024;
+/// Bytes of the names in the conditions of all rules together; every rule has
+/// those of its block.
+pub const NAME_BYTES: usize = 8 * 1024 * 1024;
+/// Bytes of the constants of a file, counted again for every use.
+pub const CONSTANT_BYTES: u64 = 4 * 1024 * 1024;
+/// Blocks times statements of a file: 3 seconds to read it.
+pub const BLOCK_WORK: u64 = 200_000_000;
+/// The part of it that costs as much as a step.
+pub const STEP_WORK: u64 = 200;
 /// Blocks for keyboards.
 pub const DEVICES: usize = 500;
 /// Conditions of one block, without repetitions.

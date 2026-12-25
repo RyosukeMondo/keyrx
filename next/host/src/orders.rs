@@ -9,7 +9,8 @@ use keyrx_journal::{InputMethod, Recording, Reveals};
 
 use crate::load::Loaded;
 use crate::os::Waker;
-use crate::protocol::{Device, Ended, Status};
+use crate::protocol::{Device, Ended, Refused, Status};
+use crate::session::Presence;
 
 /// A profile ready to be used.
 #[derive(Clone)]
@@ -26,6 +27,31 @@ pub enum TrialNews {
 }
 
 pub type TellTrial = Box<dyn Fn(TrialNews) + Send>;
+
+/// News for the program that asked to record.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RecordNews {
+    /// The keys have to be held now.
+    Waits,
+    Began,
+    Refused(Refused),
+}
+
+pub type TellRecord = Box<dyn Fn(RecordNews) + Send>;
+
+/// Why nothing can be recorded now.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoRecord {
+    /// No keyboard is held.
+    NoKeyboard,
+    /// Another program waits for the confirmation.
+    Busy,
+    Away,
+    /// It cannot be known whether the screen is locked.
+    Unknown,
+}
+
+pub type TellNews = Box<dyn Fn(Status) + Send>;
 
 /// Who asked: a number for each connection.
 pub type Owner = u64;
@@ -44,10 +70,25 @@ pub enum Order {
     Gone(Owner),
     Pause,
     Resume,
-    /// Plain keys for this connection, or no longer.
-    PlainKeys(Owner, bool),
-    /// Whether it records now.
-    Record(bool, Sender<bool>),
+    /// Whether somebody is being asked to confirm it now.
+    Record {
+        owner: Owner,
+        tell: TellRecord,
+        reply: Sender<Result<(), NoRecord>>,
+    },
+    RecordOff,
+    /// Keys as they are printed, or not any more.
+    PlainKeys(bool, Owner),
+    /// The application in front. `false`: another program says that already.
+    App(Vec<String>, Owner, Sender<bool>),
+    /// Tells of the status now and after every change.
+    News {
+        owner: Owner,
+        tell: TellNews,
+    },
+    /// The profile whose rules are running.
+    Running(Sender<Option<Profile>>),
+    Session(Presence),
     /// The recording and the profile it was made with; `None` if there is none.
     Take(Reveals, Sender<Option<(Recording, Loaded)>>),
     InputMethod(InputMethod),

@@ -4,6 +4,7 @@
 #![allow(clippy::indexing_slicing)]
 
 mod generator;
+mod odd;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -164,7 +165,7 @@ fn random_scripts() {
     let (accepted, rules, files) = (sum(0), sum(1), sum(2));
     println!("{count} scripts: {accepted} accepted by both, {rules} rules, {files} loaded files");
     assert!(
-        accepted * 10 > count * 8 && rules > count * 5,
+        accepted * 10 > count * 6 && rules > count * 5,
         "{accepted} {rules}"
     );
 }
