@@ -49,7 +49,7 @@ def as_option(device):
 
 def qemu_args():
     """The routing displays sit in function 1 of a slot without function 0: a guest does not look there."""
-    devices = ["qemu-xhci,id=xhci"]
+    devices = ["qemu-xhci,id=xhci,p2=8,p3=8"]
     for number, name in enumerate(USB):
         devices.append(f"bochs-display,id={route(name)},addr={0x10 + number:x}.1")
         devices.append(as_option(usb_device(name)))

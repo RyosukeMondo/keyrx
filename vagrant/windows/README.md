@@ -65,17 +65,24 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
 - Secure Boot off, test signing on, memory integrity impossible (no nested virtualisation), no TPM. **Only here.**
 - `C:\keyrx-test-vm` marks the machine. A script that installs the driver must refuse to run without it.
 - Windows Update is off; the user `tester` is signed in at the start. Its password is random and stays on the VM host.
-- No sleep test was planned with this set-up yet; Bluetooth is not there.
+- Bluetooth is not there, and whether sleep (test 6) works was not tried.
 
 ## The evaluation
 
 90 days from the installation; after that Windows shuts down every hour (Evaluation Center, read 2026-12-25). Going back to
 a snapshot does not give more time. Then: `destroy --yes`, and `install` again. `run 'cscript //nologo C:\Windows\System32\slmgr.vbs /dlv'`
-shows the time left and how often it may be extended. The exact terms are in the ISO and are shown by `winver`; read them there.
+shows the time left and how often it may be extended. The exact terms come with Windows itself; read them there.
 
 Not used, and why: the box `peru/windows-10-enterprise-x64-eval` of the old Vagrantfile is a Windows 10 of February
 2024, built by a private person in a repository that is archived and calls itself outdated. A checksum from the same place
 shows only that the download is whole, not what is in the box.
+
+## State of the work (2026-12-25)
+
+No Windows was installed yet. Checked without a VM: the image builds; the command line that Vagrant gives to QEMU (by a
+stand-in for QEMU); snapshot and restore on an empty disk; the seed disc; syntax of all files; what `keyboards.py` sends.
+To be checked first in the running VM: that events reach only the named keyboard; that Windows does not see the small
+displays; that the answer file asks nothing; the sum of the ISO.
 
 ## Files
 

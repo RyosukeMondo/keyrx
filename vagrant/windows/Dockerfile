@@ -27,7 +27,7 @@ RUN mkdir -p /opt/seed \
 
 # The same user id as on the host, so that the files of the VM belong to the host's user and nothing runs as root.
 ARG HOST_UID=1000
-RUN useradd --uid "$HOST_UID" --create-home vm && mkdir -p /opt/vagrant.d /state && chown vm: /opt/vagrant.d /state
+RUN useradd --uid "$HOST_UID" --create-home vm && mkdir -p /opt/vagrant.d /state /vm && chown vm: /opt/vagrant.d /state
 USER vm
 ENV VAGRANT_HOME=/opt/vagrant.d VAGRANT_CWD=/vm VAGRANT_DOTFILE_PATH=/state/vagrant \
     VAGRANT_CHECKPOINT_DISABLE=1 VAGRANT_DEFAULT_PROVIDER=qemu

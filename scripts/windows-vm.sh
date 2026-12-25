@@ -227,7 +227,11 @@ destroy() {
 # ---- snapshots: of the disk and the firmware variables, while Windows is off
 
 on_disk() { tool sh -c 'qemu-img snapshot "$@" /state/vagrant/machines/keyrx-test/qemu/vq_*/linked-box.img' - "$@"; }
-has_snapshot() { grep -qxF -- "$1" <<<"$(on_disk -l | awk 'NR > 2 {print $2}')"; }
+has_snapshot() {
+  local list
+  list=$(on_disk -l) || die "cannot read the snapshots"
+  grep -qxF -- "$1" <<<"$(awk 'NR > 2 {print $2}' <<<"$list")"
+}
 
 snapshot() {
   check_name "${1:-}"
