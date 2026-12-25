@@ -62,6 +62,22 @@ it('it does not hide how a trial ended', async () => {
   expect(html()).toContain('class="note"');
 });
 
+it('how a trial ended is not told again after the trial of another window', async () => {
+  const { store, html, at } = await service();
+  void store.apply();
+  await pass(700);
+  void store.pause();
+  await pass(60);
+  expect(html()).toContain('時間が来たので、前の設定に戻しました');
+  const text = 'version = 1\n[[keyboard]]\n[keyboard.keys]\nS = "Tab"\n';
+  at?.wire.tries('はじめて', text);
+  await pass(60);
+  at?.wire.runs('はじめて', text.replace('Tab', 'End'));
+  await pass(60);
+  expect(store.get().status.trialLeft).toBeNull();
+  expect(html()).not.toContain('時間が来たので');
+});
+
 it('anything else is told of until somebody goes on', async () => {
   const { store, html } = await service();
   vi.spyOn(store.backend, 'apply').mockRejectedValueOnce(new Error('the disk is full'));

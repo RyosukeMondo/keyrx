@@ -74,7 +74,7 @@ test('a recording goes on when the rules change and when a trial goes back', asy
   await page.click('.cap[data-key="CapsLock"]');
   await page.click('.chooser [data-out="Escape"]');
   await page.click('#apply');
-  await expect(page.locator('[data-running]').first()).toHaveAttribute('data-running', 'trial');
+  await expect(page.locator('#running')).toHaveAttribute('data-running', 'trial');
   await page.locator('body').press('KeyJ');
   await expect(page.locator('#rows > li')).toHaveCount(2);
   await expect(page.locator('.judged', { hasText: 'ここでルールが変わりました' })).toHaveCount(1);

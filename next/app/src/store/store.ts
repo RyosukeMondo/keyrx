@@ -126,7 +126,11 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
   function onStatus(status: Status) {
     const before = state.status;
     // Only the last word before a trial tells what it goes back to.
-    if (before.trialLeft === null && status.trialLeft !== null) put({ before: beforeOf(state) });
+    if (before.trialLeft === null && status.trialLeft !== null) {
+      // What was said of the trial before it is over, however this one ends.
+      const old = state.note?.is === 'back' || state.note?.is === 'kept';
+      put({ before: beforeOf(state), ...(old ? { note: null } : {}) });
+    }
     put({ status });
     if (state.failure && (before.mode === 'offline' ? status.mode !== 'offline' : !matters(state, state.failure))) put({ failure: null });
     // This window began while the service was not there.
