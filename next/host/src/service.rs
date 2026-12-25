@@ -15,11 +15,11 @@ use crate::choice::Choice;
 use crate::confirm::{Confirm, Press, Rest};
 use crate::emergency::Emergency;
 use crate::notice::Notices;
-use crate::off::{app_rules, rules_off};
+use crate::off::{app_rules, rules_off, AppRules};
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal, State};
 use crate::others::Others;
-use crate::protocol::{AppRulesOff, Changed, Ended, Mode, Refused, RulesOff, Status};
+use crate::protocol::{Changed, Ended, Mode, Reason, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
 use crate::trial::{Block, Trial};
@@ -40,9 +40,9 @@ pub struct Setup {
     /// Touch no keyboard until somebody asks for it.
     pub block: Option<Block>,
     /// Things the user should know.
-    pub notes: Vec<String>,
+    pub notes: Vec<Reason>,
     /// Why it is blocked, as long as it is.
-    pub why_blocked: Vec<String>,
+    pub why_blocked: Vec<Reason>,
     /// Other programs that change keys.
     pub others: Others,
     /// Record although nobody can say whether the screen is locked.
@@ -70,8 +70,8 @@ pub struct Service<O, B> {
     trial_time: Micros,
     emergency: Emergency,
     crashes: u32,
-    notes: Vec<String>,
-    why_blocked: Vec<String>,
+    notes: Vec<Reason>,
+    why_blocked: Vec<Reason>,
     session: Presence,
     others: Others,
     record_without_session: bool,
@@ -88,8 +88,8 @@ pub struct Service<O, B> {
     /// Who wants to see keys as they are printed.
     plain: Vec<Owner>,
     in_front: in_front::Source,
-    /// Rules of the profile that ask for a program; the reason is empty.
-    app_rules: Option<AppRulesOff>,
+    /// Rules of the profile that ask for a program.
+    app_rules: Option<AppRules>,
     news: Vec<(Owner, TellNews)>,
     /// What the listeners know.
     told: Option<Status>,

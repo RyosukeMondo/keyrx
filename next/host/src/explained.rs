@@ -29,7 +29,7 @@ pub fn why(all: &Recorded, all_keys: bool, language: Language) -> Result<Answer,
         })
     });
     Ok(Answer::Why {
-        before: before.collect::<Result<_, _>>()?,
+        before: before.collect::<Result<_, Fault>>()?,
         now: part(&all.now, false)?,
     })
 }
@@ -128,7 +128,7 @@ pub fn save(all: &Recorded, all_keys: bool, confirmed: bool) -> Result<Answer, F
         })
     });
     Ok(Answer::Saved {
-        before: before.collect::<Result<_, _>>()?,
+        before: before.collect::<Result<_, Fault>>()?,
         recording: text(last)?,
         profile: name(last),
         masked: !all_keys,

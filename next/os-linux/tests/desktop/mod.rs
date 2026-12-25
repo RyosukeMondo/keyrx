@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
@@ -16,12 +16,16 @@ use crate::pretend::service::KEYRX;
 pub const TITLE: &str = "private-title";
 
 /// Starting a program takes a while on a busy computer, above all if it comes
-/// from the disk.
-pub const LIMIT: Duration = Duration::from_secs(20);
+/// from the disk. That is no fault of keyrx, so the
+/// tests wait for the program first and measure keyrx from then on.
+pub const LIMIT: Duration = Duration::from_secs(60);
+
+/// How long keyrx may take to name a window whose program runs.
+const NAMED: u64 = 6;
 
 #[track_caller]
 pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while !done() {
         assert!(start.elapsed() < LIMIT, "waited too long for: {what}");
         std::thread::sleep(Duration::from_millis(20));
@@ -165,17 +169,28 @@ impl Desktop {
         this.wayland("dbus-run-session", &words, "gnome")
     }
 
-    /// Opens a window of a program with this class.
+    /// Opens a window of a program with this class, and waits until the program
+    /// has started: it runs a command inside then.
     pub fn window(&mut self, class: &str) -> usize {
+        let (start, runs) = (Instant::now(), self.folder.path().join(class));
+        let which = self.terminal(class, &format!("touch {}; sleep 600", runs.display()));
+        wait_until(&format!("the program of {class}"), || runs.exists());
+        std::fs::remove_file(&runs).unwrap();
+        println!("the program of {class} took {:?} to start", start.elapsed());
+        which
+    }
+
+    fn terminal(&mut self, class: &str, inside: &str) -> usize {
         let is_x11 = self.env.iter().any(|(name, _)| name == "DISPLAY");
         if is_x11 {
             // The first name is the program's, and not the one that counts.
             let words = ["-name", "instance", "-class", class, "-T", TITLE];
-            return self.start("xterm", &[&words[..], &["-e", "sleep", "600"]].concat());
+            let inside = ["-e", "sh", "-c", inside];
+            return self.start("xterm", &[&words[..], &inside].concat());
         }
         let class = format!("--app-id={class}");
         let title = format!("--title={TITLE}");
-        self.start("foot", &[&class, &title, "sleep", "600"])
+        self.start("foot", &[&class, &title, "sh", "-c", inside])
     }
 
     pub fn close(&mut self, which: usize) {
@@ -265,13 +280,9 @@ impl Watcher {
 
     #[track_caller]
     pub fn hears(&mut self, wanted: &str) {
-        self.hears_within(wanted, 6);
-    }
-
-    /// The program of the window has to start before that.
-    #[track_caller]
-    pub fn opens(&mut self, wanted: &str) {
-        self.hears_within(wanted, LIMIT.as_secs());
+        let start = Instant::now();
+        self.hears_within(wanted, NAMED);
+        println!("{wanted} after {:?}", start.elapsed());
     }
 
     /// Something else may come before it: windows do not close and open at once.

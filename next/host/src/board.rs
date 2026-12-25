@@ -4,7 +4,7 @@ use keyrx_engine::{DeviceId, Key};
 
 use crate::choice::Choice;
 use crate::os::Keyboard;
-use crate::protocol::{Device, DeviceState};
+use crate::protocol::{Device, DeviceState, Reason};
 
 #[derive(Debug)]
 pub enum Hold {
@@ -12,7 +12,7 @@ pub enum Hold {
     Waiting,
     /// Taken, and known to the engine by this id.
     Held(DeviceId),
-    Failed(String),
+    Failed(Reason),
 }
 
 #[derive(Debug)]
@@ -47,7 +47,7 @@ impl Board {
 
     /// For people and programs that ask.
     pub fn device(&self, choice: &Choice) -> Device {
-        let (state, problem) = match &self.hold {
+        let (state, reason) = match &self.hold {
             Hold::Held(_) => (DeviceState::Held, None),
             Hold::Waiting => (DeviceState::WaitingForKeysUp, None),
             Hold::Failed(why) => (DeviceState::Failed, Some(why.clone())),
@@ -57,7 +57,8 @@ impl Board {
         Device {
             name: self.keyboard.name.clone(),
             state,
-            problem,
+            problem: reason.as_ref().map(Reason::to_string),
+            reason,
         }
     }
 }

@@ -9,25 +9,24 @@ use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-use keyrx_host::in_front::Eye;
+use keyrx_host::in_front::{Eye, May};
+use keyrx_host::protocol::Reason;
 
 /// How long the desktop may take for an answer.
 const PATIENCE: Duration = Duration::from_secs(4);
-const SILENT: &str = "the desktop does not answer";
-
 /// Finds the desktop of this session.
 ///
 /// # Errors
 ///
 /// When there is none, or it does not let this program in.
-pub fn open() -> std::result::Result<Box<dyn Eye>, String> {
+pub fn open(may: May) -> std::result::Result<Box<dyn Eye>, String> {
     let set = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
     // X11 is there on most Wayland desktops, too, but it knows only the
     // programs that use it.
     if let Some(name) = set("WAYLAND_DISPLAY") {
         let folder = set("XDG_RUNTIME_DIR").unwrap_or_default();
         let desktop = set("XDG_CURRENT_DESKTOP").unwrap_or_default();
-        let eye = wayland::Wayland::open(&std::path::Path::new(&folder).join(&name), &desktop);
+        let eye = wayland::Wayland::open(&std::path::Path::new(&folder).join(&name), &desktop, may);
         let eye = eye.map_err(|e| format!("Wayland ({name}): {e}"))?;
         return Ok(Box::new(eye));
     }
@@ -36,6 +35,10 @@ pub fn open() -> std::result::Result<Box<dyn Eye>, String> {
         return Ok(Box::new(eye));
     }
     Err("this is no desktop session: neither WAYLAND_DISPLAY nor DISPLAY is set".into())
+}
+
+fn silent() -> Error {
+    bad(&Reason::DesktopSilent.to_string())
 }
 
 fn bad(what: &str) -> Error {

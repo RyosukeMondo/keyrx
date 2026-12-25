@@ -5,21 +5,21 @@ use std::process::ExitCode;
 
 use super::Asking;
 use crate::client::Client;
-use crate::in_front::{watch, Seen, Where};
+use crate::in_front::{watch, May, Seen, Where};
 use crate::orders::InFront;
 use crate::protocol::{Ask, Body, Fault, FaultKind};
 use crate::say::say;
 
 impl<O> Asking<'_, O> {
     /// Stays until the desktop is gone.
-    pub(super) fn apps(&self, show: bool) -> Result<ExitCode, Fault> {
+    pub(super) fn apps(&self, show: bool, may: May) -> Result<ExitCode, Fault> {
         let failed = |why: String| Fault::new(FaultKind::Files, why);
         let open = match self.system.in_front {
             Where::Apart(open) => open,
             Where::Inside(_) => return Err(failed("the service looks by itself here".into())),
             Where::Nowhere(why) => return Err(failed(why.into())),
         };
-        let mut eye = open().map_err(failed)?;
+        let mut eye = open(may).map_err(failed)?;
         let gone = if show {
             let mut before = None;
             watch(&mut *eye, |seen| {
@@ -72,7 +72,11 @@ impl Line {
 
     fn try_to_tell<O>(&mut self, asking: &Asking<'_, O>, seen: Seen) -> Result<(), String> {
         let InFront { names, because } = seen.into();
-        let ask = Ask::SetApp { names, because };
+        let ask = Ask::SetApp {
+            names,
+            because: because.as_ref().map(ToString::to_string),
+            reason: because,
+        };
         // A service that has started again since then has closed the old one.
         let old = self.client.take();
         let old = old.and_then(|mut client| Some((client.ask(ask.clone()).ok()?, client)));

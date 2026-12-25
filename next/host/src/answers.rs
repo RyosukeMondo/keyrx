@@ -15,7 +15,7 @@ use crate::orders::{
 };
 use crate::profiles::{Kept, Profiles};
 use crate::protocol::{
-    Answer, Ask, Body, Fault, FaultKind, Profile as Listed, RunningBlock, RunningRule,
+    Answer, Ask, Body, Fault, FaultKind, Profile as Listed, Reason, RunningBlock, RunningRule,
 };
 
 /// The loop answers within microseconds, or something is wrong with it.
@@ -58,13 +58,18 @@ impl Answers {
             }
             Ask::Rules => {
                 let running = self.wait(Order::Running)?;
-                let none = || Fault::new(FaultKind::NoProfile, "no rules are running");
-                return self.rules(&running.ok_or_else(none)?).map(Some);
+                return self.rules(&running.ok_or(Reason::NoRules)?).map(Some);
             }
             Ask::RulesOf { fingerprint } => {
                 return self.rules(&self.with(&fingerprint, owner)?).map(Some)
             }
-            Ask::SetApp { names, because } => {
+            Ask::SetApp {
+                names,
+                because,
+                reason,
+            } => {
+                let known = reason.filter(|r| *r != Reason::Unknown);
+                let because = known.or(because.map(Reason::other));
                 return self.set_app(InFront { names, because }, owner).map(Some);
             }
             Ask::Record { on: true, japanese } => {
@@ -109,18 +114,15 @@ impl Answers {
 
     fn give(&self, order: Order) -> Result<(), Fault> {
         let given = self.desk.give(order);
-        let fault = || Fault::new(FaultKind::Busy, "the service is ending");
-        given.then_some(()).ok_or_else(fault)
+        given.then_some(()).ok_or(Reason::ServiceEnds.into())
     }
 
     /// Asks the loop and waits for its answer.
     fn wait<T>(&self, order: impl FnOnce(Sender<T>) -> Order) -> Result<T, Fault> {
         let (reply, answer) = channel();
         self.give(order(reply))?;
-        answer.recv_timeout(PATIENCE).map_err(|_| {
-            let message = "the part that handles keys does not answer";
-            Fault::new(FaultKind::Busy, message)
-        })
+        let answer = answer.recv_timeout(PATIENCE);
+        answer.map_err(|_| Reason::KeysDoNotAnswer.into())
     }
 
     fn list(&self) -> Result<Answer, Fault> {
@@ -165,14 +167,14 @@ impl Answers {
             .kept
             .lock()
             .unwrap_or_else(|broken| broken.into_inner());
-        let profile = self.wait(Order::Keep)?.ok_or_else(no_trial)?;
+        let profile = self.wait(Order::Keep)?.ok_or(Reason::NoTrial)?;
         kept.write(&profile)?;
         Ok(Answer::Done)
     }
 
     fn back(&self) -> Result<Answer, Fault> {
         let was = self.wait(Order::Back)?;
-        was.then_some(Answer::Done).ok_or_else(no_trial)
+        Ok(was.then_some(Answer::Done).ok_or(Reason::NoTrial)?)
     }
 
     fn news(&self, owner: u64, replies: &Replies) -> Result<(), Fault> {
@@ -183,10 +185,7 @@ impl Answers {
 
     fn set_app(&self, now: InFront, owner: u64) -> Result<Answer, Fault> {
         let mine = self.wait(|reply| Order::App(now, owner, reply))?;
-        mine.then_some(Answer::Done).ok_or_else(|| {
-            let message = "another program says already which application is in front";
-            Fault::new(FaultKind::Busy, message)
-        })
+        Ok(mine.then_some(Answer::Done).ok_or(Reason::AppsTaken)?)
     }
 
     /// Any program of this user can ask, so somebody at the keyboard has to
@@ -203,34 +202,19 @@ impl Answers {
         });
         let asked = self.wait(|reply| Order::Record { asker, tell, reply })?;
         asked.map_err(|why| {
-            let (kind, message) = match why {
+            Fault::from(match why {
                 NoRecord::Rest { seconds } => {
-                    let message = format!(
-                        "nobody confirmed the last question, so nobody can ask again for \
-                         {seconds:.0} s"
-                    );
-                    return Fault::new(FaultKind::Busy, message);
+                    // Never less than it is.
+                    let left = Duration::try_from_secs_f64(seconds).unwrap_or_default();
+                    let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+                    Reason::AskAgainLater { seconds }
                 }
-                NoRecord::Taken => (FaultKind::Busy, "another program records already"),
-                NoRecord::NoKeyboard => (
-                    FaultKind::NotRecording,
-                    "nothing can be recorded while the keyboards are untouched",
-                ),
-                NoRecord::Busy => (
-                    FaultKind::Busy,
-                    "another program waits for the keys that confirm a recording",
-                ),
-                NoRecord::Away => (
-                    FaultKind::NotRecording,
-                    "nothing is recorded while the screen is locked or another user is there",
-                ),
-                NoRecord::Unknown => (
-                    FaultKind::NotRecording,
-                    "nothing tells whether the screen is locked (there is no logind), so nothing \
-                     is recorded; `keyrx run --record-without-logind` allows it",
-                ),
-            };
-            Fault::new(kind, message)
+                NoRecord::Taken => Reason::RecordTaken,
+                NoRecord::NoKeyboard => Reason::NoKeyboard,
+                NoRecord::Busy => Reason::RecordAsked,
+                NoRecord::Away => Reason::SessionAway,
+                NoRecord::Unknown => Reason::SessionUnknown,
+            })
         })
     }
 
@@ -243,10 +227,7 @@ impl Answers {
         let parts = parts.flat_map(|r| r.before.into_iter().map(|(p, _)| p).chain([r.now]));
         let known = running.into_iter().chain(parts.filter_map(|p| p.profile));
         let mut fits = known.filter(|p| p.loaded.fingerprint == fingerprint);
-        fits.next().ok_or_else(|| {
-            let message = "no rules with this fingerprint are running or in this recording";
-            Fault::new(FaultKind::NoProfile, message)
-        })
+        Ok(fits.next().ok_or(Reason::RulesUnknown)?)
     }
 
     fn rules(&self, Profile { loaded, .. }: &Profile) -> Result<Answer, Fault> {
@@ -276,11 +257,7 @@ impl Answers {
     /// [`why`] and [`save`], which somebody has to ask for.
     fn recorded(&self, owner: u64) -> Result<Recorded, Fault> {
         let taken = self.wait(|reply| Order::Take(owner, reply))?;
-        taken.ok_or_else(|| {
-            let message = "this connection records nothing: only the program that asked for a \
-                           recording can read it, as long as it is connected";
-            Fault::new(FaultKind::NotRecording, message)
-        })
+        Ok(taken.ok_or(Reason::RecordsNothing)?)
     }
 }
 
@@ -301,10 +278,6 @@ fn ask_to_confirm(notice: bool) -> Answer {
         text,
         notice,
     }
-}
-
-fn no_trial() -> Fault {
-    Fault::new(FaultKind::NoTrial, "no profile is on trial")
 }
 
 /// Reads a profile and says what is in it.

@@ -11,7 +11,7 @@ use keyrx_journal::{InputMethod, Recording};
 use crate::load::Loaded;
 use crate::os::Waker;
 pub use crate::protocol::Changed;
-use crate::protocol::{Device, Ended, Refused, Status};
+use crate::protocol::{Device, Ended, Reason, Refused, Status};
 use crate::session::Presence;
 
 /// A profile ready to be used.
@@ -111,7 +111,7 @@ pub struct InFront {
     /// Empty: no window has the keyboard, or it is not known.
     pub names: Vec<String>,
     /// Why it is not known.
-    pub because: Option<String>,
+    pub because: Option<Reason>,
 }
 
 pub enum Order {

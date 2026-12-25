@@ -12,7 +12,7 @@ use crate::choice::Choice;
 use crate::memory::Memory;
 use crate::orders::{Changed, Profile, Recorded};
 use crate::os::{KeyboardId, Os, OsError, Signal, State, Taken};
-use crate::protocol::Device;
+use crate::protocol::{Device, Reason};
 use crate::sent::Sent;
 
 /// How long after a failure a keyboard is tried again.
@@ -112,10 +112,9 @@ impl<O: Os> Remap<O> {
                 Ok(true) => board.mine = Some(true),
                 Ok(false) => {
                     board.mine = Some(false);
-                    let why = "another keyrx uses it: stop that one, then `keyrx resume`";
-                    board.hold = Hold::Failed(why.into());
+                    board.hold = Hold::Failed(Reason::AnotherKeyrx);
                 }
-                Err(OsError(why)) => {
+                Err(why) => {
                     board.hold = Hold::Failed(why);
                     self.retry_at = Some(self.os.now().saturating_add(RETRY));
                 }
@@ -151,7 +150,7 @@ impl<O: Os> Remap<O> {
                 Hold::Held(self.engine.attach(names))
             }
             Ok(Taken::KeysDown) => Hold::Waiting,
-            Err(OsError(why)) => {
+            Err(why) => {
                 self.retry_at = Some(now.saturating_add(RETRY));
                 Hold::Failed(why)
             }

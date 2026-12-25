@@ -337,12 +337,13 @@ can come at any time and has to be ignored.
 | `status` | | `status` |
 | `news` | | `news` now and after every change |
 | `rules` | | `rules`: those that are running, with their ids |
+| `rules_of` | fingerprint | the same for the rules with this fingerprint, if they run or an earlier part of the recording of this connection has them |
 | `devices`, `profiles` | | `devices`; `profiles` with the `form` of each |
 | `check` | profile | `checked` |
 | `use` | profile | `trial` now, `trial_ended` later |
 | `keep`, `back`, `pause`, `resume`, `lock`, `stop` | | `done` |
 | `plain_keys` | on | `done` |
-| `set_app` | names, because | `done` |
+| `set_app` | names, because, reason | `done` |
 | `record` | on, japanese | `done` for off; for on `confirm_on_keyboard` now, `record_began` or `record_refused` later, then `record_ended` |
 | `why` | all_keys, japanese | `why`, only where `record` was asked |
 | `save` | all_keys, confirmed | the same: `saved`, or `confirm`: ask the user first |
@@ -424,8 +425,10 @@ the last one that ends it brings the rules back. A trial goes on meanwhile.
   nothing is forgotten. If nobody confirms, it runs to its end. (Before,
   `record_began` came at once.)
 - `because`: `time`, `asked` (record off, or the connection closed), `away`,
-  `stopped` (pause, emergency, a new profile, ...). Everybody can end it:
+  `stopped` (pause, emergency, ...; while it waits for the two keys also a new profile). Everybody can end it:
   `record` off, `lock`, `pause`, the emergency keys, the key Pause.
+- **Other rules do not end it.** A trial that begins or ends starts a new part; the
+  parts before stay, each with its rules: see `why`.
 - **keyrx shows a notice of its own**, in English or with `japanese` in Japanese:
   the file and process id of the program that asks, that the two keys allow it to
   read what is typed, and later that it records. So a false reason in a window of
@@ -504,8 +507,42 @@ happened; a fact about two keys is in both lists with the same `n`. The words of
 | `sent`, `shared` | key, press |
 | `again` | key |
 | `unplugged` | none: the keyboard was pulled out while the key still waited, so it is never decided; the last fact of such a key |
+| `rules_changed` | none: other rules came while the key was down, see below; the last fact of such a key; no `n` |
 
 Without `all_keys` a key that decides nothing is `"•"` here as in the cards.
+
+**When the rules changed meanwhile.** The fields above are about the keys typed since
+then. The keys before are in `before`, which is missing when there are none: one part for
+each set of rules, oldest first, with the same fields and two more.
+
+```
+<- {"v":1,"id":5,"ok":{"is":"why","profile":"work","fingerprint":"9c11...","begins":9400000,
+     "cards":[...],"places":[...],"rules":[...],"facts":[...],"in_the_middle":false,
+     "before":[{"profile":"new","fingerprint":"77ab...","begins":0,
+                "cards":[...],"places":[...],"rules":[...],"facts":[...],
+                "in_the_middle":false,"changed_at":8100000,"changed":"trial_ended"}]}}
+```
+
+- Each part is explained, and without `all_keys` masked, **by the rules in force then**.
+  `rules` in it are ids of its own `fingerprint`; `rules_of` gives those rules as long
+  as the part is there.
+- `changed`: how these rules ended, `trial_began` (others were tried) or `trial_ended`
+  (those from before came back). `changed_at` counts like all times in this part.
+- `begins`: from the beginning of the oldest part to that of this one, so
+  `begins + pressed` orders the keys of all parts.
+- A key that was down at the change gets the fact `rules_changed`: keyrx released it
+  then. If it still waited it stays `undecided`, with "Never decided: the rules changed."
+- `profile` is `null` and `fingerprint` empty where no rules were in use (a first trial
+  that nobody kept).
+- `save` has `before`, too: `[{"recording","profile","changed"}]`, one file for each part,
+  since a recording is tried with one set of rules. `recording` is the latest part with a
+  key in it, `profile` its rules, and `readable` counts for all of them. `keyrx record`
+  writes `NAME`, `NAME.before-1`, ...
+- Nothing else about privacy changed: 2 minutes and 10 minutes count over all parts, and
+  whatever ends a recording forgets all of them. At most 8 changes are remembered.
+
+A key that still waits when `why` is asked is `undecided`; before 2026-12-26 it was
+explained as if its time were over.
 
 ### set_app
 
@@ -522,6 +559,90 @@ that ask for it, never a title. `keyrx apps` says it; the app does not have to.
   `everywhere` counts those for all programs but some, which apply in those, too.
   `notes` says it as a sentence, so `keyrx status` shows it. Without such rules nothing is said.
 
+### Sentences
+
+Every sentence of the service that a user can see is there twice: as English text and
+as a `reason`, an object with a `kind` and facts, so that a window can say it in its
+own language. The text is made from the reason (`next/host/src/protocol/reason.rs`), so
+the two cannot differ.
+
+| where | text | the same as a kind |
+|---|---|---|
+| `keyboards[]`, `devices[]` | `problem` | `reason` |
+| `status` | `notes[]` | `reasons[]`, in the same order |
+| `rules_off[]`, `app_rules_off` | `because` | `reason` |
+| `error` | `message` | `reason`, beside the `kind` of the error |
+| `set_app` (to the service) | `because` | `reason`, which counts more |
+
+`{"kind":"no_right","path":"/dev/input/event3"}`. A field is missing where there is
+nothing to say. **For a kind that a window does not know it shows the text**: new ones
+can come at any time.
+
+| kind | facts | in English |
+|---|---|---|
+| **a keyboard could not be taken** | | |
+| `another_keyrx` | | another keyrx uses it |
+| `no_right` | `path` | no right to read it: group and udev rule |
+| `held_by_another` | | another program holds it |
+| `gone` | | it is gone |
+| `cannot_read` | `path`, `detail` | the words of the system |
+| `cannot_lock` | `detail` | the lock against a second keyrx cannot be made |
+| **what the user should know** | | |
+| `emergency_keys` | | no keyboard is used until `resume` |
+| `crashed` | `times` | it touches no keyboard until `resume` |
+| `crashes_not_counted` | `detail` | the same |
+| `stands_by` | `programs` | they change keys, too, so keyrx does not |
+| `beside` | `programs` | they change keys, too, and keyrx does |
+| `kept_unreadable` | `detail` | the kept profile cannot be read |
+| `kept_damaged` | | choose one again |
+| `kept_changed` | `profile` | its file is another now; the kept version is in use |
+| `kept_unusable` | `profile`, `because` | the same, the file cannot be used; `because` is a reason |
+| `rules_off` | `match`, `rules`, `places`, `because` | rules for one keyboard are off; `because` is a reason |
+| `program_unknown` | `rules`, `places`, `everywhere`, `because` | rules for single programs are off; `because` is a reason |
+| **the program in front is not known** | | |
+| `apps_not_running` | | `keyrx apps` does not run in the desktop session |
+| `apps_ended` | | it has ended |
+| `apps_silent` | | it does not answer |
+| `not_asked_yet` | | the desktop was not asked yet |
+| `gnome_wayland` | | GNOME on Wayland tells it to no program without an extension |
+| `kde_desktop_file` | | `keyrx-apps.desktop` has to be in `/usr/share/applications` |
+| `kde_switched_off` | | `--without-kde` |
+| `desktop_tells_nobody` | | this desktop does not tell it |
+| `desktop_silent` | | the desktop does not answer |
+| `no_window_manager` | | X11: none runs that tells it |
+| `window_manager_silent` | | X11: it does not tell it |
+| **a request failed** | | |
+| `service_ends` | | the service is ending |
+| `keys_do_not_answer` | | the part that handles keys does not answer |
+| `apps_taken` | | another program says already what is in front |
+| `ask_again_later` | `seconds` | nobody confirmed the last question to record |
+| `record_taken` | | another program records |
+| `record_asked` | | another program waits for the two keys |
+| `no_keyboard` | | nothing to record: the keyboards are untouched |
+| `session_away` | | locked, or another user is there |
+| `session_unknown` | | no logind |
+| `records_nothing` | | this connection has no recording |
+| `no_rules` | | no rules are running |
+| `rules_unknown` | | for `rules_of`: no such rules |
+| `no_trial` | | no profile is on trial |
+| `no_such_profile` | `profile`, `folder` | |
+| `profile_has_problems` | `profile` | the `problems` stand beside it |
+| `profile_slow` | `profile`, `limit_ms` | it took longer to read |
+| `profile_reading` | | another profile is still being read |
+| `too_many_programs` | `most` | too many are connected |
+| `cannot_keep` | `detail` | the kept profile cannot be written |
+| **anything else** | | |
+| `other` | `detail` | the words of the system or of another program |
+| `unknown` | | from a newer program |
+
+**Only in English still**: `detail` from the system; the `problems` and `notes` of a
+profile (they come from `keyrx-config`, not from the service); lines that are not
+JSON or not a request; everything Windows says of its drivers and hook (`other`, for whoever has
+`next/os-windows`: give each a kind there); and what is said before there is a
+socket, in the journal of the system. Other words have kinds since long: `mode`, `state`,
+`session`, `because` of `trial_ended` and `record_ended`, and the cards of `why`, which
+the service writes in Japanese itself.
+
 ## Which program is in front (decided 2026-12-25)
 
 The older design documents only say that the host tells and the engine never asks.
@@ -535,7 +656,7 @@ connects to the service like any other program and says `set_app`.
 |---|---|---|
 | X11 | `_NET_ACTIVE_WINDOW` of the root window, then `WM_CLASS` of that window, the second word (the class) | every window manager that follows EWMH |
 | Wayland: sway, labwc, Hyprland, river, Wayfire, niri | `zwlr_foreign_toplevel_manager_v1`: `app_id` and "activated" | meant for programs like this |
-| Wayland: KDE | `org_kde_plasma_window_management`: `app_id` and "active" | no extension. Up to some 6.x KWin shows it only to a program whose `.desktop` file asks for it (`X-KDE-Wayland-Interfaces`); in today's source only programs in a sandbox are refused. Its description says "regular clients must not use this protocol", so KDE may take it away |
+| Wayland: KDE | `org_kde_plasma_window_management`: `app_id` and "active" | no extension. Up to some 6.x KWin shows it only to a program whose `.desktop` file asks for it (`X-KDE-Wayland-Interfaces`); in today's source only programs in a sandbox are refused. Its description says "regular clients must not use this protocol", so **it can break with any update of KDE**. `keyrx apps --without-kde` (or `KEYRX_WITHOUT_KDE=1`) does not use it |
 | Wayland: GNOME | **nothing without an extension** | `org.gnome.Shell.Introspect` answers only the portals, and Mutter has none of the two protocols. `keyrx apps` says so |
 
 Sources: [KWin 6.3](https://github.com/KDE/kwin/blob/Plasma/6.3/src/wayland_server.cpp)
@@ -544,6 +665,7 @@ and [today](https://github.com/KDE/kwin/blob/master/src/wayland_server.cpp),
 [wlr-foreign-toplevel](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-foreign-toplevel-management-unstable-v1.xml),
 [GNOME introspect.js](https://github.com/GNOME/gnome-shell/blob/main/js/misc/introspect.js).
 On Wayland X11 is not asked instead: there it only knows the X11 programs. Rejected:
+an extension for GNOME (decided for now: none; `status` says `gnome_wayland`);
 the accessibility bus (it would have to be switched on and shows far more).
 
 - **Only the class leaves it.** Titles are never asked for on X11; the Wayland
@@ -562,6 +684,11 @@ the accessibility bus (it would have to be switched on and shows far more).
   the service is a program of the user already.
 - **To try it**: `keyrx apps --show` prints the names, only there; that is also how
   to find the name for a rule.
+- **To switch KDE off**: copy `keyrx-apps.desktop` from `/etc/xdg/autostart` to
+  `~/.config/autostart` and add `--without-kde` to its `Exec` line. The protocol is then not
+  even bound; rules for single programs are off on KDE, and `status` says why
+  (`kde_switched_off`). If an update of KDE breaks it, the rules go off by themselves, with a
+  reason: a missing protocol is `kde_desktop_file`, a refusal ends `keyrx apps` (`apps_ended`).
 - **To start it**: `next/os-linux/system/keyrx-apps.desktop` belongs into
   `/etc/xdg/autostart` and, for KDE, into `/usr/share/applications`. sway and i3 do not
   read the first folder without help: `exec keyrx apps` in their configuration.
@@ -675,5 +802,11 @@ the program in front are on the socket, and `keyrx apps` tells it on X11, wlroot
 KDE. Next: the package brings `keyrx-apps.desktop` into its two folders; the app
 drops its note that nobody knows the program and shows `app_rules_off`; Windows
 brings an `Eye` with `Where::Inside`; and a first try on a spare keyboard by the owner.
-Open for the owner: an extension for GNOME on Wayland or not, and whether a rule for
-all programs but some should apply while the program is not known.
+Decided until the owner says otherwise: no extension for GNOME on Wayland; the protocol of
+KDE is used, with its own switch-off. Open for the owner: whether a rule for all programs
+but some (`app = "!x"`) should apply while the program is not known; today it does.
+
+2026-12-26: a recording goes on when the rules change, and every sentence has a kind.
+Next for the app: read `before` and `rules_of` (its texts still say that other rules erase
+a recording, `record.restarted`, `record.goesWithTrial`, `bar.recordGoes` and the line "How to
+erase it" of the consent), and say `reason` in Japanese.

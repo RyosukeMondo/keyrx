@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crate::answers::Answers;
 use crate::orders::Order;
 use crate::platform::{Line, Listener, Stream};
-use crate::protocol::{Ask, Body, Fault, FaultKind, Reply, Request, LONGEST_LINE, VERSION};
+use crate::protocol::{Ask, Body, Fault, FaultKind, Reason, Reply, Request, LONGEST_LINE, VERSION};
 use crate::say::say;
 #[cfg(unix)]
 pub use crate::unix::open;
@@ -135,11 +135,7 @@ fn is_for_all(ask: &Ask) -> bool {
 }
 
 fn too_many() -> Fault {
-    let message = format!(
-        "too many programs are connected (at most {MOST}), so only status, pause, resume, \
-         record off, lock and stop work"
-    );
-    Fault::new(FaultKind::Busy, message)
+    Reason::TooManyPrograms { most: MOST }.into()
 }
 
 /// Says why, without waiting for a program that does not read.

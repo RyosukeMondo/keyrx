@@ -21,9 +21,9 @@ fn windows_come_and_go(desktop: &mut Desktop) -> Vec<String> {
     let mut watcher = desktop.watch();
     watcher.hears("(no window)");
     let first = desktop.window("First");
-    watcher.opens("\"First\"");
+    watcher.hears("\"First\"");
     let second = desktop.window("Second");
-    watcher.opens("\"Second\"");
+    watcher.hears("\"Second\"");
     desktop.close(second);
     watcher.hears("\"First\"");
     desktop.signal(Signal::SIGSTOP);
@@ -33,7 +33,7 @@ fn windows_come_and_go(desktop: &mut Desktop) -> Vec<String> {
     desktop.close(first);
     watcher.hears("(no window)");
     let _last = desktop.window("Last");
-    watcher.opens("\"Last\"");
+    watcher.hears("\"Last\"");
     desktop.signal(Signal::SIGKILL);
     let error = watcher.ends();
     assert!(error.contains("the desktop is gone"), "{error}");
@@ -53,7 +53,7 @@ fn x11() {
     before.hears("(no window)");
     // Openbox leaves its marks on the root window when it is killed.
     let window = desktop.window("Marked");
-    before.opens("\"Marked\"");
+    before.hears("\"Marked\"");
     desktop.close(manager);
     before.hears("(not known: no window manager runs that tells it (EWMH))");
     desktop.close(window);
@@ -86,7 +86,12 @@ fn kde_with_and_without_the_desktop_file() {
     let line = watcher.next(5);
     assert!(line.contains("keyrx-apps.desktop"), "{line}");
     drop((watcher, desktop));
-    windows_come_and_go(&mut Desktop::kde(true));
+    let mut desktop = Desktop::kde(true);
+    desktop.set("KEYRX_WITHOUT_KDE", "1");
+    let line = desktop.watch().next(5);
+    assert!(line.contains("was told not to ask KDE"), "{line}");
+    desktop.set("KEYRX_WITHOUT_KDE", "0");
+    windows_come_and_go(&mut desktop);
 }
 
 #[test]
@@ -140,10 +145,10 @@ fn rules_follow_the_window_and_end_with_their_source() {
     let watch = desktop.watcher();
     let mut step = 0;
     let mut tap = |what: &str| {
-        // The news of a window takes a moment, on a busy computer a long one.
+        // The news of a window takes a moment.
         let (start, mut typed) = (Instant::now(), String::new());
         while typed != format!("+{what} -{what}") {
-            let late = start.elapsed() > desktop::LIMIT;
+            let late = start.elapsed() > Duration::from_secs(6);
             assert!(
                 !late,
                 "step {step}: {typed} for {what}; {}",
