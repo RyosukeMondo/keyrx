@@ -4,11 +4,8 @@
 profile vm 'A = "B"'
 minutes=${KEYRX_LOAD_MINUTES:-60}
 start vm; window; first=$(worker); need "a worker: $first" '[ -n "$first" ]'
-stay "powershell -ArgumentList '-Command','\$e = (Get-Date).AddMinutes($minutes)
-  1..[Environment]::ProcessorCount | ForEach-Object { Start-Job { while ((Get-Date) -lt \$using:e) { } } } | Out-Null
-  \$b = New-Object byte[] 64MB
-  while ((Get-Date) -lt \$e) { [IO.File]::WriteAllBytes(\"$there\\load.bin\", \$b); [IO.File]::ReadAllBytes(\"$there\\load.bin\") | Out-Null }
-  Remove-Item \"$there\\load.bin\"'"
+"$vm" copy "$(dirname "$0")/load.ps1" vm:C:/keyrx-tools/ || exit 1
+stay "powershell -ArgumentList '-ExecutionPolicy Bypass -File $there\\load.ps1 -Minutes $minutes -Target $there\\load.bin'"
 sleep 20; busy=$(admin '[int](Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average')
 need "the processor is busy: $busy %" '[ "$busy" -ge 80 ]'
 end=$((SECONDS + minutes * 60)); wrong=0 rounds=0
