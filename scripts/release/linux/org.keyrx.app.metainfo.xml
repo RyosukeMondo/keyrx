@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.keyrx.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <name>keyrx</name>
+  <summary>Change what keys do</summary>
+  <summary xml:lang="ja">キーの働きを変える</summary>
+  <description>
+    <p>The window of the keyrx keyboard remapper: layers, tap or hold, and rules
+    for each keyboard. Try a change before it is used, and see why a key came
+    out as it did. It talks to the keyrx service on this computer.</p>
+  </description>
+  <launchable type="desktop-id">org.keyrx.app.desktop</launchable>
+  <url type="homepage">https://github.com/RyosukeMondo/keyrx</url>
+  <developer id="org.keyrx">
+    <name>keyrx contributors</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

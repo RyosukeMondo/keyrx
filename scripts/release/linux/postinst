@@ -1,0 +1,34 @@
+#!/bin/sh
+# Makes the group of the udev rule and tells systemd and udev about the new
+# files. It never enables or starts the service: installing takes no keyboard.
+set -e
+
+[ "$1" = configure ] || exit 0
+
+if ! getent group keyrx >/dev/null; then
+    if command -v systemd-sysusers >/dev/null; then
+        systemd-sysusers keyrx.conf
+    else
+        groupadd --system keyrx
+    fi
+    # Remembered, so that a purge removes only a group that keyrx made.
+    mkdir -p /var/lib/keyrx.pkg
+    : >/var/lib/keyrx.pkg/created-group
+fi
+if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+    udevadm control --reload || true
+    udevadm trigger --name-match=uinput || true
+fi
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+
+if [ -z "$2" ]; then
+    echo "keyrx is installed and changes no key yet."
+    echo "To set it up: /usr/share/doc/keyrx-service/README.md"
+fi
+# The old daemon's rule comes after ours and gives /dev/uinput to another group.
+if [ -e /etc/udev/rules.d/99-keyrx.rules ]; then
+    echo "An older keyrx (99-keyrx.rules) is set up here; it was not touched."
+    echo "See 'The old keyrx_daemon' in /usr/share/doc/keyrx-service/README.md"
+fi

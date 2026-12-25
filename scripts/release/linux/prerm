@@ -1,0 +1,10 @@
+#!/bin/sh
+# Removing gives the keyboards back. An upgrade leaves a running service alone:
+# it goes on until it is restarted.
+set -e
+
+[ "$1" = remove ] || exit 0
+# A unit of the same name in /etc was put there by hand and is not ours to stop.
+if [ -d /run/systemd/system ] && [ ! -e /etc/systemd/system/keyrx@.service ]; then
+    systemctl stop 'keyrx@*.service' || true
+fi

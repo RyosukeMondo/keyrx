@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Sourced by package.sh: ver, payload, work, DIST_DIR and SOURCE_DATE_EPOCH are set.
+# Sourced by package.sh: ver, payloads, work, DIST_DIR and SOURCE_DATE_EPOCH are set.
 # shellcheck disable=SC2154
 
+payload=$payloads/service
 name=keyrx-$ver-windows-x86_64
 python3 -I "$RELEASE_DIR/zipdir.py" "$payload" "$DIST_DIR/$name.zip" "$name" "$SOURCE_DATE_EPOCH"
 
