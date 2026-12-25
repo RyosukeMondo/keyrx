@@ -47,6 +47,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             }
             Order::InputMethod(new) => self.remap.set_input_method(new)?,
             Order::Session(session) => self.set_session(session)?,
+            Order::OtherRemappers(now) => self.others_changed(now)?,
             Order::Locked => self.stop_recording(Refused::Away)?,
             Order::Status(reply) => {
                 let _ = reply.send(self.status());
@@ -79,6 +80,22 @@ impl<O: Os, B: Beat> Service<O, B> {
         self.plain_keys(false, owner)?;
         if self.trial.as_ref().is_some_and(|t| t.owner == owner) {
             self.go_back(Ended::ClientGone)?;
+        }
+        Ok(())
+    }
+
+    /// One program that changes keys is enough: two would take them from each
+    /// other. It is never ended from here.
+    fn others_changed(&mut self, now: Vec<String>) -> Result<(), OsError> {
+        let before = self.mode();
+        self.others.running = now;
+        if self.mode() == before {
+            return Ok(());
+        }
+        self.look_again = true;
+        if self.mode() == Mode::StandingBy {
+            self.stop_recording(Refused::Stopped)?;
+            self.remap.let_go_of_all()?;
         }
         Ok(())
     }

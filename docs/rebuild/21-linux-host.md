@@ -225,6 +225,10 @@ first 10 s is cut off.
 - `rules_off` (missing when there are none): the blocks of the profile that name a
   keyboard on a system that cannot tell keyboards apart, as
   `{"match","rules","places":[{"file","line",..}],"because"}`. `notes` says each as a sentence.
+- `other_remappers` (missing when there are none): programs that change keys, too,
+  by the names people know. While one runs that the user did not allow, `mode` is
+  `standing_by` and no keyboard is used; `resume` means "use it anyway". Only Windows
+  says this: Linux gives a keyboard to one program.
 
 ### plain_keys
 

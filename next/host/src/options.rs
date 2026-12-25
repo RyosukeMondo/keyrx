@@ -110,6 +110,10 @@ pub struct RunOptions {
     /// How long reading a profile may take.
     #[arg(long, value_name = "MS", default_value_t = 5_000)]
     pub load_ms: u64,
+    /// Work although this program changes keys, too, by the name that `keyrx
+    /// status` shows. Can be given several times.
+    #[arg(long, value_name = "PROGRAM")]
+    pub beside: Vec<String>,
     /// Allow recording although nothing tells when the screen is locked: for a
     /// computer without logind.
     #[arg(long)]

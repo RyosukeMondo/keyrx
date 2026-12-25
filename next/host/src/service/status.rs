@@ -16,6 +16,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             Some(Block::Emergency) => Mode::Emergency,
             Some(Block::Paused) => Mode::Paused,
             None if self.profile.is_none() => Mode::NoProfile,
+            None if self.others.stands_by() => Mode::StandingBy,
             None if !self.plain.is_empty() => Mode::PlainKeys,
             None => Mode::Remapping,
         }
@@ -37,6 +38,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             record_seconds_left: self.confirm.as_ref().map(|c| left(c.until)),
             session: self.session,
             crashes_in_a_row: self.crashes,
+            other_remappers: self.others.running.clone(),
             rules_off: self.rules_off.clone(),
             notes: self.notes(),
         }
@@ -62,6 +64,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         let mut notes = self.notes.clone();
         notes.extend(self.why_blocked.iter().cloned());
         notes.extend(pressed.then(|| emergency.to_owned()));
+        notes.extend(self.others.note());
         notes.extend(self.rules_off.iter().map(sentence));
         notes.extend(self.remap.os.notes());
         notes

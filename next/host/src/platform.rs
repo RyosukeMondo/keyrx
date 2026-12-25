@@ -129,6 +129,21 @@ pub trait Platform: Sync {
     /// is done here.
     fn cleared(&self);
 
+    /// The programs that change keys, too, and run now, by the names people
+    /// know. `None`: the system sees to it that they do not disturb each other,
+    /// as Linux does, where a keyboard is taken by one of them.
+    fn other_remappers(&self) -> Option<Vec<String>> {
+        None
+    }
+
+    /// Whether the service starts when the user signs in; with `on` it changes
+    /// that.
+    ///
+    /// # Errors
+    ///
+    /// When the system refuses, or has another way for it.
+    fn at_sign_in(&self, on: Option<bool>) -> std::result::Result<bool, String>;
+
     /// Ends this process at once and lets it count as a crash.
     fn end_at_once(&self) -> !;
 }

@@ -15,6 +15,7 @@ use crate::emergency::Emergency;
 use crate::off::rules_off;
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal};
+use crate::others::Others;
 use crate::protocol::{Ended, Mode, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
@@ -37,6 +38,8 @@ pub struct Setup {
     pub notes: Vec<String>,
     /// Why it is blocked, as long as it is.
     pub why_blocked: Vec<String>,
+    /// Other programs that change keys.
+    pub others: Others,
     /// Record although nobody can say whether the screen is locked.
     pub record_without_session: bool,
 }
@@ -65,6 +68,7 @@ pub struct Service<O, B> {
     notes: Vec<String>,
     why_blocked: Vec<String>,
     session: Presence,
+    others: Others,
     record_without_session: bool,
     /// Somebody asked to record.
     confirm: Option<Confirm>,
@@ -105,6 +109,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             notes: setup.notes,
             why_blocked: setup.why_blocked,
             session: Presence::default(),
+            others: setup.others,
             record_without_session: setup.record_without_session,
             confirm: None,
             swallow: Vec::new(),
@@ -326,6 +331,7 @@ impl<O: Os, B: Beat> Service<O, B> {
     }
 
     fn resume(&mut self) {
+        self.others.allow_all();
         self.block = None;
         self.why_blocked.clear();
         self.remap.claim_again();

@@ -8,6 +8,7 @@ use crate::answers::Answers;
 use crate::load::Loader;
 use crate::options::{Folders, RunOptions};
 use crate::orders::{Desk, Order};
+use crate::others::Others;
 use crate::platform::Platform;
 use crate::profiles::{Kept, Profiles};
 use crate::say::say;
@@ -59,6 +60,32 @@ pub fn work<O: Os>(
             ExitCode::from(CANNOT_START)
         }
     }
+}
+
+/// Looks from time to time whether another program changes keys.
+fn watch_others(platform: &'static dyn Platform, desk: Desk) -> std::io::Result<()> {
+    const EVERY: Duration = Duration::from_secs(2);
+    let Some(mut before) = platform.other_remappers() else {
+        return Ok(());
+    };
+    std::thread::Builder::new().spawn(move || loop {
+        std::thread::sleep(EVERY);
+        let now = platform.other_remappers().unwrap_or_default();
+        // One that is started again is gone for a moment only.
+        let gone_twice = now.is_empty() && !before.is_empty() && {
+            std::thread::sleep(EVERY);
+            platform.other_remappers().is_none_or(|n| n.is_empty())
+        };
+        if (now != before && !now.is_empty() || gone_twice)
+            && !desk.give(Order::OtherRemappers(now.clone()))
+        {
+            return;
+        }
+        if gone_twice || !now.is_empty() {
+            before = now;
+        }
+    })?;
+    Ok(())
 }
 
 type Ended = Result<End, String>;
@@ -117,6 +144,10 @@ fn run<O: Os>(
         block: no_count.then_some(Block::Crashes).or(start.block),
         notes,
         why_blocked,
+        others: Others {
+            running: platform.other_remappers().unwrap_or_default(),
+            allowed: options.beside.clone(),
+        },
         record_without_session: options.record_without_logind,
     };
     let mut service = match Service::new(os, beat, orders, setup) {
@@ -127,6 +158,7 @@ fn run<O: Os>(
         let desk = desk.clone();
         session(Box::new(move |now| desk.give(Order::Session(now))));
     }
+    watch_others(platform, desk.clone()).map_err(|e| e.to_string())?;
     let kept = Mutex::new(kept);
     let answers = Answers {
         desk,

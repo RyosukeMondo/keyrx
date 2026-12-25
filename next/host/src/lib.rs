@@ -26,6 +26,7 @@ mod off;
 pub mod options;
 pub mod orders;
 pub mod os;
+pub mod others;
 pub mod platform;
 mod print;
 pub mod profiles;

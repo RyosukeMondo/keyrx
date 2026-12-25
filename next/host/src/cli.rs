@@ -115,6 +115,9 @@ enum Command {
         #[arg(long)]
         yes: bool,
     },
+    /// Say whether the service starts at sign-in, or change that. For this user
+    /// only; no administrator is needed.
+    Autostart { switch: Option<Switch> },
     /// The screen was locked: stop recording and forget.
     Lock,
     /// End the service.
@@ -288,6 +291,7 @@ impl<O> Asking<'_, O> {
                 all_keys,
                 yes,
             } => return self.save(file, *all_keys, *yes),
+            Command::Autostart { switch } => return self.autostart(*switch),
             Command::Lock => Ask::Lock,
             Command::Stop
             | Command::Run(_)
@@ -295,6 +299,20 @@ impl<O> Asking<'_, O> {
             | Command::ReadProfile { .. } => Ask::Stop,
         };
         self.ask(ask).map(|answer| self.show(answer))
+    }
+
+    fn autostart(&self, switch: Option<Switch>) -> Result<ExitCode, Fault> {
+        let on = switch.map(|switch| matches!(switch, Switch::On));
+        let is_on = self.system.platform.at_sign_in(on);
+        let is_on = is_on.map_err(|e| Fault::new(FaultKind::Files, e))?;
+        if self.json {
+            println!("{}", serde_json::json!({ "at_sign_in": is_on }));
+        } else if is_on {
+            println!("The service starts when you sign in.");
+        } else {
+            println!("The service does not start when you sign in.");
+        }
+        Ok(ExitCode::SUCCESS)
     }
 
     fn show(&self, answer: Answer) -> ExitCode {

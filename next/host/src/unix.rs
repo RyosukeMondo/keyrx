@@ -77,6 +77,10 @@ impl Platform for Unix {
     /// The kernel gives the keyboards back and releases what was down.
     fn cleared(&self) {}
 
+    fn at_sign_in(&self, _: Option<bool>) -> Result<bool, String> {
+        Err("systemd starts the service: see next/os-linux/system/README.md".into())
+    }
+
     fn end_at_once(&self) -> ! {
         std::process::abort()
     }
