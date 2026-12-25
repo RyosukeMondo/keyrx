@@ -1,13 +1,14 @@
 //! Where the hook thread and the loop meet.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
 use keyrx_engine::Micros;
 
+use crate::caps::Caps;
 use crate::drivers::Seen;
 use crate::gate::{Gate, Sending, Verdict};
-use crate::keys::{Place, Raw, CAPS_LOCK, VK_CAPITAL};
+use crate::keys::{Place, Raw, CAPS_LOCK};
 use crate::machine::Press;
 use crate::roster::{Roster, Slot};
 use crate::sent::{Event, Sender};
@@ -58,11 +59,7 @@ pub struct Front {
     inner: Mutex<Inner>,
     /// How often the hook was called.
     seen: AtomicU64,
-    /// Windows will tell when `CapsLock` goes up.
-    promised: AtomicBool,
-    /// The last `CapsLock` that keyrx sent has no release, so the programs must
-    /// not get one either.
-    sent_as_a_tap: AtomicBool,
+    pub caps: Caps,
 }
 
 /// `dwExtraInfo` of everything keyrx sends: "KY". The driver writes "KX".
@@ -70,46 +67,8 @@ pub const OURS: usize = 0x4B59_0001;
 /// Of the key that asks whether the hook is there.
 pub const QUESTION: usize = 0x4B59_0002;
 
-/// Of the keys that ask for the release of `CapsLock`.
+/// Of the keys that ask for the release of `CapsLock`: [`crate::caps`].
 pub const ASKS_FOR_RELEASE: usize = 0x4B59_0003;
-/// What asks for it. The Japanese layout makes an ordinary key of `CapsLock`
-/// when it goes down with Shift, and tells its release unless Ctrl or Alt is
-/// down then (seen in Windows 11, `docs/rebuild/29-windows-host.md`). It looks
-/// at what keyboards and programs send, before any hook. The hook stops all of
-/// these, so for everybody else nothing changes.
-pub const ASK_FOR_RELEASE: [Press; 7] = [
-    up(0x1D),
-    up(0xE01D),
-    up(0x38),
-    up(0xE038),
-    Press {
-        place: LEFT_SHIFT,
-        down: true,
-    },
-    Press {
-        place: CAPS_LOCK,
-        down: true,
-    },
-    up(0x2A),
-];
-const LEFT_SHIFT: Place = Place(0x2A);
-
-const fn up(place: u16) -> Press {
-    Press {
-        place: Place(place),
-        down: false,
-    }
-}
-
-/// After this the layout keeps the release for itself.
-fn breaks_the_promise(raw: &Raw) -> bool {
-    match raw.place() {
-        CAPS_LOCK => raw.hides_its_release(),
-        Place(0x1D | 0xE01D | 0x38 | 0xE038) => raw.down,
-        _ => false,
-    }
-}
-
 /// The hook tries this often, then the key passes. A thread that has the lock
 /// needs far less; this is for a thread that was stopped with it.
 const TRIES: u32 = 2_000;
@@ -122,7 +81,7 @@ impl Front {
     /// For the hook. `now` is asked with the lock, so the loop never sees a
     /// time before a key that is still missing.
     ///
-    /// `ask` sends [`ASK_FOR_RELEASE`]. The hook sees these before `ask`
+    /// `ask` sends [`crate::caps::ASK_FOR_RELEASE`]. The hook sees these before `ask`
     /// returns, and no release can come earlier: Windows waits for the answer
     /// to this key.
     pub fn see(&self, raw: &Raw, now: impl FnOnce() -> Micros, ask: impl Fn()) -> Verdict {
@@ -130,42 +89,41 @@ impl Front {
         if raw.injected && raw.extra == QUESTION {
             return Verdict::Stop;
         }
+        self.caps.saw(raw);
         if raw.injected && raw.extra == ASKS_FOR_RELEASE {
-            if raw.down && raw.place() == CAPS_LOCK && !raw.has_no_release() {
-                self.promised.store(true, Ordering::Release);
-            }
             return Verdict::Stop;
         }
+        if raw.injected && raw.extra == OURS && self.caps.is_too_much(raw) {
+            return Verdict::Stop;
+        }
+        // Sent by us it needs no release; pressed for others, neither.
+        let is_wanted = |inner: &mut Inner| {
+            let held = inner.gate.holds(CAPS_LOCK);
+            let from = inner.roster.slot_of(raw);
+            let begins = !raw.injected && raw.down && inner.gate.stops(from, CAPS_LOCK);
+            (held || begins || raw.place() != CAPS_LOCK, held)
+        };
+        // A release is handled first: another keyboard may still hold the key.
+        let asks_after = raw.place() == CAPS_LOCK && !raw.down;
         let mut raw = *raw;
-        // One layout for all keyboards and programs, so whoever pressed it.
-        let is_needed = |inner: &mut Inner| {
-            let from = inner.roster.slot_of(&raw);
-            let begins = raw.hides_its_release() && !raw.injected;
-            inner.gate.holds(CAPS_LOCK) || begins && inner.gate.stops(from, CAPS_LOCK)
-        };
-        if breaks_the_promise(&raw) && self.with(is_needed) == Some(true) {
-            self.promised.store(false, Ordering::Release);
+        if !asks_after
+            && matches!(self.with(is_wanted), Some((true, held)) if self.caps.must_ask(&raw, held))
+        {
             ask();
-            if raw.hides_its_release() && !raw.injected && self.promised.load(Ordering::Acquire) {
-                raw.vk = VK_CAPITAL;
+            if !raw.injected {
+                raw = self.caps.as_promised(&raw);
             }
         }
-        if raw.injected && raw.extra == OURS && raw.place() == CAPS_LOCK {
-            if raw.down {
-                let tap = raw.has_no_release();
-                self.sent_as_a_tap.store(tap, Ordering::Release);
-            } else if self.sent_as_a_tap.load(Ordering::Acquire) {
-                return Verdict::Stop;
-            }
-        }
-        let told = !raw.injected && !raw.down && raw.place() == CAPS_LOCK;
         let see = |inner: &mut Inner| {
-            let verdict = inner.see(&raw, now());
-            (verdict, told && inner.gate.holds(CAPS_LOCK))
+            let at = now();
+            if self.caps.breaks_off(&raw) {
+                inner.gate.end(CAPS_LOCK, at);
+            }
+            let verdict = inner.see(&raw, at);
+            (verdict, inner.gate.holds(CAPS_LOCK))
         };
-        let (verdict, more) = self.with(see).unwrap_or((Verdict::Pass, false));
-        // Another keyboard holds it, too, and the layout tells one release.
-        if more {
+        let (verdict, held) = self.with(see).unwrap_or((Verdict::Pass, false));
+        if asks_after && !raw.injected && self.caps.must_ask(&raw, held) {
             ask();
         }
         verdict

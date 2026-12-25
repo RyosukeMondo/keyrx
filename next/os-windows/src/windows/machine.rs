@@ -20,7 +20,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use super::hook::HookThread;
 use super::{last_error, now, why, wide, Handle};
 use crate::board::Board;
-use crate::front::{Front, ASKS_FOR_RELEASE, ASK_FOR_RELEASE, QUESTION};
+use crate::caps::ASK_FOR_RELEASE;
+use crate::front::{Front, ASKS_FOR_RELEASE, QUESTION};
 use crate::keys::{never_ends, Place, Raw};
 use crate::machine::{Machine, Press};
 use crate::sent::Event;

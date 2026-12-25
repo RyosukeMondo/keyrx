@@ -2,7 +2,7 @@
 //! keyrx. Windows changes some keys by what is down, and it does so for the
 //! real key, which the hook stops, and again for the one that is sent.
 //!
-//! - `CapsLock` on a Japanese layout: see [`crate::front::ASK_FOR_RELEASE`].
+//! - `CapsLock` on a Japanese layout: see [`crate::caps::ASK_FOR_RELEASE`].
 //! - The number pad with `NumLock`: beside Shift, Windows lets Shift go up, gives
 //!   an arrow, and presses Shift again. It does that once, for the real key; the
 //!   one that is sent would be Shift with an arrow, which selects text.

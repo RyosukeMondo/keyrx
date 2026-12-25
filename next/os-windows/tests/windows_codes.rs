@@ -181,3 +181,68 @@ fn ctrl_and_pause_is_break() {
     b.key("Pause", false);
     assert_eq!(b.typed(), "+Pause -Pause");
 }
+
+/// Bench with `CapsLock` as Ctrl, held on a Japanese layout.
+fn holding() -> Bench {
+    let mut b = Bench::new("CapsLock = \"LCtrl\"");
+    b.pc.japanese();
+    b.key("CapsLock", true);
+    assert_eq!(b.pc.held(), [place("LCtrl")]);
+    b
+}
+
+#[test]
+fn a_held_caps_lock_lasts_until_it_goes_up() {
+    let mut b = holding();
+    for key in ["C", "D", "E"] {
+        b.key(key, true);
+        b.key(key, false);
+    }
+    // No more repeats: another key was the last one.
+    b.pass(10_000_000);
+    assert_eq!(b.pc.held(), [place("LCtrl")]);
+    b.key("CapsLock", false);
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}
+
+/// Its release is missed; Ctrl ends when keyrx can see and send again.
+#[test]
+fn a_missed_release_of_caps_lock_ends_with_the_other_window_or_screen() {
+    let mut b = holding();
+    b.pc.elevated(true);
+    b.turn();
+    b.key("CapsLock", false);
+    b.pc.elevated(false);
+    b.turn();
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+    let mut b = holding();
+    b.pc.lock(true);
+    b.key("CapsLock", false);
+    b.turn();
+    b.pc.lock(false);
+    b.pass(1_000_000);
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}
+
+/// If the layout promises nothing any more, a tap is better than a Ctrl that
+/// stays down.
+#[test]
+fn without_a_promise_a_held_caps_lock_ends() {
+    let mut b = holding();
+    // The hook gets a Ctrl, and what it asks after that is not answered.
+    hook(&mut b, 0x3A, 0xF0, false, false);
+    hook(&mut b, 0x1D, 0xA2, false, true);
+    hook(&mut b, 0x1D, 0xA2, false, false);
+    assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+}
+
+#[test]
+fn each_of_two_keyboards_ends_its_own_caps_lock() {
+    let mut b = holding();
+    b.key("CapsLock", true);
+    b.key("CapsLock", false);
+    b.pass(1_000_000);
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+    b.key("CapsLock", false);
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}

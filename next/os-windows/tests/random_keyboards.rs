@@ -106,7 +106,7 @@ const STEP_RULES: &str = "version = 1\n[[keyboard]]\nmatch = \"Keyboard 0\"\n[ke
 proptest! {
     #![proptest_config(ProptestConfig {
         // PROPTEST_CASES=1000000 for a long search.
-        cases: ProptestConfig::default().cases.max(2_000),
+        cases: ProptestConfig::default().cases.max(20_000),
         failure_persistence: None,
         ..ProptestConfig::default()
     })]

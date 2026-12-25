@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use keyrx_engine::Micros;
 use keyrx_host::os::{OsError, Waker};
 
+use crate::caps::ASK_FOR_RELEASE;
 use crate::drivers::{Plugged, Theirs};
-use crate::front::{Front, ASKS_FOR_RELEASE, ASK_FOR_RELEASE, OURS, QUESTION};
+use crate::front::{Front, ASKS_FOR_RELEASE, OURS, QUESTION};
 use crate::gate::Verdict;
 use crate::keys::{Place, Raw, CAPS_LOCK, VK_CAPITAL};
 use crate::machine::{Machine, Press};

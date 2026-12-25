@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 pub mod board;
+pub mod caps;
 pub mod check;
 pub mod drivers;
 pub mod fake;

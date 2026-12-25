@@ -228,6 +228,16 @@ impl Gate {
         down.any(|held| held.place == place && held.went == Verdict::Stop)
     }
 
+    /// Ends every press of this key that was stopped: nothing will tell its
+    /// release.
+    pub fn end(&mut self, place: Place, at: Micros) {
+        let lost = |held: &mut Held| held.place == place && held.went == Verdict::Stop;
+        let lost: Vec<Held> = self.down.extract_if(.., lost).collect();
+        for held in lost {
+            self.say(at, held.to, place, Kind::Up);
+        }
+    }
+
     /// It belongs to a key that is stopped, or to one that is being sent.
     fn made_up(&mut self, from: Slot, raw: &Raw) -> Verdict {
         let passes = if raw.is_shift() {

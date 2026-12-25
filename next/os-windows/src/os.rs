@@ -183,6 +183,7 @@ impl<M: Machine> Os for Windows<M> {
         // What keyrx itself holds is not held by a hand.
         let ours = self.output.board();
         let down = self.machine.down();
+        self.front.caps.begins(&down);
         let down = down.into_iter().filter(|place| !ours.is_held(*place));
         let now = self.machine.now();
         self.front.lock().gate.take(Slot(id.0), down, now);
