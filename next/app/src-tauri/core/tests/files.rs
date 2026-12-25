@@ -45,6 +45,98 @@ fn a_script_is_never_written() {
     assert_eq!(place.text("vim.rhai"), "script");
 }
 
+/// What a link in the way of a file could reach.
+#[test]
+fn no_link_leads_a_write_to_a_script() {
+    use std::os::unix::fs::symlink;
+    let place = Place::new();
+    let script = place.at("vim.rhai");
+    let state = place.dir.path().join("s");
+    fs::create_dir(&state).unwrap();
+    for name in [".work.toml.new", "work.new", ".work.toml.tmp"] {
+        symlink(&script, place.at(name)).unwrap();
+    }
+    symlink(&script, state.join(".app-trial.json.new")).unwrap();
+    symlink(&script, state.join("app-trial.json")).unwrap();
+    symlink(&script, state.join("app.lock")).unwrap();
+    let files = place.files();
+    files.begin("work", "new", 1).unwrap();
+    assert_eq!(place.text("work.toml"), "new");
+    assert!(!place.at("work.toml").is_symlink());
+    files.ended(1, false);
+    assert_eq!(place.text("work.toml"), "old");
+    symlink(&script, place.at("fresh.toml")).unwrap();
+    assert!(files.create("fresh", "x").is_err());
+    let folders = keyrx_app_core::Folders {
+        socket: place.dir.path().join("socket"),
+        profiles: place.dir.path().join("p"),
+        state,
+    };
+    assert!(folders.only_one().is_err());
+    let downloads = TempDir::new().unwrap();
+    symlink(&script, downloads.path().join("keyrx-recording.jsonl")).unwrap();
+    keyrx_app_core::save_recording(downloads.path(), "keys").unwrap();
+    assert_eq!(place.text("vim.rhai"), "script");
+}
+
+/// The profile itself turns into a link while it is on trial.
+#[test]
+fn a_file_that_became_a_link_is_replaced_not_followed() {
+    let place = Place::new();
+    let files = place.files();
+    let begun = files.begin("work", "new", 1).unwrap();
+    fs::remove_file(place.at("work.toml")).unwrap();
+    std::os::unix::fs::symlink(place.at("vim.rhai"), place.at("work.toml")).unwrap();
+    files.refused(begun);
+    assert_eq!(place.text("vim.rhai"), "script");
+    assert_eq!(place.text("work.toml"), "old");
+}
+
+/// Links to settings files are for people who keep them elsewhere.
+#[test]
+fn a_link_to_a_settings_file_stays_a_link() {
+    let place = Place::new();
+    let real = place.dir.path().join("dotfiles.toml");
+    fs::write(&real, "old").unwrap();
+    std::os::unix::fs::symlink(&real, place.at("linked.toml")).unwrap();
+    let files = place.files();
+    files.begin("linked", "new", 1).unwrap();
+    assert!(place.at("linked.toml").is_symlink());
+    assert_eq!(fs::read_to_string(&real).unwrap(), "new");
+}
+
+#[test]
+fn a_memory_that_names_a_script_changes_nothing() {
+    let place = Place::new();
+    let state = place.dir.path().join("s");
+    fs::create_dir(&state).unwrap();
+    let trial = format!(
+        r#"{{"path": {:?}, "old": "x", "new": "script"}}"#,
+        place.at("vim.rhai")
+    );
+    fs::write(state.join("app-trial.json"), trial).unwrap();
+    place.files();
+    assert_eq!(place.text("vim.rhai"), "script");
+}
+
+#[test]
+fn a_write_leaves_no_other_file_and_keeps_the_rights() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = Place::new();
+    let mode = |m: u32| fs::Permissions::from_mode(m);
+    fs::set_permissions(place.at("work.toml"), mode(0o640)).unwrap();
+    let files = place.files();
+    let begun = files.begin("work", "new", 1).unwrap();
+    let rights = fs::metadata(place.at("work.toml")).unwrap().permissions();
+    assert_eq!(rights.mode() & 0o777, 0o640);
+    assert_eq!(fs::read_dir(place.dir.path().join("p")).unwrap().count(), 2);
+    // It cannot be put in place: the new file goes again.
+    fs::remove_file(place.at("work.toml")).unwrap();
+    fs::create_dir(place.at("work.toml")).unwrap();
+    files.refused(begun);
+    assert_eq!(fs::read_dir(place.dir.path().join("p")).unwrap().count(), 2);
+}
+
 #[test]
 fn nothing_outside_the_folder_is_read_or_written() {
     let place = Place::new();

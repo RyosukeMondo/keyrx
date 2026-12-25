@@ -90,7 +90,7 @@ impl Setting {
         self.ended.recv_timeout(Duration::from_secs(5)).unwrap()
     }
     fn ask(&self, ask: &Ask) -> Value {
-        self.shell.link.ask(ask).unwrap()
+        self.shell.ask(ask).unwrap()
     }
     /// Waits until the service holds the keyboard, or no longer.
     fn holds(&self, held: bool) {
@@ -214,6 +214,18 @@ fn a_window_that_dies_or_falls_silent_leaves_no_pause_behind() {
         assert!(start.elapsed() < Duration::from_secs(5), "still paused");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[test]
+fn a_recording_ends_with_the_window_that_shows_it() {
+    let s = setting();
+    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.ask(&Ask::Keep);
+    s.holds(true);
+    s.ask(&Ask::Record { on: true });
+    s.press("A");
+    s.shell.leave();
+    assert_eq!(s.ask(&Ask::Status)["recording"], false);
 }
 
 #[test]

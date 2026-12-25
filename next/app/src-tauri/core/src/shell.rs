@@ -1,6 +1,7 @@
 //! The service and the files together: a text is on trial as long as the
 //! profile is, whatever becomes of the window.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,8 @@ pub struct Shell {
     pub files: Arc<Files>,
     plain: Arc<Mutex<Plain>>,
     patience: Duration,
+    /// This window started a recording.
+    records: AtomicBool,
 }
 
 impl Shell {
@@ -43,7 +46,21 @@ impl Shell {
             files,
             plain: Arc::default(),
             patience: PLAIN,
+            records: AtomicBool::new(false),
         }
+    }
+
+    /// Passes a request of the window on.
+    ///
+    /// # Errors
+    ///
+    /// When the service refuses or is not there.
+    pub fn ask(&self, request: &Ask) -> Result<Value, Refusal> {
+        let answer = self.link.ask(request);
+        if let (Ask::Record { on }, Ok(_)) = (request, &answer) {
+            self.records.store(*on, Ordering::Release);
+        }
+        answer
     }
 
     /// Gives up on a silent page after `patience`.
@@ -78,9 +95,13 @@ impl Shell {
         Ok(answer)
     }
 
-    /// The window closes: nothing of it may stay behind.
+    /// The window closes: nothing of it may stay behind. A recording that no
+    /// window shows any more is forgotten.
     pub fn leave(&self) {
         self.files.give_up();
+        if self.records.swap(false, Ordering::AcqRel) {
+            let _ = self.link.ask(&Ask::Record { on: false });
+        }
         if lock(&self.plain).until.is_some() {
             // Without a service there is nothing to wake.
             let _ = self.plain_keys(false);
