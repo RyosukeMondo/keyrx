@@ -47,4 +47,5 @@ sign "$work/unsigned.cat" "$work/keyrxmark.cat"
 cp "$work/keyrxmark.sys" "$work/keyrxmark.inf" "$work/keyrxmark.cat" "$here/keyrx-vm.ps1" "$here/lib.ps1" \
     "$here/windows.ps1" "$here/README.md" "$here/../vm-tests.md" "$out/"
 openssl x509 -in "$keys/test.pem" -outform DER -out "$out/keyrx-test.cer"
+chmod 755 "$out" && chmod 644 "$out"/* # nothing secret in it, unlike KEYS
 (cd "$out" && sha256sum keyrxmark.sys keyrxmark.inf keyrxmark.cat keyrx-test.cer)

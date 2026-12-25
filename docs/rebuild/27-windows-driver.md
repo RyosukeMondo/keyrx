@@ -209,7 +209,9 @@ reports and cannot write `ExtraInformation` (*I*). It could announce "keyboard 2
 | `build.sh` in a container, no network: clang-cl 19, WDK and SDK 10.0.28000.3231 from NuGet, `/W4 /WX /kernel /guard:cf` | no warning; `keyrxmark.sys` 22,016 bytes, unsigned. Container: `debian:stable-slim` with clang, clang-tools, lld, llvm, wine; `LLVM=-19` |
 | Microsoft's `infverif.exe` in Wine, `/w` and `/h` | valid; three broken or class-wide variants refused by `/w` |
 | `clang-cl --analyze` | nothing reported; a planted null pointer is found. It knows no Windows rules such as IRQL. (The clang-tidy run named here before had checked nothing) |
-| **Loaded, run, signed; `/analyze`, CodeQL, Driver Verifier, HLK** | **not done**; need Windows |
+| `vm/sign.sh` | run twice with a stand-in program for the `.sys`: signed, catalog verified by `osslsigncode`; a key folder inside a repository is refused. **Our own `.sys` was not signed yet** |
+| `test/test_vm.ps1`, PowerShell 7.4 on a pretend Windows | the commands, each twice; 37 refusals change nothing; 12 mistakes put into `lib.ps1` by hand all caught; the analyzer finds nothing PowerShell 5.1 lacks |
+| **Loaded, run; `/analyze`, CodeQL, Driver Verifier, HLK** | **not done**; need Windows |
 
 - **Licence of the WDK:** "install and use any number of copies … to design, develop and test your programs" for Windows; not "publish the
   software for others to copy". So building on Linux is not excluded (*I*), and the packages never go into git.
