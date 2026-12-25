@@ -70,7 +70,8 @@ fn typing_goes_on_with_the_rules_of_this_keyboard() {
 
 #[test]
 fn what_was_sent_is_told_in_order() {
-    let once = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nA = { once = \"LShift\" }\n";
+    let once =
+        "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nA = { once = \"LShift\" }\n";
     let mut lab = Lab::new(once, "test", false).unwrap();
     for (at, key, press) in [
         (0.0, "A", true),
