@@ -41,8 +41,9 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
 
 "No driver, so no rules per keyboard" is withdrawn. Compared in `24-windows-keyboards.md`. Decided 2026-12-25:
 
-- Measure on the Dell first whether a driver is needed (the probe).
-- If it is: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
+- Measure on the Dell first whether a driver is needed (the probe). **Done 2026-12-25: it is.** Raw Input came during the wait of
+  the hook for 0 of 52 strokes (document 24, second run).
+- So: **our own small driver that only marks each key with its keyboard**. No bought driver, so stage 1 of
   document 24 (`kbdaddid`) is dropped. Design and signing: `27-windows-driver.md`.
 - A keyboard without its mark: only the rules for that keyboard are off, everything else works, and status, CLI and app
   name the keyboard and offer the repair. Never a guess which keyboard it was. (Where documents 13 and 24 say that the
