@@ -91,6 +91,19 @@ test.each([...EACH.map(([text, words]) => [HEAD + text, words] as const), ...WHO
   expect(all.join('\n')).toContain(words);
 });
 
+/** The strings of a source file of the service, in one line each. */
+const strings = (path: string) => [...readFileSync(new URL(path, import.meta.url), 'utf8').matchAll(/"((?:[^"\\]|\\[^])*)"/g)].map((m) => (m[1] ?? '').replace(/\\\n\s*/g, ''));
+
+test.each([
+  ['../../../os-windows/src/drivers.rs', 'Windows does not say which keyboard'],
+  ['../../../os-windows/src/drivers.rs', 'the driver that says which keyboard'],
+  ['../../../os-windows/src/os.rs', 'two keyboards have the same number'],
+])('why rules are off, as %s says it: %s', (path, begins) => {
+  const all = strings(path).filter((text) => text.startsWith(begins));
+  expect(all.length).toBeGreaterThan(0);
+  expect(all.map(problemInJapanese)).not.toContain(null);
+});
+
 /** What the reader says of thousands of slips, once each. */
 function ofSlips(): Set<string> {
   const parts = ALL.match(/[\p{L}\p{N}_]+| +|[^]/gu) ?? [];

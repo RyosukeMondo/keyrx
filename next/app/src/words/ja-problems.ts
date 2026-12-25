@@ -122,6 +122,10 @@ const SAID: [RegExp, Say][] = [
   [/^after = 0 is never a tap,/, 'after = 0 では、軽く押したことにならないので、次のキーに効きません'],
   [/^no key has typing = "other_hand",/, 'typing = "other_hand" を使うキーがないので、どちらの手で打つか（hands）を書いても何も変わりません'],
   [/^(.*) is also the beginning of (.*) \(line (\d+)\), so it comes up to (\d+) ms/, (short, long, line, ms) => `「${short}」は「${long}」（${line}行目）の一部でもあるので、最初のキーから最大 ${ms} ミリ秒おくれて働きます`],
+  // next/os-windows: why rules for one keyboard are off
+  [/^Windows does not say which keyboard a key is from;/, 'Windows は、どのキーボードのキーかを教えません。キーボードごとのルールには、追加のドライバーが要ります。ほかは全部使えます。'],
+  [/^the driver that says which keyboard a key is from is there, but it marks no keyboard;/, 'どのキーボードのキーかを教えるドライバーはありますが、どのキーボードにも印を付けていません。ほかは全部使えます。'],
+  [/^two keyboards have the same number,/, '2台のキーボードの番号が同じなので、どちらのキーか決められません。'],
   // syntax.rs
   [/^the text that begins here with three quotation marks never ends$/, 'ここで始まる、3つの引用符で囲んだ文字列が、終わっていません'],
   // parse.rs

@@ -66,8 +66,20 @@ export interface BadProfile {
 
 export type LoadedProfile = GoodProfile | BadProfile;
 
-/** `plain_keys`: another program wants to see the keys as they are printed. */
-export type Mode = 'remapping' | 'no_profile' | 'paused' | 'emergency' | 'pass_through' | 'plain_keys' | 'offline';
+/** `plain_keys`: another program wants to see the keys as they are printed.
+ * `standing_by`: another program changes keys, so keyrx leaves them alone.
+ * `unknown`: the service said a word that this page does not know. */
+export const MODES = ['remapping', 'no_profile', 'paused', 'emergency', 'pass_through', 'plain_keys', 'standing_by', 'offline', 'unknown'] as const;
+export type Mode = (typeof MODES)[number];
+
+/** Rules for one keyboard that cannot work on this computer. */
+export interface RulesOff {
+  match: string;
+  rules: number;
+  places: Place[];
+  /** In English, as the service says it. */
+  because: string;
+}
 
 export interface Keyboard {
   name: string;
@@ -98,6 +110,11 @@ export interface Status {
   confirming: Confirming | null;
   /** Why the last wish for a recording came to nothing. */
   refused: Refused | null;
+  /** Other programs that change keys and run now. */
+  others: string[];
+  /** Keys that the system does not let keyrx release. */
+  stuck: KeyName[];
+  rulesOff: RulesOff[];
 }
 
 /** Nobody held the keys in time; the screen is locked; the keyboards were let

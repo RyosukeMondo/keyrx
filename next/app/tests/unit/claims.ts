@@ -52,6 +52,9 @@ const onTrial = (c: Case) => c.truth.until !== null;
 const lives = ({ world }: Case) => !world.service?.dead();
 /** The keys come to a field as they are printed. */
 const getsKeys = (c: Case) => c.truth.plain || !lives(c);
+/** Every key is as printed: nobody changes it. */
+const printed = (c: Case) => c.truth.rules === null && !c.truth.standsBy && lives(c);
+const runs = (c: Case, names: string[]) => names.length > 0 && names.join() === c.world.service?.runs().join();
 const inUse = (c: Case) => c.truth.active === c.s.open;
 const recorded = ({ truth }: Case) => pressesIn(truth.recording ?? '');
 /** What the changes are counted from. */
@@ -91,7 +94,11 @@ export const CLAIMS: Record<string, Judge> = {
   'top.working': (c) => c.truth.rules !== null,
   'top.keyboards': (_, [n]: [number]) => n === KEYBOARDS.length,
   'top.paused': (c) => c.truth.paused && c.truth.rules === null,
-  'top.plainKeys': (c) => c.truth.rules === null && !c.truth.paused,
+  'top.plainKeys': (c) => printed(c) && !c.truth.paused,
+  'top.standingBy': (c, [names]: [string[]]) => c.truth.standsBy && runs(c, names),
+  'top.anyway': (c) => c.truth.standsBy,
+  'top.resume': (c) => c.truth.paused && !c.world.service?.runs().length,
+  'top.resumeWith': (c, [names]: [string[]]) => c.truth.paused && runs(c, names),
   'top.offline': (c) => !lives(c),
 
   'ear.on': (c) => c.s.listening === 'ear' && getsKeys(c),
@@ -100,7 +107,8 @@ export const CLAIMS: Record<string, Judge> = {
   'tryIt.offScreen': (c) => recorded(c).every(({ key }) => !KEYS.includes(key)) && c.world.recordings.length === c.log.saved.length + c.log.savedBefore.length,
   'tryIt.draft': (c) => !word(base(c), draft(c)),
 
-  'running.nothing': (c) => c.truth.rules === null && lives(c),
+  'running.nothing': printed,
+  'running.standingBy': (c, [names]: [string[]]) => c.truth.standsBy && runs(c, names),
   'running.offline': (c) => !lives(c),
   'running.same': (c, [who]: [string]) => !onTrial(c) && inUse(c) && users(c).length > 0 && named(c, who).every((k) => agrees(c, k)),
   'running.trial': (c, [who]: [string]) => onTrial(c) && inUse(c) && users(c).length > 0 && named(c, who).every((k) => agrees(c, k)),
@@ -119,10 +127,12 @@ export const CLAIMS: Record<string, Judge> = {
   'bar.countSince': (c, [n]: [number]) => n > 0 && onTrial(c) && inUse(c) && !word(base(c), draft(c)),
   'bar.trying': (c) => onTrial(c) && inUse(c) && like(base(c), draft(c)),
   'bar.file': (c) => inUse(c) && word(c.onDisk(open(c)), draft(c)) && !word(c.truth.rules, draft(c)),
-  'bar.apply': (c) => !c.truth.paused || !lives(c),
-  'bar.use': (c) => !c.truth.paused && !inUse(c),
-  'bar.applyResume': (c) => c.truth.paused,
-  'bar.useResume': (c) => c.truth.paused && !inUse(c),
+  'bar.apply': (c) => (!c.truth.paused && !c.truth.standsBy) || !lives(c),
+  'bar.use': (c) => !c.truth.paused && !c.truth.standsBy && !inUse(c),
+  'bar.applyResume': (c) => c.truth.paused && !c.world.service?.runs().length,
+  'bar.useResume': (c) => c.truth.paused && !c.world.service?.runs().length && !inUse(c),
+  'bar.useEnds': (c) => c.truth.paused,
+  'bar.useWaits': (c) => c.truth.standsBy,
   'bar.listTitle': (c) => !(onTrial(c) && inUse(c)),
   'bar.listSince': (c) => onTrial(c) && inUse(c),
   'bar.addedBlock': (c, [name]: [string]) => !hasBlock(base(c), name) && hasBlock(draft(c), name),
@@ -180,7 +190,8 @@ export const CLAIMS: Record<string, Judge> = {
   'keyboards.now': (c, _, text) => keyboardLine(c, (k) => inUse(c) && c.truth.rules !== null && text === `いま: ${blockName(c.truth.rules, blockOf(c.truth.rules, k) ?? '')}の割り当て`, text),
   'keyboards.nowOther': (c, [name]: [string], text) => c.truth.active === name && !inUse(c)
     && keyboardLine(c, (k) => text === `いま: 設定「${c.truth.active}」の、${blockName(c.truth.rules, blockOf(c.truth.rules, k) ?? '')}の割り当て`, text),
-  'keyboards.nowPrinted': (c) => c.truth.rules === null && lives(c),
+  'keyboards.nowPrinted': printed,
+  'keyboards.nowStandingBy': (c) => c.truth.standsBy,
   'keyboards.then': (c, _, text) => keyboardLine(c, (k) => {
     const then = thenOf(c, k);
     return then != null && text === `この画面を反映すると: ${blockName(draft(c), then)}の割り当て`;
@@ -199,7 +210,10 @@ export const CLAIMS: Record<string, Judge> = {
   'problems.title': (c, [n]: [number]) => n > 0 && c.onDisk(open(c)) === null,
   'problems.others': (c, [name]: [string]) => c.truth.active === name && !inUse(c) && c.truth.rules !== null,
   'problems.itself': (c) => inUse(c) && c.truth.rules !== null,
-  'problems.printed': (c) => c.truth.rules === null && lives(c),
+  'problems.printed': printed,
+  'problems.standingBy': (c) => c.truth.standsBy,
+
+  'notices.stuck': (c, [keys]: [string[]]) => keys.length > 0 && keys.length === c.world.service?.held().length,
 
   'chords.within': (c, [ms]: [number]) => draft(c).keyboards.find((b) => b.match === c.s.match)?.chord_within === ms,
   'demo.keeps': (c) => c.truth.next !== null,
@@ -260,7 +274,7 @@ function sameRule(c: Case, key: string): boolean {
 export const LABELS = [
   'title', 'loading', 'close', 'cancel', 'undo', 'sentence.', 'typing.', 'pause', 'nothing', 'blank', 'within', 'otherSet', 'inTurn', 'andThen', 'whileThen',
   'kinds.', 'moreKinds', 'backToPrinted', 'key.', 'shortModifier.', 'spoken.', 'view.', 'look.', 'demoEditor',
-  'top.demo', 'top.demoMore', 'top.profile', 'top.keyboard', 'top.layout', 'top.look', 'top.pause', 'top.resume',
+  'top.demo', 'top.demoMore', 'top.profile', 'top.keyboard', 'top.layout', 'top.look', 'top.pause',
   'ear.pick', 'ear.decide', 'ear.ask*', 'ear.idle', 'ear.readOnly',
   'board.label', 'board.was', 'board.set', 'board.onlyNow', 'board.holdThis', 'board.sameAsUsual', 'board.toggle', 'board.type', 'board.once',
   'panel.label', 'panel.start', 'panel.startIn', 'panel.purpose', 'panel.steps.', 'panel.find*', 'panel.what', 'panel.choose.', 'panel.withModifiers', 'panel.mainKey', 'panel.list*', 'panel.removeLast',
@@ -305,6 +319,9 @@ export const ELSEWHERE: Record<string, string> = {
   'running.blind': 'walk/found.spec.ts',
   'top.noKeyboard': 'unit/told.test.ts',
   'top.emergency': 'unit/told.test.ts',
+  'top.unknown': 'unit/told.test.ts',
+  'notices.off': 'unit/told.test.ts',
+  'notices.lines': 'unit/told.test.ts',
   'top.unused': 'unit/told.test.ts',
   'top.crashed': 'unit/told.test.ts',
   'keyboards.none': 'unit/told.test.ts',

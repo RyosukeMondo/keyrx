@@ -90,7 +90,7 @@ in `tests/unit/claims.ts`; a **label** (a name, a question, a fixed fact); or a 
 a test of its own, named there. A text that is none of them fails the unit tests, and so
 does a claim that is missing below.
 
-`tests/unit/truth.test.ts` works at random on both backends (42 seeds, 48 steps: changes,
+`tests/unit/truth.test.ts` works at random on both backends (54 seeds, 48 steps: changes,
 trials, pauses, recordings, minutes that pass, dialogs, files saved elsewhere, a service
 that dies). After every step it draws the whole window and asks for each claim that is in
 it whether it is true. The judge asks the world: engines of its own, the files, the
@@ -101,6 +101,9 @@ window knows (which picture is open, which field listens).
 |---|---|---|
 | `top.working` `top.keyboards` | keys go through rules; that many keyboards are used | `Status` |
 | `top.paused` `top.plainKeys` `top.offline` | paused; another program wants plain keys; the service does not answer | `Status` |
+| `top.standingBy` `top.anyway` `running.standingBy` `keyboards.nowStandingBy` `problems.standingBy` `bar.useWaits` | these other programs change keys and keyrx leaves the keyboards alone; rules that are applied wait, too | `Status.others` |
+| `top.resume` `top.resumeWith` `bar.useEnds` | it is paused; resuming means "beside these programs", too, if there are any | `Status.others` |
+| `notices.stuck` | Windows does not let keyrx release these keys | `Status.stuck` |
 | `running.same` `running.trial` | each keyboard that is named does what the picture says; on trial or not | `store/inforce.ts` |
 | `running.changes` `running.trialOther` `running.file` | each keyboard that is named does something else, because of a change, a change since the trial began, or a file saved elsewhere | `store/inforce.ts` |
 | `running.nothing` `running.offline` `running.unused` `running.other` `running.own` | no rules work; nobody knows; no keyboard gets this block; another profile is in use; some keyboards have rules of their own | `store/inforce.ts` |
@@ -240,7 +243,7 @@ Checks of 2026-12-25, after the third walk of a first-time user (`pnpm check`):
 
 | Check | Result |
 |---|---|
-| unit tests | 235 of 235; one takes 4,032 random steps (42 seeds, 48 steps, both backends) and asks after each whether every text is true, another 3,200 for what runs |
+| unit tests | 235 of 235; one takes 4,032 random steps (54 seeds, 48 steps, both backends) and asks after each whether every text is true, another 3,200 for what runs |
 | walks in a browser | 82 of 82; 38 of them ask axe, 0 violations |
 | engine for the page | 9 of 9 |
 | shell without a window | 39 of 39; some of them talk to the real service on a pretend computer |

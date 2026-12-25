@@ -9,7 +9,10 @@
 .pick::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); flex: none; }
 .demo { font-size: 12px; border: 1px dashed var(--soft); border-radius: 4px; padding: 0 8px; min-height: 24px; background: none; }
 .state { display: flex; align-items: center; gap: var(--s2); }
-.state p { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+/* The one long text up there: it takes a second line before the bar gets too wide. */
+.top > .state { flex: 0 1 auto; min-width: 0; }
+.state p { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.2; white-space: normal; min-width: 0; }
+.state button, .state .lamp { flex: none; }
 .state .more { color: var(--soft); }
 .lamp { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--soft); flex: none; }
 .lamp.on { background: var(--lamp); border-color: var(--lamp); }
@@ -85,6 +88,11 @@
 .cap.down, .cap:active:not(:disabled) { transform: translateY(3px); border-bottom-width: 2px; }
 .cap.down { background: var(--wash); color: var(--ink); }
 .cap:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; z-index: 2; }
+
+/* What the system does not let keyrx do. */
+.notices:empty { display: none; }
+.notices { display: grid; gap: 4px; flex: none; }
+.notices p { border: 1px solid var(--accent); border-radius: 8px; background: var(--wash); padding: 6px 12px; font-size: 13px; }
 
 /* Changes. */
 .bar { position: relative; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }

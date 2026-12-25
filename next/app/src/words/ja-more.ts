@@ -90,6 +90,7 @@ export const jaMore = {
     nowOther: (profile: string, block: string) => `いま: 設定「${profile}」の、${block}の割り当て`,
     nowNone: 'いま: どの割り当ても使わず、刻印どおり',
     nowPrinted: 'いま: 刻印どおり',
+    nowStandingBy: 'いま: keyrx のルールは使っていません（待機中）',
     then: (block: string) => `この画面を反映すると: ${block}の割り当て`,
     thenNone: 'この画面を反映すると: 刻印どおり',
     changed: '未反映の変更あり',
@@ -124,11 +125,19 @@ export const jaMore = {
     stillUsed: (name: string) => `。使っている設定は、まだ「${name}」です`,
   },
 
+  /** What the system does not let keyrx do. */
+  notices: {
+    stuck: (keys: string[]) => `キーボードの本物の ${keys.join('、')} を一度押して離してください。Windows の中で押されたままです。`,
+    off: (match: string, rules: number, at: string | null) => `「${match}」だけのルール ${rules}個${at === null ? '' : `（${at}）`}は、いま働きません:`,
+    lines: (file: string, from: number, to: number) => (from === to ? `${file} ${from}行目` : `${file} ${from}〜${to}行目`),
+  },
+
   problems: {
     title: (n: number) => `この設定には直す所が ${n}つあり、使えません`,
     others: (name: string) => `直すまで使えません。キーボードは、設定「${name}」で動いています。`,
     itself: 'キーボードは、直す前に読んだこの設定のルールで動いています。',
     printed: '直すまで使えません。いまは、どのキーも刻印どおりです。',
+    standingBy: '直すまで使えません。keyrx は、キーを変えるほかのプログラムが動いているので待機中です。',
     where: (file: string, line: number) => (line ? `${file} ${line}行目` : file),
     open: 'エディタで開く',
     notes: '気になる所',

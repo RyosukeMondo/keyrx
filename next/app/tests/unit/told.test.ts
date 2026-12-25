@@ -31,10 +31,21 @@ describe('what the window tells', () => {
     ['the emergency keys', { ...off, mode: 'emergency' }, '非常キーで止まっています: どのキーも刻印どおり'],
     ['too many crashes', { ...off, mode: 'pass_through' }, '何度も異常終了したので止めています: どのキーも刻印どおり'],
     ['no profile yet', { ...off, mode: 'no_profile', profile: null }, 'まだ使う設定がありません: どのキーも刻印どおり'],
+    ['a word that this page does not know', { ...off, mode: 'unknown' }, 'いまの状態が分かりません'],
+    ['a key that Windows holds', { stuck: ['LCtrl'] }, '本物の 左Ctrl を一度押して離してください'],
     ['no keyboard', { keyboards: [] }, 'つながっているキーボードがありません'],
   ])('%s', async (_, step, text) => {
     expect(await told(step)).toContain(text);
     expect(await told({}, () => null)).not.toContain(text);
+  });
+
+  it('rules for one keyboard that do not work: how many, where, and why', async () => {
+    const because = 'two keyboards have the same number, so keys of one could be of the other';
+    const lines = (...at: number[]) => at.map((line) => ({ file: 'a.toml', line, column: 1 }));
+    const html = await told({ rulesOff: [{ match: 'Desk*', rules: 2, places: lines(9, 7), because }] });
+    expect(html).toContain('「Desk*」だけのルール 2個（a.toml 7〜9行目）は、いま働きません:');
+    expect(html).toContain('2台のキーボードの番号が同じ');
+    expect(await told({ rulesOff: [{ match: 'Desk*', rules: 1, places: lines(7), because: 'news' }] })).toMatch(/（a\.toml 7行目）.*<span lang="en">news</);
   });
 
   it.each<[Refused, string]>([

@@ -54,6 +54,8 @@ function Changes() {
 function applies(s: State, count: number, { bar }: Texts): string {
   if (s.busy) return bar.applying;
   const same = inUse(s) || count > 0 || s.status.mode === 'offline';
+  if (s.status.mode === 'standing_by') return bar.useWaits;
+  if (isStopped(s) && s.status.others.length) return bar.useEnds;
   if (isStopped(s)) return same ? bar.applyResume : bar.useResume;
   return same ? bar.apply : bar.use;
 }
@@ -90,7 +92,7 @@ export function Bar() {
         <>
           <button type="button" id="undo" disabled={!doc?.past.length} onClick={() => void store.undo()}>{t.bar.undoOne}</button>
           {doc && doc.future.length > 0 && <button type="button" id="redo" onClick={store.redo}>{t.bar.redoOne}</button>}
-          <button type="button" id="start" disabled={!countRules(draftOf(s)) || onTrial} onClick={() => store.dialog('start')}>{t.bar.toStart}</button>
+          <button type="button" id="start" disabled={!countRules(draftOf(s)) || onTrial || offline} onClick={() => store.dialog('start')}>{t.bar.toStart}</button>
         </>
       )}
       <span className={note?.bad ? 'note bad' : 'note'} role="status">{note?.text ?? (count && !onTrial ? <span className="more">{t.bar.canTry}</span> : '')}</span>

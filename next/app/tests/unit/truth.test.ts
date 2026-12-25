@@ -34,11 +34,17 @@ const OPENINGS = [
   ['edit', 'undo', 'redo', 'split', 'list', 'apply', 'pause'],
   ['open', 'record', 'save', 'pauseKey'],
   ['edit', 'apply', 'undo', 'redo', 'choose', 'ear'],
+  ['split', 'split', 'split', 'view', 'apply', 'view', 'remapper', 'list', 'anyway', 'view'],
+  ['hold', 'apply', 'keep', 'limit', 'limit'],
+  ['split', 'edit', 'apply', 'keep', 'drop', 'list', 'between'],
+  ['vim', 'apply', 'keep', 'copyAsk', 'copy', 'resume', 'vim', 'file'],
+  ['pause', 'edit', 'remapper', 'keyboards', 'apply', 'keyboards', 'stuck'],
 ];
 
 /** Never on the screen in this world. */
 const NOT_IN: Record<string, string[]> = {
-  demo: ['top.plainKeys', 'top.offline', 'running.offline', 'trial.lasts.service', 'script.opened', 'trial.titleStopped', 'record.refused.stopped'],
+  demo: ['top.plainKeys', 'top.offline', 'running.offline', 'trial.lasts.service', 'script.opened', 'trial.titleStopped', 'record.refused.stopped',
+    'top.standingBy', 'top.anyway', 'top.resumeWith', 'running.standingBy', 'bar.useEnds', 'bar.useWaits', 'keyboards.nowStandingBy', 'problems.standingBy', 'notices.stuck'],
   service: ['trial.lasts.page', 'trial.lasts.nothing', 'demo.keeps', 'demo.keepsNot', 'script.shown'],
 };
 /** A dialog that cannot be opened without rules, and keys together, which this
@@ -50,7 +56,7 @@ describe.each(Object.keys(WORLDS))('what the window says is true: %s', (name) =>
     const count = new Map<string, number>();
     const make = WORLDS[name];
     if (!make) throw new Error(name);
-    for (let seed = 1; seed <= 42; seed += 1) {
+    for (let seed = 1; seed <= 54; seed += 1) {
       const next = random(seed);
       const worker = new Worker(make(seed % 3 > 0), next);
       void worker.store.start();

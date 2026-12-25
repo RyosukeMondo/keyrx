@@ -114,6 +114,13 @@ export const ja = {
     offline: 'keyrx 本体につながりません',
     pause: '一時停止する',
     resume: '再開する',
+    /** It is the same order as `anyway`, if other programs change keys, too. */
+    resumeWith: (names: string[]) => `再開して、${names.join('、')} と一緒に使う`,
+    /** Another program runs that changes keys. */
+    standingBy: (names: string[]) => `待機中: ${names.join('、') || 'ほかのプログラム'} がキーを変えています`,
+    anyway: 'それでも keyrx を使う',
+    /** A word of the service that this page does not know. */
+    unknown: 'いまの状態が分かりません（画面と keyrx 本体の版が違うようです）',
   },
 
   ear: {
@@ -224,6 +231,7 @@ export const ja = {
 
   running: {
     nothing: 'いま、この絵のルールは動いていません。どのキーも刻印どおりです。',
+    standingBy: (names: string[]) => `いま、この絵のルールは動いていません。${names.join('、') || 'ほかのプログラム'} もキーを変えるので、keyrx は待っています。`,
     /** Whose rules; `null` if there is only one set of them. */
     who: (names: string[] | null) => (names ? names.map((n) => `「${n}」`).join('と') : 'キーボード'),
     same: (who: string) => `${who}は、この絵のとおりに動いています。`,
@@ -252,6 +260,9 @@ export const ja = {
     /** While it is paused or stopped: applying ends that. */
     applyResume: '再開して、キーボードに反映する',
     useResume: '再開して、この設定に切り替える',
+    /** Another program that changes keys runs: it may be that keyrx waits then. */
+    useEnds: '停止を終えて、この設定にする',
+    useWaits: 'この設定にする（働くのは、待機が終わってから）',
     undoOne: 'ひとつ戻す',
     drop: '変更を全部取り消す',
     toStart: 'すべて刻印どおりに戻す…',

@@ -4,7 +4,7 @@ import { emptyKeymap, type Keymap } from '../model/keymap.ts';
 import { withUnder } from '../typing/under.ts';
 import { readFile, withWhy, writeFile } from './engine.ts';
 import {
-  BackendError, goodName, mustBeEditable,
+  BackendError, goodName, MODES, mustBeEditable,
   type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Mode, type Place, type Problem, type Refused, type Running, type Status, type Trial, type TrialEnd,
 } from './types.ts';
 import type { Answer, Ask, Heard, HostDevice, HostProblem, HostStatus, Refusal, TrialEnded, Wire } from './wire.ts';
@@ -20,7 +20,7 @@ const RENEW = 2000;
 /** Milliseconds between two steps of a countdown on the screen. */
 const TICK = 250;
 
-const OFFLINE: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null, refused: null };
+const OFFLINE: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
 
 type Why = Extract<Answer, { is: 'why' }>;
 
@@ -153,8 +153,11 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
     if (status.mode !== 'plain_keys' && !plain) mine = false;
     // A field of this window that listens is no news for the user.
-    const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : status.mode;
-    tell({ mode, profile: status.profile, running, keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })) });
+    const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : MODES.find((m) => m === status.mode) ?? 'unknown';
+    tell({
+      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [],
+      keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })),
+    });
   }
 
   /** There are no news of each key, so a recording is looked at. */

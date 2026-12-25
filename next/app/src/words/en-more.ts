@@ -88,6 +88,7 @@ export const enMore: typeof jaMore = {
     nowOther: (profile, block) => `Now: the rules for ${block} in the profile “${profile}”`,
     nowNone: 'Now: no rules are for it, so every key is as printed',
     nowPrinted: 'Now: as printed',
+    nowStandingBy: 'Now: without the rules of keyrx (standing by)',
     then: (block) => `Once this picture is applied: the rules for ${block}`,
     thenNone: 'Once this picture is applied: as printed',
     changed: 'changes not applied',
@@ -122,11 +123,18 @@ export const enMore: typeof jaMore = {
     stillUsed: (name) => `. The profile in use is still “${name}”`,
   },
 
+  notices: {
+    stuck: (keys) => `Press and release the real ${keys.join(' and the real ')} once: Windows still holds ${keys.length === 1 ? 'it' : 'them'}.`,
+    off: (match, rules, at) => `The ${rules === 1 ? 'rule' : `${rules} rules`} for “${match}” only${at === null ? '' : ` (${at})`} ${rules === 1 ? 'does' : 'do'} not work now:`,
+    lines: (file, from, to) => (from === to ? `${file} line ${from}` : `${file} lines ${from} to ${to}`),
+  },
+
   problems: {
     title: (n) => (n === 1 ? 'This profile has 1 mistake and cannot be used' : `This profile has ${n} mistakes and cannot be used`),
     others: (name) => `It cannot be used until they are mended. The keyboard works by the profile “${name}”.`,
     itself: 'The keyboard works by the rules of this profile as they were read before the mistakes.',
     printed: 'It cannot be used until they are mended. Every key is as printed now.',
+    standingBy: 'It cannot be used until they are mended. keyrx stands by, because another program that changes keys runs.',
     where: (file, line) => (line ? `${file}, line ${line}` : file),
     open: 'Open in the editor',
     notes: 'Worth a look',

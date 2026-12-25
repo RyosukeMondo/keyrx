@@ -64,6 +64,7 @@ function getsText({ now, then }: Gets, open: string | null, split: boolean, { t,
       case 'unknown': return [];
       case 'printed': return [all.nowPrinted];
       case 'none': return [all.nowNone];
+      case 'standingBy': return [all.nowStandingBy];
       case 'rules': {
         const block = keyboards(now.match, now.split);
         return [now.profile === open ? all.now(block) : all.nowOther(now.profile, block)];

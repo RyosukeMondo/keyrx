@@ -53,6 +53,8 @@ export interface Truth {
   set: Keymap;
   active: string | null;
   paused: boolean;
+  /** Another program changes the keys, and nobody said that keyrx may, too. */
+  standsBy: boolean;
   /** When the trial ends, by `performance.now()`. */
   until: number | null;
   recording: string | null;
@@ -155,7 +157,7 @@ export function createLab(options: LabOptions): LabBackend {
     ],
     recording: recorder ? count : null,
     confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left() },
-    refused,
+    refused, others: [], stuck: [], rulesOff: [],
   });
   const tell = () => watchers.forEach((w) => w(status()));
 
@@ -351,7 +353,7 @@ export function createLab(options: LabOptions): LabBackend {
       fileWatchers.forEach((w) => w(name));
     },
     truth: () => ({
-      rules: active !== null && !paused ? rules : null, set: rules ?? emptyKeymap(), active, paused, until: trial?.until ?? null,
+      rules: active !== null && !paused ? rules : null, set: rules ?? emptyKeymap(), active, paused, standsBy: false, until: trial?.until ?? null,
       recording: recorder?.recording(false) ?? null, since: recorder && since, waits: confirming !== null, plain, next: options.memory?.read() ?? null,
     }),
   };

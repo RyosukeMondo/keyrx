@@ -20,8 +20,14 @@ export interface FakeHost extends Wire {
   type: (key: string, press: boolean) => void;
   mode: () => HostStatus['mode'];
   session: HostStatus['session'];
+  /** A mode of a newer service. */
+  word: string | null;
   /** Another program wants plain keys. */
   other: (on: boolean) => void;
+  /** Programs that change keys run, too. */
+  remappers: (names: string[]) => void;
+  /** Keys that Windows does not let go of. */
+  stuck: (keys: string[]) => void;
   /** Another program waits for the keys that confirm a recording. */
   busy: boolean;
   /** How often plain keys were asked for. */
@@ -43,7 +49,11 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   let plain = false;
   let others = false;
   let dead = false;
-  const mode = () => (paused ? 'paused' : plain || others ? 'plain_keys' : 'remapping');
+  let remappers: string[] = [];
+  let allowed: string[] = [];
+  let stuck: string[] = [];
+  const standsBy = () => remappers.some((name) => !allowed.includes(name));
+  const mode = (): string => host.word ?? (paused ? 'paused' : standsBy() ? 'standing_by' : plain || others ? 'plain_keys' : 'remapping');
   /** The rules in force, as a settings file. */
   let rules = files.get(active)?.text ?? '';
   let trial: { profile: string; before: { inUse: string | null; rules: string; paused: boolean }; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -72,6 +82,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     running: mode() === 'remapping' && inUse !== null ? { profile: inUse, on_trial: trial !== null, fingerprint: printOf(rules) } : null,
     trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null,
     recording: recorder !== null, record_seconds_left: confirming?.left() ?? null, session: host.session,
+    ...(remappers.length ? { other_remappers: remappers } : {}), ...(stuck.length ? { stuck_keys: stuck } : {}),
   });
 
   /** After every turn of the loop: only what does not count by itself. */
@@ -113,7 +124,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   }
 
   function record(): Answer {
-    if (paused || host.session !== 'present') return refuse('not_recording', 'nothing can be recorded');
+    if (paused || standsBy() || host.session !== 'present') return refuse('not_recording', 'nothing can be recorded');
     if (host.busy) return refuse('busy', 'another program waits for the keys');
     if (recorder) return { is: 'record_began' };
     confirming?.stop();
@@ -179,7 +190,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       case 'keep': end(true, 'kept'); return { is: 'done' };
       case 'back': end(false, 'asked'); return { is: 'done' };
       case 'pause': paused = true; forget(); return { is: 'done' };
-      case 'resume': paused = false; return { is: 'done' };
+      case 'resume': paused = false; allowed = [...new Set([...allowed, ...remappers])]; return { is: 'done' };
       case 'record':
         if (ask.on) return record();
         refuseRecord('asked');
@@ -211,10 +222,16 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const alive = () => (dead ? refuse('no_service', 'the service does not answer') : null);
 
   const host: FakeHost = {
-    files, asked: [], written: [], wished: 0, session: 'present', busy: false,
+    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false,
     die: () => { dead = true; listens = plain = false; say({ is: 'gone' }); },
     live: () => { dead = false; },
     other: (on) => tellAfter(() => { others = on; }),
+    remappers: (names) => tellAfter(() => {
+      const before = mode();
+      remappers = names;
+      if (mode() === 'standing_by' && before !== 'standing_by') forget();
+    }),
+    stuck: (keys) => tellAfter(() => { stuck = keys; }),
     ask: async (request) => {
       host.asked.push(request);
       if (request.ask === 'use') await readScripts(request.profile);
@@ -245,6 +262,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       files.set(name, { ...file, text });
       host.written.push(name);
       try {
+        alive();
         return answer({ ask: 'use', profile: name });
       } catch (error) {
         settle(false);
@@ -266,7 +284,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     },
     mode,
     truth: () => ({
-      rules: !paused && !others && inUse !== null ? keymapOf(rules) : null, set: keymapOf(rules), active: inUse, paused, until: trial?.until ?? null,
+      rules: !paused && !standsBy() && !others && inUse !== null ? keymapOf(rules) : null, set: keymapOf(rules), active: inUse, paused, standsBy: !paused && standsBy(), until: trial?.until ?? null,
       recording: recorder && recording(), since: recorder && since, waits: confirming !== null, plain, next: { active: next.active, rules: keymapOf(next.rules) },
     }),
     save: (name, text) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); },

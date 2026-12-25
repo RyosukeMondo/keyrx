@@ -110,6 +110,8 @@ export class Worker {
       this.store.fill('hold', { keys: ['LCtrl'] });
       this.store.fill('after', { ms: this.pick(LIMITS) });
     },
+    /** The same keys at another time: the caps look alike. */
+    limit: () => { this.store.select('A'); this.store.fill('after', { ms: this.pick(LIMITS) }); },
     print: () => { this.store.select(this.pick(KEYS)); this.store.backToPrinted(); },
     unselect: () => this.store.unselect(),
     list: () => (this.can('list') ? this.store.list(!this.s.listed) : null),
@@ -130,6 +132,7 @@ export class Worker {
     back: () => (this.s.status.trialLeft === null ? null : void this.store.back()),
     over: () => pass(700),
     open: () => void this.store.open(this.pick(PROFILES)),
+    vim: () => void this.store.open('vim'),
     pause: () => (this.can('pause') ? void this.store.pause() : null),
     resume: () => (this.can('resume') ? void this.store.resume() : null),
     profiles: () => this.store.dialog('profiles'),
@@ -147,6 +150,8 @@ export class Worker {
       await this.record();
       if (this.next() < 0.8) await this.holdBoth();
     },
+    /** Another remapper starts while the two keys are waited for. */
+    between: async () => { if (this.can('record')) { await this.record(); this.world.service?.remappers(['PowerToys']); } },
     late: async () => { if (this.can('record')) { await this.record(); await pass(2100); } },
     stop: () => (this.can('stop') ? void this.store.record(false) : null),
     save: async () => {
@@ -173,13 +178,16 @@ export class Worker {
     },
     // While a field listens, the service does not tell who else wants plain keys.
     others: () => (this.s.listening ? null : this.world.service?.others(this.next() < 0.3)),
+    remapper: () => this.world.service?.remappers(this.pick([[], [], [], ['PowerToys'], ['PowerToys', 'AutoHotkey']])),
+    anyway: () => (this.can('anyway') ? void this.store.resume() : null),
+    stuck: () => this.world.service?.stuck(this.pick([[], ['LCtrl'], ['LCtrl', 'LShift']])),
     // During a trial the shell sees to the file: a test of `src-tauri/core` has that.
     die: () => (this.next() < 0.3 && this.world.truth().until === null ? this.world.service?.die() : null),
     live: () => this.world.service?.live(),
   };
 
   /** These go on whatever is on the screen, and move no focus. */
-  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'die', 'live'];
+  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'die', 'live'];
 
   async step(name: string) {
     if (!Worker.ASIDE.includes(name)) {

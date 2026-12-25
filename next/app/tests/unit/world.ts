@@ -24,7 +24,9 @@ export interface World {
   /** Files with recordings that were written. */
   recordings: string[];
   /** Only of the service: it dies and lives, others want plain keys. */
-  service: { die: () => void; live: () => void; others: (on: boolean) => void; dead: () => boolean } | null;
+  service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; dead: () => boolean;
+    /** What was set last. */
+    runs: () => string[]; held: () => string[] } | null;
 }
 
 const CODES: Record<string, string> = { Enter: 'Enter', Space: 'Space', Pause: 'Pause', CapsLock: 'CapsLock' };
@@ -52,6 +54,8 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
     const wire = fakeHost('はじめて', 0.5);
     const recordings: string[] = [];
     let dead = false;
+    let running: string[] = [];
+    let held: string[] = [];
     const save = wire.saveRecording;
     wire.saveRecording = async (recording) => {
       const where = await save(recording);
@@ -67,6 +71,10 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
         die: () => { dead = true; wire.die(); },
         live: () => { dead = false; wire.live(); },
         others: wire.other,
+        remappers: (names) => { running = names; wire.remappers(names); },
+        stuck: (keys) => { held = keys; wire.stuck(keys); },
+        runs: () => running,
+        held: () => held,
         dead: () => dead,
       },
     };

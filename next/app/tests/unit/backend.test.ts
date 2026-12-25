@@ -299,3 +299,13 @@ describe('a recording that does not begin', () => {
     expect(await status.until((s) => s.confirming === null)).toMatchObject({ refused: null });
   });
 });
+
+it('a word of a newer service is no known mode, and no failure', async () => {
+  const wire = fakeHost();
+  wire.word = 'asleep';
+  const seen: string[] = [];
+  const stop = createHost(wire, { every: 20 }).watch((status) => seen.push(status.mode));
+  await vi.waitFor(() => expect(seen).toContain('unknown'));
+  stop();
+  expect(seen).not.toContain('asleep');
+});

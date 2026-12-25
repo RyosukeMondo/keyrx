@@ -9,6 +9,7 @@ import { Dialogs } from './Dialogs.tsx';
 import { Ear } from './Ear.tsx';
 import { EAR, focusField } from './focus.ts';
 import { Foot } from './Foot.tsx';
+import { Notices } from './Notices.tsx';
 import { Panel } from './Panel.tsx';
 import { Problems } from './Problems.tsx';
 import { Top } from './Top.tsx';
@@ -44,6 +45,7 @@ export function App() {
       <Top />
       <main>
         <div className="work">
+          <Notices />
           {bad ? <><Trial /><Problems /></> : (
             <>
               <div className="ear-line"><div inert={s.status.trialLeft !== null}><Ear /></div><Trial /></div>

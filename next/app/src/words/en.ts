@@ -110,6 +110,10 @@ export const en: Texts = {
     offline: 'Cannot reach the keyrx service',
     pause: 'Pause',
     resume: 'Resume',
+    resumeWith: (names) => `Resume and use keyrx beside ${names.join(', ')}`,
+    standingBy: (names) => `Standing by: ${names.join(', ') || 'another program'} changes keys`,
+    anyway: 'Use keyrx anyway',
+    unknown: 'The state is not known (this window and the keyrx service seem to be of different versions)',
   },
 
   ear: {
@@ -219,6 +223,7 @@ export const en: Texts = {
 
   running: {
     nothing: 'The rules in this picture do not work now. Every key is as printed.',
+    standingBy: (names) => `The rules in this picture do not work now. ${names.join(', ') || 'Another program'} changes keys, too, so keyrx stands by.`,
     who: (names) => (names ? names.map((n) => `“${n}”`).join(' and ') : 'The keyboard'),
     same: (who) => `As in this picture: ${who} works by these rules.`,
     trial: (who) => `As in this picture, on trial: ${who} works by these rules.`,
@@ -244,6 +249,8 @@ export const en: Texts = {
     use: 'Switch to this profile',
     applyResume: 'Resume and apply to the keyboard',
     useResume: 'Resume and switch to this profile',
+    useEnds: 'End the stop and use these rules',
+    useWaits: 'Use these rules (they work once keyrx stops standing by)',
     undoOne: 'Undo',
     drop: 'Drop all changes',
     toStart: 'All keys back to what is printed…',
