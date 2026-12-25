@@ -1,5 +1,6 @@
 // The texts of the dialogs and the frame in Japanese; `ja.ts` has the rest.
 import { leftOf } from '../model/time.ts';
+import { withoutJa as without } from './without.ts';
 
 export const jaMore = {
   chords: {
@@ -145,11 +146,11 @@ export const jaMore = {
     connected: 'つながっているキーボード',
     now: (block: string) => `いま: ${block}の割り当て`,
     nowOther: (profile: string, block: string) => `いま: 設定「${profile}」の、${block}の割り当て`,
-    nowNone: 'いま: どの割り当ても使わず、刻印どおり',
-    nowPrinted: 'いま: 刻印どおり',
+    nowNone: (others: string[]) => (others.length ? `いま: どの割り当ても使わず、${without(others)}` : 'いま: どの割り当ても使わず、刻印どおり'),
+    nowPrinted: (others: string[]) => (others.length ? `いま: ${without(others)}` : 'いま: 刻印どおり'),
     nowStandingBy: 'いま: keyrx のルールは使っていません（待機中）',
     then: (block: string) => `この画面を反映すると: ${block}の割り当て`,
-    thenNone: 'この画面を反映すると: 刻印どおり',
+    thenNone: (others: string[]) => (others.length ? `この画面を反映すると: ${without(others)}` : 'この画面を反映すると: 刻印どおり'),
     changed: '未反映の変更あり',
     none: 'つながっているキーボードはありません。',
     unknown: 'keyrx 本体が答えないので、どのキーボードがつながっているかは分かりません。',
@@ -189,6 +190,7 @@ export const jaMore = {
     full: 'keyrx 本体は動いていますが、つながっているプログラムの数がいっぱいで、この画面には何も知らせてくれません。使っていない keyrx の画面や keyrx コマンドを閉じると、この画面はひとりでにつながります。',
     stuck: (keys: string[]) => `キーボードの本物の ${keys.join('、')} を一度押して離してください。Windows の中で押されたままです。`,
     off: (match: string, rules: number, at: string | null) => `「${match}」だけのルール ${rules}個${at === null ? '' : `（${at}）`}は、いま働きません:`,
+    offline: 'keyrx 本体が答えません。この画面は、ひとりでに1秒ごとにつなぎ直しています。ここでの変更は残ります。続く時は、keyrx 本体が止まっています。Linux では、端末で「systemctl status keyrx@ユーザー名」と打つと理由が分かり、status を start にすると始まります。Windows では、端末で「keyrx run」と打つと始まります。',
     lines: (file: string, from: number, to: number) => (from === to ? `${file} ${from}行目` : `${file} ${from}〜${to}行目`),
   },
 
@@ -196,14 +198,13 @@ export const jaMore = {
     title: (n: number) => `この設定には直す所が ${n}つあり、使えません`,
     others: (name: string) => `直すまで使えません。キーボードは、設定「${name}」で動いています。`,
     itself: 'キーボードは、直す前に読んだこの設定のルールで動いています。',
-    printed: '直すまで使えません。いまは、どのキーも刻印どおりです。',
+    printed: (others: string[]) => `直すまで使えません。いまは、${without(others)}${others.length ? '' : 'です'}。`,
     standingBy: '直すまで使えません。keyrx は、キーを変えるほかのプログラムが動いているので待機中です。',
     noKeyboard: '直すまで使えません。いま keyrx が使えるキーボードはありません。',
     draftStays: (n: number) => `この画面で変えて、まだ反映していない所 ${n}件は、残っています。ファイルを直すと、また出ます。`,
     where: (file: string, line: number) => (line ? `${file} ${line}行目` : file),
     open: 'エディタで開く',
     notes: '気になる所',
-    failed: 'うまくいきませんでした',
   },
 
   demoEditor: (file: string) => `${file}（お試し版: ここでは見るだけ）`,

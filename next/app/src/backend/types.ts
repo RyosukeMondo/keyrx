@@ -40,8 +40,6 @@ export interface GoodProfile {
   /** Where each rule is written, in the order of `numbered(keymap)`. */
   places: (Place | null)[];
   notes: Problem[];
-  /** Writing it would lose comments or order written by hand. */
-  handWritten: boolean;
   /** For a script: the text of a settings file that does the same. */
   copy: string | null;
   /** What is in the file. */
@@ -77,6 +75,16 @@ export interface RulesOff {
   match: string;
   rules: number;
   places: Place[];
+  /** In English, as the service says it. */
+  because: string;
+}
+
+/** Rules for one application while nobody knows which one is in front. */
+export interface AppRulesOff {
+  /** So many are off. */
+  rules: number;
+  /** So many are for all but some, and work in those, too. */
+  everywhere: number;
   /** In English, as the service says it. */
   because: string;
 }
@@ -127,6 +135,9 @@ export interface Status {
   /** Keys that the system does not let keyrx release. */
   stuck: KeyName[];
   rulesOff: RulesOff[];
+  /** Only if the rules that run ask for an application; null: it is known, or
+   * nobody asks. */
+  appRulesOff: AppRulesOff | null;
 }
 
 /** Nobody held the keys in time; the screen is locked; the keyboards were let
@@ -193,8 +204,10 @@ export interface Backend {
   /** Tells the name of a profile whose file changed outside the app. */
   watchFiles: (tell: (name: string) => void) => () => void;
 
-  /** Writes `keymap` as the profile and puts it on trial. */
-  apply: (profile: EditableProfile, keymap: Keymap) => Promise<Trial>;
+  /** Writes `text` into the file of the profile and puts it on trial. `was` is
+   * the text that it was made of: if the file says something else by now, that
+   * is refused as `changed`, and nothing is written. */
+  apply: (profile: EditableProfile, text: string, was: string) => Promise<Trial>;
   /** Puts a profile on trial as it is. */
   use: (name: string) => Promise<Trial>;
   keep: () => Promise<void>;
@@ -206,6 +219,9 @@ export interface Backend {
   openInEditor: (name: string, place: Place | null) => Promise<void>;
   /** Whether that is an editor; the demo page only shows the file. */
   readonly hasEditor: boolean;
+  /** What was on trial when this page was read again: it is on no keyboard and
+   * in no file any more. */
+  readonly leftover: { name: string; keymap: Keymap } | null;
   /** How long rules stay that were kept: the service writes them down for its
    * next start, the demo for the next look at this page, if it can. */
   readonly keeps: 'service' | 'page' | 'nothing';
@@ -230,10 +246,13 @@ export interface Backend {
 
 export class BackendError extends Error {
   readonly problems: Problem[];
-  constructor(message: string, problems: Problem[] = []) {
+  /** As the service and the shell call it: `no_service`, `files`, `changed` ... */
+  readonly kind: string;
+  constructor(message: string, problems: Problem[] = [], kind = 'other') {
     super(message);
     this.name = 'BackendError';
     this.problems = problems;
+    this.kind = kind;
   }
 }
 

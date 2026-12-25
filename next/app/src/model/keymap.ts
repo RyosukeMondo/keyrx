@@ -110,10 +110,22 @@ function canonical(value: unknown): string {
 export const sameKeymap = (a: Keymap, b: Keymap): boolean =>
   a === b || canonical(withoutLines(a)) === canonical(withoutLines(b));
 
-/** Without lines, and in one order: that of the keys. A file has the rules in
- * the order of its sections; only that of rules for the same key matters. */
-const inOrder = (rules: Rule[]): Rule[] =>
-  rules.map((r) => ({ ...r, line: 0 })).sort((a, b) => (pressedId(a) < pressedId(b) ? -1 : pressedId(a) > pressedId(b) ? 1 : 0));
+/** Whether `a` holds whenever `b` does, and not the other way round. */
+function moreGeneral(a: Rule, b: Rule): boolean {
+  const [some, all] = [a.when.map(canonical), b.when.map(canonical)];
+  return some.every((t) => all.includes(t)) && !all.every((t) => some.includes(t));
+}
+
+/** Without lines, and in one order: that of the keys, and for the same key that
+ * in which the engine tries the rules (`next/engine/src/keymap.rs`). */
+function inOrder(rules: Rule[]): Rule[] {
+  const tried: Rule[] = [];
+  for (const rule of rules.map((r) => ({ ...r, line: 0 }))) {
+    const at = tried.findIndex((other) => pressedId(other) === pressedId(rule) && moreGeneral(other, rule));
+    tried.splice(at < 0 ? tried.length : at, 0, rule);
+  }
+  return tried.sort((a, b) => (pressedId(a) < pressedId(b) ? -1 : pressedId(a) > pressedId(b) ? 1 : 0));
+}
 
 const withoutLines = (keymap: Keymap): Keymap => ({ keyboards: keymap.keyboards.map((k) => ({ ...k, rules: inOrder(k.rules) })) });
 

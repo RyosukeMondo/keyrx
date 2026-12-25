@@ -7,7 +7,7 @@ import { Mistake } from './Mistake.tsx';
 import { sentence } from '../words/sentence.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { focusRule } from './focus.ts';
-import { AppNote } from './AppNote.tsx';
+import { AppNote, NotNow } from './AppNote.tsx';
 import { ScriptBand } from './ScriptBand.tsx';
 import { ToGather } from './Gather.tsx';
 import { Sentence } from './Sentence.tsx';
@@ -66,7 +66,7 @@ export function RuleList() {
                   <button type="button" data-rule={pressed(rule).join('+')} onClick={() => go(at)}>
                     <Sentence parts={sentence(t, rule, rule.action)} about={rule.key} />
                     {notYet.has(addressId(at)) && <span className="tag mark">{t.panel.notYet}</span>}
-                    {when.some((term) => term.is === 'app' && term.on) && <span className="tag">{t.view.notYet}</span>}
+                    <NotNow when={when} />
                     {place && <small>{t.script.where(place.file === doc?.loaded.file ? '' : place.file, place.line)}{list !== null && t.script.inList(words.key(rule.key), list)}</small>}
                   </button>
                 </li>

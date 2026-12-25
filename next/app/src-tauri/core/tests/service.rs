@@ -93,7 +93,7 @@ impl Setup {
 #[test]
 fn a_kept_trial_leaves_the_new_text() {
     let s = setup(plain);
-    let trial = s.shell.try_text("work".into(), "new").unwrap();
+    let trial = s.shell.try_text("work".into(), "new", "old").unwrap();
     assert_eq!(trial["seconds"], 15.0);
     s.shell.link.ask(&Ask::Keep).unwrap();
     assert_eq!(s.end()["kept"], true);
@@ -104,7 +104,7 @@ fn a_kept_trial_leaves_the_new_text() {
 #[test]
 fn a_service_that_goes_away_ends_the_trial() {
     let s = setup(plain);
-    s.shell.try_text("work".into(), "new").unwrap();
+    s.shell.try_text("work".into(), "new", "old").unwrap();
     assert_eq!(
         s.shell.link.ask(&Ask::Pause).unwrap_err().kind,
         "no_service"
@@ -122,7 +122,7 @@ fn a_refused_text_is_taken_back() {
         say(stream, &request["id"], error);
         true
     });
-    let refusal = s.shell.try_text("work".into(), "wrong").unwrap_err();
+    let refusal = s.shell.try_text("work".into(), "wrong", "old").unwrap_err();
     assert_eq!(refusal.kind, "bad_profile");
     assert_eq!(refusal.problems.len(), 1);
     assert_eq!(s.file(), "old");
@@ -220,7 +220,10 @@ fn without_a_service_nothing_is_written() {
     };
     let shell = Shell::new(&folders, |_| ());
     assert_eq!(
-        shell.try_text("work".into(), "new").unwrap_err().kind,
+        shell
+            .try_text("work".into(), "new", "old")
+            .unwrap_err()
+            .kind,
         "no_service"
     );
     assert_eq!(fs::read_to_string(at("p/work.toml")).unwrap(), "old");

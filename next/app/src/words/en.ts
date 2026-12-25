@@ -1,7 +1,9 @@
 // The same texts in English.
+import { enFile } from './en-file.ts';
 import { enMore } from './en-more.ts';
 import { enWhy } from './en-why.ts';
 import type { Texts } from './ja.ts';
+import { withoutEn as without } from './without.ts';
 
 export const en: Texts = {
   title: 'keyrx',
@@ -68,8 +70,6 @@ export const en: Texts = {
     device: (name) => `on the keyboard “${name}”`,
     app: (names, on) => `while you use ${on ? '' : 'any application but '}${names}`,
     quote: (name) => `“${name}”`,
-    notYet: 'not working yet',
-    appNote: 'Rules for one application do not work yet. The keyrx service (Linux) cannot tell yet which application you use. So rules for “while you use …” never apply, and rules for “any application but …” always do. It is the same in “Try”.',
     orNamed: ' or ',
     or: ' or ',
     and: ' and ',
@@ -85,6 +85,7 @@ export const en: Texts = {
     Henkan: '変換', Muhenkan: '無変換', Mute: 'Mute', VolumeUp: 'Volume +', VolumeDown: 'Volume −', MediaPlayPause: 'Play/pause', MediaPrevious: 'Previous', MediaNext: 'Next',
     CapsLock: 'Caps', Menu: 'Menu',
   },
+  spokenJis: { Equal: 'caret', LeftBracket: 'at sign', RightBracket: 'left bracket', Backslash: 'right bracket', Quote: 'colon', Ro: 'backslash' },
   shortModifier: { LShift: 'Shift', LCtrl: 'Ctrl', LAlt: 'Alt', LMeta: 'Win' },
   spoken: {
     Left: 'left arrow', Right: 'right arrow', Up: 'up arrow', Down: 'down arrow', Minus: 'minus', Equal: 'equals', Backspace: 'backspace',
@@ -104,11 +105,11 @@ export const en: Texts = {
     noKeyboard: 'No keyboard is connected',
     failed: 'keyrx cannot use the keyboard',
     leftAlone: 'No keyboard is connected that keyrx uses',
-    paused: 'Paused: every key is as printed',
-    emergency: 'Stopped by the emergency keys: every key is as printed',
-    unused: 'No profile in use yet: every key is as printed',
-    plainKeys: 'Another program is reading the keys: every key is as printed for now',
-    crashed: 'Stopped after several crashes: every key is as printed',
+    paused: (others) => `Paused: ${without(others)}`,
+    emergency: (others) => `Stopped by the emergency keys: ${without(others)}`,
+    unused: (others) => `No profile in use yet: ${without(others)}`,
+    plainKeys: (others) => `Another program is reading the keys: ${without(others)} for now`,
+    crashed: (others) => `Stopped after several crashes: ${without(others)}`,
     offline: 'Cannot reach the keyrx service',
     full: 'The keyrx service has no place for this window',
     pause: 'Pause',
@@ -140,6 +141,7 @@ export const en: Texts = {
 
   board: {
     label: 'Picture of the keyboard. Arrow keys move, Enter chooses',
+    slide: 'Move this picture sideways to see the rest →',
     was: (print) => `was ${print}`,
     runs: (legend) => `now ${legend}`,
     notYet: 'not yet',
@@ -228,7 +230,9 @@ export const en: Texts = {
   },
 
   running: {
-    nothing: 'The rules in this picture do not work now. Every key is as printed.',
+    nothing: (others) => `The rules in this picture do not work now: ${without(others)}.`,
+    also: (others) => `${others.join(', ')} changes keys, too. Neither this picture nor “Try” knows about that.`,
+    unknown: 'Which rules work now is known again once you leave the field (Tab).',
     standingBy: (names) => `The rules in this picture do not work now. ${names.join(', ') || 'Another program'} changes keys, too, so keyrx stands by.`,
     who: (names) => (names ? names.map((n) => `“${n}”`).join(' and ') : 'The keyboard'),
     same: (who) => `As in this picture: ${who} works by these rules.`,
@@ -240,7 +244,7 @@ export const en: Texts = {
     unused: 'No keyboard that is connected uses these rules.',
     noKeyboard: 'keyrx has no keyboard that it can use now, so no rules work.',
     failing: 'keyrx cannot use the keyboards that these rules are for.',
-    blind: 'These rules do not work yet.',
+    blind: 'It is not known which application is in front, so these rules do not work now.',
     own: 'Keyboards with rules of their own:',
     other: (name) => `You are only looking at this picture. The keyboard works by “${name}”.`,
     show: (name) => `Show “${name}”`,
@@ -249,6 +253,7 @@ export const en: Texts = {
   bar: {
     label: 'Changes',
     nothing: 'No changes',
+    toChoose: (n) => `${n} to choose`,
     count: (n) => (n === 1 ? '1 change not applied' : `${n} changes not applied`),
     file: 'The file changed, not applied',
     trying: 'Trying the changes you applied',
@@ -270,7 +275,6 @@ export const en: Texts = {
     inBlock: (whose) => `${whose}: `,
     addedBlock: (name) => `Rules of its own for “${name}”`,
     removedBlock: (name) => `No more rules of its own for “${name}”`,
-    comments: 'This file will be written anew. Comments and order written by hand are lost.',
     canTry: 'You can try it below',
     recordGoes: 'Applying erases what was recorded so far',
     redoOne: 'Redo',
@@ -288,11 +292,12 @@ export const en: Texts = {
     keep: 'Keep it',
     back: 'Go back',
     kept: 'You keep the rules you were trying',
-    safePlain: 'Every key is as printed',
+    safePlain: (others) => (others.length ? without(others) : 'Every key is as printed'),
     safeAgain: 'Applied (you kept these rules before, so you were not asked again)',
     lasts: { service: '. They stay when keyrx starts again', page: '. They stay when you reload the page', nothing: '. They are gone when this page closes' },
     ended: { time: 'Time is up, so the settings before are back', asked: 'The settings before are back' },
     stoppedAgain: '. It is paused again, as before',
+    reloaded: (n) => `The page was reloaded, so the trial is over and the settings before are back. What you were trying is still here as ${n === 1 ? '1 change' : `${n} changes`} not applied`,
     stays: (n) => (n === 1 ? '. Your change is still here' : `. Your ${n} changes are still here`),
     takenBack: '. “Redo” brings back what you undid',
   },
@@ -305,10 +310,11 @@ export const en: Texts = {
   },
   start: {
     title: 'All keys back to what is printed',
-    lead: 'Every key will be as printed. These rules go away.',
+    lead: (others) => `${others.length ? `keyrx will change nothing (${others.join(', ')} goes on)` : 'Every key will be as printed'}. These rules go away.`,
     leadNone: 'This profile has no rules.',
     apply: 'Go back and apply',
-    resumes: 'The pause ends.',
+    resumes: 'The pause ends. ',
+    switches: (to, from) => (from === null ? `“${to}” will be the profile in use. ` : `The profile in use changes, too, from “${from}” to “${to}”. “Undo” does not switch back: choose “${from}” under “Profile” above for that. `),
     undoLater: 'It works at once, and you are not asked whether to keep it. If it was a mistake, “Undo” and “Apply to the keyboard” bring the rules above back.',
   },
 
@@ -349,5 +355,6 @@ export const en: Texts = {
     sourceRecord: 'What I just typed',
   },
 
+  ...enFile,
   ...enMore,
 };

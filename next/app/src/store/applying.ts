@@ -1,0 +1,115 @@
+// The way of the changes onto the keyboards: into the file, only the lines
+// concerned, then on trial, and afterwards the file as it really is.
+import { BackendError, type Backend, type LoadedProfile, type Trial } from '../backend/types.ts';
+import type { Comment } from '../backend/changes.ts';
+import { effective, type Keymap } from '../model/keymap.ts';
+import { writingOf, type Doc, type Wrote } from './doc.ts';
+import { refusedWriting } from './failure.ts';
+import { fileRuns } from './inforce.ts';
+import { beforeOf } from './notes.ts';
+import { pendingOf } from './pending.ts';
+import { docOf, draftOf, isSafe, triedOf, type OnTrial, type State } from './state.ts';
+
+interface Parts {
+  backend: Backend;
+  get: () => State;
+  put: (step: Partial<State>) => void;
+  fail: (error: unknown) => void;
+  take: (loaded: LoadedProfile, kept?: OnTrial) => void;
+}
+
+export function createApplying({ backend, get, put, fail, take }: Parts) {
+  /** Whether the rules kept last are written down for the next start. */
+  let written: Promise<boolean> | null = null;
+  const recorderBeganAnew = () => put({ recorded: [], recordedOffer: null, openRow: null, restarted: true });
+
+  const refresh = async () => put({ profiles: await backend.profiles() });
+
+  function keep(): Promise<boolean> {
+    written = backend.keep().then(() => true, (error: unknown) => {
+      fail(error);
+      return false;
+    });
+    return written;
+  }
+
+  /** `wrote`: the file of the profile gets this text. */
+  async function runTrial(begin: () => Promise<Trial>, name: string, keymap: Keymap, wrote: Wrote | null, removed: Comment[] = []) {
+    const now = get().docs[name];
+    const safe = now !== undefined && isSafe(now, keymap);
+    const onTrial: OnTrial = { profile: name, keymap, before: get().trial?.before ?? beforeOf(get()), wrote, removed };
+    put({ busy: true, note: null, failure: null, dialog: null, listed: false });
+    written = null;
+    const trial = await begin();
+    put({ trial: onTrial });
+    // While somebody wants plain keys, no news would say so.
+    if (get().status.recording !== null) recorderBeganAnew();
+    // Nobody is asked to keep what is known to be livable. Should that fail,
+    // the question appears after all.
+    if (safe) await keep();
+    else put({ busy: false });
+    await refresh();
+    const how = await trial.ended;
+    if (how !== 'kept' && get().status.recording !== null) recorderBeganAnew();
+    put(get().trial === onTrial ? { busy: false, trial: null } : { busy: false });
+    if (how === 'kept') {
+      // Somebody else can keep it, too: then nobody here knows the rest.
+      const lasts = await ((written as Promise<boolean> | null) ?? false);
+      if (wrote) await rereadKept(name, onTrial);
+      const doc = get().docs[name];
+      if (doc) put({ docs: { ...get().docs, [name]: { ...doc, proven: [...doc.proven, keymap] } } });
+      put({ note: { is: 'kept', profile: name, keymap, asked: !safe, lasts, removed } });
+    } else if (get().trial === null) put({ note: { is: 'back', how, profile: name, before: onTrial.before } });
+    await refresh();
+  }
+
+  /** The profile as it is on disk now, with its new lines. */
+  async function rereadKept(name: string, kept: OnTrial) {
+    const old = get().docs[name];
+    if (!old) return;
+    // Until it is read, what was kept is most likely what it says.
+    const guess = { ...old, applied: kept.keymap };
+    put({ docs: { ...get().docs, [name]: guess } });
+    try {
+      const loaded = await backend.load(name);
+      unguess(name, old);
+      take(loaded, kept);
+    } catch (error) {
+      unguess(name, old);
+      throw error;
+    }
+  }
+
+  function unguess(name: string, { loaded, applied }: Doc) {
+    const now = get().docs[name];
+    if (now?.loaded === loaded) put({ docs: { ...get().docs, [name]: { ...now, applied } } });
+  }
+
+  async function apply() {
+    const doc = docOf(get());
+    const name = get().open;
+    if (!doc || name === null) return;
+    // While it is on trial, the file on disk says what is on trial.
+    const asInFile = !pendingOf(get()).count && !triedOf(get(), name);
+    if (doc.loaded.form !== 'toml' || asInFile) {
+      if (!fileRuns(get())) await runTrial(() => backend.use(name), name, effective(doc.applied), null);
+      return;
+    }
+    // First somebody says which side counts.
+    if (doc.conflicts.length) return;
+    const will = writingOf(doc);
+    if (!will.good) return put({ failure: refusedWriting(get(), will) });
+    const { text, keymap, removed } = will;
+    const was = doc.loaded.text;
+    try {
+      await runTrial(() => backend.apply({ name, form: 'toml' }, text, was), name, keymap, { text, keymap, was }, removed);
+    } catch (error) {
+      if (!(error instanceof BackendError) || error.kind !== 'changed') throw error;
+      put({ busy: false });
+      take(await backend.load(name));
+      put({ note: { is: 'overtaken', profile: name, draft: draftOf(get()) } });
+    }
+  }
+
+  return { apply, keep, refresh, recorderBeganAnew };
+}

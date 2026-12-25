@@ -89,6 +89,12 @@
 .cap.down { background: var(--wash); color: var(--ink); }
 .cap:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; z-index: 2; }
 
+/* The top row is lower: the name stays above what the key does besides. */
+.row:first-child .cap:has(.front) .legend { font-size: 11px; margin: 0 0 12px; }
+.row:first-child .cap .front { line-height: 12px; }
+.row:first-child .cap:has(.front) .was { display: none; }
+.slide { display: none; }
+
 /* What the system does not let keyrx do. */
 .notices:empty { display: none; }
 .notices { display: grid; gap: 4px; flex: none; }
@@ -97,7 +103,22 @@
 /* Changes. */
 .bar { position: relative; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
 .bar .note { font-size: 12.5px; color: var(--soft); min-width: 0; flex: 1 1 160px; }
-.bar .note.bad { color: var(--accent); font-weight: 700; }
+.bar .note > span { display: block; }
+.bar .note .bad { color: var(--accent); font-weight: 700; }
+.comments { font-size: 12.5px; }
+.comments ul { list-style: none; padding: 0; margin: 2px 0 10px; }
+.comments code { font: 12px/1.5 ui-monospace, "DejaVu Sans Mono", "Noto Sans Mono CJK JP", monospace; overflow-wrap: anywhere; }
+
+/* The file was saved elsewhere. */
+.elsewhere:empty { display: none; }
+.elsewhere { border: 2px solid var(--accent); border-radius: 8px; background: var(--wash); padding: 8px 12px; font-size: 13px; display: grid; gap: var(--s2); }
+.elsewhere h2 { font-size: 14px; }
+.elsewhere ul { list-style: none; padding: 0; }
+.elsewhere li { border-top: 1px solid var(--line); padding: 3px 0; }
+.elsewhere li p { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); padding: 2px 0; }
+.elsewhere small { color: var(--soft); }
+.elsewhere .ways { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
+.elsewhere button { min-height: 28px; padding: 1px 12px; }
 .changes {
   position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: min(680px, 100%); max-height: min(320px, 45vh); overflow: auto;
   background: var(--sheet); border: 2px solid var(--ink); border-radius: 8px; padding: 10px 14px; box-shadow: 0 10px 30px rgb(0 0 0 / .28);

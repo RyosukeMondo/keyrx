@@ -1,5 +1,6 @@
 // The same texts in English.
 import { leftOf } from '../model/time.ts';
+import { withoutEn as without } from './without.ts';
 import type { jaMore } from './ja-more.ts';
 
 export const enMore: typeof jaMore = {
@@ -140,11 +141,11 @@ export const enMore: typeof jaMore = {
     connected: 'Connected keyboards',
     now: (block) => `Now: the rules for ${block}`,
     nowOther: (profile, block) => `Now: the rules for ${block} in the profile “${profile}”`,
-    nowNone: 'Now: no rules are for it, so every key is as printed',
-    nowPrinted: 'Now: as printed',
+    nowNone: (others) => `Now: no rules are for it, so ${without(others)}`,
+    nowPrinted: (others) => (others.length ? `Now: ${without(others)}` : 'Now: as printed'),
     nowStandingBy: 'Now: without the rules of keyrx (standing by)',
     then: (block) => `Once this picture is applied: the rules for ${block}`,
-    thenNone: 'Once this picture is applied: as printed',
+    thenNone: (others) => (others.length ? `Once this picture is applied: ${without(others)}` : 'Once this picture is applied: as printed'),
     changed: 'changes not applied',
     none: 'No keyboard is connected.',
     unknown: 'The keyrx service does not answer, so it is not known which keyboards are connected.',
@@ -183,6 +184,7 @@ export const enMore: typeof jaMore = {
     full: 'The keyrx service is running, but too many programs are connected to it, so it tells this window nothing. Close keyrx windows or keyrx commands that you do not need: this window then connects by itself.',
     stuck: (keys) => `Press and release the real ${keys.join(' and the real ')} once: Windows still holds ${keys.length === 1 ? 'it' : 'them'}.`,
     off: (match, rules, at) => `The ${rules === 1 ? 'rule' : `${rules} rules`} for “${match}” only${at === null ? '' : ` (${at})`} ${rules === 1 ? 'does' : 'do'} not work now:`,
+    offline: 'The keyrx service does not answer. This window tries again by itself every second, and your changes here stay. If this goes on, the service has stopped. On Linux, “systemctl status keyrx@YOURNAME” in a terminal says why, and with start instead of status it begins again. On Windows, “keyrx run” in a terminal begins it again.',
     lines: (file, from, to) => (from === to ? `${file} line ${from}` : `${file} lines ${from} to ${to}`),
   },
 
@@ -190,14 +192,13 @@ export const enMore: typeof jaMore = {
     title: (n) => (n === 1 ? 'This profile has 1 mistake and cannot be used' : `This profile has ${n} mistakes and cannot be used`),
     others: (name) => `It cannot be used until they are mended. The keyboard works by the profile “${name}”.`,
     itself: 'The keyboard works by the rules of this profile as they were read before the mistakes.',
-    printed: 'It cannot be used until they are mended. Every key is as printed now.',
+    printed: (others) => `It cannot be used until they are mended. Now ${without(others)}.`,
     noKeyboard: 'It cannot be used until they are mended. keyrx has no keyboard that it can use now.',
     draftStays: (n) => `Your ${n === 1 ? 'change' : `${n} changes`} in this window ${n === 1 ? 'is' : 'are'} not applied and not lost. ${n === 1 ? 'It is' : 'They are'} back when the file is mended.`,
     standingBy: 'It cannot be used until they are mended. keyrx stands by, because another program that changes keys runs.',
     where: (file, line) => (line ? `${file}, line ${line}` : file),
     open: 'Open in the editor',
     notes: 'Worth a look',
-    failed: 'That did not work',
   },
 
   demoEditor: (file) => `${file} (demo: only to look at)`,

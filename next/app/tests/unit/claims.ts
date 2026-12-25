@@ -3,11 +3,16 @@
 import { countRules, numbered, pressed, type Keymap, type Rule } from '../../src/model/keymap.ts';
 import { draftOf, type State } from '../../src/store/state.ts';
 import type { Truth } from '../../src/backend/lab.ts';
+import { FILE_CLAIMS, missingOfFile, timeInFile } from './file-claims.ts';
+import type { Ledger } from './ledger.ts';
 import { CHORD_CLAIMS, missingOfChord } from './chord-claims.ts';
 import { asFile, KEYBOARDS, KEYS, press, pressAll, pressesIn, reaches, together, type World } from './world.ts';
 
 /** What the test did itself, and saw before. */
 export interface Log {
+  ledger: Ledger;
+  /** A file as it is without the trial of this window. */
+  calmText: (name: string) => string;
   /** The world when nothing was on trial. */
   calm: Truth;
   /** The rules of the last trial, and how it ended. */
@@ -75,8 +80,15 @@ const onTrial = (c: Case) => c.truth.until !== null;
 const lives = ({ world }: Case) => !world.service?.dead();
 /** The keys come to a field as they are printed. */
 const getsKeys = (c: Case) => c.truth.plain || !lives(c);
-/** Every key is as printed: nobody changes it. */
-const printed = (c: Case) => c.truth.rules === null && !c.truth.standsBy && lives(c);
+/** What comes of a key in the end, with every program that changes keys. */
+const gives = ({ truth }: Case, keyboard: string, key: string, ms: number) => {
+  const sent = truth.rules && press(truth.rules, keyboard, key, ms);
+  return (sent ?? key).split('+').map(truth.others).join('+');
+};
+/** Every key is as printed: nobody changes it, keyrx or another program. */
+const printed = (c: Case) => lives(c) && KEYBOARDS.every((k) => [...KEYS, 'Q'].every((key) => [20, 300].every((ms) => gives(c, k, key, ms) === key)));
+/** keyrx changes no key; and what is said of the others is so. */
+const without = (c: Case, others: string[]) => lives(c) && (c.truth.rules === null || !countRules(c.truth.rules)) && (others.length ? runs(c, others) : printed(c));
 const runs = (c: Case, names: string[]) => names.length > 0 && names.join() === c.world.service?.runs().join();
 const inUse = (c: Case) => c.truth.active === c.s.open;
 const recorded = ({ truth }: Case) => pressesIn(truth.recording ?? '');
@@ -117,7 +129,7 @@ const changedOn = (c: Case, name: string) => {
   const doc = c.s.docs[name];
   const from = onTrial(c) && c.truth.active === name ? c.truth.set : c.onDisk(name);
   // A file with mistakes says nothing of its own.
-  return doc !== undefined && (from === null ? c.log.unsaved.includes(name) : !word(from, doc.draft));
+  return doc !== undefined && (from === null || doc.conflicts.length ? c.log.unsaved.includes(name) : !word(from, doc.draft));
 };
 /** The keymap with nothing but one block. */
 const only = (keymap: Keymap | null, match: string) => ({ keyboards: keymap?.keyboards.filter((b) => b.match === match) ?? [] });
@@ -125,9 +137,15 @@ const only = (keymap: Keymap | null, match: string) => ({ keyboards: keymap?.key
 /** What has to be said, and is not. */
 export const missing = (c: Case): string[] => [
   ...missingOfChord(c),
+  ...missingOfFile(c),
+  ...(works(c) && c.world.service?.runs().length && c.html.includes('id="running"') && !c.html.includes('id="also"') ? ['NOT SAID: that another program changes keys, too'] : []),
+  ...(lives(c) && c.world.mode() in WORDS && /id="running".*?<span><\/span>/s.test(c.html) ? ['NOT SAID: whether these rules work'] : []),
   ...(lives(c) && !works(c) && c.s.status.mode !== 'unknown' && c.html.includes('id="pad"') && !c.html.includes('data-stopped') ? ['NOT SAID: that no rules work, at the try-it field'] : []),
   ...(lives(c) ? c.world.desk() : []).filter((d) => d.state === 'failed' && !c.html.includes(`data-failed="${d.name}"`)).map((d) => `NOT SAID: that ${d.name} cannot be used`),
 ];
+
+/** Modes in which the line at the picture has to say something. */
+const WORDS = { remapping: 1, paused: 1, emergency: 1, pass_through: 1, no_profile: 1, standing_by: 1, plain_keys: 1 };
 
 /** By path in `words/ja.ts`. */
 export const CLAIMS: Record<string, Judge> = {
@@ -136,11 +154,11 @@ export const CLAIMS: Record<string, Judge> = {
   'top.noKeyboard': (c) => lives(c) && c.world.desk().length === 0,
   'top.failed': (c) => c.truth.rules !== null && !anyHeld(c) && c.world.desk().some((d) => d.state === 'failed'),
   'top.leftAlone': (c) => c.truth.rules !== null && c.world.desk().length > 0 && c.world.desk().every((d) => d.state === 'not_chosen'),
-  'top.paused': (c) => c.world.mode() === 'paused',
-  'top.emergency': (c) => c.world.mode() === 'emergency',
-  'top.crashed': (c) => c.world.mode() === 'pass_through',
-  'top.unused': (c) => c.world.mode() === 'no_profile',
-  'top.plainKeys': (c) => printed(c) && !c.truth.paused,
+  'top.paused': (c, [o]: [string[]]) => c.world.mode() === 'paused' && without(c, o),
+  'top.emergency': (c, [o]: [string[]]) => c.world.mode() === 'emergency' && without(c, o),
+  'top.crashed': (c, [o]: [string[]]) => c.world.mode() === 'pass_through' && without(c, o),
+  'top.unused': (c, [o]: [string[]]) => c.world.mode() === 'no_profile' && without(c, o),
+  'top.plainKeys': (c, [o]: [string[]]) => without(c, o) && !c.truth.paused,
   'top.standingBy': (c, [names]: [string[]]) => c.truth.standsBy && runs(c, names),
   'top.anyway': (c) => c.truth.standsBy,
   'top.resume': (c) => c.truth.paused && !c.world.service?.runs().length,
@@ -159,7 +177,9 @@ export const CLAIMS: Record<string, Judge> = {
   'tryIt.emptyAgain': (c) => c.log.restarted && recorded(c).length === 0,
   'tryIt.draft': (c) => !word(base(c), draft(c)),
 
-  'running.nothing': printed,
+  'running.nothing': (c, [o]: [string[]]) => without(c, o),
+  'running.also': (c, [o]: [string[]]) => runs(c, o) && KEYBOARDS.some((k) => gives(c, k, 'Q', 20) !== 'Q'),
+  'running.unknown': (c) => c.truth.plain,
   'running.standingBy': (c, [names]: [string[]]) => c.truth.standsBy && runs(c, names),
   'running.offline': (c) => !lives(c),
   'running.same': (c, [who]: [string]) => !onTrial(c) && inUse(c) && users(c).length > 0 && named(c, who).every((k) => agrees(c, k)),
@@ -176,6 +196,7 @@ export const CLAIMS: Record<string, Judge> = {
   'board.notYet': (c) => pendingKeys(c),
   'board.runs': (c) => pendingKeys(c),
 
+  'bar.toChoose': (c, [n]: [number]) => n > 0 && n === c.html.split('data-conflict=').length - 1,
   'bar.nothing': (c) => like(c.onDisk(open(c)), draft(c)) && (!inUse(c) || !lives(c) || c.truth.rules === null || like(c.truth.rules, draft(c))),
   'bar.count': (c, [n]: [number]) => n > 0 && !(onTrial(c) && inUse(c)) && !word(c.onDisk(open(c)), draft(c)),
   'bar.countSince': (c, [n]: [number]) => n > 0 && onTrial(c) && inUse(c) && !word(base(c), draft(c)),
@@ -196,7 +217,6 @@ export const CLAIMS: Record<string, Judge> = {
   'bar.listSince': (c) => onTrial(c) && inUse(c),
   'bar.addedBlock': (c, [name]: [string]) => !hasBlock(base(c), name) && hasBlock(draft(c), name),
   'bar.removedBlock': (c, [name]: [string]) => hasBlock(base(c), name) && !hasBlock(draft(c), name),
-  'bar.comments': (c) => c.world.file(open(c))?.text.trim() !== asFile(c.onDisk(open(c)) ?? { keyboards: [] }).trim(),
   'bar.undone': (c) => c.log.turned === 'undo',
   'bar.redone': (c) => c.log.turned === 'redo',
   'bar.dropped': (c) => c.log.turned === 'drop' && word(base(c), draft(c)),
@@ -206,7 +226,7 @@ export const CLAIMS: Record<string, Judge> = {
   'trial.left': (c, [n]: [number]) => seconds(c, n) && !c.log.calm.paused,
   'trial.leftStopped': (c, [n]: [number]) => seconds(c, n) && c.log.calm.paused,
   'trial.kept': (c) => !onTrial(c) && c.log.ended === 'kept' && word(c.truth.next?.rules ?? c.log.tried, c.log.tried),
-  'trial.safePlain': (c) => !onTrial(c) && (c.truth.rules === null || countRules(c.truth.rules) === 0),
+  'trial.safePlain': (c, [o]: [string[]]) => !onTrial(c) && without(c, o),
   'trial.safeAgain': (c) => !onTrial(c) && c.log.kept.includes(asFile(c.truth.set)),
   'trial.lasts.service': stays,
   'trial.lasts.page': stays,
@@ -217,7 +237,8 @@ export const CLAIMS: Record<string, Judge> = {
   'trial.stays': (c, [n]: [number]) => n > 0 && c.s.profiles.some((p) => changedOn(c, p.name)),
   'trial.takenBack': (c) => Object.values(c.s.docs).some((d) => d.future.length > 0),
 
-  'start.lead': (c) => numbered(draft(c)).length > 0,
+  'start.lead': (c, [o]: [string[]]) => numbered(draft(c)).length > 0 && (c.world.service?.runs() ?? []).join() === o.join(),
+  'start.switches': (c, [to, from]: [string, string | null]) => !inUse(c) && to === open(c) && (from === c.truth.active || !lives(c)),
   'start.leadNone': (c) => numbered(draft(c)).length === 0,
   'start.resumes': (c) => c.truth.paused,
 
@@ -268,9 +289,9 @@ export const CLAIMS: Record<string, Judge> = {
   'keyboards.none': (c) => lives(c) && c.world.desk().length === 0,
   'keyboards.unknown': (c) => !lives(c),
   'keyboards.notTaken': (c, _, text) => marks(c, c.world.desk(), (d) => `<b>${d.name}</b>`, `>${text}<`, (d) => d.state === 'not_chosen'),
-  'keyboards.nowNone': (c, _, text) => keyboardLine(c, (k) => c.truth.rules !== null && held(c, k) && blockOf(live(c, c.truth.rules), k) === null, text),
-  'keyboards.thenNone': (c, _, text) => keyboardLine(c, (k) => held(c, k) && thenOf(c, k) === null, text),
-  'keyboards.nowPrinted': printed,
+  'keyboards.nowNone': (c, [o]: [string[]], text) => (o.length === 0 || runs(c, o)) && keyboardLine(c, (k) => c.truth.rules !== null && held(c, k) && blockOf(live(c, c.truth.rules), k) === null, text),
+  'keyboards.thenNone': (c, [o]: [string[]], text) => (o.length === 0 || runs(c, o)) && keyboardLine(c, (k) => held(c, k) && thenOf(c, k) === null, text),
+  'keyboards.nowPrinted': (c, [o]: [string[]]) => without(c, o),
   'keyboards.nowStandingBy': (c) => c.truth.standsBy,
   'keyboards.then': (c, _, text) => keyboardLine(c, (k) => {
     const then = thenOf(c, k);
@@ -292,16 +313,18 @@ export const CLAIMS: Record<string, Judge> = {
   'problems.itself': (c) => inUse(c) && works(c),
   'problems.noKeyboard': (c) => lives(c) && c.truth.rules !== null && !anyHeld(c),
   'problems.draftStays': (c, [n]: [number]) => n > 0 && c.log.unsaved.includes(open(c)),
-  'problems.printed': printed,
+  'problems.printed': (c, [o]: [string[]]) => without(c, o),
   'problems.standingBy': (c) => c.truth.standsBy,
 
+  'notices.offline': (c) => !lives(c) && !c.world.service?.full(),
   'notices.full': (c) => c.world.service?.full() === true,
   'notices.failed': (c, [name]: [string]) => c.world.desk().some((d) => d.name === name && d.state === 'failed'),
   'notices.off': (c, [match, rules]: [string, number]) => c.world.off().includes(match) && c.truth.rules?.keyboards.find((b) => b.match === match)?.rules.length === rules,
   'notices.stuck': (c, [keys]: [string[]]) => keys.length > 0 && keys.length === c.world.service?.held().length,
 
   ...CHORD_CLAIMS,
-  'chords.changed': (c, [ms]: [number]) => draft(c).keyboards.some((b) => b.chord_within === ms && timeOf(base(c), b.match) !== ms),
+  ...FILE_CLAIMS,
+  'chords.changed': (c, [ms]: [number]) => timeInFile(c, ms) || draft(c).keyboards.some((b) => b.chord_within === ms && timeOf(base(c), b.match) !== ms),
   'chords.was': (c, [ms]: [number]) => draft(c).keyboards.some((b) => b.chord_within !== ms && timeOf(base(c), b.match) === ms),
   'demo.keeps': (c) => c.truth.next !== null,
   'demo.keepsNot': (c) => c.truth.next === null,

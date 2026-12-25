@@ -5,7 +5,7 @@ import { keepTyping, readableKeys, readFile, type Kept } from '../../src/backend
 import { waitForKeys, type HeldKeys } from '../../src/backend/held-keys.ts';
 import { Lab } from '../../src/engine/keyrx_web.js';
 import type { Truth } from '../../src/backend/lab.ts';
-import type { BackendError, RawCard } from '../../src/backend/types.ts';
+import type { AppRulesOff, BackendError, RawCard } from '../../src/backend/types.ts';
 import { runScript } from './engine.ts';
 import type { Answer, Ask, Heard, HostStatus, Refusal, Wire } from '../../src/backend/wire.ts';
 
@@ -29,6 +29,8 @@ export interface FakeHost extends Wire {
   block: (how: 'emergency' | 'pass_through') => void;
   /** Another window has applied and kept these rules. */
   runs: (name: string, text: string) => void;
+  /** Another window tries them; nobody keeps them there. */
+  tries: (name: string, text: string) => void;
   /** It began without a profile. */
   bare: () => void;
   lock: (away: boolean) => void;
@@ -47,11 +49,19 @@ export interface FakeHost extends Wire {
   stuck: (keys: string[]) => void;
   /** Another program waits for the keys that confirm a recording. */
   busy: boolean;
+  /** Why it is not known which program is in front; null: it is. */
+  front: string | null;
   /** How often plain keys were asked for. */
   wished: number;
   save: (name: string, text: string) => void;
   truth: () => Truth;
 }
+
+/** What some programs make of keys. Two in a row are one after the other. */
+export const REMAPPERS: Record<string, Record<string, string>> = {
+  PowerToys: { S: 'F20', Q: 'F20' },
+  AutoHotkey: { CapsLock: 'F21', Q: 'F21' },
+};
 
 type Block = 'paused' | 'emergency' | 'pass_through' | null;
 
@@ -88,8 +98,9 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const mode = (): string => host.word ?? (blocked ?? (inUse === null ? 'no_profile' : standsBy() ? 'standing_by' : plain || others ? 'plain_keys' : 'remapping'));
   /** The rules in force, as a settings file. */
   let rules = files.get(active)?.text ?? '';
-  let trial: { profile: string; before: { inUse: string | null; rules: string; blocked: Block }; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let trial: { profile: string; theirs?: { old: string; wrote: string }; before: { inUse: string | null; rules: string; blocked: Block }; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let kept: { name: string; text: string; wrote: string } | null = null;
+  const saved = (name: string, text: string) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); };
   let recorder: Kept | null = null;
   let recordUntil = 0;
   let ending: ReturnType<typeof setTimeout> | undefined;
@@ -120,8 +131,16 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     recording: recorder !== null || theirs !== null, recording_for: recorder ? '/usr/bin/keyrx-app (1)' : theirs,
     recording_seconds_left: recorder ? (recordUntil - performance.now()) / 1000 : theirs === null ? null : 60, record_seconds_left: confirming?.left() ?? null, session: host.session,
     ...(remappers.length ? { other_remappers: remappers } : {}), ...(stuck.length ? { stuck_keys: stuck } : {}),
+    ...appsOff(),
     ...(host.offNow().length ? { rules_off: offRules() } : {}),
   });
+
+  function appsOff(): { app_rules_off?: AppRulesOff } {
+    if (host.front === null || mode() !== 'remapping') return {};
+    const asks = keymapOf(rules).keyboards.flatMap((b) => b.rules).map((r) => r.when.filter((t) => t.is === 'app')).filter((t) => t.length);
+    const off = asks.filter((t) => t.some((one) => one.on)).length;
+    return asks.length ? { app_rules_off: { rules: off, everywhere: asks.length - off, because: host.front } } : {};
+  }
 
   const offRules = () => keymapOf(rules).keyboards.flatMap((b) => (host.offNow().includes(b.match) ? [{ match: b.match, rules: b.rules.length, places: b.rules.map((r) => ({ file: `${inUse ?? ''}.toml`, line: r.line, column: 1 })), because: 'two keyboards have the same number' }] : []));
 
@@ -199,7 +218,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   function end(profileKept: boolean, because: string) {
     if (!trial) return refuse('no_trial', 'nothing is on trial');
     clearTimeout(trial.timer);
-    const { profile, before } = trial;
+    const { profile, before, theirs: other } = trial;
     trial = null;
     if (!profileKept) {
       ({ inUse, rules } = before);
@@ -207,6 +226,11 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       otherRules();
     }
     else next = { active: inUse, rules };
+    if (other) {
+      // The shell of the other window puts its text back.
+      if (!profileKept && fileOf(profile).text === other.wrote) saved(profile, other.old);
+      return;
+    }
     settle(profileKept);
     say({ is: 'trial_ended', profile, kept: profileKept, because });
   }
@@ -267,22 +291,32 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   };
   /** The connection is closed: what belonged to it ends. */
   const leave = () => {
-    if (trial) end(false, 'no_service');
+    if (trial) { if (trial.theirs) end(false, 'time'); else end(false, 'no_service'); }
     listens = plain = false;
     if (recorder || confirming) forget('asked');
     say({ is: 'gone' });
   };
 
   const host: FakeHost = {
-    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false, desk: DESK,
+    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false, front: '`keyrx apps` does not run in your desktop session', desk: DESK,
     plug: (desk) => tellAfter(() => {
       host.desk = desk;
     }),
     block: (how) => tellAfter(() => { blocked = how; forget(); }),
     runs: (name, text) => tellAfter(() => {
-      files.set(name, { ...fileOf(name), text });
+      if (trial) end(false, 'replaced');
+      saved(name, text);
       [inUse, rules] = [name, text];
       next = { active: name, rules };
+      otherRules();
+    }),
+    tries: (name, text) => tellAfter(() => {
+      if (dead) return;
+      if (trial) end(false, 'replaced');
+      const old = fileOf(name).text;
+      saved(name, text);
+      trial = { profile: name, theirs: { old, wrote: text }, before: { inUse, rules, blocked }, until: performance.now() + seconds * 1000, timer: setTimeout(() => tellAfter(() => end(false, 'time')), seconds * 1000) };
+      [inUse, rules, blocked] = [name, text, null];
       otherRules();
     }),
     bare: () => tellAfter(() => {
@@ -336,11 +370,13 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
         return refuse('bad_profile', 'the script has mistakes', (error as BackendError).problems);
       }
     },
-    tryText: (name, text) => Promise.resolve().then(() => tellAfter(() => {
-      if (trial) end(false, 'replaced');
+    tryText: (name, text, was) => Promise.resolve().then(() => tellAfter(() => {
       const file = fileOf(name);
+      const here = trial && !trial.theirs && trial.profile === name && kept?.wrote === file.text ? kept.text : file.text;
+      if (here !== was) refuse('changed', 'the file says something else by now');
+      if (trial && !trial.theirs) end(false, 'replaced');
       if (file.form !== 'toml') refuse('files', 'not a file the app may write');
-      kept = { name, text: file.text, wrote: text };
+      kept = { name, text: here, wrote: text };
       files.set(name, { ...file, text });
       host.written.push(name);
       try {
@@ -371,9 +407,9 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     mode,
     truth: () => ({
       rules: blocked === null && !standsBy() && !others && inUse !== null ? keymapOf(rules) : null, set: keymapOf(rules), active: inUse, paused: blocked !== null, standsBy: blocked === null && inUse !== null && standsBy(), until: trial?.until ?? null,
-      recording: recorder && recording(), since: recorder && since, recordUntil: recorder && recordUntil, recordingFor: theirs, waits: confirming !== null, plain, next: { active: next.active, rules: keymapOf(next.rules) },
+      recording: recorder && recording(), since: recorder && since, recordUntil: recorder && recordUntil, recordingFor: theirs, waits: confirming !== null, plain, others: (sent) => remappers.reduce((key, name) => REMAPPERS[name]?.[key] ?? key, sent), next: { active: next.active, rules: keymapOf(next.rules) },
     }),
-    save: (name, text) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); },
+    save: saved,
   };
   return host;
 }

@@ -5,8 +5,9 @@ import {
 } from '../model/keymap.ts';
 import { isModifier } from '../model/keys.ts';
 import { actionFrom, FORMS, kindOf, valuesOf, type Kind, type SlotName, type Value, type Values } from '../words/sentence.ts';
+import { drawn, undrawn, type Doc } from './doc.ts';
 import { blockFor } from './inforce.ts';
-import { actionAt, baseOf, canEdit, docOf, draftOf, subjectAction, subjectOf, type Doc, type Editing, type State } from './state.ts';
+import { actionAt, baseOf, canEdit, docOf, draftOf, subjectAction, subjectOf, type Editing, type State } from './state.ts';
 
 export type Step = Partial<State>;
 
@@ -29,7 +30,7 @@ export function withDraft(s: State, draft: Keymap): Step {
   const doc = docOf(s);
   if (!doc || s.open === null || !canEdit(s)) return {};
   const past = [...doc.past, doc.draft].slice(-MOST_PAST);
-  return { docs: { ...s.docs, [s.open]: { ...doc, draft, past, future: [] } } };
+  return { docs: { ...s.docs, [s.open]: { ...drawn(doc, draft), past, future: [] } } };
 }
 
 function setRule(s: State, at: Address, action: Action | null): Step {
@@ -163,7 +164,7 @@ export function undo(s: State): Step {
   const doc = docOf(s);
   const draft = doc?.past.at(-1);
   if (!doc || !draft || s.open === null) return {};
-  const back: Doc = { ...doc, draft, past: doc.past.slice(0, -1), future: [...doc.future, doc.draft] };
+  const back: Doc = { ...drawn(doc, draft), past: doc.past.slice(0, -1), future: [...doc.future, doc.draft] };
   return changed(s, { docs: { ...s.docs, [s.open]: back } });
 }
 
@@ -171,16 +172,23 @@ export function redo(s: State): Step {
   const doc = docOf(s);
   const draft = doc?.future.at(-1);
   if (!doc || !draft || s.open === null) return {};
-  const again: Doc = { ...doc, draft, past: [...doc.past, doc.draft], future: doc.future.slice(0, -1) };
+  const again: Doc = { ...drawn(doc, draft), past: [...doc.past, doc.draft], future: doc.future.slice(0, -1) };
   return changed(s, { docs: { ...s.docs, [s.open]: again } });
 }
 
 export function dropChanges(s: State): Step {
   const base = baseOf(s);
-  return base ? changed(s, withDraft(s, base)) : {};
+  return base ? alone(s, base) : {};
 }
 
-export const toStart = (s: State): Step => changed(s, withDraft(s, withoutRules(draftOf(s))));
+/** The whole picture is decided, and with it every question that was open. */
+function alone(s: State, draft: Keymap): Step {
+  const { docs } = withDraft(s, draft);
+  const doc = s.open === null ? undefined : docs?.[s.open];
+  return doc ? changed(s, { docs: { ...docs, [doc.loaded.name]: undrawn(doc, draft) } }) : {};
+}
+
+export const toStart = (s: State): Step => alone(s, withoutRules(draftOf(s)));
 
 export const ownKeyboard = (s: State, name: string): Step => {
   if (!canEdit(s)) return {};

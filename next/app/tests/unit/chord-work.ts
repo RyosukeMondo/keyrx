@@ -1,8 +1,8 @@
 // What the person in front of the window does with keys pressed together.
 import { draftOf } from '../../src/store/state.ts';
 import { screenOf } from './spoken.ts';
-import { OUTS, pass, type Worker } from './worker.ts';
-import { KEYS } from './world.ts';
+import { pass, type Worker } from './worker.ts';
+import { KEYS, OUTS } from './world.ts';
 
 /** With 50 when nobody says anything. */
 const WITHINS = [30, 90];

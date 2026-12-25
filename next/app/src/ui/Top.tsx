@@ -15,11 +15,11 @@ function without(t: Texts, { keyboards }: Status): string {
 
 const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
   remapping: (t, s) => (s.keyboards?.some((k) => k.is === 'used') ? t.top.working : without(t, s)),
-  paused: (t) => t.top.paused,
-  no_profile: (t) => t.top.unused,
-  emergency: (t) => t.top.emergency,
-  pass_through: (t) => t.top.crashed,
-  plain_keys: (t) => t.top.plainKeys,
+  paused: (t, s) => t.top.paused(s.others),
+  no_profile: (t, s) => t.top.unused(s.others),
+  emergency: (t, s) => t.top.emergency(s.others),
+  pass_through: (t, s) => t.top.crashed(s.others),
+  plain_keys: (t, s) => t.top.plainKeys(s.others),
   standing_by: (t, s) => t.top.standingBy(s.others),
   offline: (t, s) => (s.full ? t.top.full : t.top.offline),
   unknown: (t) => t.top.unknown,

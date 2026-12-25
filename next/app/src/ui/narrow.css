@@ -54,6 +54,11 @@
   .offer button { flex-basis: 11em; }
 }
 
+/* Narrower than 15 of the smallest caps. */
+@media (max-width: 678px) {
+  .slide { display: block; }
+}
+
 /* A small window, or a page zoomed to 200 %: one column that scrolls. */
 @media (max-width: 860px), (max-height: 480px) {
   html, body, #root { height: auto; }

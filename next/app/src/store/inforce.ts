@@ -6,6 +6,7 @@
 // block that fits its name, so a block is about the connected keyboards that
 // get it, and about nobody if each of them has rules of its own.
 import { fits } from '../backend/engine.ts';
+import type { AppRulesOff } from '../backend/types.ts';
 import { blockOf, chordsOf, effective, emptyKeymap, ruleAt, sameBlock, sameKeymap, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import type { Setting } from '../typing/log.ts';
 import { baseOf, docOf, draftOf, failedOf, usedOf, type State } from './state.ts';
@@ -46,13 +47,25 @@ export type Standing =
   | { is: 'other'; profile: string }
   /** No connected keyboard gets these rules. */
   | { is: 'unused' }
-  /** Rules for an application, which nobody can tell the service yet. */
+  /** Rules for an application, and nobody knows which one is in front. */
   | { is: 'blind' }
   /** The picture is right; `trial`: for as long as the trial lasts. */
   | { is: 'same' | 'trial'; who: string[] }
   /** It is not right for `who`: changes that are not applied, changes since
    * the trial began, or a file that was saved elsewhere. */
   | { is: 'changes' | 'trialOther' | 'file'; who: string[] };
+
+export type Apps = { is: 'known' | 'depends' } | { is: 'unknown'; off: AppRulesOff };
+
+/** Whether rules for one application work now. The service says it only of the
+ * rules that run. */
+export function appsOf(s: State): Apps {
+  const { running, appRulesOff } = s.status;
+  if (running?.profile !== s.open) return { is: 'depends' };
+  if (appRulesOff) return { is: 'unknown', off: appRulesOff };
+  const asked = running?.keymap.keyboards.some((b) => b.rules.some((r) => r.when.some((term) => term.is === 'app')));
+  return { is: asked ? 'known' : 'depends' };
+}
 
 const forAnApp = (when: Term[]) => when.some((term) => term.is === 'app' && term.on);
 
@@ -68,7 +81,7 @@ export function standing(s: State): Standing {
   const users = usersOf(s);
   if (!users.length) return { is: failingOf(s).length ? 'failing' : 'unused' };
   const wrong = users.filter((name) => !sameFor(s, running.keymap, draftOf(s), name));
-  if (!wrong.length) return forAnApp(s.when) ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
+  if (!wrong.length) return forAnApp(s.when) && s.status.appRulesOff ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
   if (running.trial) return { is: 'trialOther', who: wrong };
   const applied = docOf(s)?.applied ?? emptyKeymap();
   return { is: wrong.some((name) => !sameFor(s, applied, draftOf(s), name)) ? 'changes' : 'file', who: wrong };

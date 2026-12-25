@@ -10,7 +10,7 @@ interface LineProblem {
   message: string;
 }
 
-export type Read = { good: true; keymap: Keymap; notes: LineProblem[]; handWritten: boolean } | { good: false; problems: LineProblem[] };
+export type Read = { good: true; keymap: Keymap; notes: LineProblem[] } | { good: false; problems: LineProblem[] };
 
 /** Loads the engine; needed once before anything else here. */
 export const loadEngine = async (): Promise<void> => {
@@ -22,7 +22,7 @@ const parse = <T>(json: string): T => JSON.parse(json) as T;
 export function readFile(text: string): Read {
   try {
     const keymap = parse<Keymap>(keymap_of(text));
-    return { good: true, keymap, notes: parse(notes(text)), handWritten: writeFile(keymap).trim() !== text.trim() };
+    return { good: true, keymap, notes: parse(notes(text)) };
   } catch (error) {
     if (typeof error !== 'string' || !error.startsWith('[')) throw error;
     return { good: false, problems: parse(error) };

@@ -9,11 +9,12 @@ import { createStore, type Store } from '../../src/store/store.ts';
 import { chordActs } from './chord-work.ts';
 import { CLAIMS, missing, type Case, type Log } from './claims.ts';
 import { engineFromDisk, runScript } from './engine.ts';
-import { listenToTexts, screenOf, type Screen } from './spoken.ts';
+import { FILE_ASIDE, fileActs } from './file-work.ts';
+import { Ledger } from './ledger.ts';
+import { listenToTexts, screenOf, type Screen, type Spoken } from './spoken.ts';
 import { DESK as PLUGS } from './fake-host.ts';
-import { asFile, KEYBOARDS, KEYS, keymapIn, PRESSES, reaches, WORLDS, type World } from './world.ts';
+import { asFile, KEYBOARDS, KEYS, keymapIn, OUTS, PRESSES, reaches, WORLDS, type World } from './world.ts';
 
-export const OUTS = ['Escape', 'Delete', 'Tab'];
 const LIMITS = [100, 200];
 const PROFILES = ['はじめて', '仕事', 'vim', '書きかけ'];
 /** What is typed elsewhere: never into a field of the window. */
@@ -46,6 +47,9 @@ export class Worker {
   /** What became of the files that others changed. */
   readonly files = new Map<string, 'changed' | 'broken' | 'repaired'>();
   wasGone = false;
+  readonly ledger: Ledger;
+  /** What the window had said before the last step. */
+  told: Spoken[] = [];
   /** Drafts with changes, which only this person may take away. */
   private drafts = new Map<string, string>();
   readonly next: () => number;
@@ -56,7 +60,8 @@ export class Worker {
     this.next = next;
     this.store = createStore({ backend: world.backend, prefs: { language: 'ja', theme: 'auto', layout: 'jis' } });
     this.last = world.truth();
-    this.log = { calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, recorded: null, tries: [], hits: [], restarted: false, away: false, everAway: false, unsaved: [], shown: false };
+    this.ledger = new Ledger(this);
+    this.log = { ledger: this.ledger, calmText: (name) => this.calmFiles.get(name) ?? '', calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, recorded: null, tries: [], hits: [], restarted: false, away: false, everAway: false, unsaved: [], shown: false };
   }
 
   pick<T>(all: readonly T[]): T { return all[Math.floor(this.next() * all.length)] as T; }
@@ -103,10 +108,14 @@ export class Worker {
   }
 
   saveOutside(name: string, text: string) {
-    this.calmFiles.set(name, text);
+    this.saved(name, text);
+    this.world.editOutside(name, text);
+  }
+
+  saved(name: string, text: string) {
     const before = this.files.get(name);
     this.files.set(name, !keymapIn(text) ? 'broken' : before === 'broken' ? 'repaired' : 'changed');
-    this.world.editOutside(name, text);
+    this.ledger.wrote(name, text);
   }
 
   turn(what: string, work: () => unknown) {
@@ -116,12 +125,13 @@ export class Worker {
 
   readonly acts: Record<string, () => unknown> = {
     ...chordActs(this),
+    ...fileActs(this),
     split: () => this.store.ownKeyboard(this.pick(KEYBOARDS)),
     drop: () => {
       const own = draftOf(this.s).keyboards.filter((b) => b.match !== '*');
-      if (own.length) this.store.dropKeyboard(this.pick(own).match);
+      if (own.length) { this.store.dropKeyboard(this.pick(own).match); this.ledger.cleared(this.s.open); }
     },
-    view: () => this.store.keyboard(this.pick(draftOf(this.s).keyboards).match),
+    view: () => { const all = draftOf(this.s).keyboards; if (all.length) this.store.keyboard(this.pick(all).match); },
     edit: () => this.change(),
     choose: () => { this.store.select(this.pick(KEYS)); this.store.slot('out'); },
     hold: () => {
@@ -156,7 +166,7 @@ export class Worker {
     },
     dropAll: () => (this.s.listed && this.can('list') ? this.turn('drop', this.store.dropChanges) : null),
     ask: () => (this.can('start') ? this.store.dialog('start') : null),
-    start: () => (this.can('start') ? void this.store.toStart() : null),
+    start: () => { if (this.can('start')) { this.ledger.cleared(this.s.open); this.store.dialog('start'); this.told = screenOf(this.store).texts; void this.store.toStart(); } },
     apply: () => (this.can('apply') ? void this.store.apply() : null),
     keep: () => (this.s.status.trialLeft === null ? null : void this.store.keep()),
     back: () => (this.s.status.trialLeft === null ? null : void this.store.back()),
@@ -252,7 +262,7 @@ export class Worker {
   };
 
   /** These go on whatever is on the screen, and move no focus. */
-  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
+  static readonly ASIDE = [...FILE_ASIDE, 'desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
 
   /** What the next key in the try-it field is judged by. */
   judgedBy(): { name: string; changed: boolean } {
@@ -284,6 +294,7 @@ export class Worker {
       // One with mistakes says nothing: the changes are those since it had none.
       const calm = keymapIn(this.goodFiles.get(name) ?? '');
       const draft = asFile(doc.draft);
+      if (doc.conflicts.length) return [[name, draft]];
       return doc.loaded.form === 'toml' && (!calm || asFile(calm) !== draft) ? [[name, draft]] : [];
     }));
   }
@@ -296,15 +307,13 @@ export class Worker {
     const { until } = this.world.truth();
     for (const { name: file } of this.s.profiles) if (until === null || !this.calmFiles.has(file)) this.calmFiles.set(file, this.world.file(file)?.text ?? '');
     const now = this.unsaved();
-    const gone = aside ? [...this.drafts].filter(([file, draft]) => {
-      const doc = this.s.docs[file];
-      return !doc || (asFile(doc.draft) !== draft && !this.log.kept.includes(draft));
-    }) : [];
+    const gone = this.ledger.gone(aside);
+    this.ledger.settle();
     this.drafts = now;
     this.log.unsaved = [...now.keys()];
     const warns = wouldLose(this.s);
     return [
-      ...gone.map(([file]) => `LOST: the changes of ${file}`),
+      ...gone,
       ...(warns === now.size > 0 ? [] : [`${warns ? 'NEEDLESS QUESTION' : 'NO QUESTION'} before the window closes: ${[...now.keys()].join()}`]),
     ];
   }
@@ -328,6 +337,8 @@ export class Worker {
       this.screen = screenOf(this.store);
       this.see('wait', { ...this.last });
     }
+    this.ledger.remember();
+    this.told = screenOf(this.store).texts;
     const before = { ...this.last };
     await work?.();
     await pass(80);

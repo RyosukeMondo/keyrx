@@ -43,7 +43,7 @@ export function createWords(language: Language, layout: Layout): Words {
   const printed = new Map(LAYOUTS[layout].flat().map((c) => [c.key, c.print]));
 
   const key = (name: KeyName) => ARROWS[name] ?? t.key[name] ?? printed.get(name) ?? name.replace(/^Num(?=\d$)/, '');
-  const spokenKey = (name: KeyName) => t.spoken[name] ?? key(name);
+  const spokenKey = (name: KeyName) => (layout === 'jis' ? t.spokenJis[name] : undefined) ?? t.spoken[name] ?? key(name);
   const chord = (keys: KeyName[]) =>
     keys.map((k) => (keys.length > 1 && t.shortModifier[k]) || key(k)).join(' + ');
 

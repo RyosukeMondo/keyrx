@@ -5,7 +5,7 @@ import { CLAIMS } from './claims.ts';
 /** Names, questions, orders, examples: they claim nothing about the state. By
  * path, or by the beginning of it with a dot or a star. */
 export const LABELS = [
-  'title', 'leave.title', 'leave.stay', 'leave.go', 'loading', 'close', 'cancel', 'undo', 'sentence.', 'typing.', 'pause', 'nothing', 'blank', 'within', 'otherSet', 'inTurn', 'andThen', 'whileThen',
+  'title', 'leave.title', 'leave.stay', 'leave.go', 'loading', 'close', 'cancel', 'undo', 'sentence.', 'typing.', 'spokenJis.', 'board.slide', 'elsewhere.seen', 'elsewhere.here', 'elsewhere.file', 'elsewhere.take*', 'comments.list', 'failed.lead', 'failed.said', 'apps.because.off', 'pause', 'nothing', 'blank', 'within', 'otherSet', 'inTurn', 'andThen', 'whileThen',
   'kinds.', 'moreKinds', 'backToPrinted', 'key.', 'shortModifier.', 'spoken.', 'view.', 'look.', 'demoEditor',
   'top.demo', 'top.demoMore', 'top.profile', 'top.keyboard', 'top.layout', 'top.look', 'top.pause',
   'ear.pick', 'ear.decide', 'ear.ask*', 'ear.idle', 'ear.readOnly',
@@ -19,13 +19,28 @@ export const LABELS = [
   'demo.title', 'demo.points.', 'record.start', 'record.startTitle', 'record.saveTitle', 'record.saveButton', 'record.holdCancel', 'record.stop', 'record.save', 'record.lead', 'record.what', 'record.warning', 'record.next', 'record.holdTitle', 'record.holdWhy',
   'record.agree', 'renew.title', 'renew.lead', 'renew.why', 'renew.again', 'profiles.title', 'profiles.lead', 'profiles.fresh*', 'profiles.badName', 'keyboards.title', 'keyboards.every', 'keyboards.rest', 'keyboards.only',
   'keyboards.connected', 'keyboards.own', 'keyboards.dropOwn', 'script.open', 'script.openFile', 'script.copy', 'script.copyTitle', 'script.copyLead', 'script.copyPoints.', 'script.copyMake',
-  'problems.where', 'problems.open', 'problems.notes', 'problems.failed', 'foot.',
+  'problems.where', 'problems.open', 'problems.notes', 'foot.',
 ];
 
 /** Claims that this work does not reach, or that need more than the state: the
  * file with the test that holds each of them to the truth. */
 export const ELSEWHERE: Record<string, string> = {
   'why.': 'unit/reason.test.ts',
+  'elsewhere.before': 'unit/file.test.ts',
+  'elsewhere.added': 'unit/file.test.ts',
+  'elsewhere.removed': 'unit/file.test.ts',
+  'elsewhere.hand': 'unit/file.test.ts',
+  'elsewhere.more': 'unit/file.test.ts',
+  'elsewhere.onlyFile': 'unit/file.test.ts',
+  'elsewhere.overtaken': 'unit/file.test.ts',
+  'trial.reloaded': 'unit/file.test.ts',
+  'failed.because.': 'unit/failure.test.ts',
+  'apps.unknown': 'unit/apps.test.ts',
+  'apps.was*': 'unit/apps.test.ts',
+  'apps.notNow': 'unit/apps.test.ts',
+  'apps.because.page': 'unit/apps.test.ts',
+  'apps.depends': 'unit/apps.test.ts',
+  'apps.inTry': 'unit/apps.test.ts',
   'advice.': 'unit/advice.test.ts',
   'tryIt.now': 'unit/reason.test.ts',
   'tryIt.kind.': 'unit/inforce.test.ts',

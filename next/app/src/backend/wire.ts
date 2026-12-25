@@ -2,7 +2,7 @@
 // by the commands of `src-tauri`. Only the shapes the app uses are here.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Place, RawCard, RecordEnd, RulesOff, ScriptResult } from './types.ts';
+import type { AppRulesOff, Place, RawCard, RecordEnd, RulesOff, ScriptResult } from './types.ts';
 import type { Fact } from './facts.ts';
 
 export interface HostProblem {
@@ -36,10 +36,11 @@ export interface HostStatus {
   /** The program that records, and the seconds until that ends. */
   recording_for: string | null;
   recording_seconds_left: number | null;
-  /** These three are left out when there is nothing to tell. */
+  /** These are left out when there is nothing to tell. */
   other_remappers?: string[];
   stuck_keys?: string[];
   rules_off?: RulesOff[];
+  app_rules_off?: AppRulesOff;
 }
 
 export interface HostDevice {
@@ -111,8 +112,9 @@ export interface Wire {
   /** Runs a script in a process of its own and says what came out. */
   readScript: (profile: string) => Promise<ScriptResult>;
   /** Writes a profile that exists and asks the service to try it. If the
-   * service refuses, the old text is back before the answer. */
-  tryText: (profile: string, text: string) => Promise<Answer>;
+   * service refuses, the old text is back before the answer. `was`: the text
+   * that this one was made of; if the file has another, `changed` is refused. */
+  tryText: (profile: string, text: string, was: string) => Promise<Answer>;
   create: (profile: string, text: string) => Promise<void>;
   /** `place` can be in another script that this one loads. */
   openEditor: (profile: string, place: Place | null) => Promise<void>;
@@ -132,7 +134,7 @@ export const tauriWire: Wire = {
   onHeard: (tell) => events('service', tell),
   read: (profile) => invoke('read_profile', { profile }),
   readScript: (profile) => invoke('read_script', { profile }),
-  tryText: (profile, text) => invoke('try_text', { profile, text }),
+  tryText: (profile, text, was) => invoke('try_text', { profile, text, was }),
   create: (profile, text) => invoke('create_profile', { profile, text }),
   openEditor: (profile, place) => invoke('open_in_editor', { profile, file: place?.file ?? null, line: place?.line ?? 0 }),
   saveRecording: (text) => invoke('save_recording', { text }),

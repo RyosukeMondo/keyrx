@@ -31,8 +31,8 @@ fn plain_keys(shell: Kept, on: bool) -> Result<Value, Refusal> {
 }
 
 #[tauri::command(async)]
-fn try_text(shell: Kept, profile: String, text: String) -> Result<Value, Refusal> {
-    shell.try_text(profile, &text)
+fn try_text(shell: Kept, profile: String, text: String, was: String) -> Result<Value, Refusal> {
+    shell.try_text(profile, &text, &was)
 }
 
 #[tauri::command(async)]

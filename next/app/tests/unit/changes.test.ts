@@ -2,8 +2,8 @@
 // may be done with a script.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
-import type { Keymap } from '../../src/model/keymap.ts';
-import { noteOf } from '../../src/store/notes.ts';
+import { sameKeymap, type Keymap } from '../../src/model/keymap.ts';
+import { notesOf } from '../../src/store/notes.ts';
 import { pendingBetween, pendingOf } from '../../src/store/pending.ts';
 import { draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
@@ -14,7 +14,7 @@ beforeAll(engineFromDisk);
 let store: Store;
 let lab: LabBackend;
 const count = () => pendingOf(store.get()).count;
-const note = () => noteOf(store.get(), store.words().t, store.backend.keeps)?.text ?? '';
+const note = () => notesOf(store.get(), store.words(), store.backend.keeps).map((n) => n.text).join(' / ');
 const hear = (...keys: string[]) => keys.forEach((k) => store.hear(k, []));
 
 beforeEach(async () => {
@@ -58,7 +58,7 @@ describe('the list of changes', () => {
     expect(count()).toBe(2);
     store.restoreKeyboard('Desk Keyboard');
     expect(count()).toBe(0);
-    expect(draftOf(store.get())).toEqual(before);
+    expect(sameKeymap(draftOf(store.get()), before)).toBe(true);
   });
 });
 
@@ -178,7 +178,7 @@ describe('what is told ends with what it tells of', () => {
     expect(note()).toContain('前の設定に戻しました');
     const { status } = store.get();
     const other = { ...store.get(), status: { ...status, profile: '仕事' } };
-    expect(noteOf(other, store.words().t, 'page')).toBeNull();
+    expect(notesOf(other, store.words(), 'page')).toEqual([]);
   });
 
   it('nothing is said of how long rules stay that somebody else kept', async () => {

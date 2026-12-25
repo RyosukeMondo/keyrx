@@ -124,27 +124,30 @@ export function Board() {
   }
 
   return (
-    <div className="plate">
-      <div id="board" role="group" aria-label={words.t.board.label}>
-        {LAYOUTS[layout].map((row, i) => (
-          <div className="row" key={i}>
-            {row.map((cap, j) => {
-              const { key } = cap;
-              if (key === null) return <span key={j} className="gap" style={{ '--w': cap.width }} />;
-              const { className, says, shown, was, chord } = lookOf({ ...cap, key }, s, words);
-              return (
-                <button key={key} type="button" className={className} style={{ '--w': cap.width }} data-key={key} aria-label={says}
-                  aria-pressed={chosenKeys(s).includes(key)} tabIndex={key === stop ? 0 : -1} onClick={(e) => pick(e, key)} onKeyDown={(e) => move(e, key)}>
-                  {was && <span className="was">{was}</span>}{' '}
-                  <span className="legend">{shown.main}</span>{' '}
-                  {shown.front && <span className="front">{shown.front}</span>}{' '}
-                  {chord && <span className="chord">{chord}</span>}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+    <>
+      <p className="slide hint">{words.t.board.slide}</p>
+      <div className="plate">
+        <div id="board" role="group" aria-label={words.t.board.label}>
+          {LAYOUTS[layout].map((row, i) => (
+            <div className="row" key={i}>
+              {row.map((cap, j) => {
+                const { key } = cap;
+                if (key === null) return <span key={j} className="gap" style={{ '--w': cap.width }} />;
+                const { className, says, shown, was, chord } = lookOf({ ...cap, key }, s, words);
+                return (
+                  <button key={key} type="button" className={className} style={{ '--w': cap.width }} data-key={key} aria-label={says}
+                    aria-pressed={chosenKeys(s).includes(key)} tabIndex={key === stop ? 0 : -1} onClick={(e) => pick(e, key)} onKeyDown={(e) => move(e, key)}>
+                    {was && <span className="was">{was}</span>}{' '}
+                    <span className="legend">{shown.main}</span>{' '}
+                    {shown.front && <span className="front">{shown.front}</span>}{' '}
+                    {chord && <span className="chord">{chord}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -203,24 +203,29 @@ impl Files {
         Ok(())
     }
 
-    /// Writes `text` for the trial that request `id` will begin.
+    /// Writes `text` for the trial that request `id` will begin. It was made of
+    /// the text `was`: whatever else the file says by now belongs to somebody
+    /// else and is not written over.
     ///
     /// # Errors
     ///
-    /// When the profile is a script or cannot be written.
-    pub fn begin(&self, name: &str, text: &str, id: u64) -> Result<Begun, Refusal> {
+    /// When the profile is a script or cannot be written, and `changed` if the
+    /// file says something else than `was`.
+    pub fn begin(&self, name: &str, text: &str, was: &str, id: u64) -> Result<Begun, Refusal> {
         let path = self.writable(name)?;
         let mut now = lock(&self.now);
         if now.trial.as_ref().is_some_and(|t| t.path != path) {
             now.end(&self.memory, false);
         }
         let here = std::fs::read_to_string(&path).map_err(|e| said(&path, e))?;
-        let before = now.trial.take();
         // Still on trial: what to go back to is older than what is there now.
-        let old = before
-            .as_ref()
-            .filter(|t| t.new == here)
-            .map_or_else(|| here.clone(), |t| t.old.clone());
+        let on_trial = now.trial.as_ref().filter(|t| t.new == here);
+        let old = on_trial.map_or_else(|| here.clone(), |t| t.old.clone());
+        if old != was {
+            let message = "the file says something else by now";
+            return Err(Refusal::new("changed", message));
+        }
+        let before = now.trial.take();
         let trial = Trial {
             path: path.clone(),
             old,

@@ -1,28 +1,18 @@
 // The one state of the app, and what is worked out from it.
-import type { BadProfile, GoodProfile, Keyboard, Place, ProfileInfo, Status } from '../backend/types.ts';
+import type { BadProfile, Keyboard, Place, ProfileInfo, Status } from '../backend/types.ts';
 import {
   addressId, countRules, effective, emptyKeymap, numbered, ruleAt, sameKeymap,
   type Action, type Address, type Keymap, type KeyName, type Term,
 } from '../model/keymap.ts';
 import type { Layout } from '../model/keys.ts';
 import type { Entry } from '../typing/log.ts';
+import type { Comment } from '../backend/changes.ts';
+import type { Doc, Wrote } from './doc.ts';
+import type { Failure } from './failure.ts';
 import type { Before, Note } from './notes.ts';
 import type { AnyOffer } from './offers.ts';
 import type { Kind, SlotName, Values } from '../words/sentence.ts';
 import type { Language } from '../words/words.ts';
-
-/** A profile that is open, with the changes that are not applied yet. */
-export interface Doc {
-  loaded: GoodProfile;
-  /** What the file says. */
-  applied: Keymap;
-  draft: Keymap;
-  /** Settings that somebody kept since the program began: known to be livable. */
-  proven: Keymap[];
-  past: Keymap[];
-  /** What was taken back, the latest last. */
-  future: Keymap[];
-}
 
 /** The sentence being written about the selected key. */
 export interface Editing {
@@ -46,6 +36,10 @@ export interface OnTrial {
   keymap: Keymap;
   /** What comes back if nobody keeps it. */
   before: Before;
+  /** Nothing, if the file is on trial as it was. */
+  wrote: Wrote | null;
+  /** The comments that went with it. */
+  removed: Comment[];
 }
 
 export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'renew' | 'save' | 'demo' | 'leave';
@@ -85,7 +79,11 @@ export interface State {
   dialog: DialogName | null;
   /** What happened last; `notes.ts` says whether it is still true. */
   note: Note | null;
+  /** What did not work, as long as that matters. */
+  failure: Failure | null;
   trial: OnTrial | null;
+  /** What was in use before a trial, also one of another window. */
+  before: Before | null;
   /** Where the running recording was saved, if it was. */
   saved: string | null;
   /** This window asked for a recording: a refusal is news here. */
@@ -97,12 +95,12 @@ export interface State {
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
+export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [], appRulesOff: null };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
   selected: null, mates: [], gathering: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try', restarted: false,
-  openRow: null, offer: null, recordedOffer: null, readable: [], dialog: null, note: null, trial: null, saved: null, asked: false, listening: null, listed: false, busy: false,
+  openRow: null, offer: null, recordedOffer: null, readable: [], dialog: null, note: null, failure: null, trial: null, before: null, saved: null, asked: false, listening: null, listed: false, busy: false,
 });
 
 const NOTHING = emptyKeymap();
@@ -181,4 +179,4 @@ export function listLine(doc: Doc | null, place: Place | null, key: KeyName): nu
 /** Whether a keymap can go on the keyboard without "keep this?": nobody can
  * lock themselves out with printed keys, nor with what they kept before. */
 export const isSafe = (doc: Doc, keymap: Keymap): boolean =>
-  !countRules(keymap) || doc.proven.some((k) => sameKeymap(effective(k), keymap));
+  !countRules(keymap) || doc.proven.some((k) => sameKeymap(effective(k), effective(keymap)));

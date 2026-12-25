@@ -1,0 +1,76 @@
+// What did not work is told in the language of the window, with its reason, and
+// only for as long as it matters.
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { failureText, refusedWriting } from '../../src/store/failure.ts';
+import { createStore } from '../../src/store/store.ts';
+import { en } from '../../src/words/en.ts';
+import { ja } from '../../src/words/ja.ts';
+import { screenOf } from './spoken.ts';
+import { pass, prepare } from './worker.ts';
+import { WORLDS, type World } from './world.ts';
+
+beforeAll(prepare);
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+async function service() {
+  const world = (WORLDS['service'] as (stays: boolean) => World)(true);
+  const store = createStore({ backend: world.backend, prefs: { language: 'ja', theme: 'auto', layout: 'jis' } });
+  void store.start();
+  await pass(100);
+  store.select('A');
+  store.kind('swap');
+  store.fill('out', { keys: ['Escape'] });
+  return { world, store, html: () => screenOf(store).html, at: world.service };
+}
+
+const SAID = 'keyrx 本体が答えなかったので';
+
+it('a service that did not answer is told of until it does', async () => {
+  const { store, html, at } = await service();
+  at?.die();
+  void store.apply();
+  await pass(100);
+  expect(html()).toContain(SAID);
+  expect(html()).not.toContain('does not answer');
+  at?.live();
+  await pass(3000);
+  expect(store.get().status.mode).toBe('remapping');
+  expect(html()).not.toContain(SAID);
+});
+
+it('it does not hide how a trial ended', async () => {
+  const { store, html, at } = await service();
+  void store.apply();
+  await pass(60);
+  at?.die();
+  void store.keep();
+  await pass(100);
+  at?.live();
+  await pass(3000);
+  expect(html()).not.toContain(SAID);
+  expect(html()).toContain('class="note"');
+});
+
+it('anything else is told of until somebody goes on', async () => {
+  const { store, html } = await service();
+  vi.spyOn(store.backend, 'apply').mockRejectedValueOnce(new Error('the disk is full'));
+  void store.apply();
+  await pass(60);
+  expect(html()).toContain('the disk is full');
+  store.select('S');
+  expect(html()).toContain('the disk is full');
+  store.kind('swap');
+  store.fill('out', { keys: ['Tab'] });
+  expect(html()).not.toContain('the disk is full');
+});
+
+it.each(Object.keys(ja.failed.because))('the reason %s has its words, and those of whoever told it', async (kind) => {
+  const { store } = await service();
+  const { text } = refusedWriting(store.get(), { good: false, why: 'cannot_say', message: 'line 4' });
+  for (const t of [ja, en]) {
+    const said = failureText({ kind, text }, t, () => null);
+    expect(said).toContain((t.failed.because as Record<string, string>)[kind]);
+    if (kind !== 'no_service') expect(said).toContain('line 4');
+  }
+});

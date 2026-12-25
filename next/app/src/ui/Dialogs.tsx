@@ -6,11 +6,13 @@ import { getsOf, type Gets } from '../store/inforce.ts';
 import { isStopped } from '../store/notes.ts';
 import { unsavedIn } from '../store/leaving.ts';
 import { pendingOf } from '../store/pending.ts';
-import { canEdit, draftOf, type Theme } from '../store/state.ts';
+import { bareOf, writingOf } from '../store/doc.ts';
+import { canEdit, docOf, draftOf, inUse, type Theme } from '../store/state.ts';
 import type { Words } from '../words/words.ts';
 import type { Language } from '../words/words.ts';
 import { RenewRecording } from './Renew.tsx';
 import { useApp, useStore, useWords } from './context.ts';
+import { Comments } from './Comments.tsx';
 import { Dialog } from './Dialog.tsx';
 import { Mistake } from './Mistake.tsx';
 import { CopyScript, StartRecording, SaveRecording } from './KeptDialogs.tsx';
@@ -64,7 +66,7 @@ function Profiles() {
               <b>{p.name}</b>
               {p.name === s.status.profile && <span className="tag">{t.profiles.inUse}</span>}
               {p.form === 'script' && <span className="tag">{t.profiles.script}</span>}
-              {pendingOf(s, p.name).count > 0 && <span className="tag mark">{t.profiles.changed}</span>}
+              {(pendingOf(s, p.name).count > 0 || Boolean(s.docs[p.name]?.conflicts.length)) && <span className="tag mark">{t.profiles.changed}</span>}
               {s.bad[p.name] && <span className="tag mark">{t.profiles.broken}</span>}
             </button>
           </li>
@@ -76,13 +78,13 @@ function Profiles() {
 }
 
 /** What a keyboard does now, and once the picture is applied. */
-function getsText({ now, then }: Gets, open: string | null, split: boolean, { t, keyboards }: Words): string[] {
+function getsText({ now, then }: Gets, open: string | null, split: boolean, { t, keyboards }: Words, others: string[]): string[] {
   const all = t.keyboards;
   const today = (() => {
     switch (now.is) {
       case 'unknown': return [];
-      case 'printed': return [all.nowPrinted];
-      case 'none': return [all.nowNone];
+      case 'printed': return [all.nowPrinted(others)];
+      case 'none': return [all.nowNone(others)];
       case 'standingBy': return [all.nowStandingBy];
       case 'rules': {
         const block = keyboards(now.match, now.split);
@@ -91,7 +93,7 @@ function getsText({ now, then }: Gets, open: string | null, split: boolean, { t,
     }
   })();
   if (!then) return today;
-  return [...today, then.match === null ? all.thenNone : all.then(keyboards(then.match, split))];
+  return [...today, then.match === null ? all.thenNone(others) : all.then(keyboards(then.match, split))];
 }
 
 function Keyboards() {
@@ -121,7 +123,7 @@ function Keyboards() {
       <ul className="connected">
         {connected?.map((k) => {
           const gets = getsOf(s, k.name);
-          const lines = k.is === 'failed' ? [t.notices.failed(k.name)] : k.is === 'used' ? getsText(gets, s.open, keymap.keyboards.length > 1, words) : [t.keyboards.notTaken];
+          const lines = k.is === 'failed' ? [t.notices.failed(k.name)] : k.is === 'used' ? getsText(gets, s.open, keymap.keyboards.length > 1, words, s.status.others) : [t.keyboards.notTaken];
           const canSplit = canEdit(s) && k.is !== 'left' && !blockOf(keymap, k.name);
           return (
             <li key={k.name}>
@@ -169,10 +171,15 @@ function BackToStart() {
   const { t } = words;
   const keymap = draftOf(s);
   const all = numbered(keymap);
+  const doc = docOf(s);
+  const will = doc && writingOf(bareOf(doc));
+  const removed = will?.good ? will.removed : [];
   return (
     <Dialog title={t.start.title}>
-      <p>{all.length ? t.start.lead : t.start.leadNone}</p>
+      <p>{all.length ? t.start.lead(s.status.others) : t.start.leadNone}</p>
+      {!inUse(s) && s.open !== null && <p id="start-switches"><strong>{t.start.switches(s.open, s.status.profile)}</strong></p>}
       <ul className="lost">{all.map((at, i) => <li key={i}>{at.match !== EVERY_KEYBOARD && `${t.keyboards.only(at.match)}: `}{words.rule(keymap, at, ruleAt(keymap, at)?.action ?? null)}</li>)}</ul>
+      <Comments removed={removed} />
       <p className="hint">{isStopped(s) && t.start.resumes}{t.start.undoLater}</p>
       <p className="ways">
         <button type="button" id="start-apply" className="main" onClick={() => void store.toStart()}>{t.start.apply}</button>

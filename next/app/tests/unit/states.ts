@@ -19,6 +19,10 @@ export const KINDS: Record<string, string[]> = {
   use: ['this profile', 'another'],
   view: ['all keyboards', 'one keyboard'],
   recording: ['no', 'ours', 'theirs'],
+  /** Others saved the file, and it was not said to be seen. */
+  news: ['none', 'some'],
+  conflict: ['none', 'open'],
+  beside: ['nobody', 'another remapper'],
 };
 
 function deskOf(desk: { name: string; state: string }[]): string {
@@ -46,6 +50,9 @@ export function stateOf(worker: Worker): State {
     together: (s.docs[s.open ?? '']?.draft.keyboards ?? []).some((b) => b.rules.some((r) => r.with.length > 0)) ? 'yes' : 'no',
     use: truth.active === s.open ? 'this profile' : 'another',
     view: s.match === '*' ? 'all keyboards' : 'one keyboard',
+    news: worker.ledger.isNews(s.open ?? '') ? 'some' : 'none',
+    conflict: s.docs[s.open ?? '']?.conflicts.length ? 'open' : 'none',
+    beside: service?.runs().length ? 'another remapper' : 'nobody',
     recording: truth.recording !== null ? 'ours' : truth.recordingFor !== null ? 'theirs' : 'no',
   };
 }

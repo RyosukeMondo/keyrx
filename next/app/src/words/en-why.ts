@@ -68,7 +68,6 @@ export const enWhy: typeof jaWhy = {
   layer: (set, on) => (on ? `“${set}” was on` : `“${set}” was not on`),
   ime: (on) => (on ? 'input method on' : 'input method off'),
   language: (tag, is) => (is ? `language ${tag}` : `language not ${tag}`),
-  app: (names, is) => (is ? `application ${names}` : `application not ${names}`),
   device: (name) => `keyboard not “${name}”`,
 
   set: (set) => `“${set}”`,

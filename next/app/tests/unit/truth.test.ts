@@ -54,6 +54,16 @@ const OPENINGS = [
   ['pairRolled', 'hit', 'pairAll', 'hit', 'pairOpen', 'gather', 'gather', 'gather'],
   ['edit', 'noneWorks', 'spoil', 'whole', 'outside', 'noneIn', 'keyboards'],
   ['pause', 'edit', 'remapper', 'keyboards', 'apply', 'keyboards', 'stuck'],
+  // Others at the same file.
+  ['here', 'seen', 'takeOut', 'apply', 'keep', 'edit', 'remark', 'seen'],
+  ['here', 'here', 'takeOut', 'list', 'apply', 'here', 'keep'],
+  ['edit', 'here', 'apply', 'remark', 'here', 'back', 'apply', 'keep'],
+  ['clash', 'takeHere', 'apply', 'keep', 'clash', 'takeFile', 'seen'],
+  ['edit', 'secondTries', 'here', 'apply', 'over', 'apply', 'keep'],
+  ['edit', 'second', 'apply', 'second', 'keep', 'second', 'secondTries', 'over'],
+  ['remapper', 'anyway', 'choose', 'pause', 'resume', 'here'],
+  ['work', 'edit', 'ask', 'start', 'back', 'undo'],
+  ['choose', 'pad', 'second', 'second', 'unselect', 'goes', 'edit', 'live'],
 ];
 
 /** Never on the screen in this world. */

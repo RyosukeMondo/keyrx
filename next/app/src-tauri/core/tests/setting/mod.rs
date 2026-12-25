@@ -91,6 +91,11 @@ pub fn setting() -> Setting {
 }
 
 impl Setting {
+    /// Puts a change of the empty profile on trial.
+    pub fn tries(&self, text: &str) -> Result<Value, keyrx_app_core::Refusal> {
+        self.shell.try_text("work".into(), text, EMPTY)
+    }
+
     pub fn file(&self) -> String {
         fs::read_to_string(self.folder.path().join("p/work.toml")).unwrap()
     }

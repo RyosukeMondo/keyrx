@@ -60,6 +60,12 @@ export const WAYS: Record<string, Way | undefined> = {
   'file changed': save(good),
   'file broken': save(broken),
   'file repaired': all(save(broken), save(good)),
+  'news some': event('append', (w) => w.saveOutside(w.s.open ?? 'はじめて', w.ledger.added(w.s.open ?? 'はじめて'))),
+  'news none': act('seen'),
+  // The same key, here and there.
+  'conflict open': all(act('edit', (w) => w.change('S', 'Delete')), event('outside', (w) => w.saveOutside(w.s.open ?? 'はじめて', good))),
+  'conflict none': act('takeHere'),
+  'beside another remapper': all(event('remapper', (w) => w.world.service?.remappers(['PowerToys'])), act('anyway')),
   // Kept, so that it can be there without a change.
   'together yes': all(act('pair', (w) => pair(w, ['A', 'S'], 'Delete')), apply, act('keep')),
   'use another': act('open', (w) => w.store.open('仕事')),

@@ -22,7 +22,7 @@ const RENEW = 2000;
 /** Milliseconds between two steps of a countdown on the screen. */
 const TICK = 250;
 
-const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
+const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [], appRulesOff: null };
 
 type Why = Extract<Answer, { is: 'why' }>;
 
@@ -35,7 +35,7 @@ function problem(file: string, from: HostProblem): Problem {
 
 const isKind = (error: unknown, kind: string): boolean => isRefusal(error) && error.kind === kind;
 
-const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
+const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)), error.kind);
 
 const placesIn = (keymap: Keymap, file: string): Place[] => keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
 
@@ -53,6 +53,7 @@ function cannotRecord(error: Refusal, status: HostStatus | null): Refused | null
 export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   const every = options.every ?? 1000;
   const watchers = new Set<(status: Status) => void>();
+  const fileWatchers = new Set<(name: string) => void>();
   let last: Status = OFFLINE;
   /** What the service said last, and when. */
   let told: { status: HostStatus; at: number } | null = null;
@@ -169,7 +170,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     // A field of this window that listens is no news for the user.
     const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : MODES.find((m) => m === status.mode) ?? 'unknown';
     tell({
-      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [],
+      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [], appRulesOff: status.app_rules_off ?? null,
       recordingFor: status.recording && !own ? status.recording_for ?? '' : null,
       keyboards: status.keyboards.map((d) => ({ name: d.name, is: d.state === 'not_chosen' ? 'left' : d.state === 'failed' ? 'failed' : 'used', problem: d.problem })),
     });
@@ -214,6 +215,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     if (event.is === 'trial_ended') {
       // `begin` has already told whoever waited for the trial before this one.
       if (event.because === 'replaced') return;
+      // Begun by this page before it was read anew: the file is another one now.
+      if (!ending) fileWatchers.forEach((tell) => tell(event.profile));
       ending?.(trialEnd(event));
       ending = null;
       return;
@@ -245,7 +248,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     const form = formOf(written);
     if (form === 'script') {
       try {
-        return { good: true, name, form, file, text, ...(await shell(wire.readScript(name))), handWritten: true };
+        return { good: true, name, form, file, text, ...(await shell(wire.readScript(name))) };
       } catch (error) {
         if (!(error instanceof BackendError) || !error.problems.length) throw error;
         return { good: false, name, form, file, problems: error.problems };
@@ -253,7 +256,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
     const read = readFile(text);
     if (!read.good) return { good: false, name, form, file, problems: read.problems.map((p) => problem(file, p)) };
-    return { good: true, name, form, file, text, keymap: read.keymap, places: placesIn(read.keymap, file), notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
+    return { good: true, name, form, file, text, keymap: read.keymap, places: placesIn(read.keymap, file), notes: read.notes.map((p) => problem(file, p)), copy: null };
   }
 
   async function goodProfile(name: string): Promise<GoodProfile> {
@@ -284,6 +287,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   return {
     kind: 'host',
     hasEditor: true,
+    // The shell goes on with a trial while the page is read again.
+    leftover: null,
     keeps: 'service',
     watch: (w) => {
       watchers.add(w);
@@ -296,15 +301,19 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
         [ticking, looking, again] = [stop(ticking), stop(looking), null];
       };
     },
-    watchFiles: (w) => wire.onFileChanged(w),
+    watchFiles: (w) => {
+      fileWatchers.add(w);
+      const stop = wire.onFileChanged(w);
+      return () => { fileWatchers.delete(w); stop(); };
+    },
     profiles: async () => {
       const { profiles } = await ask({ ask: 'profiles' }, 'profiles');
       return profiles.map((p) => ({ name: p.name, form: formOf(p.form), inUse: p.in_use }));
     },
     load,
-    apply: async (profile, keymap) => {
+    apply: async (profile, text, was) => {
       mustBeEditable(profile);
-      return begin(() => wire.tryText(profile.name, writeFile(keymap)));
+      return begin(() => wire.tryText(profile.name, text, was));
     },
     use: (profile) => begin(() => wire.ask({ ask: 'use', profile })),
     keep: async () => void (await ask({ ask: 'keep' }, 'done')),

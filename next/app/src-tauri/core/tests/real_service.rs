@@ -17,7 +17,7 @@ use setting::{setting, with, Setting, EMPTY, RECORD};
 fn a_change_works_at_once_and_stays_when_it_is_kept() {
     let s = setting();
     let text = with("CapsLock = \"Escape\"");
-    let trial = s.shell.try_text("work".into(), &text).unwrap();
+    let trial = s.tries(&text).unwrap();
     assert_eq!(trial["is"], "trial");
     s.holds(true);
     assert_eq!(s.press("CapsLock"), "Escape");
@@ -59,7 +59,7 @@ fn a_window_too_many_is_told_so_and_gets_the_next_place() {
 #[test]
 fn a_recording_goes_on_with_what_it_has() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.holds(true);
     s.ask(&Ask::Keep);
     s.record();
@@ -77,9 +77,7 @@ fn a_recording_goes_on_with_what_it_has() {
 #[test]
 fn a_change_nobody_keeps_is_gone_from_the_file_too() {
     let s = setting();
-    s.shell
-        .try_text("work".into(), &with("CapsLock = \"Escape\""))
-        .unwrap();
+    s.tries(&with("CapsLock = \"Escape\"")).unwrap();
     let end = s.ended();
     assert_eq!(
         (&end["kept"], &end["because"]),
@@ -95,7 +93,7 @@ fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
     let s = setting();
     s.ask(&Ask::Pause);
     let text = with("CapsLock = \"Escape\"");
-    s.shell.try_text("work".into(), &text).unwrap();
+    s.tries(&text).unwrap();
     s.holds(true);
     assert_eq!(s.press("CapsLock"), "Escape");
     s.ask(&Ask::Back);
@@ -103,7 +101,7 @@ fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
     s.holds(false);
     assert_eq!(s.ask(&Ask::Status)["mode"], "paused");
     // Kept, it is over.
-    s.shell.try_text("work".into(), &text).unwrap();
+    s.tries(&text).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     assert_eq!(s.ask(&Ask::Status)["mode"], "remapping");
@@ -112,8 +110,8 @@ fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
 #[test]
 fn a_second_change_during_a_trial_takes_its_place() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
-    s.shell.try_text("work".into(), &with("A = \"C\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"C\"")).unwrap();
     assert_eq!(s.ended()["because"], "replaced");
     assert_eq!(s.file(), with("A = \"C\""));
     assert_eq!(s.ended()["kept"], false);
@@ -123,10 +121,7 @@ fn a_second_change_during_a_trial_takes_its_place() {
 #[test]
 fn a_refusal_says_where_and_changes_nothing() {
     let s = setting();
-    let refusal = s
-        .shell
-        .try_text("work".into(), &with("CapsLock = \"Escpae\""))
-        .unwrap_err();
+    let refusal = s.tries(&with("CapsLock = \"Escpae\"")).unwrap_err();
     let place = &refusal.problems.first().unwrap()["place"];
     assert_eq!(place["line"], 4, "{refusal:?}");
     assert_eq!(s.file(), EMPTY);
@@ -135,7 +130,7 @@ fn a_refusal_says_where_and_changes_nothing() {
 #[test]
 fn a_listening_field_gets_plain_keys_until_the_window_closes() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     s.shell.plain_keys(true).unwrap();
@@ -148,7 +143,7 @@ fn a_listening_field_gets_plain_keys_until_the_window_closes() {
 #[test]
 fn a_window_that_dies_or_falls_silent_leaves_no_pause_behind() {
     let mut s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     // The page is stuck, the program is not.
@@ -176,7 +171,7 @@ fn a_window_that_dies_or_falls_silent_leaves_no_pause_behind() {
 #[test]
 fn a_recording_ends_with_the_window_that_shows_it() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     s.record();
@@ -193,7 +188,7 @@ fn a_recording_ends_with_the_window_that_shows_it() {
 fn a_recording_explains_and_asks_before_it_is_saved() {
     let s = setting();
     let text = with("F = { tap = \"F\", hold = \"LCtrl\" }");
-    s.shell.try_text("work".into(), &text).unwrap();
+    s.tries(&text).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     s.record();
@@ -226,7 +221,7 @@ fn the_page_and_the_service_mean_the_same_messages() {
     let mut keep = |name: &str, value: Value| drop(told.insert(name.into(), value));
     keep("news", s.ask(&Ask::News));
     let text = with("F = { tap = \"F\", hold = \"LCtrl\" }\nCapsLock = \"Escape\"");
-    keep("trial", s.shell.try_text("work".into(), &text).unwrap());
+    keep("trial", s.tries(&text).unwrap());
     keep("news_on_trial", s.news(|n| n["keyboards_held"] == 1));
     keep("rules", s.ask(&Ask::Rules));
     s.ask(&Ask::Keep);

@@ -4,13 +4,14 @@ import { createLab, type Memory, type Remembered, type Truth } from '../../src/b
 import { createHost } from '../../src/backend/host.ts';
 import { readFile, typeWith, writeFile } from '../../src/backend/engine.ts';
 import type { Backend } from '../../src/backend/types.ts';
-import { withRule, type Keymap, type KeyName } from '../../src/model/keymap.ts';
+import { addressId, withRule, type Keymap, type KeyName } from '../../src/model/keymap.ts';
 import { runScript } from './engine.ts';
 import { DESK, fakeHost, type FakeHost, type PlugState } from './fake-host.ts';
 
 export const KEYBOARDS = ['Desk Keyboard', 'Travel Keyboard'];
 /** Only these are changed, and only these are typed into "try". */
 export const KEYS = ['CapsLock', 'A', 'S'];
+export const OUTS = ['Escape', 'Delete', 'Tab'];
 /** Milliseconds on both sides of every limit used in the tests. */
 export const PRESSES = [20, 150, 300];
 
@@ -144,7 +145,10 @@ export function pressAll(keymap: Keymap, keyboard: string): string {
   const id = `${keyboard} ${JSON.stringify(keymap)}`;
   const known = answers.get(id);
   if (known !== undefined) return known;
-  const all = KEYS.flatMap((key) => PRESSES.map((ms) => press(keymap, keyboard, key, ms))).join() + together(keymap, keyboard);
+  // Those that others add are on no picture.
+  const added = new Set(keymap.keyboards.flatMap((b) => b.rules).map((r) => r.key).filter((key) => /^F(1[3-9]|2\d)$/.test(key)));
+  const others = [...added].sort().map((key) => [key, press(keymap, keyboard, key, 20)].join(' ')).filter((said) => !/^(\S+) \1$/.test(said));
+  const all = KEYS.flatMap((key) => PRESSES.map((ms) => press(keymap, keyboard, key, ms))).join() + others.join() + together(keymap, keyboard);
   answers.set(id, all);
   return all;
 }
@@ -158,8 +162,9 @@ export const keymapIn = (text: string): Keymap | null => {
   return read.good ? read.keymap : null;
 };
 
-/** Word for word what a file would say. */
-export const asFile = (keymap: Keymap): string => writeFile(keymap);
+/** Word for word what a file would say, whichever rule comes first in it. */
+export const asFile = (keymap: Keymap): string =>
+  writeFile({ keyboards: keymap.keyboards.map((b) => ({ ...b, rules: [...b.rules].sort((a, c) => (addressId({ match: b.match, ...a }) < addressId({ match: b.match, ...c }) ? -1 : 1)) })) });
 
 /** The keys that went down in a recording, and when, by the clock of the page. */
 export const pressesIn = (recording: string): { at: number; key: KeyName }[] =>
