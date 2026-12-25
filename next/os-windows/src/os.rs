@@ -2,20 +2,18 @@
 
 use std::sync::Arc;
 
-use keyrx_engine::{Key, Micros};
+use keyrx_engine::{matches_pattern, Key, Micros};
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, State, Taken, Waker};
 
 use crate::board::Board;
 use crate::check::{Check, Facts, Todo};
+use crate::drivers::Seen;
 use crate::front::Front;
 use crate::gate::{Kind, Stroke};
 use crate::keys::Place;
 use crate::machine::{Machine, Press};
-use crate::marks::Marks;
 use crate::output::Output;
-
-/// The name of the one keyboard there is for the host.
-pub const ALL: &str = "All keyboards";
+use crate::roster::Slot;
 
 /// How soon a release that Windows did not take is tried again.
 const AGAIN: Micros = 100_000;
@@ -23,11 +21,9 @@ const AGAIN: Micros = 100_000;
 pub struct Windows<M> {
     machine: M,
     front: Arc<Front>,
-    marks: Box<dyn Marks>,
+    /// What the drivers said last.
+    seen: Seen,
     output: Output,
-    /// The host gets a new number whenever releases may have been missed: for
-    /// it the keyboard was unplugged and plugged in again.
-    id: KeyboardId,
     hooked: bool,
     check: Check,
     /// How often Windows had taken the hook away.
@@ -35,25 +31,21 @@ pub struct Windows<M> {
 }
 
 impl<M: Machine> Windows<M> {
-    pub fn new(
-        machine: M,
-        front: Arc<Front>,
-        board: &'static Board,
-        marks: Box<dyn Marks>,
-    ) -> Self {
+    /// `seen`: what the drivers say at the start.
+    pub fn new(machine: M, front: Arc<Front>, board: &'static Board, seen: Seen) -> Self {
+        front.lock().roster.change(seen.marked.clone());
         Self {
             machine,
             front,
-            marks,
+            seen,
             output: Output::new(board),
-            id: KeyboardId(0),
             hooked: false,
             check: Check::default(),
             set_again: 0,
         }
     }
 
-    fn event(&self, stroke: Stroke) -> Event {
+    fn event(stroke: Stroke) -> Event {
         let press = stroke.kind == Kind::Down;
         let signal = match stroke.place.key() {
             Some(key) => Signal::Key { key, press },
@@ -68,17 +60,42 @@ impl<M: Machine> Windows<M> {
         };
         Event::Input {
             at: stroke.at,
-            // There is one for all until a driver marks them.
-            keyboard: self.id,
+            keyboard: KeyboardId(stroke.from.0),
             signal,
         }
     }
 
-    fn start_again(&mut self, now: Micros, events: &mut Vec<Event>) {
-        let (at, keyboard) = (now, self.id);
-        self.id = KeyboardId(self.id.0.wrapping_add(1));
-        events.push(Event::Unplugged { at, keyboard });
+    /// Whenever releases may have been missed, every keyboard gets a new
+    /// number: for the host it was unplugged and plugged in again.
+    fn gone(at: Micros, slots: Vec<Slot>, events: &mut Vec<Event>) {
+        let ids = slots.into_iter().map(|slot| KeyboardId(slot.0));
+        events.extend(ids.map(|keyboard| Event::Unplugged { at, keyboard }));
         events.push(Event::KeyboardsChanged);
+    }
+
+    /// `false`: nothing happened to the keyboards.
+    fn keyboards_changed(&mut self, now: Micros, events: &mut Vec<Event>) -> bool {
+        let mut inner = self.front.lock();
+        // What was typed before comes first.
+        let calm = !inner.gate.has_strokes();
+        let slots = if inner.lost_sight || inner.gate.gave_up() {
+            inner.lost_sight = false;
+            inner.gate.forget();
+            inner.roster.renew()
+        } else if let Some(seen) = calm.then(|| inner.seen.take()).flatten() {
+            if seen == self.seen {
+                return false;
+            }
+            let gone = inner.roster.change(seen.marked.clone());
+            gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
+            self.seen = seen;
+            gone
+        } else {
+            return false;
+        };
+        drop(inner);
+        Self::gone(now, slots, events);
+        true
     }
 
     fn unhook_if_idle(&mut self) {
@@ -122,7 +139,7 @@ impl<M: Machine> Os for Windows<M> {
     }
 
     fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError> {
-        Ok(vec![the_one(self.id)])
+        Ok(self.front.lock().roster.keyboards())
     }
 
     fn claim(&mut self, _: KeyboardId) -> Result<bool, OsError> {
@@ -130,7 +147,8 @@ impl<M: Machine> Os for Windows<M> {
     }
 
     fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {
-        if id != self.id {
+        let is_it = |keyboard: &Keyboard| keyboard.id == id;
+        if !self.front.lock().roster.keyboards().iter().any(is_it) {
             return Err(OsError("it is gone".into()));
         }
         self.machine.hook(true)?;
@@ -139,14 +157,13 @@ impl<M: Machine> Os for Windows<M> {
         let ours = self.output.board();
         let down = self.machine.down();
         let down = down.into_iter().filter(|place| !ours.is_held(*place));
-        self.front.lock().gate.take(down, self.machine.now());
+        let now = self.machine.now();
+        self.front.lock().gate.take(Slot(id.0), down, now);
         Ok(Taken::Yes)
     }
 
     fn let_go(&mut self, id: KeyboardId) {
-        if id == self.id {
-            self.front.lock().gate.let_go();
-        }
+        self.front.lock().gate.let_go(Slot(id.0));
     }
 
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
@@ -155,7 +172,8 @@ impl<M: Machine> Os for Windows<M> {
         self.output.settle(&mut self.machine);
         let nothing = {
             let inner = self.front.lock();
-            !inner.gate.has_strokes() && !inner.lost_sight && !inner.gate.gave_up()
+            let changed = inner.lost_sight || inner.gate.gave_up() || inner.seen.is_some();
+            !inner.gate.has_strokes() && !changed
         };
         if nothing {
             let soon = self.machine.now().saturating_add(AGAIN);
@@ -163,24 +181,20 @@ impl<M: Machine> Os for Windows<M> {
             let due = until.into_iter().chain(soon).chain(self.check.next());
             self.machine.sleep(due.min());
         }
+        self.output.blind = self.front.lock().blind;
+        let now = self.machine.now();
+        if self.keyboards_changed(now, events) {
+            return Ok(now);
+        }
         let (now, strokes, oldest) = {
             let mut inner = self.front.lock();
-            let now = self.machine.now();
-            self.output.blind = inner.blind;
-            if inner.lost_sight || inner.gate.gave_up() {
-                inner.lost_sight = false;
-                inner.gate.forget();
-                drop(inner);
-                self.start_again(now, events);
-                return Ok(now);
-            }
-            (now, inner.gate.fetch(), inner.gate.oldest())
+            (self.machine.now(), inner.gate.fetch(), inner.gate.oldest())
         };
         for stroke in strokes {
             if stroke.kind == Kind::Again && stroke.place.key().is_some() {
                 self.output.again(&mut self.machine);
             } else {
-                events.push(self.event(stroke));
+                events.push(Self::event(stroke));
             }
         }
         Ok(oldest.map_or(now, |oldest| oldest.min(now)))
@@ -195,8 +209,22 @@ impl<M: Machine> Os for Windows<M> {
         Ok(())
     }
 
-    fn one_for_all(&self) -> Option<&'static str> {
-        self.marks.why_not()
+    fn why_off(&self, pattern: &str) -> Option<String> {
+        if let Some(why) = self.seen.why_none() {
+            return Some(why.to_owned());
+        }
+        let fits = |names: &[String]| names.iter().any(|n| matches_pattern(n, pattern));
+        let inner = self.front.lock();
+        let known = inner.roster.keyboards();
+        // One of them is known for certain, so the rules do work.
+        if known.iter().any(|keyboard| fits(&keyboard.names)) {
+            return None;
+        }
+        let mut shared = inner.roster.shared();
+        let shared = shared.any(|marked| fits(&marked.names));
+        shared.then(|| {
+            "two keyboards have the same number, so keys of one could be of the other".into()
+        })
     }
 
     fn notes(&self) -> Vec<String> {
@@ -205,18 +233,20 @@ impl<M: Machine> Os for Windows<M> {
         let again = "Windows had taken the keyboard hook away, and it was set again";
         let blind = self.output.blind.then(|| blind.to_owned());
         let again = (self.set_again > 0).then(|| format!("{again} ({} times)", self.set_again));
-        blind.into_iter().chain(again).collect()
-    }
-}
-
-/// The keyboard that stands for all. It has no name that a pattern could fit,
-/// so only rules for every keyboard apply.
-#[must_use]
-pub fn the_one(id: KeyboardId) -> Keyboard {
-    Keyboard {
-        id,
-        name: ALL.to_owned(),
-        names: Vec::new(),
+        let inner = self.front.lock();
+        let shared = inner
+            .roster
+            .shared()
+            .filter_map(|m| m.names.first().cloned());
+        let shared: Vec<_> = shared.collect();
+        let shared = (!shared.is_empty()).then(|| {
+            let names = shared.join("\", \"");
+            format!(
+                "not sure which is which, because their driver gives them one number: \"{names}\""
+            )
+        });
+        let notes = self.seen.notes.iter().cloned();
+        notes.chain(shared).chain(blind).chain(again).collect()
     }
 }
 

@@ -77,31 +77,5 @@ fn find(list: &[Marked], by: Driver, number: u16) -> From {
     }
 }
 
-/// What a key event tells about its keyboard.
-pub trait Marks: Send {
-    /// The keyboard of a key with this `dwExtraInfo`.
-    fn keyboard(&self, extra: usize, injected: bool) -> From;
-
-    /// Why rules for one keyboard are off, in words for the user.
-    fn why_not(&self) -> Option<&'static str>;
-}
-
-/// There is no driver.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct NoDriver;
-
-impl Marks for NoDriver {
-    fn keyboard(&self, _: usize, _: bool) -> From {
-        From::NoMark
-    }
-
-    fn why_not(&self) -> Option<&'static str> {
-        Some(
-            "Windows does not say which keyboard a key is from; rules for single keyboards need \
-             an extra driver, everything else works",
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests;

@@ -2,6 +2,8 @@
 use super::*;
 use proptest::prelude::*;
 
+const ONE: Slot = Slot(0);
+const TWO: Slot = Slot(1);
 const A: (u32, u32) = (0x1E, 0x41);
 const B: (u32, u32) = (0x30, 0x42);
 
@@ -24,35 +26,47 @@ fn kinds(gate: &mut Gate) -> Vec<(u16, Kind)> {
 
 fn taken() -> Gate {
     let mut gate = Gate::default();
-    gate.take([], 0);
+    gate.take(ONE, [], 0);
     gate
 }
 
 #[test]
 fn keys_pass_until_it_is_taken_and_then_go_to_the_loop() {
     let mut gate = Gate::default();
-    assert_eq!(gate.see(&raw(A, true), 1), Verdict::Pass);
-    gate.take([Place(0x2A)], 1);
-    assert_eq!(gate.see(&raw(B, true), 2), Verdict::Stop);
-    assert_eq!(gate.see(&raw(A, true), 2), Verdict::Pass, "it repeats");
+    assert_eq!(gate.see(ONE, &raw(A, true), 1), Verdict::Pass);
+    gate.take(ONE, [Place(0x2A)], 1);
+    assert_eq!(gate.see(ONE, &raw(B, true), 2), Verdict::Stop);
+    assert_eq!(gate.see(ONE, &raw(A, true), 2), Verdict::Pass, "it repeats");
     let shift = raw((0x2A, 0xA0), true);
-    assert_eq!(gate.see(&shift, 2), Verdict::Pass, "held before the hook");
-    assert_eq!(gate.see(&raw(A, false), 3), Verdict::Pass, "pressed before");
-    assert_eq!(gate.see(&raw(B, false), 4), Verdict::Stop);
+    assert_eq!(
+        gate.see(ONE, &shift, 2),
+        Verdict::Pass,
+        "held before the hook"
+    );
+    assert_eq!(
+        gate.see(ONE, &raw(A, false), 3),
+        Verdict::Pass,
+        "pressed before"
+    );
+    assert_eq!(gate.see(ONE, &raw(B, false), 4), Verdict::Stop);
     assert_eq!(kinds(&mut gate), [(0x30, Kind::Down), (0x30, Kind::Up)]);
 }
 
 #[test]
 fn a_key_held_while_it_is_let_go_stays_silent_until_its_release() {
     let mut gate = taken();
-    gate.see(&raw(A, true), 1);
-    gate.let_go();
+    gate.see(ONE, &raw(A, true), 1);
+    gate.let_go(ONE);
     assert!(!gate.is_idle());
-    assert_eq!(gate.see(&raw(A, true), 500_000), Verdict::Stop, "repeat");
-    assert_eq!(gate.see(&raw(B, true), 510_000), Verdict::Pass);
-    assert_eq!(gate.see(&raw(A, false), 520_000), Verdict::Stop);
+    assert_eq!(
+        gate.see(ONE, &raw(A, true), 500_000),
+        Verdict::Stop,
+        "repeat"
+    );
+    assert_eq!(gate.see(ONE, &raw(B, true), 510_000), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &raw(A, false), 520_000), Verdict::Stop);
     assert!(gate.is_idle());
-    assert_eq!(gate.see(&raw(A, true), 530_000), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &raw(A, true), 530_000), Verdict::Pass);
     assert!(!gate.has_strokes());
 }
 
@@ -61,27 +75,27 @@ fn injected_keys_pass_and_are_not_even_noticed() {
     let mut gate = taken();
     let mut sent = raw(A, true);
     sent.injected = true;
-    assert_eq!(gate.see(&sent, 1), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &sent, 1), Verdict::Pass);
     sent.scan = 0x21D;
-    assert_eq!(gate.see(&sent, 1), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &sent, 1), Verdict::Pass);
     assert!(!gate.has_strokes());
-    gate.see(&raw(A, true), 2);
+    gate.see(ONE, &raw(A, true), 2);
     sent = raw(A, false);
     sent.injected = true;
-    assert_eq!(gate.see(&sent, 3), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &sent, 3), Verdict::Pass);
     assert_eq!(kinds(&mut gate), [(0x1E, Kind::Down)], "a real one is down");
 }
 
 #[test]
 fn a_repeat_comes_alone_and_a_missed_release_is_made_up_for() {
     let mut gate = taken();
-    gate.see(&raw(A, true), 0);
-    gate.see(&raw(B, true), 10);
-    gate.see(&raw(B, true), 900_000);
-    gate.see(&raw(B, false), 900_010);
+    gate.see(ONE, &raw(A, true), 0);
+    gate.see(ONE, &raw(B, true), 10);
+    gate.see(ONE, &raw(B, true), 900_000);
+    gate.see(ONE, &raw(B, false), 900_010);
     let fetched: Vec<usize> = (0..3).map(|_| gate.fetch().len()).collect();
     assert_eq!(fetched, [2, 1, 1]);
-    gate.see(&raw(A, true), 4_000_000);
+    gate.see(ONE, &raw(A, true), 4_000_000);
     let expected = [(0x1E, Kind::Up), (0x1E, Kind::Down)];
     assert_eq!(kinds(&mut gate), expected);
 }
@@ -90,13 +104,13 @@ fn a_repeat_comes_alone_and_a_missed_release_is_made_up_for() {
 fn the_ctrl_of_altgr_is_stopped_unless_we_send_altgr() {
     let mut gate = taken();
     let ctrl = raw((0x21D, 0xA2), true);
-    assert_eq!(gate.see(&ctrl, 1), Verdict::Stop);
+    assert_eq!(gate.see(ONE, &ctrl, 1), Verdict::Stop);
     assert!(!gate.has_strokes(), "it is no key");
     gate.sending_alt = true;
-    assert_eq!(gate.see(&ctrl, 2), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &ctrl, 2), Verdict::Pass);
     gate.sending_alt = false;
-    gate.let_go();
-    assert_eq!(gate.see(&ctrl, 3), Verdict::Pass);
+    gate.let_go(ONE);
+    assert_eq!(gate.see(ONE, &ctrl, 3), Verdict::Pass);
 }
 
 #[test]
@@ -104,7 +118,7 @@ fn a_japanese_key_without_release_is_a_tap() {
     let mut gate = taken();
     let caps = (0x3A, 0xF0);
     for at in [0, 500_000, 533_000, 566_000] {
-        assert_eq!(gate.see(&raw(caps, true), at), Verdict::Stop);
+        assert_eq!(gate.see(ONE, &raw(caps, true), at), Verdict::Stop);
     }
     let tap = [(0x3A, Kind::Down), (0x3A, Kind::Up)];
     assert_eq!(kinds(&mut gate), [tap, tap].concat());
@@ -114,21 +128,43 @@ fn a_japanese_key_without_release_is_a_tap() {
 #[test]
 fn a_loop_that_hangs_loses_the_keyboard() {
     let mut gate = taken();
-    assert_eq!(gate.see(&raw(A, true), 0), Verdict::Stop);
-    assert_eq!(gate.see(&raw(A, false), 999_999), Verdict::Stop);
-    assert_eq!(gate.see(&raw(B, true), 1_000_001), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &raw(A, true), 0), Verdict::Stop);
+    assert_eq!(gate.see(ONE, &raw(A, false), 999_999), Verdict::Stop);
+    assert_eq!(gate.see(ONE, &raw(B, true), 1_000_001), Verdict::Pass);
     assert!(gate.gave_up() && !gate.is_taken() && !gate.has_strokes());
-    gate.take([], 0);
+    gate.take(ONE, [], 0);
     assert!(!gate.gave_up());
 }
 
 #[test]
 fn after_out_of_sight_nothing_is_known() {
     let mut gate = taken();
-    gate.see(&raw(A, true), 0);
+    gate.see(ONE, &raw(A, true), 0);
     gate.forget();
     assert!(gate.is_idle() && !gate.has_strokes());
-    assert_eq!(gate.see(&raw(A, true), 10), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &raw(A, true), 10), Verdict::Pass);
+}
+
+#[test]
+fn each_keyboard_is_taken_for_itself() {
+    let mut gate = taken();
+    assert_eq!(gate.see(TWO, &raw(A, true), 1), Verdict::Pass);
+    assert_eq!(gate.see(ONE, &raw(A, true), 2), Verdict::Stop);
+    assert_eq!(gate.see(ONE, &raw(A, false), 3), Verdict::Stop);
+    assert_eq!(gate.see(TWO, &raw(A, false), 4), Verdict::Pass);
+    gate.see(ONE, &raw(B, true), 5);
+    gate.take(TWO, [], 6);
+    gate.see(TWO, &raw(A, true), 7);
+    let from: Vec<_> = gate.queue.iter().map(|s| s.from).collect();
+    assert_eq!(from, [ONE, ONE, ONE, TWO]);
+    gate.unplugged(TWO);
+    assert!(gate.queue.iter().all(|s| s.from == ONE) && gate.is_taken());
+    // B is still down on the first one.
+    assert_eq!(gate.see(ONE, &raw(B, true), 8), Verdict::Stop);
+    gate.let_go(ONE);
+    assert!(!gate.is_idle(), "until B is released");
+    gate.see(ONE, &raw(B, false), 9);
+    assert!(gate.is_idle());
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -155,15 +191,15 @@ proptest! {
         let mut went: [Option<Verdict>; 4] = [None; 4];
         for (at, step) in steps.iter().enumerate() {
             match *step {
-                Step::Take => gate.take([], at as Micros),
-                Step::LetGo => gate.let_go(),
+                Step::Take => gate.take(ONE, [], at as Micros),
+                Step::LetGo => gate.let_go(ONE),
                 Step::Key(key, down) => {
                     // A person can only release what is down.
                     if !down && went[key].is_none() {
                         continue;
                     }
                     let scan = [0x1E, 0x30, 0x1D, 0x38][key];
-                    let now = gate.see(&raw((scan, 1), down), at as Micros);
+                    let now = gate.see(ONE, &raw((scan, 1), down), at as Micros);
                     gate.fetch();
                     if !down {
                         prop_assert_eq!(went[key].take(), Some(now));

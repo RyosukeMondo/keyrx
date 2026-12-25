@@ -55,7 +55,7 @@ impl<P: Pulse> Life<P> {
 impl<P: Pulse> Beat for Life<P> {
     fn beat(&mut self, now: Micros, sign: Sign) -> bool {
         /// A watchdog that was stopped would not notice if this process froze.
-        const LIMITS: Micros = 5;
+        const LIMITS: Micros = 2;
         if now < self.next && self.said == Some(sign) {
             return true;
         }
@@ -170,9 +170,9 @@ mod tests {
     #[test]
     fn it_ends_without_a_watchdog_that_runs() {
         let mut fake = healthy();
-        let times: Vec<_> = (1..=21).map(|half| half * 500_000).collect();
+        let times: Vec<_> = (1..=9).map(|half| half * 500_000).collect();
         let (beats, _) = beat(&mut fake, &times);
-        assert_eq!(beats.iter().position(|alive| !alive), Some(20));
+        assert_eq!(beats.iter().position(|alive| !alive), Some(8));
         fake.broken = true;
         assert_eq!(beat(&mut fake, &[0]).0, [false]);
     }

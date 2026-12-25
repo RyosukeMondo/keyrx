@@ -1,109 +1,12 @@
 //! The whole service on a pretend Windows: what the programs get.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
-use std::sync::Arc;
+mod common;
 
-use keyrx_engine::Key;
-use keyrx_host::beat::Unwatched;
-use keyrx_host::choice::Choice;
-use keyrx_host::load::{Loader, ProfileFiles};
-use keyrx_host::orders::{Desk, Order, Profile};
-use keyrx_host::others::Others;
-use keyrx_host::protocol::{Mode, Status};
-use keyrx_host::{Os, Service, Setup};
-use keyrx_os_windows::board::Board;
-use keyrx_os_windows::fake::Pc;
+use common::{place, Bench, SPACE};
+use keyrx_host::orders::Order;
+use keyrx_host::protocol::Mode;
 use keyrx_os_windows::keys::Place;
-use keyrx_os_windows::marks::NoDriver;
-use keyrx_os_windows::os::Windows;
-
-const RULES: &str = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n";
-const SPACE: &str = r#"Space = { tap = "Space", hold = "LCtrl", after = 200 }"#;
-
-struct Bench {
-    pc: Pc,
-    board: &'static Board,
-    desk: Desk,
-    service: Service<Windows<Pc>, Unwatched>,
-}
-
-fn place(name: &str) -> Place {
-    Place::of_key(Key::from_name(name).unwrap()).unwrap()
-}
-
-impl Bench {
-    fn with_text(text: &str) -> Self {
-        let pc = Pc::default();
-        pc.pass(10_000_000);
-        let board: &'static Board = Box::leak(Box::default());
-        let front = Arc::clone(&pc.front);
-        let os = Windows::new(pc.clone(), front, board, Box::new(NoDriver));
-        let (desk, orders) = Desk::new(os.waker());
-        let setup = Setup {
-            choice: Choice::All,
-            profile: Some(Profile {
-                name: "test".into(),
-                loaded: ProfileFiles::in_this_process().read_plain(text).unwrap(),
-            }),
-            trial: 15_000_000,
-            crashes: 0,
-            block: None,
-            notes: Vec::new(),
-            why_blocked: Vec::new(),
-            record_without_session: false,
-            others: Others::default(),
-        };
-        let service = Service::new(os, Unwatched, orders, setup).unwrap();
-        let mut bench = Self {
-            pc,
-            board,
-            desk,
-            service,
-        };
-        bench.turn();
-        bench
-    }
-
-    fn new(rules: &str) -> Self {
-        Self::with_text(&format!("{RULES}{rules}"))
-    }
-
-    fn turn(&mut self) {
-        for _ in 0..3 {
-            assert_eq!(self.service.turn().unwrap(), None);
-        }
-    }
-
-    fn key(&mut self, name: &str, down: bool) {
-        self.pc.key(place(name), down);
-        self.turn();
-    }
-
-    fn pass(&mut self, time: u64) {
-        self.pc.pass(time);
-        self.turn();
-    }
-
-    fn order(&mut self, order: Order) {
-        self.desk.give(order);
-        self.turn();
-    }
-
-    fn status(&mut self) -> Status {
-        let (reply, answer) = std::sync::mpsc::channel();
-        self.order(Order::Status(reply));
-        answer.recv().unwrap()
-    }
-
-    fn typed(&self) -> String {
-        let typed = self.pc.typed();
-        let word = |(place, down): &(Place, bool)| {
-            let name = place.key().and_then(Key::name).unwrap_or("?");
-            format!("{}{name}", if *down { '+' } else { '-' })
-        };
-        typed.iter().map(word).collect::<Vec<_>>().join(" ")
-    }
-}
 
 #[test]
 fn rules_apply_and_the_original_key_is_not_seen() {

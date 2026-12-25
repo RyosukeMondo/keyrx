@@ -5,17 +5,29 @@ use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
 use keyrx_engine::Micros;
 
+use crate::drivers::Seen;
 use crate::gate::{Gate, Verdict};
 use crate::keys::{Place, Raw};
 use crate::machine::Press;
+use crate::roster::Roster;
 
 #[derive(Debug, Default)]
 pub struct Inner {
     pub gate: Gate,
+    pub roster: Roster,
+    /// What the drivers say now, if that changed.
+    pub seen: Option<Seen>,
     /// Releases may have been missed.
     pub lost_sight: bool,
     /// The window in front belongs to an administrator.
     pub blind: bool,
+}
+
+impl Inner {
+    fn see(&mut self, raw: &Raw, at: Micros) -> Verdict {
+        let from = self.roster.slot_of(raw);
+        self.gate.see(from, raw, at)
+    }
 }
 
 /// Both sides hold the lock for a moment only: nothing is sent, asked or
@@ -50,10 +62,8 @@ impl Front {
         }
         for _ in 0..TRIES {
             match self.inner.try_lock() {
-                Ok(mut inner) => return inner.gate.see(raw, now()),
-                Err(TryLockError::Poisoned(inner)) => {
-                    return inner.into_inner().gate.see(raw, now())
-                }
+                Ok(mut inner) => return inner.see(raw, now()),
+                Err(TryLockError::Poisoned(inner)) => return inner.into_inner().see(raw, now()),
                 Err(TryLockError::WouldBlock) => std::thread::yield_now(),
             }
         }
@@ -86,5 +96,10 @@ impl Front {
         let mut inner = self.lock();
         inner.lost_sight = true;
         inner.blind = blind;
+    }
+
+    /// Keyboards came or went, or the drivers say something else about them.
+    pub fn drivers_say(&self, seen: Seen) {
+        self.lock().seen = Some(seen);
     }
 }

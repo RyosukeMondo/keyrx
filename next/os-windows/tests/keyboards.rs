@@ -1,0 +1,290 @@
+//! Rules for single keyboards, with pretend drivers that mark the keys.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+mod common;
+
+use common::{place, Bench};
+use keyrx_host::orders::Order;
+use keyrx_host::protocol::{Device, DeviceState};
+use keyrx_os_windows::drivers::{look, Plugged, Seen, Theirs};
+use keyrx_os_windows::fake::Drivers;
+use keyrx_os_windows::marks::theirs::number_of;
+
+const PAD: &str = r"HID\VID_04D9&PID_A02A\7&AAAA&0&0000";
+const DESK: &str = r"HID\VID_046D&PID_C31C\7&BBBB&0&0000";
+const TWIN: &str = r"HID\VID_046D&PID_C31C\7&CCCC&0&0000";
+const RULES: &str = "version = 1\n[[keyboard]]\nmatch = \"*Keypad*\"\n[keyboard.keys]\nA = \"C\"\n\
+                     [[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nA = \"D\"\n";
+
+fn model(path: &str) -> String {
+    path.rsplit_once('\\').unwrap().0.to_owned()
+}
+
+fn plugged(path: &str, product: &str) -> Plugged {
+    Plugged {
+        path: path.into(),
+        hardware_ids: vec![model(path)],
+        product: Some(product.into()),
+    }
+}
+
+/// The answer of kbdaddid: number, whether a map is on, hardware id.
+fn list(keyboards: &[(u16, bool, String)]) -> Theirs {
+    let mut bytes = (keyboards.len() as u32).to_le_bytes().to_vec();
+    for (number, map, id) in keyboards {
+        for value in [u32::from(*number) << 16, 1, u32::from(*map)] {
+            bytes.extend(value.to_le_bytes());
+        }
+        let mut letters: Vec<u16> = id.encode_utf16().collect();
+        letters.resize(256, 0);
+        bytes.extend(letters.iter().flat_map(|l| l.to_le_bytes()));
+        bytes.extend([0; 4]);
+    }
+    Theirs::Answer(bytes)
+}
+
+fn hashed(paths: &[&str]) -> Theirs {
+    let one = |path: &&str| (number_of(path), false, model(path));
+    list(&paths.iter().map(one).collect::<Vec<_>>())
+}
+
+fn mark(path: &str) -> usize {
+    usize::from(number_of(path)) << 16
+}
+
+/// A keypad and two equal keyboards.
+fn three() -> Drivers {
+    Drivers {
+        theirs: hashed(&[PAD, DESK, TWIN]),
+        plugged: vec![
+            plugged(PAD, "Tiny Keypad"),
+            plugged(DESK, "Desk Keyboard"),
+            plugged(TWIN, "Desk Keyboard"),
+        ],
+        ..Drivers::default()
+    }
+}
+
+fn stroke(b: &mut Bench, extra: usize, name: &str) {
+    for down in [true, false] {
+        b.pc.key_from(extra, place(name), down);
+        b.turn();
+    }
+}
+
+fn devices(b: &mut Bench) -> Vec<Device> {
+    let (reply, answer) = std::sync::mpsc::channel();
+    b.order(Order::Devices(reply));
+    answer.recv().unwrap()
+}
+
+fn names(b: &mut Bench) -> Vec<String> {
+    devices(b).into_iter().map(|d| d.name).collect()
+}
+
+fn notes(b: &mut Bench) -> String {
+    b.status().notes.join("\n")
+}
+
+#[test]
+fn a_rule_for_one_keyboard_works_for_that_one_only() {
+    let mut b = Bench::with(RULES, look(&three()));
+    stroke(&mut b, mark(PAD), "A");
+    stroke(&mut b, mark(DESK), "A");
+    stroke(&mut b, 0, "A");
+    assert_eq!(b.typed(), "+C -C +D -D +D -D");
+    let status = b.status();
+    assert!(status.rules_off.is_empty() && status.notes.is_empty());
+    let twin = |path| format!("Desk Keyboard ({:04X})", number_of(path));
+    let all = [
+        "Tiny Keypad".into(),
+        twin(DESK),
+        twin(TWIN),
+        "All other keyboards".into(),
+    ];
+    assert_eq!(names(&mut b), all);
+}
+
+#[test]
+fn a_keyboard_without_rules_is_not_touched() {
+    let only = RULES.split("[[keyboard]]\nmatch = \"*\"").next().unwrap();
+    let mut b = Bench::with(only, look(&three()));
+    b.pc.key_from(mark(DESK), place("A"), true);
+    assert_eq!(b.typed(), "+A", "at once, not by the loop");
+    b.pc.key_from(mark(DESK), place("A"), false);
+    b.typed();
+    stroke(&mut b, mark(PAD), "A");
+    assert_eq!(b.typed(), "+C -C");
+    let states: Vec<_> = devices(&mut b).into_iter().map(|d| d.state).collect();
+    use DeviceState::{Held, Untouched};
+    assert_eq!(states, [Held, Untouched, Untouched, Untouched]);
+}
+
+#[test]
+fn any_name_fits_a_pattern() {
+    let patterns = [
+        "Tiny Keypad".to_owned(),
+        model(PAD).to_lowercase(),
+        PAD.to_owned(),
+    ];
+    for pattern in patterns {
+        let text = RULES.replace("\"*Keypad*\"", &format!("'{pattern}'"));
+        let mut b = Bench::with(&text, look(&three()));
+        stroke(&mut b, mark(PAD), "A");
+        assert_eq!(b.typed(), "+C -C", "{pattern}");
+    }
+}
+
+#[test]
+fn one_number_for_two_is_not_sure_and_both_are_named() {
+    let same = |path| (7, false, model(path));
+    let drivers = Drivers {
+        theirs: list(&[same(DESK), same(TWIN), (9, false, model(PAD))]),
+        ..three()
+    };
+    let text = RULES.replace("*Keypad*", "*VID_046D*");
+    let mut b = Bench::with(&text, look(&drivers));
+    stroke(&mut b, 7 << 16, "A");
+    assert_eq!(b.typed(), "+D -D", "the rule for all still applies");
+    let status = b.status();
+    assert_eq!(status.rules_off.len(), 1);
+    assert!(status.rules_off[0].because.contains("same number"));
+    let said = notes(&mut b);
+    assert!(
+        said.contains("not sure") && said.contains("VID_046D"),
+        "{said}"
+    );
+    let not_sure = names(&mut b)
+        .iter()
+        .filter(|n| n.contains("not sure"))
+        .count();
+    assert_eq!(not_sure, 2);
+}
+
+#[test]
+fn a_driver_that_marks_nothing_is_named_as_the_reason() {
+    let none = list(&[(0, false, model(PAD)), (0, false, model(DESK))]);
+    for (theirs, reason) in [
+        (none, "licence"),
+        (list(&[]), "licence"),
+        (Theirs::Refused("access denied".into()), "access denied"),
+        (Theirs::Answer(vec![1, 2, 3]), "does not understand"),
+    ] {
+        let mut b = Bench::with(RULES, look(&Drivers { theirs, ..three() }));
+        stroke(&mut b, 0, "A");
+        assert_eq!(b.typed(), "+D -D");
+        assert!(notes(&mut b).contains(reason), "{}", notes(&mut b));
+        let off = &b.status().rules_off;
+        assert!(off[0].because.contains("marks no keyboard"));
+        assert_eq!(names(&mut b), ["All keyboards"]);
+    }
+}
+
+#[test]
+fn a_map_of_the_driver_itself_is_said() {
+    let theirs = list(&[(number_of(PAD), true, model(PAD))]);
+    let mut b = Bench::with(RULES, look(&Drivers { theirs, ..three() }));
+    let said = notes(&mut b);
+    assert!(
+        said.contains("kbdaddid itself") && said.contains("Tiny Keypad"),
+        "{said}"
+    );
+}
+
+#[test]
+fn keyboards_come_and_go() {
+    let mut b = Bench::with(RULES, Seen::default());
+    assert_eq!(b.status().rules_off.len(), 1, "no driver yet");
+    b.key("LShift", true);
+    b.pc.front.drivers_say(look(&three()));
+    b.turn();
+    assert!(b.status().rules_off.is_empty(), "the driver came");
+    assert!(b.pc.held().is_empty());
+    b.typed();
+    b.pc.key_from(mark(PAD), place("A"), true);
+    b.pc.key_from(mark(DESK), place("X"), true);
+    b.turn();
+    assert_eq!(b.typed(), "+C +X");
+    // Only the keypad is pulled out: what it held goes, X stays.
+    let mut two = three();
+    two.theirs = hashed(&[DESK, TWIN]);
+    b.pc.front.drivers_say(look(&two));
+    b.turn();
+    assert_eq!(b.typed(), "-C");
+    assert_eq!(b.pc.held(), [place("X")]);
+    b.pc.key_from(mark(DESK), place("X"), false);
+    b.turn();
+    assert_eq!(b.typed(), "-X");
+    // The same list again is no news.
+    b.pc.key_from(mark(DESK), place("X"), true);
+    b.pc.front.drivers_say(look(&two));
+    b.turn();
+    assert_eq!(b.typed(), "+X");
+}
+
+#[test]
+fn a_key_typed_before_the_news_is_not_lost() {
+    let mut b = Bench::with(RULES, look(&three()));
+    b.pc.key_from(mark(PAD), place("A"), true);
+    b.pc.key_from(mark(PAD), place("A"), false);
+    b.pc.front.drivers_say(Seen::default());
+    b.turn();
+    assert_eq!(b.typed(), "+C -C");
+}
+
+#[test]
+fn behind_a_lock_screen_all_keyboards_are_forgotten() {
+    let mut b = Bench::with(RULES, look(&three()));
+    b.pc.key_from(mark(PAD), place("A"), true);
+    b.pc.key_from(mark(DESK), place("X"), true);
+    b.turn();
+    b.pc.lock(true);
+    b.turn();
+    b.pc.lock(false);
+    b.turn();
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+    b.typed();
+    stroke(&mut b, mark(PAD), "A");
+    assert_eq!(b.typed(), "+C -C", "and its rules are back");
+}
+
+/// In the test Windows both can be there.
+#[test]
+fn our_driver_counts_for_the_keyboards_that_have_it() {
+    let drivers = Drivers {
+        ours: vec![(3, PAD.into()), (0, DESK.into())],
+        ..three()
+    };
+    let mut b = Bench::with(RULES, look(&drivers));
+    stroke(&mut b, 0x4B58_0003, "A");
+    stroke(&mut b, mark(PAD), "A");
+    stroke(&mut b, mark(TWIN), "A");
+    assert_eq!(b.typed(), "+C -C +D -D +D -D");
+    assert_eq!(names(&mut b).len(), 4, "each keyboard once");
+}
+
+/// A number of a program or of a keyboard that is not in the list means nothing.
+#[test]
+fn an_unknown_number_is_no_keyboard() {
+    let mut b = Bench::with(RULES, Seen::default());
+    for extra in [mark(PAD), 0x4B58_0001, 0xFF51_5700] {
+        stroke(&mut b, extra, "A");
+        assert_eq!(b.typed(), "+D -D");
+    }
+    assert_eq!(names(&mut b), ["All keyboards"]);
+}
+
+#[test]
+fn a_condition_for_one_keyboard_is_off_without_a_driver() {
+    let text = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nB = \"D\"\n\
+                [[keyboard.when]]\ndevice = \"*Keypad*\"\n[keyboard.when.keys]\nA = \"C\"\nX = \"C\"\n";
+    let mut b = Bench::with(text, Seen::default());
+    let off = b.status().rules_off;
+    assert_eq!((off.len(), off[0].rules), (1, 2));
+    assert_eq!(off[0].pattern, "*Keypad*");
+    let mut b = Bench::with(text, look(&three()));
+    assert!(b.status().rules_off.is_empty());
+    stroke(&mut b, mark(PAD), "A");
+    stroke(&mut b, mark(DESK), "A");
+    assert_eq!(b.typed(), "+C -C +A -A");
+}

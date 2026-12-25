@@ -22,11 +22,10 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::memory::Shared;
-use super::{eyes, hook, machine, now, pipe};
+use super::{drivers, eyes, hook, machine, now, pipe};
 use crate::front::Front;
 use crate::life::{Life, Pulse};
 use crate::machine::Machine as _;
-use crate::marks::NoDriver;
 use crate::os::Windows;
 use crate::output::release;
 
@@ -64,9 +63,11 @@ pub fn open() -> std::result::Result<Windows<machine::Real>, OsError> {
     let machine = machine::Real::open(&front)?;
     let _ = HOOK_THREAD.set(machine.hook_thread());
     let wake = machine.waker();
-    eyes::watch_keys(Arc::clone(&front), wake, Box::new(end_in_order))?;
-    let marks = Box::new(NoDriver);
-    Ok(Windows::new(machine, front, shared.board, marks))
+    let end = Box::new(end_in_order);
+    eyes::watch_keys(Arc::clone(&front), Arc::clone(&wake), end)?;
+    // After the window that hears of changes, so that none is missed.
+    let seen = drivers::follow(&front, wake)?;
+    Ok(Windows::new(machine, front, shared.board, seen))
 }
 
 /// The user signs out, or closes the console window: Windows ends this process
