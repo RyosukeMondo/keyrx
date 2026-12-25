@@ -148,7 +148,7 @@ keys, type, hold a layer or switch one; not tap-or-hold, not one-shot.
 | No chord | the first key is an ordinary key, pressed when it was pressed; the next one can begin a chord of its own |
 | A member is a tap-hold key | chord first; if none, its limit counts from its real press |
 | Release | the first key that is released ends what the chord does; the others do nothing more |
-| Conditions (`when`) | as they are for the first key; a more specific rule wins |
+| Conditions (`when`) | as they are for the first key; a more specific rule wins (`"JA"` and `"ja"` are the same condition for that, as for an app or a device) |
 | Keys typed meanwhile | wait behind it like behind a tap-hold key, at most 32 |
 
 - Cost: a key that is part of a chord comes up to `chord_within` later when typed alone and held;
