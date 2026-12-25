@@ -55,7 +55,7 @@ def texts_of(meta, licenses_dir):
     if found:
         return [(p.name, p.read_text(errors="replace")) for p in found]
     # A text of our own keeping, from the crate's repository (license-texts/).
-    kept = Path(__file__).parent / "license-texts" / f"{meta['name']}.txt"
+    kept = Path(__file__).parent / "license-texts" / f"{meta['name']}.LICENSE"
     if kept.is_file():
         return [("licence text of its repository", kept.read_text())]
     crate = f"{meta['name']} {meta['version']}"
