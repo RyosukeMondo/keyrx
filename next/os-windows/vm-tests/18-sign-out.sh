@@ -1,0 +1,22 @@
+# Signing out and switching off are no crashes.
+. "$(dirname "$0")/lib.sh"
+profile vm 'A = "B"'
+start vm; use vm; k autostart on; stop
+for round in 1 2 3; do
+  restart; need "round $round: it runs after the start: $(mode)" 'within 30 "[ -n \"\$(mode)\" ]"'
+  keys press kbd1 a
+done
+restart; check "three times switched off: $(mode)" 'within 30 "[ \"\$(mode)\" = remapping ]"'
+check "no crash is counted" '! k status | grep -q crashes'
+if [ -n "$password" ]; then
+  for round in 1 2 3; do
+    desk 'logoff' > /dev/null || true
+    need "round $round: signed out" 'within 60 signed_out'; sleep 5
+    type_password; need "round $round: signed in" 'within 120 "! signed_out"'; sleep 15
+    need "round $round: it runs: $(mode)" '[ -n "$(mode)" ]'; keys press kbd1 a
+  done
+  check "three times signed out: $(mode)" '[ "$(mode)" = remapping ]'
+  check "no crash is counted" '! k status | grep -q crashes'
+else echo "SKIP  $(basename "$0"): signing out; KEYRX_VM_PASSWORD is not set"; fi
+k autostart off
+test_ends
