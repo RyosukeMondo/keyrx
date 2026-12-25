@@ -4,6 +4,7 @@ mod in_front;
 mod orders;
 mod recording;
 mod status;
+mod way_out;
 
 use std::sync::mpsc::Receiver;
 
@@ -196,9 +197,18 @@ impl<O: Os, B: Beat> Service<O, B> {
         let mut events = std::mem::take(&mut self.events);
         let until = self.next_wake();
         let now = self.remap.os.wait(Some(until), &mut events)?;
-        for event in events.drain(..) {
-            self.event(event)?;
+        for (at, event) in events.iter().copied().enumerate() {
+            let rest = if self.was_due_before(event) {
+                at
+            } else if self.event(event)? {
+                at + 1
+            } else {
+                continue;
+            };
+            self.emergency(events.get(rest..).unwrap_or_default())?;
+            break;
         }
+        events.clear();
         self.events = events;
         self.time(now)?;
         Ok(None)
@@ -246,7 +256,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             self.stop_recording(Refused::Time)?;
         }
         if self.emergency.deadline().is_some_and(|due| due <= now) {
-            self.emergency()?;
+            self.emergency(&[])?;
         }
         if self.trial.as_ref().is_some_and(|t| t.until <= now) {
             self.go_back(Ended::Time)?;
@@ -254,7 +264,8 @@ impl<O: Os, B: Beat> Service<O, B> {
         Ok(())
     }
 
-    fn event(&mut self, event: Event) -> Result<(), OsError> {
+    /// `true`: the emergency keys were pressed.
+    fn event(&mut self, event: Event) -> Result<bool, OsError> {
         match event {
             Event::Input {
                 at,
@@ -263,30 +274,30 @@ impl<O: Os, B: Beat> Service<O, B> {
             } => self.input(at, keyboard, signal),
             Event::KeyboardsChanged | Event::Ready(_) => {
                 self.look_again = true;
-                Ok(())
+                Ok(false)
             }
             Event::Unplugged { at, keyboard } => {
                 self.look_again = true;
-                self.remap.unplugged(at, keyboard)
+                self.remap.unplugged(at, keyboard).map(|()| false)
             }
         }
     }
 
-    fn input(&mut self, at: Micros, id: KeyboardId, signal: Signal) -> Result<(), OsError> {
+    fn input(&mut self, at: Micros, id: KeyboardId, signal: Signal) -> Result<bool, OsError> {
         if !self.remap.is_held(id) {
-            return Ok(());
+            return Ok(false);
         }
         self.used = true;
         match signal {
             Signal::Key { key, press } => {
                 if self.emergency.see(at, id, key, press) {
-                    return self.emergency();
+                    return Ok(true);
                 }
                 if key == PAUSE && press {
                     self.stop_recording(Refused::Asked)?;
                 }
                 if self.belongs_to_confirming(at, id, key, press)? {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
             // A key that is stuck, or that something lies on, repeats for ever.
@@ -295,29 +306,10 @@ impl<O: Os, B: Beat> Service<O, B> {
                 ..
             } => {}
             Signal::Unnamed { .. } | Signal::Motion { .. } => {
-                if self.emergency.see_other(at) {
-                    return self.emergency();
-                }
+                self.emergency.see_other();
             }
         }
-        self.remap.input(at, id, signal)
-    }
-
-    /// The plain keyboard comes back at once, and a profile on trial goes.
-    fn emergency(&mut self) -> Result<(), OsError> {
-        let released = self.block(Block::Emergency);
-        self.go_back(Ended::Emergency)?;
-        self.block = Some(Block::Emergency);
-        released
-    }
-
-    fn block(&mut self, why: Block) -> Result<(), OsError> {
-        self.block = Some(why);
-        self.emergency = Emergency::default();
-        self.why_blocked.clear();
-        let typed = self.stop_recording(Refused::Stopped);
-        self.look_again = true;
-        typed.and(self.remap.let_go_of_all())
+        self.remap.input(at, id, signal).map(|()| false)
     }
 
     /// The profile changed: its rules apply from now on.

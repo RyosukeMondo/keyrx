@@ -4,7 +4,6 @@ use crate::beat::Beat;
 use crate::orders::{Order, Owner};
 use crate::os::{Os, OsError};
 use crate::protocol::{Ended, Mode, Refused};
-use crate::trial::Block;
 
 use super::Service;
 
@@ -26,7 +25,7 @@ impl<O: Os, B: Beat> Service<O, B> {
                 self.go_back(Ended::Asked)?;
             }
             Order::Gone(owner) => self.gone(owner)?,
-            Order::Pause => self.block(Block::Paused)?,
+            Order::Pause => self.pause()?,
             Order::Resume => self.resume(),
             Order::Record { asker, tell, reply } => {
                 let _ = reply.send(self.ask_to_record(asker, tell));

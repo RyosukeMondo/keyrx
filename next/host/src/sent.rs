@@ -26,6 +26,23 @@ impl Sent {
         }
     }
 
+    /// Whether it is no release or repeat of something that is not down.
+    pub fn makes_sense(&self, signal: Signal) -> bool {
+        match signal {
+            Signal::Key { key, press } => {
+                press || self.0.contains(&Signal::Key { key, press: true })
+            }
+            Signal::Unnamed { code, state } => {
+                let down = Signal::Unnamed {
+                    code,
+                    state: State::Down,
+                };
+                state == State::Down || self.0.contains(&down)
+            }
+            Signal::Motion { .. } => true,
+        }
+    }
+
     /// The releases that leave nothing down, last pressed first.
     pub fn release_all(&mut self) -> Vec<Signal> {
         let up = |down| match down {

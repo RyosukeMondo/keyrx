@@ -44,8 +44,10 @@ fn layer_1_both_ctrl_and_escape() {
     ["Escape", "RCtrl", "LCtrl"].iter().for_each(|n| k.up(n));
     let time = until_plain(&mut k, &mut plain, start);
     println!("emergency keys to plain keyboard: {time:?}");
-    out.expect("+B +C -C -B");
-    assert_eq!(service.mode(), "emergency");
+    wait_until("the emergency", || service.mode() == "emergency");
+    // What was typed in the moment of the give-back is plain, too.
+    let typed = out.typed().replace(" +F13 -F13", "");
+    assert_eq!(typed, "+B +C -C -B");
     service.ok(&["resume"]);
     service.wait_until_held();
 }
