@@ -11,10 +11,6 @@
   .field .ask { font-size: 14px; }
   .row:first-child { margin-bottom: 2px; }
   .cap { border-bottom-width: 4px; margin-block: 1.5px; }
-  .cap .was, .cap .chord { display: none; }
-  .cap:has(.front) .legend, .cap:has(.front):has(.was) .legend { margin: 0 0 12px; }
-  .cap .was ~ .legend { margin-top: 0; }
-  .cap .front { line-height: 12px; letter-spacing: -.05em; }
   .work { gap: 5px; padding-block: 6px; }
   .views button, .bar button, .views select { min-height: 28px; padding-block: 1px; }
   .try { padding: 4px; }
@@ -22,6 +18,13 @@
   .work > .try { flex: 1 0 auto; }
   #rows { overflow: visible; flex: none; }
   .pad-line { position: sticky; top: 0; background: var(--sheet); z-index: 2; }
+}
+/* Three lines do not fit on a cap that is so low. */
+@media (max-height: 680px), (max-width: 1100px) {
+  .cap .was, .cap .chord { display: none; }
+  .cap:has(.front) .legend, .cap:has(.front):has(.was) .legend { margin: 0 0 12px; }
+  .cap .was ~ .legend { margin-top: 0; }
+  .cap .front { line-height: 12px; letter-spacing: -.05em; }
 }
 @media (max-width: 1480px) {
   .state .more { display: none; }
@@ -36,6 +39,8 @@
   .pick { padding-inline: 9px; }
 }
 @media (max-width: 1100px) {
+  /* The foot has the time, too. */
+  .recording .time { display: none; }
   .work { padding-inline: 12px; }
   .top, .foot { padding-inline: 12px; }
   .panel { padding-inline: 14px; }
@@ -50,7 +55,7 @@
 }
 
 /* A small window, or a page zoomed to 200 %: one column that scrolls. */
-@media (max-width: 760px), (max-height: 480px) {
+@media (max-width: 860px), (max-height: 480px) {
   html, body, #root { height: auto; }
   #root { grid-template-rows: none; }
   .top { flex-wrap: wrap; }
@@ -58,8 +63,11 @@
   .ear-line:has(.trial) { position: static; }
   .trial, .ear-line .trial { position: fixed; inset: auto 8px 8px; z-index: 5; flex-wrap: wrap; white-space: normal; padding: 6px 10px; gap: 4px 8px; }
   .trial .left { margin-left: 0; }
-  .recording { position: fixed; right: 12px; bottom: 12px; z-index: 6; }
+  /* The question stays in sight, and all can be scrolled out from under it. */
+  #root:has(.trial) .foot { padding-bottom: 130px; }
   .work { overflow: visible; }
+  /* As high as what is in it: the rules and the foot come after that. */
+  .work > .try { flex: none; min-height: 150px; }
   .top .space { display: none; }
   main, main:not(:has(.panel)) { grid-template-columns: minmax(0, 1fr); }
   .panel { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
@@ -70,7 +78,7 @@
   .field small { margin-left: 0; text-align: left; flex-basis: 100%; }
   .pad-line .link { align-self: flex-start; }
   .pad-line { flex-direction: column; align-items: stretch; gap: 4px; }
-  #rows { max-height: none; overflow: visible; }
+  #rows { max-height: none; overflow: visible; flex: none; }
   .head { display: none; }
   .cells { grid-template-columns: auto minmax(0, 1fr) auto; }
   .cells .why { grid-column: 1 / -1; grid-row: 2; }

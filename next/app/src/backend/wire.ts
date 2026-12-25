@@ -138,3 +138,17 @@ export const tauriWire: Wire = {
   saveRecording: (text) => invoke('save_recording', { text }),
   onFileChanged: (tell) => events('profile-changed', tell),
 };
+
+/** The window of the program, which closes only after a question while there
+ * are changes in it. A page in a browser asks by itself. */
+export interface Closing {
+  hold: (on: boolean) => Promise<void>;
+  onAsked: (tell: () => void) => () => void;
+  leave: () => Promise<void>;
+}
+
+export const tauriWindow: Closing = {
+  hold: (on) => invoke('hold_window', { on }),
+  onAsked: (tell) => events('close-asked', tell),
+  leave: () => invoke('leave'),
+};

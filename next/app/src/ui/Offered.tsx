@@ -2,9 +2,11 @@
 // everything that comes with each of them, before its button and not after.
 import { Fragment } from 'react';
 import type { Effect, Offer, Way } from '../typing/advice.ts';
+import type { OfferAt } from '../store/offers.ts';
+import { canEdit, docOf, placeOf } from '../store/state.ts';
 import type { KeyName } from '../model/keymap.ts';
 import type { Words } from '../words/words.ts';
-import { useStore, useWords } from './context.ts';
+import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, focusField, PAD } from './focus.ts';
 import { Keys } from './Sentence.tsx';
 
@@ -22,23 +24,25 @@ function Turns({ effect, words }: { effect: Effect; words: Words }) {
 function priceOf({ set }: Way, { key, want, action }: Offer, words: Words): string {
   const { advice } = words.t;
   const name = words.key(key);
-  if (set.is === 'pause') return advice.pricePause(name, set.ms);
+  if (set.is === 'pause') return want === 'tap' ? advice.pricePause(name, set.ms) : advice.priceNoPause(name, set.ms);
   if (set.is === 'typing') return advice.priceTyping[set.typing](name, action.after);
   return want === 'hold' ? advice.priceLower(name, set.ms, action.tap === null ? null : words.key(action.tap)) : advice.priceHigher(set.ms);
 }
 
-function One({ way, offer, own }: { way: Way; offer: Offer; own: boolean }) {
+function One({ way, offer, own }: { way: Way; offer: OfferAt; own: boolean }) {
+  const editable = canEdit(useApp());
   const store = useStore();
   const words = useWords();
   const { advice: say } = words.t;
   const { set, others, effect } = way;
   const key = words.key(offer.key);
-  const does = set.is === 'typing' ? say.setTyping[set.typing] : set.is === 'pause' ? say.setPause(set.ms) : say.set(set.ms);
+  const does = set.is === 'typing' ? say.setTyping[set.typing] : set.is === 'pause' ? (offer.want === 'tap' ? say.setPause(set.ms) : say.setNoPause(set.ms)) : say.set(set.ms);
   return (
     <li data-way={set.is === 'typing' ? set.typing : set.is}>
-      <button type="button" data-offer onClick={(e) => { store.acceptOffer(offer, set); if (!byKeyboard(e)) focusField(PAD); }}>
+      {!editable && <b className="does">{does}</b>}
+      {editable && <button type="button" data-offer onClick={(e) => { store.acceptOffer(offer, set); if (!byKeyboard(e)) focusField(PAD); }}>
         {others.length > 0 ? say.anyway(does) : does}
-      </button>
+      </button>}
       <dl>
         {own && <div><dt>{say.thisTry}</dt><dd><Turns effect={effect} words={words} /></dd></div>}
         <div><dt>{say.price}</dt><dd>{priceOf(way, offer, words)}</dd></div>
@@ -53,7 +57,23 @@ function One({ way, offer, own }: { way: Way; offer: Offer; own: boolean }) {
   );
 }
 
-export function Offered({ offer }: { offer: Offer }) {
+/** A script is only read here: where it says so is all that can be offered. */
+function InScript({ offer }: { offer: OfferAt }) {
+  const s = useApp();
+  const store = useStore();
+  const { t } = useWords();
+  const doc = docOf(s);
+  const place = placeOf(doc, offer.at);
+  if (canEdit(s) || !doc) return null;
+  return (
+    <p className="hint">
+      {t.advice.inScript}{' '}
+      <button type="button" className="link" onClick={() => void store.openInEditor(doc.loaded.name, place)}>{place ? t.script.open(place.line) : t.script.openFile}</button>
+    </p>
+  );
+}
+
+export function Offered({ offer }: { offer: OfferAt }) {
   const words = useWords();
   const { advice: say } = words.t;
   const { want, held, ways } = offer;
@@ -65,6 +85,7 @@ export function Offered({ offer }: { offer: Offer }) {
       <p>{say[want === 'hold' ? 'tapped' : 'held'](words.key(offer.key), held, ways.length)}</p>
       {alike && first && <dl><div><dt>{say.thisTry}</dt><dd><Turns effect={first.effect} words={words} /></dd></div></dl>}
       <ul>{ways.map((way, i) => <One key={i} way={way} offer={offer} own={!alike} />)}</ul>
+      <InScript offer={offer} />
     </div>
   );
 }

@@ -122,6 +122,7 @@ test('a pause is shown and ended', async ({ user: { page } }) => {
 test('every word changes with the language, and the reasons do, too', async ({ user: { page } }) => {
   await page.keyboard.press('CapsLock');
   await page.keyboard.press('Escape');
+  await page.waitForSelector('#pad:focus');
   await page.keyboard.press('CapsLock');
   await page.click('#look');
   await page.click('text=English');

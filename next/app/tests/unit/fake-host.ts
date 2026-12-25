@@ -17,9 +17,24 @@ export interface FakeHost extends Wire {
   /** The service is gone: nothing answers, and its connection is closed. */
   die: () => void;
   live: () => void;
+  /** Too many programs are connected: this one loses its place. */
+  fill: () => void;
   type: (key: string, press: boolean) => void;
   mode: () => HostStatus['mode'];
   session: HostStatus['session'];
+  /** What is plugged in, and whether the service can use it. */
+  desk: PlugState[];
+  plug: (desk: PlugState[]) => void;
+  /** Stopped by the emergency keys, or after too many crashes. */
+  block: (how: 'emergency' | 'pass_through') => void;
+  /** Another window has applied and kept these rules. */
+  runs: (name: string, text: string) => void;
+  /** It began without a profile. */
+  bare: () => void;
+  lock: (away: boolean) => void;
+  /** Rules for one keyboard only cannot work on this computer. */
+  alike: (on: boolean) => void;
+  offNow: () => string[];
   /** A mode of a newer service. */
   word: string | null;
   /** Another program wants plain keys. */
@@ -38,6 +53,17 @@ export interface FakeHost extends Wire {
   truth: () => Truth;
 }
 
+type Block = 'paused' | 'emergency' | 'pass_through' | null;
+
+export interface PlugState {
+  name: string;
+  state: 'ok' | 'failed' | 'not_chosen';
+}
+
+export const DESK: PlugState[] = [{ name: 'Desk Keyboard', state: 'ok' }, { name: 'Travel Keyboard', state: 'ok' }, { name: 'Pad', state: 'not_chosen' }];
+/** As the service says it. */
+export const PROBLEM = 'another program holds it';
+
 /** Two equal ones mean the same rules. */
 const printOf = (text: string) => String([...text].reduce((sum, c) => (sum * 31 + (c.codePointAt(0) ?? 0)) >>> 0, 7));
 
@@ -49,18 +75,20 @@ const RECORD = 600;
 export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const files = new Map([...demoFiles()].map(([name, f]) => [name, { form: f.form === 'script' ? 'rhai' : 'toml', file: f.file, text: f.text }]));
   let inUse: string | null = active;
-  let paused = false;
+  let blocked: Block = null;
+  let alike = false;
   let plain = false;
   let others = false;
   let dead = false;
+  let full = false;
   let remappers: string[] = [];
   let allowed: string[] = [];
   let stuck: string[] = [];
   const standsBy = () => remappers.some((name) => !allowed.includes(name));
-  const mode = (): string => host.word ?? (paused ? 'paused' : standsBy() ? 'standing_by' : plain || others ? 'plain_keys' : 'remapping');
+  const mode = (): string => host.word ?? (blocked ?? (inUse === null ? 'no_profile' : standsBy() ? 'standing_by' : plain || others ? 'plain_keys' : 'remapping'));
   /** The rules in force, as a settings file. */
   let rules = files.get(active)?.text ?? '';
-  let trial: { profile: string; before: { inUse: string | null; rules: string; paused: boolean }; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  let trial: { profile: string; before: { inUse: string | null; rules: string; blocked: Block }; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let kept: { name: string; text: string; wrote: string } | null = null;
   let recorder: Kept | null = null;
   let recordUntil = 0;
@@ -87,18 +115,21 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const rulesNow = () => (inUse === null ? null : { profile: inUse, on_trial: trial !== null, fingerprint: printOf(rules) });
   const status = (): HostStatus => ({
     mode: mode(), profile: inUse, running: mode() === 'remapping' ? rulesNow() : null, returns: mode() === 'plain_keys' ? rulesNow() : null,
-    keyboards: [{ name: 'Desk Keyboard', state: 'held', problem: null }, { name: 'Travel Keyboard', state: 'held', problem: null }, { name: 'Pad', state: 'not_chosen', problem: null }],
+    keyboards: host.desk.map(({ name, state }) => ({ name, state: state === 'ok' ? (mode() === 'remapping' ? 'held' : 'untouched') : state, problem: state === 'failed' ? PROBLEM : null })),
     trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null,
     recording: recorder !== null || theirs !== null, recording_for: recorder ? '/usr/bin/keyrx-app (1)' : theirs,
     recording_seconds_left: recorder ? (recordUntil - performance.now()) / 1000 : theirs === null ? null : 60, record_seconds_left: confirming?.left() ?? null, session: host.session,
     ...(remappers.length ? { other_remappers: remappers } : {}), ...(stuck.length ? { stuck_keys: stuck } : {}),
+    ...(host.offNow().length ? { rules_off: offRules() } : {}),
   });
+
+  const offRules = () => keymapOf(rules).keyboards.flatMap((b) => (host.offNow().includes(b.match) ? [{ match: b.match, rules: b.rules.length, places: b.rules.map((r) => ({ file: `${inUse ?? ''}.toml`, line: r.line, column: 1 })), because: 'two keyboards have the same number' }] : []));
 
   /** After every turn of the loop: only what does not count by itself. */
   function tellNews() {
     const now = status();
     const lasting = JSON.stringify({ ...now, trial_seconds_left: now.trial_seconds_left !== null, record_seconds_left: now.record_seconds_left !== null, recording_seconds_left: null });
-    if (listens && !dead && lasting !== news) say({ is: 'news', status: now });
+    if (listens && !dead && !full && lasting !== news) say({ is: 'news', status: now });
     news = lasting;
   }
 
@@ -110,10 +141,10 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   }
 
   function forget(because: 'time' | 'asked' | 'away' | 'stopped' = 'stopped') {
-    refuseRecord(because);
     clearTimeout(ending);
     if (recorder) say({ is: 'record_ended', because });
     recorder = theirs = null;
+    refuseRecord(because);
   }
 
   const now = () => performance.now() * 1000;
@@ -135,13 +166,14 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   }
 
   function record(): Answer {
-    if (paused || standsBy() || host.session !== 'present') return refuse('not_recording', 'nothing can be recorded');
-    if (host.busy || theirs !== null) return refuse('busy', 'another program waits for the keys');
-    confirming?.stop();
+    if (mode() !== 'remapping' || host.session !== 'present' || !host.desk.some((k) => k.state === 'ok')) return refuse('not_recording', 'nothing can be recorded');
+    if (host.busy || theirs !== null || confirming) return refuse('busy', 'another program waits for the keys');
     confirming = waitForKeys({ keys: CONFIRM.keys, hold: CONFIRM.hold_seconds * 1000, wait: CONFIRM.seconds * 1000 }, [], () => {}, (held) => {
       if (!held) return tellAfter(() => refuseRecord('time'));
       confirming = null;
-      recorder = startRecorder();
+      // One that runs goes on, with all it has.
+      recorder ??= startRecorder();
+      clearTimeout(ending);
       recordUntil = performance.now() + RECORD * 1000;
       ending = setTimeout(() => tellAfter(() => forget('time')), RECORD * 1000);
       say({ is: 'record_began', seconds: RECORD });
@@ -171,7 +203,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     trial = null;
     if (!profileKept) {
       ({ inUse, rules } = before);
-      paused ||= before.paused;
+      blocked ??= before.blocked;
       otherRules();
     }
     else next = { active: inUse, rules };
@@ -190,17 +222,17 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
         const read = form === 'toml' ? readFile(text) : null;
         if (read && !read.good) return refuse('bad_profile', 'the profile has mistakes', read.problems);
         if (trial) end(false, 'replaced');
-        trial = { profile: ask.profile, before: { inUse, rules, paused }, until: performance.now() + seconds * 1000, timer: setTimeout(() => tellAfter(() => end(false, 'time')), seconds * 1000) };
+        trial = { profile: ask.profile, before: { inUse, rules, blocked }, until: performance.now() + seconds * 1000, timer: setTimeout(() => tellAfter(() => end(false, 'time')), seconds * 1000) };
         inUse = ask.profile;
         rules = scripts.get(ask.profile) ?? text;
-        paused = false;
+        blocked = null;
         otherRules();
         return { is: 'trial', profile: ask.profile, seconds };
       }
       case 'keep': end(true, 'kept'); return { is: 'done' };
       case 'back': end(false, 'asked'); return { is: 'done' };
-      case 'pause': paused = true; forget(); return { is: 'done' };
-      case 'resume': paused = false; allowed = [...new Set([...allowed, ...remappers])]; return { is: 'done' };
+      case 'pause': blocked = 'paused'; forget(); return { is: 'done' };
+      case 'resume': blocked = null; allowed = [...new Set([...allowed, ...remappers])]; return { is: 'done' };
       case 'record':
         if (ask.on) return record();
         forget('asked');
@@ -228,18 +260,52 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     const { form, file, text } = fileOf(name);
     if (form !== 'toml') scripts.set(name, (await runScript(file, text, {})).copy);
   };
-  const alive = () => (dead ? refuse('no_service', 'the service does not answer') : null);
+  const alive = (ask?: Ask) => {
+    if (dead) refuse('no_service', 'the service does not answer');
+    const always = ask?.ask === 'pause' || ask?.ask === 'resume' || ask?.ask === 'back' || (ask?.ask === 'record' && !ask.on);
+    if (full && !always) refuse('busy', 'too many programs are connected');
+  };
+  /** The connection is closed: what belonged to it ends. */
+  const leave = () => {
+    if (trial) end(false, 'no_service');
+    listens = plain = false;
+    if (recorder || confirming) forget('asked');
+    say({ is: 'gone' });
+  };
 
   const host: FakeHost = {
-    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false,
+    files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false, desk: DESK,
+    plug: (desk) => tellAfter(() => {
+      host.desk = desk;
+    }),
+    block: (how) => tellAfter(() => { blocked = how; forget(); }),
+    runs: (name, text) => tellAfter(() => {
+      files.set(name, { ...fileOf(name), text });
+      [inUse, rules] = [name, text];
+      next = { active: name, rules };
+      otherRules();
+    }),
+    bare: () => tellAfter(() => {
+      if (trial) return;
+      forget();
+      [inUse, rules] = [null, ''];
+      next = { active: null, rules };
+    }),
+    lock: (away) => tellAfter(() => {
+      host.session = away ? 'away' : 'present';
+      if (away) forget('away');
+    }),
+    alike: (on) => tellAfter(() => { alike = on; }),
+    offNow: () => (alike && mode() === 'remapping' ? keymapOf(rules).keyboards.map((b) => b.match).filter((m) => m !== '*') : []),
     die: () => {
       dead = true;
-      listens = plain = false;
-      // It belongs to the connection.
-      if (recorder) forget('asked');
-      say({ is: 'gone' });
+      leave();
     },
-    live: () => { dead = false; },
+    live: () => { dead = full = false; },
+    fill: () => {
+      full = true;
+      leave();
+    },
     other: (on) => tellAfter(() => { others = on; }),
     remappers: (names) => tellAfter(() => {
       const before = mode();
@@ -252,7 +318,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       host.asked.push(request);
       if (request.ask === 'use') await readScripts(request.profile);
       await Promise.resolve();
-      alive();
+      alive(request);
       return tellAfter(() => JSON.parse(JSON.stringify(answer(request))) as Answer);
     },
     plainKeys: (on) => Promise.resolve().then(() => {
@@ -293,14 +359,18 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     saveRecording: () => Promise.resolve('/downloads/keyrx-recording.jsonl'),
     onFileChanged: (tell) => { changes.add(tell); return () => changes.delete(tell); },
     type: (key, press) => {
-      if (confirming) return confirming.key(key, press);
+      if (confirming) {
+        confirming.key(key, press);
+        // Other keys are typed as usual meanwhile.
+        if (CONFIRM.keys.includes(key)) return;
+      }
       if (mode() !== 'remapping') return;
       if (key === 'Pause' && press) return tellAfter(forget);
       recorder?.key(now(), key, press);
     },
     mode,
     truth: () => ({
-      rules: !paused && !standsBy() && !others && inUse !== null ? keymapOf(rules) : null, set: keymapOf(rules), active: inUse, paused, standsBy: !paused && standsBy(), until: trial?.until ?? null,
+      rules: blocked === null && !standsBy() && !others && inUse !== null ? keymapOf(rules) : null, set: keymapOf(rules), active: inUse, paused: blocked !== null, standsBy: blocked === null && inUse !== null && standsBy(), until: trial?.until ?? null,
       recording: recorder && recording(), since: recorder && since, recordUntil: recorder && recordUntil, recordingFor: theirs, waits: confirming !== null, plain, next: { active: next.active, rules: keymapOf(next.rules) },
     }),
     save: (name, text) => { files.set(name, { ...fileOf(name), text }); changes.forEach((tell) => tell(name)); },

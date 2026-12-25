@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { fileRuns } from '../store/inforce.ts';
 import { isStopped, noteOf } from '../store/notes.ts';
 import { pendingOf } from '../store/pending.ts';
-import { baseOf, canEdit, docOf, draftOf, inUse, triedOf, type State } from '../store/state.ts';
+import { baseOf, canEdit, docOf, draftOf, inUse, triedOf, works, type State } from '../store/state.ts';
 import { addressId, countRules, EVERY_KEYBOARD, type Change } from '../model/keymap.ts';
 import type { Texts } from '../words/ja.ts';
 import { useApp, useStore, useWords } from './context.ts';
@@ -53,16 +53,18 @@ function Changes() {
 /** What the big button does now. */
 function applies(s: State, count: number, { bar }: Texts): string {
   if (s.busy) return bar.applying;
-  const same = inUse(s) || count > 0 || s.status.mode === 'offline';
+  // It says so when another profile is in use from then on, with changes or not.
+  const same = inUse(s) || s.status.mode === 'offline';
+  const more = count > 0;
   if (s.status.mode === 'standing_by') return bar.useWaits;
   if (isStopped(s) && s.status.others.length) return bar.useEnds;
-  if (isStopped(s)) return same ? bar.applyResume : bar.useResume;
-  return same ? bar.apply : bar.use;
+  if (isStopped(s)) return same ? bar.applyResume : more ? bar.useChangedResume : bar.useResume;
+  return same ? bar.apply : more ? bar.useChanged : bar.use;
 }
 
 /** How the picture stands to the file and to what is on trial. */
 function counted(s: State, count: number, { bar }: Texts): string {
-  if (triedOf(s, s.open)) return count ? bar.countSince(count) : bar.trying;
+  if (triedOf(s, s.open)) return count ? bar.countSince(count) : works(s) ? bar.trying : bar.tryingStopped;
   if (count) return bar.count(count);
   return inUse(s) && s.status.running && !fileRuns(s) ? bar.file : bar.nothing;
 }
@@ -79,10 +81,12 @@ export function Bar() {
   const onTrial = s.status.trialLeft !== null;
   const offline = s.status.mode === 'offline';
   const note = noteOf(s, t, store.backend.keeps);
+  const applicable = Boolean(doc) && !offline && !s.busy && !onTrial && !(count === 0 && using);
+  const hint = s.status.recording !== null && applicable ? t.bar.recordGoes : count && !onTrial ? t.bar.canTry : null;
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc closes the list from anywhere in it
     <div className="bar" role="group" aria-label={t.bar.label} onKeyDown={(e) => { if (e.key === 'Escape' && listed) store.list(false); }}>
-      <button type="button" id="apply" className="main" disabled={!doc || offline || s.busy || onTrial || (count === 0 && using)} onClick={() => void store.apply()}>
+      <button type="button" id="apply" className="main" disabled={!applicable} onClick={() => void store.apply()}>
         {applies(s, count, t)}
       </button>
       <button type="button" id="list" className="count" disabled={!count} aria-expanded={listed} aria-controls="changes" onClick={() => store.list(!s.listed)}>
@@ -95,7 +99,7 @@ export function Bar() {
           <button type="button" id="start" disabled={!countRules(draftOf(s)) || onTrial || offline} onClick={() => store.dialog('start')}>{t.bar.toStart}</button>
         </>
       )}
-      <span className={note?.bad ? 'note bad' : 'note'} role="status">{note?.text ?? (count && !onTrial ? <span className="more">{t.bar.canTry}</span> : '')}</span>
+      <span className={note?.bad ? 'note bad' : 'note'} role="status">{note?.text ?? (hint !== null && <span className={hint === t.bar.canTry ? 'more' : undefined}>{hint}</span>)}</span>
       {listed && <Changes />}
     </div>
   );

@@ -101,14 +101,14 @@ describe('what the window tells', () => {
   });
 
   it('a keyboard that keyrx does not use, one without rules, and one that will have none', async () => {
-    const keyboards = [{ name: 'Desk Keyboard', taken: true, problem: null }, { name: 'Pad', taken: false, problem: null }];
+    const keyboards = [{ name: 'Desk Keyboard', is: 'used' as const, problem: null }, { name: 'Pad', is: 'left' as const, problem: null }];
     const block = { match: 'Travel*', rules: [], chord_within: 50, hands: [] };
     const running = { profile: 'はじめて', keymap: { keyboards: [block] }, trial: false };
     const html = await told({ keyboards, running }, (store) => store.dialog('keyboards'));
     expect(html).toContain('<b>Pad</b><span class="hint">keyrx はこのキーボードを使っていません</span>');
     expect(html).toContain('<b>Desk Keyboard</b><span class="hint">いま: どの割り当ても使わず、刻印どおり</span>');
     expect(await told({ keyboards: [] }, (store) => store.dialog('keyboards'))).toContain('つながっているキーボードはありません。');
-    const then = await told({ keyboards: [{ name: 'Else', taken: true, problem: null }] }, async (store) => {
+    const then = await told({ keyboards: [{ name: 'Else', is: 'used' as const, problem: null }] }, async (store) => {
       await Promise.all([store.open('仕事'), pass(50)]);
       const doc = store.get().docs['仕事'];
       if (doc) doc.draft = { keyboards: [block] };

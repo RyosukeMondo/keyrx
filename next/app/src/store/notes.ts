@@ -35,7 +35,7 @@ export function holds(s: State, note: Note): boolean {
     case 'undone':
     case 'redone':
     case 'dropped': return s.open === note.profile && draftOf(s) === note.draft;
-    case 'kept': return status.trialLeft === null && status.profile === note.profile && runs(s, note.keymap, note.profile);
+    case 'kept': return status.trialLeft === null && status.profile === note.profile && runs(s, note.keymap, note.profile) && !pendingOf(s, note.profile).count;
     case 'back': return status.trialLeft === null && status.profile === note.before.profile && runs(s, note.before.keymap, note.before.profile);
     case 'copied': return s.open === note.name && status.profile === note.using;
     case 'opened': return s.open === note.profile;

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { noteOf } from '../store/notes.ts';
-import { pendingOf } from '../store/pending.ts';
+import { wouldLose } from '../store/leaving.ts';
 import { badOf, docOf } from '../store/state.ts';
 import { Bar } from './Bar.tsx';
 import { Board } from './Board.tsx';
@@ -23,7 +23,7 @@ export function App() {
   const { t } = useWords();
   const { keeps } = useStore().backend;
   const { theme, language } = s.prefs;
-  const unsaved = Object.keys(s.docs).some((name) => pendingOf(s, name).count > 0);
+  const unsaved = wouldLose(s);
   useEffect(() => {
     document.documentElement.dataset['theme'] = theme;
     document.documentElement.lang = language;
