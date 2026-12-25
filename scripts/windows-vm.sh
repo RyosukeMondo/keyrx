@@ -20,9 +20,9 @@ readonly STATE=$HOME/.local/share/keyrx-vm
 readonly PORT=${KEYRX_VM_PORT:-52222}
 # VM 8 GB; QEMU itself gets 1 GB more; 8 GB must stay available on the machine.
 readonly CONTAINER_MB=9216 KEEP_FREE_MB=8192
-# 26300.9457 (26H2) CLIENTENTERPRISEEVAL ja-jp, 8,434,176,000 bytes. From the ETag of Microsoft's download server
-# (2026-12-25), which has the form of a SHA-256; not compared with a file yet.
-readonly ISO_SHA256=f26253b5032bd8c3aea3b9ed30a0873ca7660e8ee6013ab510253b65895efd20
+# 26300.9457 (26H2) CLIENTENTERPRISEEVAL ja-jp, 8,434,176,000 bytes. Computed from the file that Microsoft's server
+# sent on 2026-12-25; no published sum was found, so it could not be compared.
+readonly ISO_SHA256=8fb2cc19c8aee87a688c1cb73e726816c01f0c6ee9a17bb2fb73e4533837e698
 SOURCE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../vagrant/windows" && pwd)
 readonly SOURCE
 

@@ -5,10 +5,13 @@ import keyboards
 
 
 class Recorder:
-    def __init__(self):
+    def __init__(self, plugged=("kbd1", "kbd2", "kbd3")):
         self.sent = []
+        self.plugged = plugged
 
     def call(self, command, **arguments):
+        if command == "qom-list":
+            return [{"name": name} for name in self.plugged]
         key = arguments["events"][0]["data"]
         self.sent.append((command, arguments.get("device"), key["key"]["data"], key["down"]))
 
@@ -32,6 +35,12 @@ class Keyboards(unittest.TestCase):
             display = next(i for i, word in enumerate(words) if f"id=route-{name}," in word)
             keyboard = next(i for i, word in enumerate(words) if f"display=route-{name}," in word)
             self.assertLess(display, keyboard)
+
+    def test_a_key_for_an_unplugged_keyboard_is_not_given_to_another(self):
+        qemu = Recorder(plugged=("kbd2",))
+        with self.assertRaises(ValueError):
+            keyboards.send(qemu, "kbd1", keyboards.chord_steps("a"), 0)
+        self.assertEqual(qemu.sent, [])
 
     def test_a_chord_is_released_in_reverse(self):
         self.assertEqual([step[2:] for step in self.sent("kbd1", "shift+a")],

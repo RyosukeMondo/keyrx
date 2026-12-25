@@ -4,8 +4,9 @@ set -euo pipefail
 
 starting=
 shut_down() {
-  if [ -n "$starting" ]; then kill "$starting" 2>/dev/null || true; wait "$starting" || true; fi
-  vagrant halt
+  # `vagrant up` is several processes and holds a lock until the last is gone: end the whole group, then halt.
+  if [ -n "$starting" ]; then kill -- "-$starting" 2>/dev/null || true; wait "$starting" || true; fi
+  for _ in 1 2 3 4 5; do vagrant halt && break; sleep 2; done
   exit 0
 }
 trap shut_down TERM INT
@@ -18,7 +19,7 @@ mkdir -p /state/run /state/tpm
 swtpm socket --tpm2 --tpmstate dir=/state/tpm --ctrl type=unixio,path=/tmp/tpm.sock --terminate --daemon
 
 if [ "${KEYRX_VM_INSTALL:-}" = 1 ]; then python3 /vm/keyboards.py boot-cd & fi
-vagrant up &
+setsid vagrant up &
 starting=$!
 wait "$starting"
 starting=

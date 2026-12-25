@@ -10,7 +10,8 @@
   keyboards.py boot-cd                     answer "Press any key to boot from CD"
   keyboards.py qemu-args                   for the Vagrantfile
 
-KEY is a QKeyCode of QEMU (henkan, muhenkan, yen, ro, ...). KEYRX_KEY_MS is the pause after each event, 20 by default.
+KEY is a QKeyCode of QEMU (henkan, muhenkan, yen, ro, grave_accent for the key left of 1, ...). The kana key is
+katakanahiragana; QEMU drops hiragana on USB. KEYRX_KEY_MS is the pause after each event, 20 by default.
 
 How an event finds one keyboard: QEMU sends an event that names a display to the keyboard bound to that display
 (`-device usb-kbd,display=ID`, docs/multiseat.txt, ui/input.c). So each USB keyboard gets a display of its own, which
@@ -101,8 +102,15 @@ def text_chords(text):
     return chords
 
 
+def is_plugged(qemu, keyboard):
+    return any(item["name"] == keyboard for item in qemu.call("qom-list", path="/machine/peripheral"))
+
+
 def send(qemu, keyboard, steps, pause):
     """One event at a time: a USB keyboard of QEMU holds 16 events, is read every 8 ms, and drops what is too many."""
+    if keyboard != "ps2" and not is_plugged(qemu, keyboard):
+        # QEMU would give the key to the PS/2 keyboard: a false result in every test that tells keyboards apart.
+        raise ValueError(f"{keyboard} is unplugged")
     for key, down in steps:
         qemu.call("input-send-event", **key_message(keyboard, key, down))
         time.sleep(pause)
