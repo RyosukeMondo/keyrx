@@ -1,12 +1,12 @@
 //! Files with a slip in them, and files made to hurt: always an answer, never
 //! a panic. In a web page a panic would end the engine.
-#![allow(clippy::unwrap_used, clippy::string_slice)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::string_slice)]
 
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use keyrx_config::{notes, parse, write, MOST_LAYERS, MOST_RULES};
+use keyrx_config::{notes, parse, write, Problem, MOST_LAYERS, MOST_RULES};
 use proptest::prelude::*;
 
 const HEAD: &str = "version = 1\n[[keyboard]]\n[keyboard.keys]\n";
@@ -97,7 +97,8 @@ fn answers(text: &str) {
     let lines = u32::try_from(text.split('\n').count()).unwrap();
     match parse(text) {
         Ok(keymap) => {
-            notes(&keymap);
+            let known = |note: &Problem| note.line <= lines;
+            assert!(notes(&keymap).iter().all(known), "{text}");
             let again = write(&keymap).unwrap();
             assert!(parse(&again).is_ok(), "{text}\nwritten as\n{again}");
         }
@@ -239,7 +240,7 @@ fn a_file_at_the_limit_is_read_soon() {
     for (what, text) in [("chords", chords), ("conditions", layers)] {
         let start = Instant::now();
         let keymap = parse(&text).unwrap();
-        notes(&keymap);
+        assert!(notes(&keymap).len() <= MOST_RULES);
         let again = parse(&write(&keymap).unwrap()).unwrap();
         let took = start.elapsed();
         println!("{what}: {} bytes in {took:?}", text.len());
