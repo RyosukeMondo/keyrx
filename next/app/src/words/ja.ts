@@ -251,7 +251,7 @@ export const ja = {
     who: (names: string[] | null) => (names ? names.map((n) => `「${n}」`).join('と') : 'キーボード'),
     same: (who: string) => `${who}は、この絵のとおりに動いています。`,
     trial: (who: string) => `${who}は、この絵のとおりに試しに動いています。`,
-    trialOther: (who: string) => `${who}は、反映したルールを試しに動いています。この絵は、そのあと変えたので違います。`,
+    trialOther: (who: string) => `${who}は、反映したルールを試しに動いています。この絵は、そのあと変わったので違います。`,
     changes: (who: string) => `${who}は、まだ前のルールで動いています（この絵の変更は未反映）。`,
     file: (who: string) => `設定ファイルが書き換わりました。${who}は、まだ前のルールで動いています。`,
     offline: 'keyrx 本体につながらないので、キーボードがいまどう動いているかは分かりません。',

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { notesOf } from '../store/notes.ts';
 import { wouldLose } from '../store/leaving.ts';
 import { badOf, docOf } from '../store/state.ts';
+import { Above } from './Above.tsx';
 import { Bar } from './Bar.tsx';
 import { Board } from './Board.tsx';
 import { useApp, useStore, useWords } from './context.ts';
@@ -63,6 +64,7 @@ export function App() {
         </div>
         {!bad && docOf(s) && <Panel />}
       </main>
+      <Above />
       <Foot />
       <Dialogs />
     </>

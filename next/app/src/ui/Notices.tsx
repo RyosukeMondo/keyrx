@@ -19,7 +19,7 @@ export function Notices() {
   const words = useWords();
   const { notices } = words.t;
   return (
-    <div className="notices" role="status">
+    <div className="notices" role="status" tabIndex={-1}>
       {mode === 'offline' && !full && ready && <p data-notice="offline">{notices.offline}</p>}
       {full && <p data-notice="full">{notices.full}</p>}
       {keyboards?.map((k) => k.is === 'failed' && <p key={k.name} data-notice="failed" data-failed={k.name}>{notices.failed(k.name)}{k.problem !== null && <> <Mistake message={k.problem} /></>}</p>)}

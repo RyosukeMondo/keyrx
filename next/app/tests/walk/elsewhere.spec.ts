@@ -69,6 +69,20 @@ test('taking all rules of a profile that is only viewed away says that it switch
   await expect(page.locator('dialog[open] .comments')).toContainText('#');
 });
 
+test('in a narrow window that is scrolled down it is said at the edge, and leads there', async ({ user: { page } }) => {
+  await page.setViewportSize({ width: 480, height: 700 });
+  await pick(page, 'A', 'Escape');
+  await expect(page.locator('#above')).toHaveCount(0);
+  await page.locator('#pad').scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await add(page, 'B = "C"');
+  await expect(page.locator('#above')).toContainText('この画面の外で変わりました');
+  await page.click('#above');
+  await expect(page.locator('#seen')).toBeFocused();
+  await expect(page.locator('#seen')).toBeInViewport();
+  await expect(page.locator('#above')).toHaveCount(0);
+});
+
 test('beside another remapper nothing is called "as printed"', async ({ page }) => {
   await openService(page);
   await page.evaluate(() => window.keyrxService?.wire.remappers(['PowerToys']));

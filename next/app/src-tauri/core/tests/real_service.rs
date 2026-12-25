@@ -55,6 +55,21 @@ fn a_window_too_many_is_told_so_and_gets_the_next_place() {
     }
 }
 
+/// The page has words for why it is not known (`words/ja-problems.ts`).
+#[test]
+fn rules_for_an_application_come_with_the_reason_why_they_are_off() {
+    let s = setting();
+    let text = with("B = \"C\"\n[[keyboard.when]]\napp = \"code*\"\n[keyboard.when.keys]\nA = \"Escape\"\n[[keyboard.when]]\napp = \"!code*\"\n[keyboard.when.keys]\nD = \"Escape\"");
+    s.tries(&text).unwrap();
+    let off = s.ask(&Ask::Status)["app_rules_off"].take();
+    assert_eq!((&off["rules"], &off["everywhere"]), (&1.into(), &1.into()));
+    let because = off["because"].as_str().unwrap();
+    assert!(!because.is_empty(), "{off}");
+    s.ask(&Ask::Back);
+    s.ended();
+    assert!(s.ask(&Ask::Status)["app_rules_off"].is_null());
+}
+
 /// Asked again and confirmed, a recording has all its time anew and all it had.
 #[test]
 fn a_recording_goes_on_with_what_it_has() {
@@ -219,7 +234,17 @@ fn the_page_and_the_service_mean_the_same_messages() {
     let s = setting();
     let mut told = serde_json::Map::new();
     let mut keep = |name: &str, value: Value| drop(told.insert(name.into(), value));
-    keep("news", s.ask(&Ask::News));
+    // A service that has just begun does not know its keyboards yet.
+    let start = Instant::now();
+    let first = loop {
+        let news = s.ask(&Ask::News);
+        if news["status"]["keyboards"][0].is_object() {
+            break news;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5), "{news}");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    keep("news", first);
     let text = with("F = { tap = \"F\", hold = \"LCtrl\" }\nCapsLock = \"Escape\"");
     keep("trial", s.tries(&text).unwrap());
     keep("news_on_trial", s.news(|n| n["keyboards_held"] == 1));

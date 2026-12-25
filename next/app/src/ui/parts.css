@@ -264,3 +264,6 @@ dialog:has(.code) { width: min(860px, calc(100vw - 32px)); }
 #hold-keys { display: grid; gap: 0.6em; }
 #hold-keys:focus-visible { outline: none; }
 #hold-keys + .hint + .ways { align-items: center; }
+
+/* Only where the page is one column that scrolls: `narrow.css`. */
+.above { display: none; position: fixed; inset: 4px 8px auto; z-index: 5; text-align: left; background: var(--wash); border: 2px solid var(--accent); font-weight: 700; }

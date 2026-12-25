@@ -65,6 +65,9 @@
   #root { grid-template-rows: none; }
   .top { flex-wrap: wrap; }
   .top > * { flex: none; max-width: 100%; white-space: normal; }
+  .top > .state { flex: 0 1 auto; flex-wrap: wrap; }
+  .top button { flex: 0 1 auto; white-space: normal; text-align: left; }
+  .above { display: block; }
   .ear-line:has(.trial) { position: static; }
   .trial, .ear-line .trial { position: fixed; inset: auto 8px 8px; z-index: 5; flex-wrap: wrap; white-space: normal; padding: 6px 10px; gap: 4px 8px; }
   .trial .left { margin-left: 0; }

@@ -207,6 +207,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await Promise.all([page.waitForEvent('download'), page.click('#save-file', { timeout: 3000 })]);
   },
   news: async (page) => { await change(page); await page.click('#apply'); await page.waitForSelector('#keep'); await outside(page, 'B = "C" # by hand'); await page.waitForSelector('#news'); },
+  below: async (page) => { await page.evaluate(() => window.scrollTo(0, 500)); await change(page); await page.evaluate(() => window.scrollTo(0, 500)); await outside(page, 'B = "C"'); await sleep(200); },
   choice: async (page) => { await change(page); await outside(page, 'CapsLock = "Delete"\nG = "H"'); await page.waitForSelector('#conflicts'); },
   commentsList: async (page) => { await MOMENTS['work']?.(page); await page.click('.cap[data-key="F12"]'); await page.click('#panel [data-kind="printed"]'); await page.click('#list'); },
   switches: async (page) => { await MOMENTS['work']?.(page); await page.click('#start'); },

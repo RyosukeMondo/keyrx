@@ -89,6 +89,8 @@ async function advice(page: Page) {
 
 /** What cannot be clicked, with what lies over it. */
 const covered = (page: Page, main: string) => page.evaluate((selector) => {
+  // It goes as soon as the top is in sight, which this loop does not wait for.
+  document.querySelector<HTMLElement>('#above')?.style.setProperty('display', 'none');
   const root = document.querySelector('dialog[open]') ?? document;
   const wanted = document.querySelector(selector);
   const all = [...root.querySelectorAll<HTMLElement>('button:enabled, input, select, #rows > li, .offer dl')].filter((e) => !e.closest('[inert]') && e.checkVisibility());
