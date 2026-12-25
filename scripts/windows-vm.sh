@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# windows-vm.sh: the Windows test VM of keyrx. See vagrant/windows/README.md.
+#
+#   windows-vm.sh install ISO [--sha256 SUM]   once: install Windows from Microsoft's ISO (path on the VM host)
+#   windows-vm.sh up [--offline]               start and wait until it answers
+#   windows-vm.sh stop                         shut Windows down
+#   windows-vm.sh status
+#   windows-vm.sh snapshot NAME | snapshots | restore NAME      shut Windows down first
+#   windows-vm.sh copy FROM... TO              one side is in the VM: copy a.sys b.inf vm:C:/drv/   copy vm:C:/x.log .
+#   windows-vm.sh run [--desktop|--admin-desktop] COMMAND       PowerShell; over ssh, or on the visible desktop
+#   windows-vm.sh keys press kbd1 shift+a      emulated USB and PS/2 keyboards: windows-vm.sh keys list
+#   windows-vm.sh screenshot FILE.png
+#   windows-vm.sh destroy --yes                delete the disk and all snapshots (the ISO stays)
+#
+# With KEYRX_VM_HOST=NAME everything happens on that machine, through ssh. Without it, here.
+set -euo pipefail
+
+readonly IMAGE=keyrx-winvm CONTAINER=keyrx-winvm NETWORK=keyrx-winvm
+readonly STATE=$HOME/.local/share/keyrx-vm
+readonly PORT=${KEYRX_VM_PORT:-52222}
+# VM 8 GB; QEMU itself gets 1 GB more; 8 GB must stay available on the machine.
+readonly CONTAINER_MB=9216 KEEP_FREE_MB=8192
+# 26300.9457 (26H2) CLIENTENTERPRISEEVAL ja-jp, 8,434,176,000 bytes. From the ETag of Microsoft's download server
+# (2026-12-25), which has the form of a SHA-256; not compared with a file yet.
+readonly ISO_SHA256=f26253b5032bd8c3aea3b9ed30a0873ca7660e8ee6013ab510253b65895efd20
+SOURCE=$(cd "$(dirname "${BASH_SOURCE[0]}")/../vagrant/windows" && pwd)
+readonly SOURCE
+
+die() { echo "windows-vm: $*" >&2; exit 1; }
+running() { [ -n "$(docker ps -q --filter "name=^$CONTAINER\$")" ]; }
+installed() { [ -e "$STATE/installed" ]; }
+need_running() { running || die "the VM is off: windows-vm.sh up"; }
+check_name() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]] || die "a snapshot name has only letters, digits and . _ -"; }
+
+# ---- another machine
+
+# shellcheck disable=SC2029  # the paths are meant to be put in here, not over there
+remote() {
+  local host=$1 there=.local/share/keyrx-vm/src
+  shift
+  ssh "$host" "mkdir -p $there/scripts $there/vagrant"
+  rsync -a --delete "$SOURCE" "$host:$there/vagrant/"
+  rsync -a "${BASH_SOURCE[0]}" "$host:$there/scripts/"
+  case ${1:-} in
+    copy) shift; remote_copy "$host" "$there" "$@" ;;
+    screenshot)
+      [ $# = 2 ] || die "screenshot FILE.png"
+      on_host "$host" "$there" screenshot .local/share/keyrx-vm/run/shot.png
+      rsync "$host:.local/share/keyrx-vm/run/shot.png" "$2" ;;
+    *) on_host "$host" "$there" "$@" ;;
+  esac
+}
+
+# shellcheck disable=SC2029
+on_host() {
+  local host=$1 there=$2
+  shift 2
+  ssh "$host" "$there/scripts/windows-vm.sh $(printf '%q ' "$@")"
+}
+
+# shellcheck disable=SC2029
+remote_copy() {
+  local host=$1 there=$2 to=${*: -1} box
+  local from=("${@:3:$#-3}")
+  box=$(ssh "$host" 'mkdir -p .local/share/keyrx-vm && mktemp -d "$HOME/.local/share/keyrx-vm/copy.XXXXXX"')
+  if [[ $to == vm:* ]]; then
+    rsync -a "${from[@]}" "$host:$box/"
+    ssh "$host" "$there/scripts/windows-vm.sh copy $box/* $(printf '%q' "$to")"
+  else
+    on_host "$host" "$there" copy "${from[@]}" "$box/"
+    rsync -a "$host:$box/" "$to"
+  fi
+  ssh "$host" "rm -r $box"
+}
+
+# ---- container
+
+build_image() {
+  docker build -q --build-arg "HOST_UID=$(id -u)" -t "$IMAGE" "$SOURCE" >/dev/null
+}
+
+container_options() {
+  printf '%s\n' --init --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
+    --memory "${CONTAINER_MB}m" --memory-swap "${CONTAINER_MB}m" --cpus 4 -v "$STATE:/state"
+}
+
+# A tool in the image, beside a VM that is off.
+tool() {
+  local options
+  mapfile -t options < <(container_options)
+  docker run --rm "${options[@]}" --network none "$IMAGE" "$@"
+}
+
+check_memory() {
+  local free
+  free=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
+  ((free >= CONTAINER_MB + KEEP_FREE_MB)) ||
+    die "$free MB available; the VM needs $CONTAINER_MB MB and $KEEP_FREE_MB MB must stay for others"
+}
+
+start() {
+  local options
+  running && return
+  [ -w /dev/kvm ] || die "no access to /dev/kvm"
+  check_memory
+  docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK" >/dev/null
+  mapfile -t options < <(container_options)
+  # The last one is kept after its end, for `docker logs`.
+  docker rm "$CONTAINER" >/dev/null 2>&1 || true
+  docker run -d --name "$CONTAINER" "${options[@]}" --stop-timeout 300 \
+    --device /dev/kvm --group-add "$(stat -c %g /dev/kvm)" --network "$NETWORK" -p "127.0.0.1:$PORT:2222" \
+    "$@" "$IMAGE" >/dev/null
+}
+
+wait_ready() {
+  local minutes=$1 end=$((SECONDS + $1 * 60))
+  until [[ $(guest 'Test-Path C:\keyrx-test-vm' 2>/dev/null) == *True* ]]; do
+    running || die "the VM ended: docker logs $CONTAINER"
+    ((SECONDS < end)) || die "no answer after $minutes minutes; look: windows-vm.sh screenshot FILE.png"
+    sleep 5
+  done
+}
+
+stop() {
+  running || return 0
+  docker stop -t 300 "$CONTAINER" >/dev/null
+}
+
+# ---- Windows
+
+SSH_OPTIONS=(-i "$STATE/ssh/id_ed25519" -o IdentitiesOnly=yes -o ConnectTimeout=5 -o LogLevel=ERROR
+  -o StrictHostKeyChecking=accept-new -o "UserKnownHostsFile=$STATE/ssh/known_hosts")
+
+encoded() { printf '%s' "$1" | iconv -t UTF-16LE | base64 -w0; }
+
+# PowerShell text travels as base64, so no shell on the way changes its quotes. The exit code comes back.
+guest() {
+  local text="\$ProgressPreference = 'SilentlyContinue'; [Console]::OutputEncoding = [Text.Encoding]::UTF8
+\$ok = \$true
+try { & { $1
+}; \$ok = \$? } catch { [Console]::Error.WriteLine(\$_); exit 1 }
+if (\$LASTEXITCODE) { exit \$LASTEXITCODE }
+if (-not \$ok) { exit 1 }"
+  # shellcheck disable=SC2029
+  ssh -n -p "$PORT" "${SSH_OPTIONS[@]}" tester@127.0.0.1 \
+    "powershell -NoProfile -NonInteractive -EncodedCommand $(encoded "$text"); exit \$LASTEXITCODE"
+}
+
+run_in_guest() {
+  local where=${1:-}
+  case $where in --desktop | --admin-desktop) shift ;; esac
+  [ $# -gt 0 ] || die "run [--desktop|--admin-desktop] COMMAND"
+  need_running
+  case $where in
+    --desktop) guest "& C:\\keyrx-tools\\desktop.ps1 -Encoded $(encoded "$*")" ;;
+    --admin-desktop) guest "& C:\\keyrx-tools\\desktop.ps1 -Elevated -Encoded $(encoded "$*")" ;;
+    *) guest "$*" ;;
+  esac
+}
+
+copy() {
+  local paths=() path
+  [ $# -ge 2 ] || die "copy FROM... TO"
+  [[ "$*" == *vm:* ]] || die "one side must be in the VM: vm:C:/folder/"
+  need_running
+  for path in "$@"; do paths+=("${path/#vm:/tester@127.0.0.1:}"); done
+  scp -q -r -P "$PORT" "${SSH_OPTIONS[@]}" "${paths[@]}"
+}
+
+keys() {
+  need_running
+  docker exec -e "KEYRX_KEY_MS=${KEYRX_KEY_MS:-20}" "$CONTAINER" python3 /vm/keyboards.py "$@"
+}
+
+screenshot() {
+  [ $# = 1 ] || die "screenshot FILE.png"
+  keys shot /state/run/screen.png
+  cp "$STATE/run/screen.png" "$1"
+}
+
+# ---- installing
+
+make_seed() {
+  local seed=$STATE/seed password
+  [ -e "$STATE/ssh/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C keyrx-test-vm -f "$STATE/ssh/id_ed25519"
+  password=$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')
+  rm -rf "$seed" && mkdir -p "$seed"
+  sed "s/@PASSWORD@/$password/" "$SOURCE/autounattend.xml" >"$seed/autounattend.xml"
+  printf '%s\n' "$password" >"$seed/password.txt"
+  cp "$SOURCE/guest-setup.ps1" "$SOURCE/desktop.ps1" "$STATE/ssh/id_ed25519.pub" "$seed/"
+  tool sh -c 'cp /opt/seed/openssh.msi /state/seed/ &&
+    xorriso -as mkisofs -quiet -J -r -V KEYRXSEED -o /state/seed.iso /state/seed'
+}
+
+install_windows() {
+  local iso=${1:-} sum=$ISO_SHA256
+  [ -f "$iso" ] || die "install ISO [--sha256 SUM]; where to get it: vagrant/windows/README.md"
+  if [ "${2:-}" = --sha256 ]; then sum=${3:?}; fi
+  installed && die "Windows is there already: windows-vm.sh destroy --yes"
+  running && die "an installation is running"
+  check_memory
+  mkdir -p "$STATE/ssh" "$STATE/run" && chmod 700 "$STATE"
+  echo "checking the ISO..."
+  echo "$sum  $iso" | sha256sum -c --quiet - || die "this is not the expected ISO"
+  build_image
+  rm -rf "$STATE/vagrant" "$STATE/efivars.fd" "$STATE/ssh/known_hosts"
+  [ "$iso" -ef "$STATE/windows.iso" ] || cp --reflink=auto "$iso" "$STATE/windows.iso"
+  make_seed
+  tool qemu-img create -q -f qcow2 /state/blank.qcow2 64G
+  start -e KEYRX_VM_INSTALL=1
+  echo "installing Windows; to look: windows-vm.sh screenshot FILE.png"
+  wait_ready 120
+  stop
+  rm -rf "$STATE/seed" "$STATE/seed.iso"
+  touch "$STATE/installed"
+  snapshot clean
+  echo "installed; snapshot: clean"
+}
+
+destroy() {
+  [ "${1:-}" = --yes ] || die "this deletes the VM and its snapshots: destroy --yes"
+  stop
+  rm -rf "$STATE/vagrant" "$STATE/nvram" "$STATE/blank.qcow2" "$STATE/efivars.fd" "$STATE/installed" \
+    "$STATE/ssh/known_hosts"
+}
+
+# ---- snapshots: of the disk and the firmware variables, while Windows is off
+
+on_disk() { tool sh -c 'qemu-img snapshot "$@" /state/vagrant/machines/keyrx-test/qemu/vq_*/linked-box.img' - "$@"; }
+has_snapshot() { grep -qxF -- "$1" <<<"$(on_disk -l | awk 'NR > 2 {print $2}')"; }
+
+snapshot() {
+  check_name "${1:-}"
+  installed || die "Windows is not installed"
+  stop
+  has_snapshot "$1" && die "there is a snapshot $1 already"
+  mkdir -p "$STATE/nvram"
+  cp "$STATE/efivars.fd" "$STATE/nvram/$1.fd"
+  on_disk -c "$1"
+}
+
+restore() {
+  check_name "${1:-}"
+  has_snapshot "$1" || die "no snapshot $1: windows-vm.sh snapshots"
+  stop
+  on_disk -a "$1"
+  cp "$STATE/nvram/$1.fd" "$STATE/efivars.fd"
+}
+
+status() {
+  if installed; then echo "Windows: installed $(date -r "$STATE/installed" +%F) (evaluation: 90 days)"
+  else echo "Windows: not installed"; fi
+  if running; then docker stats --no-stream --format 'VM: running, {{.MemUsage}}, CPU {{.CPUPerc}}' "$CONTAINER"
+  else echo "VM: off"; fi
+  [ ! -d "$STATE" ] || echo "disk: $(du -sh "$STATE" | cut -f1) in $STATE"
+}
+
+up() {
+  local options=()
+  installed || die "Windows is not installed: windows-vm.sh install ISO"
+  if [ "${1:-}" = --offline ]; then options=(-e KEYRX_VM_OFFLINE=1); fi
+  if ! running; then build_image; start "${options[@]}"; fi
+  wait_ready 10
+}
+
+main() {
+  if [ -n "${KEYRX_VM_HOST:-}" ]; then remote "$KEYRX_VM_HOST" "$@"; return; fi
+  local command=${1:-help}
+  [ $# = 0 ] || shift
+  case $command in
+    install) install_windows "$@" ;;
+    up | stop | status | snapshot | restore | copy | keys | screenshot | destroy) "$command" "$@" ;;
+    snapshots) on_disk -l ;;
+    run) run_in_guest "$@" ;;
+    *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}" ;;
+  esac
+}
+
+main "$@"
