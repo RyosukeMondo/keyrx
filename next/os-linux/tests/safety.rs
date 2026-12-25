@@ -52,13 +52,13 @@ fn layer_1_both_ctrl_and_escape() {
 
 #[test]
 #[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
-fn layer_1_escape_alone_for_three_seconds() {
+fn layer_1_escape_alone_for_five_seconds() {
     let mut k = Pretend::new("escape");
     let mut plain = Eyes::on(&k.name, false);
     let service = Service::start(&k, &rules(HOSTILE));
     let mut out = service.output();
     k.down("Escape");
-    pause(2_900);
+    pause(4_900);
     assert_eq!(service.held(), 1);
     assert_eq!(out.typed(), "+A");
     pause(150);

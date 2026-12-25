@@ -8,9 +8,9 @@ use keyrx_host::beat::Unwatched;
 use keyrx_host::choice::Choice;
 use keyrx_host::fake::Computer;
 use keyrx_host::load::{Loader, ProfileFiles};
-use keyrx_host::orders::{Desk, Order, Profile, TrialNews};
+use keyrx_host::orders::{Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
 use keyrx_host::os::KeyboardId;
-use keyrx_host::protocol::{Device, Status};
+use keyrx_host::protocol::{Device, Presence, Status};
 use keyrx_host::{Os, Service, Setup};
 
 pub const TRIAL: Micros = 15_000_000;
@@ -53,11 +53,14 @@ impl Bench {
             profile,
             trial: TRIAL,
             crashes: 0,
-            pass_through: false,
+            block: None,
             notes: Vec::new(),
+            why_blocked: Vec::new(),
+            record_without_session: false,
         };
         change(&mut setup);
         let service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
+        desk.give(Order::Session(Presence::Present));
         Self {
             computer,
             service,
@@ -111,6 +114,27 @@ impl Bench {
             tell,
         });
         news
+    }
+
+    /// Asks to record. What the loop says about it, or why it refuses at once.
+    pub fn ask_to_record(&mut self, owner: u64) -> Result<Receiver<RecordNews>, NoRecord> {
+        let ((said, news), (reply, answer)) = (channel(), channel());
+        let tell = Box::new(move |n| {
+            let _ = said.send(n);
+        });
+        self.give(Order::Record { owner, tell, reply });
+        answer.recv().unwrap().map(|()| news)
+    }
+
+    /// Asks to record and confirms it on `id`.
+    pub fn record(&mut self, id: KeyboardId) {
+        self.ask_to_record(1).unwrap();
+        self.key(id, "Enter", true);
+        self.key(id, "Space", true);
+        self.pass(1_000_000);
+        self.key(id, "Space", false);
+        self.key(id, "Enter", false);
+        assert!(self.status().recording);
     }
 
     pub fn status(&mut self) -> Status {

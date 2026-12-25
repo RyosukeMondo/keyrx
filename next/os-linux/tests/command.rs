@@ -44,3 +44,17 @@ fn without_a_service_the_commands_say_so() {
         assert!(!output.stderr.is_empty());
     }
 }
+
+/// A folder called `dist` is ignored by git, and the files were lost once.
+#[test]
+fn the_files_for_the_system_are_in_the_repository() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut git = Command::new("git");
+    let files = git.args(["ls-files", "system"]);
+    let listed = files.current_dir(here).output().unwrap().stdout;
+    let listed = String::from_utf8(listed).unwrap();
+    for entry in std::fs::read_dir(here.join("system")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        assert!(listed.contains(&name), "git does not have {name}");
+    }
+}

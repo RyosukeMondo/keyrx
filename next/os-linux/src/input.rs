@@ -53,7 +53,7 @@ fn refused(path: &Path, error: &std::io::Error) -> OsError {
     let path = path.display();
     OsError(match error.kind() {
         ErrorKind::PermissionDenied => {
-            format!("no right to read {path}; see dist/README.md for the group and the udev rule")
+            format!("no right to read {path}; see next/os-linux/system/README.md for the group and the udev rule")
         }
         ErrorKind::ResourceBusy => "another program holds it".into(),
         _ => format!("{path}: {error}"),

@@ -1,0 +1,98 @@
+//! What the loop says about itself.
+
+use crate::beat::Beat;
+use crate::orders::{Owner, TellNews};
+use crate::os::Os;
+use crate::protocol::{Mode, Running, Status};
+use crate::trial::{Block, Trial};
+
+use super::{seconds, Service};
+
+impl<O: Os, B: Beat> Service<O, B> {
+    pub(super) fn mode(&self) -> Mode {
+        match self.block {
+            Some(Block::Crashes) => Mode::PassThrough,
+            Some(Block::Emergency) => Mode::Emergency,
+            Some(Block::Paused) => Mode::Paused,
+            None if self.profile.is_none() => Mode::NoProfile,
+            None if !self.plain.is_empty() => Mode::PlainKeys,
+            None => Mode::Remapping,
+        }
+    }
+
+    pub(super) fn status(&self) -> Status {
+        let now = self.remap.os.now();
+        let left = |until: u64| seconds(until.saturating_sub(now));
+        let trial = self.trial.as_ref().map(|t: &Trial| left(t.until));
+        Status {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            mode: self.mode(),
+            profile: self.profile.as_ref().map(|p| p.name.clone()),
+            running: self.running(),
+            trial_seconds_left: trial,
+            keyboards_held: self.remap.held(),
+            layers_on: self.remap.layers_on(),
+            recording: self.remap.is_recording(),
+            record_seconds_left: self.confirm.as_ref().map(|c| left(c.until)),
+            session: self.session,
+            crashes_in_a_row: self.crashes,
+            notes: self.notes(),
+        }
+    }
+
+    fn running(&self) -> Option<Running> {
+        let profile = self.profile.as_ref();
+        let profile = profile.filter(|_| self.mode() == Mode::Remapping)?;
+        let blocks = profile.loaded.keymap.blocks.iter();
+        Some(Running {
+            profile: profile.name.clone(),
+            form: profile.loaded.form.clone(),
+            on_trial: self.trial.is_some(),
+            rules: blocks.map(|b| b.rules().len()).sum(),
+            fingerprint: profile.loaded.fingerprint.clone(),
+        })
+    }
+
+    fn notes(&self) -> Vec<String> {
+        let emergency = "the emergency keys were pressed, so no keyboard is used; \
+                         `keyrx resume` uses them again";
+        let pressed = self.block == Some(Block::Emergency);
+        let mut notes = self.notes.clone();
+        notes.extend(self.why_blocked.iter().cloned());
+        notes.extend(pressed.then(|| emergency.to_owned()));
+        notes
+    }
+
+    pub(super) fn listen(&mut self, owner: Owner, tell: TellNews) {
+        let status = self.status();
+        // The others know already what they were told last.
+        self.told.get_or_insert(lasting(&status));
+        tell(status);
+        self.news.push((owner, tell));
+    }
+
+    /// Tells the listeners what changed.
+    pub(super) fn tell_news(&mut self) {
+        if self.news.is_empty() {
+            self.told = None;
+            return;
+        }
+        let status = self.status();
+        let lasting = lasting(&status);
+        if self.told.as_ref() != Some(&lasting) {
+            for (_, tell) in &self.news {
+                tell(status.clone());
+            }
+            self.told = Some(lasting);
+        }
+    }
+}
+
+/// Without what changes with every key or by itself.
+fn lasting(status: &Status) -> Status {
+    let mut lasting = status.clone();
+    lasting.layers_on.clear();
+    lasting.trial_seconds_left = status.trial_seconds_left.map(|_| 0.0);
+    lasting.record_seconds_left = status.record_seconds_left.map(|_| 0.0);
+    lasting
+}

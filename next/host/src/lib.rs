@@ -12,15 +12,19 @@
 #[cfg(unix)]
 pub mod answers;
 pub mod beat;
+mod board;
 pub mod choice;
 #[cfg(unix)]
 pub mod cli;
 #[cfg(unix)]
 pub mod client;
+mod confirm;
 #[cfg(unix)]
 pub mod control;
 mod emergency;
+pub mod facts;
 pub mod fake;
+mod files;
 pub mod load;
 #[cfg(unix)]
 mod notify;
@@ -32,11 +36,14 @@ mod print;
 pub mod profiles;
 pub mod protocol;
 mod remap;
+#[cfg(unix)]
+mod say;
 mod sent;
 mod service;
+pub mod session;
 #[cfg(unix)]
 pub mod supervise;
-mod trial;
+pub mod trial;
 #[cfg(unix)]
 mod worker;
 

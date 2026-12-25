@@ -2,14 +2,42 @@
 
 use keyrx_engine::Micros;
 
+use serde::{Deserialize, Serialize};
+
 use crate::orders::{Owner, Profile, TellTrial};
 
 /// Why the keyboards are left alone although there is a profile.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Block {
     Paused,
     Emergency,
+    /// It crashed too often, or crashes cannot be counted.
     Crashes,
+}
+
+impl Block {
+    /// The byte that tells the watchdog.
+    #[must_use]
+    pub fn letter(this: Option<Self>) -> u8 {
+        match this {
+            Some(Self::Paused) => b'P',
+            Some(Self::Emergency) => b'E',
+            // The watchdog counts them itself, and still knows of a pause.
+            Some(Self::Crashes) => b'C',
+            None => b'R',
+        }
+    }
+
+    /// What [`Block::letter`] said; `None` if that says nothing new.
+    #[must_use]
+    pub fn of_letter(letter: u8) -> Option<Option<Self>> {
+        match letter {
+            b'P' => Some(Some(Self::Paused)),
+            b'E' => Some(Some(Self::Emergency)),
+            b'R' => Some(None),
+            _ => None,
+        }
+    }
 }
 
 /// A profile that was not kept yet.

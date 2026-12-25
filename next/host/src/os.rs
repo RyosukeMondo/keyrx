@@ -117,6 +117,15 @@ pub trait Os {
     /// When the system cannot say.
     fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError>;
 
+    /// Makes sure that no other keyrx uses this keyboard as long as this
+    /// process lives, also while it is given back: the other one would take it
+    /// in the moment the emergency keys free it. `false`: another one does.
+    ///
+    /// # Errors
+    ///
+    /// When it is not allowed to ask.
+    fn claim(&mut self, keyboard: KeyboardId) -> Result<bool, OsError>;
+
     /// Takes a keyboard away from all other programs. A key the others saw go
     /// down must have gone up before that.
     ///
