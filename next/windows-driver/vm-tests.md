@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT OR AGPL-3.0-or-later -->
 # Test plan for the VM
 
-Not run yet. The design and how to get a VM: `docs/rebuild/27-windows-driver.md`.
+Only test 0 was run (2026-12-26). Results, the design and how to get a VM: `docs/rebuild/27-windows-driver.md`.
 
 Take a snapshot first. Test 0 comes **before the first load of the driver**. `K1` marked, `K2` not, `K3` same model as `K1`, marked.
 Everything is installed and removed with `vm/keyrx-vm.ps1`. After each test look at `status`: `Silent` and `Doubled` must be empty, no crash.
