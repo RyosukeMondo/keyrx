@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use keyrx_engine::{Key, Micros};
 use keyrx_host::cli::{self, System};
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
-use keyrx_os_linux::{keyboards, prepare, Linux};
+use keyrx_os_linux::{keyboards, prepare, watch_session, Linux};
 
 struct Faulty(Linux);
 
@@ -22,6 +22,9 @@ impl Os for Faulty {
     }
     fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError> {
         self.0.keyboards()
+    }
+    fn claim(&mut self, keyboard: KeyboardId) -> Result<bool, OsError> {
+        self.0.claim(keyboard)
     }
     fn take(&mut self, keyboard: KeyboardId) -> Result<Taken, OsError> {
         self.0.take(keyboard)
@@ -55,5 +58,6 @@ fn main() -> ExitCode {
         open: || Linux::open().map(Faulty),
         list: keyboards,
         prepare,
+        session: watch_session,
     })
 }

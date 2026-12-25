@@ -30,6 +30,8 @@ struct World {
     woken: bool,
     /// Taking a keyboard fails with this.
     refuse: Option<String>,
+    /// Another keyrx uses every keyboard.
+    another: bool,
 }
 
 /// The computer. Clones are the same computer.
@@ -161,6 +163,11 @@ impl Computer {
         self.world().refuse = why.map(str::to_owned);
     }
 
+    /// Another keyrx uses the keyboards, or not any more.
+    pub fn another_keyrx(&self, there: bool) {
+        self.world().another = there;
+    }
+
     #[must_use]
     pub fn is_taken(&self, id: KeyboardId) -> bool {
         let world = self.world();
@@ -248,6 +255,10 @@ impl Os for Computer {
     fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError> {
         let world = self.world();
         Ok(world.plugged.iter().map(|p| p.keyboard.clone()).collect())
+    }
+
+    fn claim(&mut self, _: KeyboardId) -> Result<bool, OsError> {
+        Ok(!self.world().another)
     }
 
     fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {

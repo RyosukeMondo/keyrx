@@ -7,12 +7,14 @@
 #![cfg(target_os = "linux")]
 
 mod clock;
+mod dbus;
 mod find;
 mod input;
 mod keys;
 mod linux;
 mod output;
 mod prepare;
+mod session;
 mod sync;
 
 pub use find::keyboards;
@@ -20,3 +22,4 @@ pub use keys::{code_of, key_of};
 pub use linux::Linux;
 pub use output::{OUTPUT_NAME, OUTPUT_PREFIX};
 pub use prepare::prepare;
+pub use session::{watch as watch_session, watch_at as watch_session_at};

@@ -55,8 +55,10 @@ fn setting() -> Setting {
         profile: None,
         trial: 600_000,
         crashes: 0,
-        pass_through: false,
+        block: None,
         notes: Vec::new(),
+        why_blocked: Vec::new(),
+        record_without_session: true,
     };
     let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
     let listener = control::open(&folders.socket).unwrap();
@@ -69,7 +71,8 @@ fn setting() -> Setting {
             profiles,
             kept,
         }),
-    );
+    )
+    .unwrap();
     std::thread::spawn(move || service.run().unwrap());
     let (tell, ended) = channel();
     let shell = Shell::new(&folders, move |end| tell.send(end).unwrap());
@@ -98,6 +101,18 @@ impl Setting {
         while self.computer.is_taken(self.keyboard) != held {
             assert!(start.elapsed() < Duration::from_secs(5), "never {held}");
             std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    fn record(&self) {
+        self.ask(&Ask::Record { on: true });
+        // The service asks somebody at the keyboard whether it may.
+        for press in [true, false] {
+            for name in ["Enter", "Space"] {
+                let key = Key::from_name(name).unwrap();
+                self.computer.key(self.keyboard, key, press);
+            }
+            std::thread::sleep(Duration::from_millis(1_200));
+            assert_eq!(self.ask(&Ask::Status)["recording"], true);
         }
     }
     /// What the computer gets for one press and release of `key`.
@@ -222,7 +237,7 @@ fn a_recording_ends_with_the_window_that_shows_it() {
     s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
-    s.ask(&Ask::Record { on: true });
+    s.record();
     s.press("A");
     s.shell.leave();
     assert_eq!(s.ask(&Ask::Status)["recording"], false);
@@ -235,9 +250,8 @@ fn a_recording_explains_and_asks_before_it_is_saved() {
     s.shell.try_text("work".into(), &text).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
-    s.ask(&Ask::Record { on: true });
+    s.record();
     s.press("F");
-    assert_eq!(s.ask(&Ask::Status)["recording"], true);
     let why = s.ask(&Ask::Why {
         all_keys: true,
         japanese: true,

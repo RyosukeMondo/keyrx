@@ -9,6 +9,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::client::Client;
+use crate::files::lock;
 use crate::load::{read_for_another, Loader, ProfileFiles, READER};
 use crate::options::{Folders, RunOptions};
 use crate::os::{Keyboard, Os, OsError};
@@ -17,7 +18,9 @@ use crate::profiles::Profiles;
 use crate::protocol::{
     Answer, Ask, Body, Device, DeviceState, Fault, FaultKind, Profile as Listed, Reply,
 };
-use crate::supervise::{say, Supervisor};
+use crate::say::say;
+use crate::session::Watching;
+use crate::supervise::{Start, Supervisor};
 use crate::{answers, worker};
 
 /// What a backend has to bring for the whole program.
@@ -26,14 +29,24 @@ pub struct System<O> {
     pub open: fn() -> Result<O, OsError>,
     /// The keyboards, without opening anything.
     pub list: fn() -> Result<Vec<Keyboard>, OsError>,
-    /// Called first in the process that handles keys: whatever ties it to its
-    /// watchdog and keeps its memory private.
-    pub prepare: fn(),
+    /// Called first in the two processes of the service: whatever keeps them
+    /// alive, together and private.
+    pub prepare: fn(Role),
+    /// Watches whether the user is there.
+    pub session: Watching,
+}
+
+/// The two processes of the service.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    Watchdog,
+    /// It handles the keys.
+    Worker,
 }
 
 /// Gives keys new meanings. Nothing is changed until `keyrx run` is told which
 /// keyboard to use. Emergency: both Ctrl keys and Esc together, or Esc alone
-/// for three seconds, give the plain keyboard back.
+/// for five seconds, give the plain keyboard back.
 #[derive(Parser)]
 #[command(name = "keyrx", version)]
 struct Cli {
@@ -51,12 +64,18 @@ enum Command {
     /// Run the service (and the watchdog that watches it).
     Run(RunOptions),
     #[command(hide = true)]
-    Worker { crashes: u32, settings: String },
+    Worker { start: String, settings: String },
     /// See [`crate::load::READER`].
     #[command(hide = true, name = READER)]
     ReadProfile { limit_ms: u64, file: PathBuf },
     /// Say how the service is doing.
-    Status,
+    Status {
+        /// Say it again after every change.
+        #[arg(long)]
+        follow: bool,
+    },
+    /// Print the rules that are running as a settings file.
+    Rules,
     /// List the keyboards.
     Devices,
     /// List, try and keep profiles.
@@ -66,7 +85,8 @@ enum Command {
     Pause,
     /// Use the keyboards again, after a pause, the emergency keys or crashes.
     Resume,
-    /// Keep the latest typing in memory, for `why` and `save`.
+    /// Keep the latest typing in memory, for `why` and `save`. It begins when
+    /// Enter and Space are held together on the keyboard for a second.
     Record { switch: Switch },
     /// Say for the latest keys what they did and why. Other keys than those
     /// that decide something are hidden.
@@ -126,22 +146,16 @@ pub fn main<O: Os>(system: &System<O>) -> ExitCode {
     nix::sys::stat::umask(nix::sys::stat::Mode::from_bits_retain(0o077));
     let cli = Cli::parse();
     match cli.command {
-        Command::Run(ref options) => supervise(&cli.folders, options).unwrap_or_else(|error| {
-            say(&error);
-            ExitCode::from(2)
-        }),
-        Command::Worker { crashes, settings } => {
-            (system.prepare)();
-            let Ok((folders, options)) = serde_json::from_str(&settings) else {
-                return ExitCode::from(2);
-            };
-            match loader() {
-                Ok(loader) => worker::work(system.open, loader, &folders, &options, crashes),
-                Err(error) => {
-                    say(&error);
-                    ExitCode::FAILURE
-                }
-            }
+        Command::Run(ref options) => {
+            (system.prepare)(Role::Watchdog);
+            supervise(&cli.folders, options).unwrap_or_else(|error| {
+                say(&error);
+                ExitCode::from(2)
+            })
+        }
+        Command::Worker { start, settings } => {
+            (system.prepare)(Role::Worker);
+            work(system, &start, &settings)
         }
         Command::ReadProfile { limit_ms, file } => {
             let limit = Duration::from_millis(limit_ms);
@@ -160,6 +174,21 @@ pub fn main<O: Os>(system: &System<O>) -> ExitCode {
                 let none = fault.kind == FaultKind::NoService;
                 ExitCode::from(if none { 3 } else { 1 })
             })
+        }
+    }
+}
+
+fn work<O: Os>(system: &System<O>, start: &str, settings: &str) -> ExitCode {
+    let settings = serde_json::from_str(settings);
+    let (Ok((folders, options)), Ok(start)) = (settings, serde_json::from_str(start)) else {
+        return ExitCode::from(2);
+    };
+    let (open, session) = (system.open, system.session);
+    match loader() {
+        Ok(loader) => worker::work(open, loader, session, &folders, &options, &start),
+        Err(error) => {
+            say(&error);
+            ExitCode::FAILURE
         }
     }
 }
@@ -183,27 +212,16 @@ fn supervise(folders: &Folders, options: &RunOptions) -> Result<ExitCode, String
     let _lock = lock(&state)?;
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
     let settings = serde_json::to_string(&(&folders, options)).map_err(|e| e.to_string())?;
-    let mut supervisor = Supervisor {
-        command: |crashes: u32| {
-            let mut worker = Program::new(&program);
-            worker.args(["worker", &crashes.to_string(), &settings]);
-            worker
-        },
-        freeze: options.freeze(),
-        good: Duration::from_millis(options.good_ms),
-        count: state.join("crashes"),
+    let command = |start: &Start| {
+        let mut worker = Program::new(&program);
+        // It has nothing that could fail.
+        let start = serde_json::to_string(start).unwrap_or_default();
+        worker.args(["worker", &start, &settings]);
+        worker
     };
+    let good = Duration::from_millis(options.good_ms);
+    let mut supervisor = Supervisor::new(command, options.freeze(), good, &state)?;
     supervisor.run().map(ExitCode::from)
-}
-
-/// Two services would count each other's crashes and take each other's keys.
-fn lock(state: &Path) -> Result<std::fs::File, String> {
-    let file = state.join("lock");
-    let said = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
-    let lock = std::fs::File::create(&file).map_err(|e| said(&e))?;
-    lock.try_lock()
-        .map_err(|_| said(&"another service runs with this state folder"))?;
-    Ok(lock)
 }
 
 /// A command that talks to the service.
@@ -216,7 +234,9 @@ struct Asking<'a, O> {
 impl<O> Asking<'_, O> {
     fn run(&self, command: &Command) -> Result<ExitCode, Fault> {
         let ask = match command {
-            Command::Status => Ask::Status,
+            Command::Status { follow: true } => return self.follow(),
+            Command::Status { follow: false } => Ask::Status,
+            Command::Rules => Ask::Rules,
             Command::Devices => match self.ask(Ask::Devices) {
                 Err(f) if f.kind == FaultKind::NoService => return self.devices_without_service(),
                 answer => return answer.map(|a| self.show(a)),
@@ -234,9 +254,10 @@ impl<O> Asking<'_, O> {
             Command::Profiles(ProfileCommand::Back) => Ask::Back,
             Command::Pause => Ask::Pause,
             Command::Resume => Ask::Resume,
-            Command::Record { switch } => Ask::Record {
-                on: matches!(switch, Switch::On),
-            },
+            Command::Record { switch: Switch::On } => return self.record(),
+            Command::Record {
+                switch: Switch::Off,
+            } => Ask::Record { on: false },
             Command::Why { all_keys, ja } => Ask::Why {
                 all_keys: *all_keys,
                 japanese: *ja,
@@ -327,6 +348,29 @@ impl<O> Asking<'_, O> {
         let kept = matches!(ended, Answer::TrialEnded { kept: true, .. });
         print::body(&Body::Ok(ended), self.json);
         Ok(ExitCode::from(u8::from(!kept)))
+    }
+
+    /// Prints the status after every change until the service ends.
+    fn follow(&self) -> Result<ExitCode, Fault> {
+        let mut client = self.connect()?;
+        let mut news = answer_of(client.ask(Ask::News))?;
+        loop {
+            self.show(news);
+            news = answer_of(client.hear(None))?;
+        }
+    }
+
+    /// Stays until somebody confirmed it on the keyboard, or nobody did.
+    fn record(&self) -> Result<ExitCode, Fault> {
+        let mut client = self.connect()?;
+        let mut answer = answer_of(client.ask(Ask::Record { on: true }))?;
+        if matches!(answer, Answer::ConfirmOnKeyboard { .. }) {
+            self.show(answer);
+            answer = answer_of(client.hear(None))?;
+        }
+        let began = matches!(answer, Answer::RecordBegan);
+        self.show(answer);
+        Ok(ExitCode::from(u8::from(!began)))
     }
 
     fn save(&self, file: &Path, all_keys: bool, confirmed: bool) -> Result<ExitCode, Fault> {

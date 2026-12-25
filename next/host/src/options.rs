@@ -93,6 +93,10 @@ pub struct RunOptions {
     /// How long reading a profile may take.
     #[arg(long, value_name = "MS", default_value_t = 5_000)]
     pub load_ms: u64,
+    /// Allow recording although nothing tells when the screen is locked: for a
+    /// computer without logind.
+    #[arg(long)]
+    pub record_without_logind: bool,
 }
 
 impl RunOptions {
