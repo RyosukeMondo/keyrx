@@ -382,7 +382,7 @@ export class Worker {
     this.screen = screenOf(this.store);
     const { world, log, s } = this;
     const onDisk = (name: string) => this.onDisk(name);
-    const now: Case = { s, world, truth: world.truth(), onDisk, html: this.screen.html, log };
+    const now: Case = { s, world, truth: world.truth(), onDisk, html: this.screen.html, log, said: (path) => this.screen.texts.some((t) => t.path === path) };
     return [...missing(now), ...this.screen.texts.flatMap(({ path, args, text }) => {
       const judge = CLAIMS[path];
       if (!judge) return [];

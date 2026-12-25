@@ -18,11 +18,11 @@ export const KINDS: Record<string, string[]> = {
   together: ['no', 'yes'],
   use: ['this profile', 'another'],
   view: ['all keyboards', 'one keyboard'],
-  recording: ['no', 'ours', 'theirs'],
   /** Others saved the file, and it was not said to be seen. */
   news: ['none', 'some'],
   conflict: ['none', 'open'],
   beside: ['nobody', 'another remapper'],
+  recording: ['no', 'ours', 'theirs'],
 };
 
 function deskOf(desk: { name: string; state: string }[]): string {
@@ -71,6 +71,10 @@ const NEVER: [string, string][] = [
   // The connection is closed: the trial and the recording ended with it.
   ...['gone', 'full'].map((m): [string, string] => [`service ${m}`, 'trial running']),
   ['screen locked', 'recording ours'],
+  // It stands by for somebody; a choice is about a change, and about a file that others wrote.
+  ['works standing_by', 'beside nobody'], ['draft none', 'conflict open'], ['file as it was', 'conflict open'], ['file as it was', 'news some'],
+  // Mistakes are told of in another way, so nobody can say "seen".
+  ['file broken', 'news none'],
   // A profile is in use on trial; and applying ends the emergency.
   ['works no_profile', 'trial running'], ['works no_profile', 'use this profile'], ['works no_profile', 'off rules off'],
   // The service names them only while rules work.

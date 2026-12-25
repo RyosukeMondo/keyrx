@@ -87,7 +87,7 @@ function applies(s: State, count: number, { bar }: Texts): string {
   if (s.busy) return bar.applying;
   // It says so when another profile is in use from then on, with changes or not.
   const same = inUse(s) || s.status.mode === 'offline';
-  const more = count > 0;
+  const more = count > 0 || Boolean(docOf(s)?.conflicts.length);
   if (s.status.mode === 'standing_by') return bar.useWaits;
   if (isStopped(s) && s.status.others.length) return bar.useEnds;
   if (isStopped(s)) return same ? bar.applyResume : more ? bar.useChangedResume : bar.useResume;

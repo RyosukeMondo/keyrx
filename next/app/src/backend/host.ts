@@ -37,6 +37,9 @@ const isKind = (error: unknown, kind: string): boolean => isRefusal(error) && er
 
 const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)), error.kind);
 
+/** So many sets of rules are remembered. */
+const KNOWN = 8;
+
 const placesIn = (keymap: Keymap, file: string): Place[] => keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
 
 const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
@@ -57,7 +60,9 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   let last: Status = OFFLINE;
   /** What the service said last, and when. */
   let told: { status: HostStatus; at: number } | null = null;
-  let rules: { fingerprint: string; keymap: Keymap } | null = null;
+  /** By fingerprint. The service refuses to tell them while a field listens, and
+   * a trial can end meanwhile: then those of before run again. */
+  const rules = new Map<string, Keymap>();
   /** This window asked for a recording, and these keys start it. */
   let asked: { keys: string[]; holdSeconds: number; notice: boolean } | null = null;
   /** The recording that runs is that of this window. */
@@ -107,12 +112,14 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
 
   /** The rules with this fingerprint, if they are running; ids and all. */
   async function rulesOf(fingerprint: string): Promise<Keymap | null> {
-    if (rules?.fingerprint !== fingerprint) {
+    if (!rules.has(fingerprint)) {
       const now = await ask({ ask: 'rules' }, 'rules').catch(() => null);
       const read = now && readFile(now.text);
-      if (now && read?.good) rules = { fingerprint: now.fingerprint, keymap: read.keymap };
+      if (now && read?.good) rules.set(now.fingerprint, read.keymap);
+      const [oldest] = rules.keys();
+      if (rules.size > KNOWN && oldest !== undefined) rules.delete(oldest);
     }
-    return rules?.fingerprint === fingerprint ? rules.keymap : null;
+    return rules.get(fingerprint) ?? null;
   }
 
   async function runningNow({ mode, running, returns }: HostStatus): Promise<Running | null> {

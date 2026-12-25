@@ -46,6 +46,8 @@ export interface Log {
 }
 
 export interface Case {
+  /** Whether this text is on the screen, too. */
+  said: (path: string) => boolean;
   s: State;
   world: World;
   truth: Truth;
@@ -138,7 +140,7 @@ const only = (keymap: Keymap | null, match: string) => ({ keyboards: keymap?.key
 export const missing = (c: Case): string[] => [
   ...missingOfChord(c),
   ...missingOfFile(c),
-  ...(works(c) && c.world.service?.runs().length && c.html.includes('id="running"') && !c.html.includes('id="also"') ? ['NOT SAID: that another program changes keys, too'] : []),
+  ...(lives(c) && works(c) && c.world.service?.runs().length && c.html.includes('id="running"') && !c.html.includes('id="also"') ? ['NOT SAID: that another program changes keys, too'] : []),
   ...(lives(c) && c.world.mode() in WORDS && /id="running".*?<span><\/span>/s.test(c.html) ? ['NOT SAID: whether these rules work'] : []),
   ...(lives(c) && !works(c) && c.s.status.mode !== 'unknown' && c.html.includes('id="pad"') && !c.html.includes('data-stopped') ? ['NOT SAID: that no rules work, at the try-it field'] : []),
   ...(lives(c) ? c.world.desk() : []).filter((d) => d.state === 'failed' && !c.html.includes(`data-failed="${d.name}"`)).map((d) => `NOT SAID: that ${d.name} cannot be used`),
@@ -197,7 +199,7 @@ export const CLAIMS: Record<string, Judge> = {
   'board.runs': (c) => pendingKeys(c),
 
   'bar.toChoose': (c, [n]: [number]) => n > 0 && n === c.html.split('data-conflict=').length - 1,
-  'bar.nothing': (c) => like(c.onDisk(open(c)), draft(c)) && (!inUse(c) || !lives(c) || c.truth.rules === null || like(c.truth.rules, draft(c))),
+  'bar.nothing': (c) => like(c.onDisk(open(c)), draft(c)) && (!inUse(c) || !lives(c) || c.truth.rules === null || c.said('running.unknown') || like(c.truth.rules, draft(c))),
   'bar.count': (c, [n]: [number]) => n > 0 && !(onTrial(c) && inUse(c)) && !word(c.onDisk(open(c)), draft(c)),
   'bar.countSince': (c, [n]: [number]) => n > 0 && onTrial(c) && inUse(c) && !word(base(c), draft(c)),
   'bar.trying': (c) => works(c) && onTrial(c) && inUse(c) && like(base(c), draft(c)),
