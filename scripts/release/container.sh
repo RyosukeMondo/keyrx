@@ -3,7 +3,9 @@
 #
 # The container sees only $BUILD_DIR (and the download caches in $CACHE_DIR):
 # it builds from a copy of the repository's files, so nothing is written into
-# the checkout.
+# the checkout. Inside, they are always /build and /cache: cargo derives names
+# from the paths of crates outside their workspace, as the app's are, and the
+# same commit gave another program in another folder.
 
 CACHE_DIR=${KEYRX_CACHE_DIR:-$BUILD_DIR/cache}
 SRC_DIR=$BUILD_DIR/src
@@ -43,10 +45,9 @@ in_build() {
     image=$(build_image)
     mkdir -p "$CACHE_DIR/home"
     docker run --rm --init --user "$(id -u):$(id -g)" \
-        -e HOME="$CACHE_DIR/home" -e CARGO_HOME="$CACHE_DIR/home/cargo" \
-        -e XWIN_CACHE_DIR="$CACHE_DIR/home/xwin" \
+        -e HOME=/cache/home -e CARGO_HOME=/cache/home/cargo -e XWIN_CACHE_DIR=/cache/home/xwin \
         -e SOURCE_DATE_EPOCH="$(source_date_epoch)" -e CONST_RANDOM_SEED="$(commit)" \
-        -e SRC="$SRC_DIR" -e BUILD="$BUILD_DIR" -e CACHE="$CACHE_DIR" -e JOBS="$JOBS" \
-        -v "$BUILD_DIR:$BUILD_DIR" -v "$CACHE_DIR:$CACHE_DIR" -w "$SRC_DIR" \
+        -e SRC=/build/src -e BUILD=/build -e CACHE=/cache -e JOBS="$JOBS" \
+        -v "$BUILD_DIR:/build" -v "$CACHE_DIR:/cache" -w /build/src \
         "$image" "$@"
 }

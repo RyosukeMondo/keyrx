@@ -41,7 +41,9 @@ build_windows() {
         cd "$REPO"
         export CARGO_ENCODED_RUSTFLAGS=${encoded%$'\x1f'}
         SOURCE_DATE_EPOCH=$(source_date_epoch)
-        export SOURCE_DATE_EPOCH
+        # rhai's hashing takes random numbers at build time unless it is told.
+        CONST_RANDOM_SEED=$(commit)
+        export SOURCE_DATE_EPOCH CONST_RANDOM_SEED
         CARGO_TARGET_DIR=$BUILD_DIR nice -n 10 cargo xwin build -j "$JOBS" \
             --release --locked --target "$WINDOWS_TARGET" "${selection[@]}"
     )
@@ -60,7 +62,7 @@ else
         selection+=("$package:$program")
     done < <(product_lines linux service)
     [ ${#selection[@]} -gt 0 ] || die "no product for Linux"
-    in_build bash "$SRC_DIR/scripts/release/inside.sh" service "${selection[@]}"
+    in_build bash /build/src/scripts/release/inside.sh service "${selection[@]}"
     while read -r _ program _; do
         sign_if_configured "$out/$program"
     done < <(product_lines linux service)

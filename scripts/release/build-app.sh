@@ -14,4 +14,4 @@ triple=$(target_triple "$os")
 [ -d "$REPO/$APP_DIR" ] || die "there is no $APP_DIR"
 mkdir -p "$STAGE_DIR/$os"
 sync_source
-in_build bash "$SRC_DIR/scripts/release/inside.sh" app "$triple" "$STAGE_DIR/$os"
+in_build bash /build/src/scripts/release/inside.sh app "$triple" "/build/stage/$os"

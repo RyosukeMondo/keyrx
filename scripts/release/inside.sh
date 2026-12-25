@@ -43,8 +43,8 @@ build_pages() {
     python3 -I "$SRC/scripts/release/npm_list.py" "$PWD" "$out/app-npm.json"
     find dist -name '*.map' -delete
     # The program packs the pages compressed, where no later check can look.
-    if grep -rqaE '/home/|/Users/|/keyrx-rebuild|'"$BUILD" dist; then
-        grep -rlaE '/home/|/Users/|/keyrx-rebuild|'"$BUILD" dist >&2
+    if grep -rqaE '/home/|/Users/|/keyrx-rebuild' dist; then
+        grep -rlaE '/home/|/Users/|/keyrx-rebuild' dist >&2
         echo "error: a private path is in the pages" >&2
         exit 1
     fi
