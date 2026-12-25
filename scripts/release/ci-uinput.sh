@@ -11,6 +11,9 @@ if [ ! -x "$REPO/scripts/uinput-tests.sh" ]; then
     echo "::notice::scripts/uinput-tests.sh is not there yet; nothing tested"
     exit 0
 fi
+cd "$REPO"
+cargo fetch --locked # the tests build offline
+docker pull -q python:3.13-slim
 sudo modprobe uinput
 sudo chmod a+rw /dev/uinput
 "$REPO/scripts/uinput-tests.sh"

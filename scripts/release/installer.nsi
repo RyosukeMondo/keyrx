@@ -2,6 +2,11 @@
 ; administrator rights. Settings (in %APPDATA%) are never touched. The
 ; uninstaller deletes the files listed in remove-files.nsh and nothing else.
 ;
+; The program for every day (next/os-windows) is not there yet: its line in
+; ./products puts its file into the payload and so into this installer. How it
+; is started and stopped (autostart, a running copy at upgrade) goes into the
+; two places marked PROGRAM below. Nothing is assumed about it.
+;
 ; A driver (rules per keyboard may need a signed one) cannot be installed from
 ; here, because this installer never has administrator rights. It would be its
 ; own elevated installer, offered as one more Section of this file.
@@ -64,6 +69,7 @@ Section "keyrx"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  ; PROGRAM: what the everyday program needs after its files are there.
 SectionEnd
 
 Section "Uninstall"

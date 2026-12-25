@@ -1,123 +1,60 @@
+# The Windows test VM. Runs inside the container of ./Dockerfile; started by scripts/windows-vm.sh, not by hand.
+# /state is the folder ~/.local/share/keyrx-vm of the host.
+require "json"
+
+INSTALL = ENV["KEYRX_VM_INSTALL"] == "1" # first start: boot Microsoft's ISO with our answer file
+OFFLINE = ENV["KEYRX_VM_OFFLINE"] == "1" # the guest reaches nothing; we still reach the guest
+
+def drive(id, file, bus, boot, cdrom: false)
+  source = cdrom ? ["-drive", "if=none,id=#{id},media=cdrom,readonly=on,format=raw,file=#{file}"] : []
+  source + ["-device", "ide-#{cdrom ? 'cd' : 'hd'},drive=#{id},bus=ide.#{bus},bootindex=#{boot}"]
+end
+
+# What Windows 11 asks for: UEFI that can do Secure Boot, and a TPM 2.0 (swtpm, started by entry.sh). Secure Boot has no
+# keys enrolled, so it is off: with it on, Windows refuses test signing.
+firmware = [
+  "-global", "driver=cfi.pflash01,property=secure,value=on",
+  "-drive", "if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
+  "-drive", "if=pflash,format=raw,unit=1,file=/state/efivars.fd",
+  "-chardev", "socket,id=tpm-socket,path=/tmp/tpm.sock",
+  "-tpmdev", "emulator,id=tpm0,chardev=tpm-socket",
+  "-device", "tpm-crb,tpmdev=tpm0",
+]
+drives = drive("disk0", nil, 0, 1)
+if INSTALL
+  drives += drive("windows", "/state/windows.iso", 1, 2, cdrom: true)
+  drives += drive("seed", "/state/seed.iso", 2, 3, cdrom: true)
+end
+# keyboards.py knows the keyboards; it says which devices QEMU needs for them.
+input = JSON.parse(`python3 /vm/keyboards.py qemu-args`)
+outside = ["-qmp", "unix:/state/run/qmp.sock,server=on,wait=off", "-vnc", "unix:/state/run/vnc.sock"]
+
 Vagrant.configure("2") do |config|
-  # Windows 10 Enterprise Evaluation
-  config.vm.box = "peru/windows-10-enterprise-x64-eval"
-
-  # VM Name
-  config.vm.define "keyrx2-win-test" do |win|
-    win.vm.hostname = "keyrx2-win-test"
+  config.vm.define "keyrx-test"
+  config.vm.guest = :windows
+  config.vm.communicator = "winssh"
+  config.vm.boot_timeout = INSTALL ? 7200 : 600
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  [config.ssh, config.winssh].each do |ssh|
+    ssh.username = "tester"
+    ssh.private_key_path = "/state/ssh/id_ed25519"
+    ssh.insert_key = false
   end
 
-  # Sync project directory to VM
-  # We are in vagrant/windows, so project root is ../..
-  # Using rsync for performance, excluding heavy folders
-  config.vm.synced_folder "../..", "C:/vagrant_project",
-    type: "rsync",
-    rsync__exclude: [".git/", "node_modules/", "vagrant/", "target/", "build/", "coverage/", "logs/", ".spec-workflow/"]
-
-  # Network configuration
-  config.vm.network "private_network", type: "dhcp"
-
-  # Port forwarding
-  config.vm.network "forwarded_port", guest: 3389, host: 13389, host_ip: "0.0.0.0"  # RDP
-  config.vm.network "forwarded_port", guest: 9867, host: 9867, host_ip: "127.0.0.1"  # keyrx_daemon web server
-
-  # Provider configuration - OPTIMIZED
-  config.vm.provider :libvirt do |libvirt|
-    # Resources
-    libvirt.cpus = 4
-    libvirt.memory = 16384  # 16GB for comfortable testing
-
-    # Graphics & Input (Fixes Mouse/GUI issues)
-    libvirt.graphics_type = "spice"
-    libvirt.video_type = "qxl"
-    libvirt.input :type => "tablet", :bus => "usb"  # Critical for mouse sync
-    libvirt.channel :type => 'spicevmc', :target_name => 'com.redhat.spice.0', :target_type => 'virtio'
-
-    # Performance & Hardware
-    libvirt.cpu_mode = "host-passthrough"
-    libvirt.nested = true              # Enable nested virtualization
-    libvirt.disk_bus = "virtio"
-    libvirt.nic_model_type = "virtio"
-
-    # Disk I/O Optimization
-    libvirt.disk_driver :cache => 'none'
-
-    # USB Passthrough - Pass host USB keyboard to guest
-    # To find your keyboard: lsusb | grep -i keyboard
-    # Format: vendor:product (hex IDs without 0x prefix)
-    # DISABLED: Attach manually after VM starts to avoid boot issues
-    # libvirt.usb :vendor => '0x099a', :product => '0x0638'  # Sanwa Supply Small Keyboard
-
-    # Network Conflict Resolution (uncomment if using 192.168.121.x on LAN)
-    # libvirt.management_network_address = "10.10.10.0/24"
+  config.vm.provider "qemu" do |qe|
+    qe.image_path = "/state/blank.qcow2"
+    qe.machine = "q35,accel=kvm,smm=on"
+    # Without svm/vmx Windows cannot switch on memory integrity, which refuses test-signed drivers.
+    qe.cpu = "host,-svm,-vmx,hv-relaxed,hv-vapic,hv-spinlocks=0x1fff,hv-time"
+    qe.smp = "4,sockets=1,cores=4,threads=1"
+    qe.memory = "8G"
+    # e1000e and SATA: Windows has their drivers, so no third-party driver goes into the VM.
+    qe.net_device = "e1000e"
+    qe.ssh_port = 2222
+    qe.extra_netdev_args = "restrict=#{OFFLINE ? 'on' : 'off'}"
+    qe.drive_interface = "none"
+    qe.extra_drive_args = "discard=unmap"
+    qe.graceful_timeout = 120
+    qe.extra_qemu_args = ["-rtc", "base=localtime", "-device", "VGA,id=screen"] + firmware + drives + input + outside
   end
-
-  # Provisioning - Install Chocolatey
-  config.vm.provision "shell", privileged: true, name: "install-chocolatey", inline: <<-SHELL
-    if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
-      Write-Host "Installing Chocolatey..."
-      Set-ExecutionPolicy Bypass -Scope Process -Force
-      [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
-      iex ((New-Object System.Net.WebClient).DownloadString('https://chocolatey.org/install.ps1'))
-    } else {
-      Write-Host "Chocolatey already installed"
-    }
-  SHELL
-
-  # Configure Timezone to JST
-  config.vm.provision "shell", privileged: true, name: "set-timezone-jst", inline: <<-SHELL
-    Write-Host "Setting timezone to Japan Standard Time..."
-    $currentTZ = (Get-TimeZone).Id
-    if ($currentTZ -ne "Tokyo Standard Time") {
-      Set-TimeZone -Id "Tokyo Standard Time"
-      Write-Host "Timezone set to JST (Tokyo Standard Time)"
-    } else {
-      Write-Host "Timezone already set to JST"
-    }
-    Write-Host "Current time: $(Get-Date)"
-  SHELL
-
-  # Install Development Tools
-  config.vm.provision "shell", privileged: true, name: "install-tools", inline: <<-SHELL
-    Write-Host "Installing development tools..."
-    choco install -y git rustup.install rsync visualstudio2022buildtools visualstudio2022-workload-vctools
-    # Add other tools if needed for keyrx2 development
-  SHELL
-
-  # Enable RDP
-  config.vm.provision "shell", privileged: true, name: "enable-rdp", inline: <<-SHELL
-    Write-Host "Enabling Remote Desktop..."
-    Set-ItemProperty -Path "HKLM:\\System\\CurrentControlSet\\Control\\Terminal Server" -Name "fDenyTSConnections" -Value 0
-    Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-    Restart-Service TermService -Force
-    Write-Host "Remote Desktop enabled - Connect to localhost:13389 (vagrant/vagrant)"
-  SHELL
-
-  # Configure Rust
-  config.vm.provision "shell", privileged: false, name: "configure-rust", inline: <<-SHELL
-    $env:Path += ";$env:USERPROFILE\\.cargo\\bin"
-    if (-not (Get-Command rustc -ErrorAction SilentlyContinue)) {
-      Write-Host "Configuring Rust..."
-      rustup-init.exe -y --default-toolchain stable
-      rustup target add x86_64-pc-windows-msvc 2>&1 | Out-Null
-      Write-Host "Rust configured successfully"
-    } else {
-      Write-Host "Rust already configured"
-      rustup target add x86_64-pc-windows-msvc 2>&1 | Out-Null
-    }
-  SHELL
-
-  # Verify Sync (runs on every vagrant up)
-  config.vm.provision "shell", run: "always", privileged: false, name: "verify-sync", inline: <<-SHELL
-    Write-Host "Checking keyrx2 project sync..."
-    if (Test-Path "C:\\vagrant_project\\Cargo.toml") {
-      Write-Host "Success: keyrx2 project synced successfully"
-      $content = Get-Content "C:\\vagrant_project\\Cargo.toml" -Raw
-      if ($content -match "members") {
-        Write-Host "Success: Workspace structure detected"
-      }
-    } else {
-      Write-Host "Warning: Sync needed - run 'vagrant rsync' from host"
-    }
-  SHELL
 end

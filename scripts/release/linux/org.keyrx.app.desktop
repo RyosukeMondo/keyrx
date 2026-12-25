@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=keyrx
+GenericName=Keyboard Remapper
+GenericName[ja]=キー配置の変更
+Comment=Change what keys do
+Comment[ja]=キーの働きを変える
+Exec=keyrx-app
+Icon=org.keyrx.app
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;remap;keymap;layer;キーボード;
+StartupWMClass=keyrx-app

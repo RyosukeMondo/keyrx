@@ -13,4 +13,5 @@ for os in "${targets[@]}"; do
     "$RELEASE_DIR/package.sh" "$os"
 done
 "$RELEASE_DIR/finish.sh"
+commit >"$STAGE_DIR/commit"
 "$RELEASE_DIR/check.sh" "$DIST_DIR"

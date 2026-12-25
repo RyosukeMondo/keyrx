@@ -3,7 +3,8 @@
 The list comes from the real dependency tree (`cargo tree`, one target, normal
 dependencies, no proc-macros), the texts from the crates' own folders. A crate
 that ships no text gets the standard one from the Rust toolchain; if there is
-none either, this fails.
+none either, this fails. The window also holds the engine as WebAssembly (the
+crate `--web`) and the npm packages that npm_list.py found in its pages.
 """
 import argparse
 import hashlib
@@ -22,9 +23,9 @@ def run(*command, cwd):
     return subprocess.run(command, cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
-def linked(repo, package, target):
+def linked(repo, package, target, *extra):
     """(name, version) of the crates linked into `package`, itself included."""
-    tree = run("cargo", "tree", "--locked", "-p", package, "--target", target,
+    tree = run("cargo", "tree", "--locked", "-p", package, "--target", target, *extra,
                "-e", "normal,no-proc-macro", "--prefix", "none", "--format", "{p}", cwd=repo)
     pairs = set()
     for line in tree.splitlines():
@@ -53,11 +54,15 @@ def texts_of(meta, licenses_dir):
                    if p.is_file() and p.name.upper().startswith(TEXT_NAMES))
     if found:
         return [(p.name, p.read_text(errors="replace")) for p in found]
+    # A text of our own keeping, from the crate's repository (license-texts/).
+    kept = Path(__file__).parent / "license-texts" / f"{meta['name']}.LICENSE"
+    if kept.is_file():
+        return [("licence text of its repository", kept.read_text())]
     crate = f"{meta['name']} {meta['version']}"
     return standard_texts(meta.get("license"), licenses_dir, crate)
 
 
-def document(per_program, crates, licenses_dir, target):
+def document(per_program, crates, licenses_dir, target, npm):
     out = ["Third-party software in the keyrx programs of this package",
            f"Built for {target}.", ""]
     for program, names in per_program.items():
@@ -65,6 +70,8 @@ def document(per_program, crates, licenses_dir, target):
         for key in names:
             meta = crates[key]
             out.append(f"  {key[0]} {key[1]}  -  {meta.get('license') or 'see text'}")
+        for package in npm.get(program, []):
+            out.append(f"  npm {package['name']} {package['version']}  -  {package['license']}")
         out.append("  the Rust standard library  -  MIT OR Apache-2.0 (and RUST-STD-COPYRIGHT.html)")
         out.append("")
     if "windows" in target:
@@ -77,6 +84,10 @@ def document(per_program, crates, licenses_dir, target):
             entry = by_text.setdefault(text.strip(), [])
             authors = ", ".join(meta.get("authors") or [])
             entry.append(f"{key[0]} {key[1]} - {title}" + (f" - {authors}" if authors else ""))
+    for package in [p for packages in npm.values() for p in packages]:
+        for title, text in package["texts"]:
+            users = by_text.setdefault(text.strip(), [])
+            users.append(f"npm {package['name']} {package['version']} - {title}")
     for name in ("MIT", "Apache-2.0"):
         text = (licenses_dir / f"{name}.txt").read_text().strip()
         by_text.setdefault(text, []).append(f"Rust standard library - {name}")
@@ -85,7 +96,7 @@ def document(per_program, crates, licenses_dir, target):
     return "\n".join(out)
 
 
-def sbom(per_program, crates, version, commit, target):
+def sbom(per_program, crates, version, commit, target, npm):
     components = []
     for key in sorted({k for names in per_program.values() for k in names}):
         meta = crates[key]
@@ -94,6 +105,12 @@ def sbom(per_program, crates, version, commit, target):
         if meta.get("license"):
             expression = meta["license"].replace("/", " OR ")
             component["licenses"] = [{"expression": expression}]
+        components.append(component)
+    for package in [p for packages in npm.values() for p in packages]:
+        component = {"type": "library", "name": package["name"], "version": package["version"],
+                     "purl": f"pkg:npm/{package['name'].replace('@', '%40')}@{package['version']}"}
+        if package["license"]:
+            component["licenses"] = [{"expression": package["license"]}]
         components.append(component)
     serial = uuid.uuid5(uuid.NAMESPACE_URL, f"keyrx/{commit}/{target}")
     application = {"type": "application", "name": "keyrx", "version": version,
@@ -106,31 +123,51 @@ def sbom(per_program, crates, version, commit, target):
             "components": components}
 
 
-def main():
+def metadata(repo, *extra):
+    text = run("cargo", "metadata", "--format-version", "1", "--locked", *extra, cwd=repo)
+    return {(p["name"], p["version"]): p for p in json.loads(text)["packages"]}
+
+
+def arguments():
     args = argparse.ArgumentParser()
     for name in ("repo", "target", "version", "commit", "notices", "sbom"):
         args.add_argument(f"--{name}", required=True)
+    args.add_argument("--manifest", help="of the workspace the products are in")
+    args.add_argument("--web", help="a crate of the root workspace also built as WebAssembly")
+    args.add_argument("--npm", help="npm.json of npm_list.py")
     args.add_argument("product", nargs="+", help="package:program")
-    a = args.parse_args()
+    return args.parse_args()
+
+
+def main():
+    a = arguments()
     repo = Path(a.repo)
     sysroot = Path(run("rustc", "--print", "sysroot", cwd=repo).strip())
     licenses_dir = sysroot / "share/doc/rust/licenses"
     if not licenses_dir.is_dir():
         sys.exit(f"error: the toolchain has no licence texts in {licenses_dir}")
-    meta = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked", cwd=repo))
-    crates = {(p["name"], p["version"]): p for p in meta["packages"]}
-    per_program = {}
+    manifest = ["--manifest-path", a.manifest] if a.manifest else []
+    crates = metadata(repo, *manifest)
+    web = []
+    if a.web:
+        crates.update(metadata(repo))
+        for features in ([], ["--features", "scripts"]):
+            web += linked(repo, a.web, "wasm32-unknown-unknown", *features)
+    per_program, npm = {}, {}
     for product in a.product:
         package, program = product.split(":")
+        names = set(linked(repo, package, a.target, *manifest)) | set(web)
         # Our own crates are covered by LICENSE.
-        per_program[program] = [k for k in linked(repo, package, a.target)
-                                if crates[k]["source"] is not None]
-    Path(a.notices).write_text(document(per_program, crates, licenses_dir, a.target))
-    bom = sbom(per_program, crates, a.version, a.commit, a.target)
+        per_program[program] = sorted(k for k in names if crates[k]["source"] is not None)
+        if a.npm:
+            npm[program] = json.loads(Path(a.npm).read_text())
+    Path(a.notices).write_text(document(per_program, crates, licenses_dir, a.target, npm))
+    bom = sbom(per_program, crates, a.version, a.commit, a.target, npm)
     Path(a.sbom).write_text(json.dumps(bom, indent=1, sort_keys=True) + "\n")
     count = len({k for names in per_program.values() for k in names})
+    pages = len({p["name"] for packages in npm.values() for p in packages})
     digest = hashlib.sha256(Path(a.notices).read_bytes()).hexdigest()[:12]
-    print(f"licence list: {count} third-party crates, {digest}")
+    print(f"licence list: {count} third-party crates, {pages} npm packages, {digest}")
 
 
 main()
