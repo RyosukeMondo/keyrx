@@ -27,7 +27,8 @@ for base in "${bases[@]}"; do
     tag=keyrx-boot:$( (echo "$base"; cat "$RELEASE_DIR/boot/Dockerfile") | sha256sum | cut -c1-12)
     docker image inspect "$tag" >/dev/null 2>&1 ||
         docker build -q --build-arg "BASE=$base" -t "$tag" - <"$RELEASE_DIR/boot/Dockerfile" >&2
-    name="keyrx-boot-test-$$-$RANDOM$RANDOM"
+    # Not beginning with "keyrx": those are outputs of keyrx, which it never takes.
+    name="boot-smoke-keyboard-$$-$RANDOM$RANDOM"
     keyboard=$(docker run -d --network none --device /dev/uinput -v "$RELEASE_DIR/boot:/boot-smoke:ro" \
         "$tag" timeout 600 python3 -I /boot-smoke/pretend.py "$name")
     node=''

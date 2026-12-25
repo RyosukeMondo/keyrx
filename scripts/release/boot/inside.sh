@@ -40,6 +40,26 @@ for group in input keyrx uinput; do
 done
 echo "started: active, keyrx status answers, in input, keyrx and uinput"
 
+# With a profile it takes the keyboard: the unit's device rules let it read it
+# and make its own one. No key is pressed, so nothing comes out of that.
+profiles=/home/alice/.config/keyrx-next/profiles
+su alice -c "mkdir -p $profiles"
+printf 'version = 1\n\n[[keyboard]]\nmatch = "*"\n\n[keyboard.keys]\nCapsLock = "Escape"\n' \
+    >"$profiles/first.toml"
+# `use` stays for the trial; `keep` is said from a second program.
+su alice -c 'keyrx profiles use first' >/tmp/use 2>&1 &
+sleep 2
+su alice -c 'keyrx profiles keep' >/tmp/status 2>&1 ||
+    { cat /tmp/use /tmp/status; fail "profiles keep"; }
+held() {
+    su alice -c 'keyrx status' >/tmp/status 2>&1
+    grep -q '^keyboards  *1 held' /tmp/status || { cat /tmp/status; fail "$1: keyboard not held"; }
+}
+sleep 1
+held "with our rule"
+echo "--- keyrx status"
+cat /tmp/status
+
 # Longer than WatchdogSec=30: the service keeps telling systemd that it lives.
 sleep 40
 [ "$(systemctl is-active "$unit")" = active ] || fail "not active after 40 s"
@@ -48,7 +68,9 @@ echo "after 40 s: active, never restarted"
 
 uinput_of uinput
 starts "with the older rule"
-echo "started with /dev/uinput owned by the group uinput"
+sleep 1
+held "with the older rule"
+echo "started and held the keyboard with /dev/uinput owned by the group uinput"
 
 # The check of the check: a group the unit is not in has to stop it.
 groupadd --system otherrule
