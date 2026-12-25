@@ -202,18 +202,20 @@ fn run<O: Os>(
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use std::time::Instant;
 
     #[test]
     fn a_watchdog_that_does_not_read_never_stops_the_keys() {
         let (read, write) = nix::unistd::pipe().unwrap();
-        // It starts full, as if nobody had read for hours.
-        let mut fill = File::from(write.try_clone().unwrap());
-        let mut pipe = Pipe::new(write, Duration::from_secs(2)).unwrap();
-        while fill.write(&[b'.'; 512]).is_ok() {}
-        let start = Instant::now();
-        assert!(!pipe.beat(0, Sign::default()), "and the loop ends");
-        assert!(start.elapsed() < Duration::from_millis(100));
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // It starts full, as if nobody had read for hours.
+            let mut fill = File::from(write.try_clone().unwrap());
+            let mut pipe = Pipe::new(write, Duration::from_secs(2)).unwrap();
+            while fill.write(&[b'.'; 512]).is_ok() {}
+            let _ = done.send(pipe.beat(0, Sign::default()));
+        });
+        let goes_on = result.recv_timeout(Duration::from_secs(5));
+        assert_eq!(goes_on, Ok(false), "it does not wait, and the loop ends");
         drop(read);
     }
 

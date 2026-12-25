@@ -50,8 +50,8 @@ used: all tests make pretend keyboards.
   file, held also while the keyboard is given back. The other one says "failed"
   and asks again only at `keyrx resume`. Not one for the whole computer: two
   people with two keyboards are fine, and so are tests side by side.
-- **The session** comes from logind over D-Bus (`next/os-linux/src/dbus.rs`, 500
-  lines, no dependency). Present: a session of this user is in front of its
+- **The session** comes from logind over D-Bus (`next/os-linux/src/dbus.rs` and
+  `dbus/wire.rs`, no dependency). Present: a session of this user is in front of its
   seat, not remote, class `user`, `LockedHint` false.
 - **Files of its own are never written through a link** (`next/host/src/files.rs`).
 
@@ -102,7 +102,16 @@ a key (0 of 1,871 times wrong; before, 4 of 1,455).
 | Esc for 3 s in a game | 5 s, with a message and a note | `escape_works_with_a_stuck_key_...` |
 
 `tests/fuzz.rs`: random typing with crashes, frozen workers, pauses, trials and
-killed clients. FUZZ_RESULT
+killed clients. 30 rounds
+(`ROUNDS=30 SHOW=1 scripts/uinput-tests.sh fuzz`): no key stayed down; 115 ends of
+a worker, 6,144 key events of the service and 3,617 of the plain keyboard seen.
+
+Each of these was seen failing with its mistake put back (24 changes, one each;
+2026-12-25), also: memory images on, no `mlockall`, a pipe that blocks, messages
+that nobody reads, no lock on the folder, files written through a link, idle
+connections that stay, nothing released at a change. Three tests were too weak
+at first: the one for Ctrl+Z only typed, the one for the pipe hung instead of
+failing, and the fuzz mostly rested with the emergency keys pressed.
 
 ## Measured
 
@@ -116,6 +125,7 @@ scripts/uinput-tests.sh`. The computer was **not idle**: other builds ran.
 | `kill -9` of the worker | rules work again | 0.9 s (0.5 s of it on purpose) |
 | `kill -9` of the watchdog | plain keyboard | 0.6 to 1.6 ms; worker frozen too: 0.8 to 1.4 ms |
 | `SIGSTOP` of the worker | plain keyboard | 1.98 s (limit 2 s) |
+| `SIGSTOP` of the watchdog | plain keyboard | 1.90 s with a limit of 0.4 s; about 10 s with 2 s (not measured) |
 | a loop that hangs | plain keyboard | 0.54 to 0.58 s (limit set to 0.6 s) |
 | the program that tried a profile is killed | old profile | 4 to 5 ms |
 
@@ -322,13 +332,14 @@ scripts/uinput-tests.sh                      # all; root only inside a container
 SHOW=1 scripts/uinput-tests.sh safety        # one file, with its numbers
 SHOW=1 scripts/uinput-tests.sh --release latency
 cargo test -p keyrx-host                     # needs nothing
+cargo test -p keyrx-os-linux --test session  # dbus-daemon, python3-dbus, python3-gi
 ```
 
 By hand: `keyrx devices`, then `keyrx run --device "NAME"`. Without a name it
 refuses. Rights and the unit: `next/os-linux/system/README.md`.
 
 `keyrx@.service`: `systemd-analyze verify` finds nothing, `systemd-analyze
-security --offline=yes` says 1.1 (OK). `udevadm verify` only says that the group
+security --offline=yes` says 0.8 (safe). `udevadm verify` only says that the group
 `keyrx` does not exist here. **The unit has never run**: that needs root on a
 real system. The watchdogs are a chain: key loop, then the watchdog of keyrx
 (2 s), then systemd (30 s, longer than the slowest start), which only matters if

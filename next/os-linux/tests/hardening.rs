@@ -50,6 +50,10 @@ fn a_terminal_cannot_stop_it_while_it_holds_the_keyboard() {
         nix::sys::signal::kill(worker, signal).unwrap();
     }
     pause(200);
+    for pid in [watchdog, worker] {
+        let state = line(pid, "status", "State:");
+        assert!(!state.starts_with('T'), "{state}");
+    }
     k.tap("A");
     out.expect("+B -B");
     let start = Instant::now();

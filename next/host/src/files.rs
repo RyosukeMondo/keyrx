@@ -1,7 +1,7 @@
 //! Writing files of our own, without following a link that somebody put in
 //! their place.
 
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{ErrorKind, Result, Write};
 use std::path::Path;
@@ -33,7 +33,7 @@ pub fn replace(file: &Path, text: &str) -> Result<()> {
 
 /// Two services would count each other's crashes. The lock ends with the file.
 #[cfg(unix)]
-pub fn lock(state: &Path) -> std::result::Result<File, String> {
+pub fn lock(state: &Path) -> std::result::Result<std::fs::File, String> {
     use std::os::unix::fs::OpenOptionsExt;
     let file = state.join("lock");
     let said = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());

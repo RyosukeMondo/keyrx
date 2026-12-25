@@ -11,7 +11,6 @@ pub(crate) fn say(message: &str) {
     }
 }
 
-#[cfg(unix)]
 fn can_write() -> bool {
     use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
     use std::os::fd::AsFd;
@@ -22,9 +21,4 @@ fn can_write() -> bool {
             .is_some_and(|r| r.contains(PollFlags::POLLOUT) && !r.contains(PollFlags::POLLERR))
     };
     poll(&mut fds, PollTimeout::ZERO).is_ok() && fds.iter().all(ready)
-}
-
-#[cfg(not(unix))]
-fn can_write() -> bool {
-    true
 }

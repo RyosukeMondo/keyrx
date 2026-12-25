@@ -36,6 +36,7 @@ mod print;
 pub mod profiles;
 pub mod protocol;
 mod remap;
+#[cfg(unix)]
 mod say;
 mod sent;
 mod service;
