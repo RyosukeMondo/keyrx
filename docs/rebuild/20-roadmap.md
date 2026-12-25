@@ -4,9 +4,9 @@
 
 | Part | State |
 |---|---|
-| Engine, TOML, recordings | features done and merged; fresh adversarial review running |
-| Scripts (Rhai) | merged; fresh adversarial review still to do |
-| Linux service | merged, tested on pretend keyboards only; adversarial review running |
+| Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; three explanations that can be false are being repaired |
+| Scripts (Rhai) | merged; two outside reviews, 0 blocking left. Move to Rhai 1.27 when the old crates go |
+| Linux service | merged; two outside reviews, 0 blocking left; memory limit for bus signals, end of a recording with its program and a possible lost key at the take-over are being repaired. Only pretend keyboards so far |
 | App | merged; being repaired after a fresh first-time walk, and taught the new engine features |
 | Release line | builds deb, tar, exe installer and zip; service and app not yet in the list of products; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
