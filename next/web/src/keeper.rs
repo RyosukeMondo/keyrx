@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 
 use crate::files::shaped;
 
-/// As in `next/host/src/remap.rs`; a test compares them.
+/// As in `next/host/src/memory.rs`; a test compares them.
 pub(crate) const MOST: usize = 4_000;
 pub(crate) const AGE: Micros = 120_000_000;
 
