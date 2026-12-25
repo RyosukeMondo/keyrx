@@ -109,6 +109,10 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
 | thumb key (Space, Alt, Meta, Muhenkan, Henkan, Katakana/Hiragana), media or unknown key | goes with both hands: decides like the other hand |
 | none before the limit | hold: Shift and a mouse click still work |
 
+- **Known consequence** of "the first key pressed decides the hand" (kept on purpose). A is A or Shift, J is
+  J or Ctrl. A, J and S pressed, then S, J and A released: J is of the other hand, so A is Shift, and S is
+  of the other hand than J, so J is Ctrl: Shift+Ctrl+S. A, Space and D pressed, Space released before A:
+  Space goes with both hands, so A is Shift: Shift+Space. If A is released first, both are letters.
 - After a tap at once the key is an ordinary key: the letter is down until the finger goes up.
 - Hands go by the *place* of the key, the way a touch typist types on US, ISO and JIS keyboards
   (6 right, B left); `next/engine/src/hands.rs` has the list. The file can say otherwise per keyboard:
@@ -211,6 +215,24 @@ result, and every property test of engine, journal, config and host ran 200,000 
 keys and short gaps (`next/engine/tests/common`), finds it after 1,432 cases, and passes 200,000 with the repair.
 The walks of pages a and explain pass; that of page b holds keys in real time and is **not settled**: at a
 load of 26 to 41 it passed 2 of 6 times, and with the engine before the review 1 of 6. Speed was not measured again.
+
+After a second outside review (25 December 2026) nothing in what the engine sends had to change; four things it
+*said* were wrong:
+
+| Finding | Now | Test |
+|---|---|---|
+| S was "released too soon" though it was still down: a key of its own hand had made it a tap | says which key did; the same for a tap because of `pause` | `next/journal/tests/reasons.rs` |
+| L "does not belong to a chord" though it does; K of another keyboard, too | "no chord here has it together with J", or names the other keyboard | the same |
+| J, then K after the time for J+K: the chord was not mentioned | both keys name it, how late K was and the limit; in the answer itself up to 300 ms after the limit | the same |
+| "Still counts: it was down when this key was pressed" was false or said twice | each release counts once, and a key of a chord names the chord | the same, and `truth` |
+| An unclosed `"""` was reported at the end of the file | reported where it opens | `next/config/tests/broken.rs` |
+
+`next/journal/tests/truth` compares every sentence of every explanation, English and Japanese, with the bare
+list of key events, the rules and what was sent; keys that were down before the start are in it. It found more:
+"too late" for a key whose first partner was already up, "not complete in time" for a chord whose key had gone
+to another chord or whose condition had gone, the end of a one-shot key told on the card of another one with the same
+modifier, and no release for keys that waited when their keyboard was unplugged. All are repaired.
+NUMBERS
 
 - **What the comparison does not cover.** A stream is led around the changed rules (309,396 steps,
   0.1% of the events), so the rules themselves, and all of A to D, rest on the

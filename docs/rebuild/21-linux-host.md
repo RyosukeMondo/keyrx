@@ -279,30 +279,37 @@ Ids are only good for one `fingerprint`.
 `cards`, `places`, `rules` and `facts` have one entry for each key, in the same
 order; `places` and `rules` can be `null`. `text` is the rules as a settings file,
 read with `keyrx-profile` it has the same ids. `facts` are the decisions of the
-engine, in order, without words. `at` counts from the start of the recording in
-microseconds, like `pressed` of a card. The words of `what` and their fields:
+engine, in order, without words; the code is `next/journal/src/facts.rs`. `at`
+counts from the start of the recording in microseconds, like `pressed` of a card.
+Every fact also has `n`, which counts the facts of all keys in the order they
+happened; a fact about two keys is in both lists with the same `n`. The words of
+`what` and their fields:
 
 | what | fields |
 |---|---|
 | `input`, `repeat`, `resumes` | key, press |
-| `waits` | key, press, behind, keyboard |
+| `waits` | key, press, behind, keyboard, chord: whether `behind` waits for a chord |
+| `still_counts` | key, keyboard, chord_of: the first key of its chord, or null if it was down before; in the list of the key it counts for |
+| `in_time_for` | modifier, keyboard: of a one-shot key whose time ended while this key waited |
 | `skipped` | rule, term (number of the condition that does not hold) |
 | `matched` | rule |
-| `passed_through` | key |
+| `passed_through` | key, was_tap: null, or the key that would have switched the layer on: key, keyboard, why and other as for `decided`, rule and term (not used because of it) |
 | `released_as_pressed` | key, rule or null |
 | `gathers` | key, within |
-| `alone` | key, why: `time_up`, `released`, `other_key`; other: key or null |
+| `alone` | key, why: `time_up`, `released`, `other_key`, `too_many_waiting`; other: key or null; keyboard: of `other`, only for `other_key`; with: the keys that waited, itself first; chords: rules that could still have come of it, at most 10; taken: those of them that lost a key to another chord |
+| `too_late` | key, first, rule, after, within: `key` came `after` µs after `first`, too late for the chord; in both lists |
 | `joins` | key, rule, first |
 | `chord` | key |
-| `decided` | key, rule, outcome: `tap`, `hold`, `nothing`; why: `released_early`, `time_up`, `other_key_typed`, `same_hand`, `just_typed`, `too_many_waiting`; other: key or null; after, limit |
+| `decided` | key, rule, outcome: `tap`, `hold`, `nothing`; why: `released_early`, `time_up`, `other_key_typed`, `same_hand`, `just_typed`, `too_many_waiting`; other: key or null; after, limit; ago, pause: only for `just_typed` |
 | `layer` | layer, on |
 | `layer_shared` | layer |
 | `latched` | modifier |
-| `not_latched` | modifier, why: `used`, `used_elsewhere`, `held`, `pressed_again` |
+| `not_latched` | modifier, why: `used`, `used_elsewhere`, `held`, `pressed_again`; after, limit: only for `held` |
 | `outlasts` | modifier, behind, keyboard |
 | `unlatched` | modifier, why: `used`, `cancelled`, `pressed_again`, `time_up` |
 | `sent`, `shared` | key, press |
 | `again` | key |
+| `unplugged` | none: the keyboard was unplugged before the key was decided |
 
 Without `all_keys` a key that decides nothing is `"•"` here as in the cards.
 
