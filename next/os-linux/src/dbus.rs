@@ -1,24 +1,32 @@
-//! As much of D-Bus as asking logind needs: calls with texts, answers and
-//! signals. See <https://dbus.freedesktop.org/doc/dbus-specification.html>.
+//! As much of D-Bus as keyrx needs: calls, answers, and the signals of one
+//! service. See <https://dbus.freedesktop.org/doc/dbus-specification.html>.
+//!
+//! Every program on the bus can send messages here, as many and as long ones as
+//! the bus allows. So only the bus itself and the one service that is followed
+//! are listened to, known by names that the bus writes into each message; no
+//! signal is kept, only that there was one; and a long message is thrown away
+//! while it is read.
 //!
 //! A library for all of it would bring dozens of crates into the process that
 //! sees every key.
 
 mod wire;
 
-use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use wire::{length, parsed, written, ANSWER, SIGNAL};
-pub use wire::{Call, Message, Value};
+use wire::{head, length, written, ANSWER, ERROR, SIGNAL};
+pub use wire::{Argument, Call, Message, Value};
 
 /// How long an answer may take.
 const PATIENCE: Duration = Duration::from_secs(5);
-/// Longer than anything logind says; the bus itself allows 128 MB.
-const LONGEST: usize = 1 << 20;
+/// Longer than anything logind says to a question of keyrx: 500 sessions take
+/// 40 kB.
+const LONGEST: usize = 1 << 16;
+/// Said by the bus when another connection has a name.
+const CHANGED: &str = "NameOwnerChanged";
 const BUS: Call = Call {
     to: "org.freedesktop.DBus",
     path: "/org/freedesktop/DBus",
@@ -26,10 +34,22 @@ const BUS: Call = Call {
     member: "",
 };
 
+/// What the followed service said since the last question.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Heard {
+    pub something: bool,
+    /// Something that cannot wait for the answer to a question.
+    pub urgent: bool,
+}
+
 pub struct Bus {
     stream: UnixStream,
     serial: u32,
-    signals: VecDeque<Message>,
+    /// The name of the followed service, and the connection that has it now.
+    service: String,
+    owner: String,
+    is_urgent: fn(&Message) -> bool,
+    heard: Heard,
 }
 
 fn bad(what: &str) -> Error {
@@ -78,76 +98,150 @@ impl Bus {
         let mut bus = Self {
             stream,
             serial: 0,
-            signals: VecDeque::new(),
+            service: String::new(),
+            owner: String::new(),
+            is_urgent: |_| false,
+            heard: Heard::default(),
         };
         let member = "Hello";
         bus.call(Call { member, ..BUS }, &[])?;
         Ok(bus)
     }
 
-    /// Asks for the signals that fit `rule`.
-    pub fn listen(&mut self, rule: &str) -> Result<()> {
+    /// Listens to the signals of `service` from now on, whoever has that name.
+    pub fn follow(&mut self, service: &str, is_urgent: fn(&Message) -> bool) -> Result<()> {
+        self.is_urgent = is_urgent;
+        let bus = BUS.to;
         let member = "AddMatch";
-        self.call(Call { member, ..BUS }, &[rule]).map(drop)
+        for rule in [
+            format!("type='signal',sender='{service}'"),
+            format!("type='signal',sender='{bus}',member='{CHANGED}',arg0='{service}'"),
+        ] {
+            self.call(Call { member, ..BUS }, &[Argument::Text(&rule)])?;
+        }
+        self.meet(service)
     }
 
-    /// Calls with texts and waits for the answer.
-    pub fn call(&mut self, call: Call, arguments: &[&str]) -> Result<Vec<Value>> {
-        self.serial += 1;
+    /// From now on `service` can be called.
+    pub fn meet(&mut self, service: &str) -> Result<()> {
+        service.clone_into(&mut self.service);
+        // One that is only started when somebody needs it.
+        let member = "StartServiceByName";
+        let start = [Argument::Text(service), Argument::Number(0)];
+        let started = self.call(Call { member, ..BUS }, &start);
+        let member = "GetNameOwner";
+        let owner = self.call(Call { member, ..BUS }, &[Argument::Text(service)]);
+        let owner = owner.or_else(|e| started.and(Err(e)))?;
+        let owner = owner.first().and_then(Value::text);
+        owner.unwrap_or_default().clone_into(&mut self.owner);
+        Ok(())
+    }
+
+    /// Calls the bus or the followed service and waits for the answer.
+    pub fn call(&mut self, call: Call, arguments: &[Argument]) -> Result<Vec<Value>> {
+        self.serial = self.serial.wrapping_add(1).max(1);
         let serial = self.serial;
+        // For all of it: other programs could send more and more meanwhile.
+        let until = Instant::now() + PATIENCE;
         self.stream.write_all(&written(serial, call, arguments))?;
         loop {
-            let message = self.read()?;
-            if message.answers == Some(serial) {
-                return match message.kind {
-                    ANSWER => Ok(message.body),
-                    _ => Err(Error::other("the call failed")),
-                };
+            let Some(message) = self.read(Some(until))? else {
+                continue;
+            };
+            if message.answers != Some(serial) || ![ANSWER, ERROR].contains(&message.kind) {
+                continue;
             }
-            self.keep(message);
+            return match message.kind {
+                ANSWER => Ok(message.body),
+                _ => Err(Error::other("the call failed")),
+            };
         }
     }
 
-    fn keep(&mut self, message: Message) {
-        if message.kind == SIGNAL {
-            self.signals.push_back(message);
+    /// What was heard since the last call of this, without waiting for more.
+    pub fn heard(&mut self) -> Heard {
+        std::mem::take(&mut self.heard)
+    }
+
+    /// Waits until the followed service says something, however long that
+    /// takes.
+    pub fn listen(&mut self) -> Result<Heard> {
+        while !self.heard.something {
+            self.read(None)?;
         }
+        Ok(self.heard())
     }
 
-    /// The next signal, however long that takes.
-    pub fn signal(&mut self) -> Result<Message> {
-        loop {
-            if let Some(signal) = self.signals.pop_front() {
-                return Ok(signal);
-            }
-            // The begin of a message may take for ever, but not its rest.
-            self.stream.set_read_timeout(None)?;
-            let mut first = [0];
-            self.stream.read_exact(&mut first)?;
-            self.stream.set_read_timeout(Some(PATIENCE))?;
-            let message = self.read_after(first)?;
-            self.keep(message);
-        }
-    }
-
-    fn read(&mut self) -> Result<Message> {
-        let mut first = [0];
-        self.stream.read_exact(&mut first)?;
-        self.read_after(first)
-    }
-
-    fn read_after(&mut self, first: [u8; 1]) -> Result<Message> {
-        let mut all = first.to_vec();
-        all.resize(16, 0);
-        self.stream
-            .read_exact(all.get_mut(1..).unwrap_or_default())?;
-        let length = length(&all).ok_or_else(|| bad("a strange message"))?;
+    /// Reads one message. `None`: from somebody who has nothing to say here.
+    /// Without a limit the begin of a message may take for ever, but not its
+    /// rest.
+    fn read(&mut self, until: Option<Instant>) -> Result<Option<Message>> {
+        let mut start = [0; 16];
+        let (first, rest) = start.split_at_mut(1);
+        self.fill(first, until)?;
+        let until = until.unwrap_or_else(|| Instant::now() + PATIENCE);
+        self.fill(rest, Some(until))?;
+        let length = length(&start).ok_or_else(|| bad("a strange message"))?;
         if length > LONGEST {
-            return Err(bad("a message that is too long"));
+            return self.skip(length - start.len(), until).map(|()| None);
         }
+        let mut all = start.to_vec();
         all.resize(length, 0);
-        self.stream
-            .read_exact(all.get_mut(16..).unwrap_or_default())?;
-        parsed(&all).ok_or_else(|| bad("a strange message"))
+        self.fill(all.get_mut(16..).unwrap_or_default(), Some(until))?;
+        Ok(self.understand(&all))
+    }
+
+    /// Like `read_exact`, with one limit for all of it.
+    fn fill(&mut self, mut into: &mut [u8], until: Option<Instant>) -> Result<()> {
+        while !into.is_empty() {
+            let left = until.map(|until| until.saturating_duration_since(Instant::now()));
+            if left.is_some_and(|left| left.is_zero()) {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            self.stream.set_read_timeout(left)?;
+            match self.stream.read(into) {
+                Ok(0) => return Err(ErrorKind::UnexpectedEof.into()),
+                Ok(count) => into = into.get_mut(count..).unwrap_or_default(),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn skip(&mut self, mut left: usize, until: Instant) -> Result<()> {
+        let mut nowhere = [0; 4096];
+        while left > 0 {
+            let part = left.min(nowhere.len());
+            self.fill(nowhere.get_mut(..part).unwrap_or_default(), Some(until))?;
+            left -= part;
+        }
+        Ok(())
+    }
+
+    /// The bus writes the sender into every message, so nobody can pretend.
+    fn understand(&mut self, all: &[u8]) -> Option<Message> {
+        let mut message = head(all)?;
+        let from_bus = message.sender == BUS.to;
+        let from_service = !self.owner.is_empty() && message.sender == self.owner;
+        if !from_bus && !from_service {
+            return None;
+        }
+        message.read_body(all)?;
+        if message.kind != SIGNAL {
+            return Some(message);
+        }
+        let changed = from_bus && message.member == CHANGED;
+        if let (true, [Value::Text(name), _, Value::Text(owner)]) = (changed, &message.body[..]) {
+            if *name == self.service {
+                owner.clone_into(&mut self.owner);
+                self.heard.something = true;
+            }
+        }
+        if from_service {
+            self.heard.something = true;
+            self.heard.urgent |= (self.is_urgent)(&message);
+        }
+        Some(message)
     }
 }

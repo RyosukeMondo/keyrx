@@ -21,6 +21,10 @@ name = dbus.service.BusName(NAME, bus)
 sessions = {}
 
 
+def seat(name):
+    return dbus.Struct((name, dbus.ObjectPath(ROOT + "/seat/x")))
+
+
 class Session(dbus.service.Object):
     def __init__(self, label, uid):
         self.path = ROOT + "/session/" + label
@@ -30,6 +34,7 @@ class Session(dbus.service.Object):
         self.now = {
             "Id": label,
             "User": user,
+            "Seat": seat("seat0"),
             "Active": True,
             "Remote": False,
             "Class": "user",
@@ -58,9 +63,8 @@ class Session(dbus.service.Object):
 class Manager(dbus.service.Object):
     @dbus.service.method(NAME + ".Manager", out_signature="a(susso)")
     def ListSessions(self):
-        seat = "seat0"
         return [
-            (label, dbus.UInt32(s.uid), "somebody", seat, dbus.ObjectPath(s.path))
+            (label, dbus.UInt32(s.uid), "somebody", s.now["Seat"][0], dbus.ObjectPath(s.path))
             for label, s in sessions.items()
         ]
 
@@ -94,6 +98,8 @@ def order(_source, _condition):
             sessions[label].set(key, value == "true")
         case ["text", label, key, value]:
             sessions[label].set(key, value)
+        case ["seat", label, *name]:
+            sessions[label].set("Seat", seat(" ".join(name)))
         case ["lock", label]:
             sessions[label].Lock()
         case ["sleep", value]:

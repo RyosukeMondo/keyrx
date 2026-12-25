@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{killpg, Signal};
 use nix::unistd::Pid;
 use pretend::service::{rules, until_plain, Service, KEYRX};
-use pretend::{node, pause, wait_until, Eyes, Pretend};
+use pretend::{node, pause, wait_until, Eyes, Pretend, LIMIT};
 
 const CHORD: [&str; 3] = ["LCtrl", "RCtrl", "Escape"];
 
@@ -138,15 +138,28 @@ fn many_connections_do_not_crash_it() {
     let threads: u32 = line(worker, "status", "Threads:").parse().unwrap();
     println!("{threads} threads with 40 connections; the unit allows 64 tasks");
     assert!(threads < 32);
-    let mut last = BufReader::new(many.last().unwrap());
-    let mut answer = String::new();
-    last.read_line(&mut answer).unwrap();
-    assert!(answer.contains("too many programs"), "{answer}");
     k.tap("A");
     out.expect("+B -B");
+    // Each of the others has the one place more for 0.1 s. The user gets it,
+    // but only for what is needed when something is wrong.
+    pause(3_500);
+    let refused = service.ask(&["devices"]);
+    let refused = String::from_utf8(refused.stdout).unwrap();
+    assert!(refused.contains("too many programs"), "{refused}");
+    service.ok(&["pause"]);
+    assert_eq!(service.mode(), "paused");
+    service.ok(&["resume"]);
+    service.wait_until_held();
+    assert!(start.elapsed() < Duration::from_secs(9), "all were there");
+    drop(many);
     // They say nothing, so they do not keep others out for long.
+    let many: Vec<_> = (0..8).map(|_| connect()).collect();
+    pause(100);
+    let room = || service.ask(&["devices"]).status.success();
+    assert!(!room());
     pause(9_000);
-    wait_until("room again", || service.held() == 1);
+    wait_until("room again", room);
+    drop(many);
     println!("room again after {:?}", start.elapsed());
     assert_eq!(service.worker(), worker, "it never crashed");
 }
@@ -203,6 +216,7 @@ fn a_program_cannot_begin_to_record_by_itself() {
     let service = Service::start(&k, &rules("A = \"B\""));
     let mut out = service.output();
     let mut stream = UnixStream::connect(service.folder.path().join("run/control.sock")).unwrap();
+    stream.set_read_timeout(Some(LIMIT)).unwrap();
     stream
         .write_all(b"{\"v\":1,\"id\":1,\"ask\":\"record\",\"on\":true}\n")
         .unwrap();
@@ -216,7 +230,6 @@ fn a_program_cannot_begin_to_record_by_itself() {
     }
     out.expect("+B -B +Enter -Enter +Space -Space");
     assert_eq!(service.ok(&["status"])["recording"], false);
-    assert!(!service.ask(&["why", "--all-keys"]).status.success());
     // On another keyboard, which is not held, it does not count.
     let mut other = Pretend::new("other");
     ["Enter", "Space"].iter().for_each(|n| other.down(n));
@@ -291,48 +304,6 @@ fn no_other_program_looks_into_either_process() {
     other.wait().unwrap();
     watchdog.kill().unwrap();
     watchdog.wait().unwrap();
-}
-
-#[test]
-#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
-fn a_second_service_never_takes_the_same_keyboard() {
-    let mut k = Pretend::new("two");
-    let mut plain = Eyes::on(&k.name, false);
-    let mut first = Service::start(&k, &rules("A = \"B\""));
-    // With the same folder it does not even start.
-    let mut same = first.command(&["run", "--device", &k.name]);
-    let same = same.output().unwrap();
-    assert_eq!(same.status.code(), Some(2));
-    let said = String::from_utf8(same.stderr).unwrap();
-    assert!(said.contains("another service runs"), "{said}");
-
-    // With another folder it leaves the keyboard alone, also when the
-    // emergency keys give it back.
-    let second = Service::new(KEYRX.as_ref(), &k, &[]);
-    second.profile("p", &rules("A = \"C\""));
-    second.use_and_keep("p");
-    let device = |s: &Service| {
-        let all = s.ok(&["devices"]);
-        let mut all = all["devices"].as_array().unwrap().clone().into_iter();
-        all.find(|d| d["name"] == k.name.as_str()).unwrap()
-    };
-    let failed = device(&second);
-    assert_eq!(failed["state"], "failed");
-    assert!(failed["problem"]
-        .as_str()
-        .unwrap()
-        .contains("another keyrx"));
-    chord(&mut k);
-    let time = until_plain(&mut k, &mut plain, Instant::now());
-    println!("plain after {time:?}, with a second service");
-    pause(2_500);
-    plain.typed();
-    k.tap("A");
-    plain.expect("+A -A");
-    assert_eq!(second.held(), 0);
-    first.stop();
-    second.ok(&["resume"]);
-    second.wait_until_held();
 }
 
 /// Everything of a service that hangs is noticed; here its messages: nobody

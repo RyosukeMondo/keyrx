@@ -11,13 +11,20 @@ use crate::protocol::{Ask, Reply, Request, VERSION};
 pub struct Client {
     stream: BufReader<Line>,
     id: u64,
+    /// Not the one that ends the connection.
+    is_twin: bool,
 }
 
 impl Client {
     #[must_use]
     pub fn over(stream: Arc<dyn Stream>) -> Self {
         let stream = BufReader::new(Line(stream));
-        Self { stream, id: 0 }
+        let (id, is_twin) = (0, false);
+        Self {
+            stream,
+            id,
+            is_twin,
+        }
     }
 
     /// # Errors
@@ -27,6 +34,24 @@ impl Client {
     pub fn connect(socket: &std::path::Path) -> std::io::Result<Self> {
         let stream = std::os::unix::net::UnixStream::connect(socket)?;
         Ok(Self::over(Arc::new(stream)))
+    }
+
+    /// The same connection once more: one of the two asks, the other hears.
+    /// It ends with the first one.
+    #[must_use]
+    pub fn twin(&self) -> Self {
+        let line = Line(Arc::clone(&self.stream.get_ref().0));
+        Self {
+            stream: BufReader::new(line),
+            id: self.id,
+            is_twin: true,
+        }
+    }
+
+    /// The id that the next request will have.
+    #[must_use]
+    pub const fn next_id(&self) -> u64 {
+        self.id + 1
     }
 
     /// Asks without waiting. Returns the id of the request.
@@ -77,6 +102,8 @@ impl Client {
 impl Drop for Client {
     /// The service learns of it at once.
     fn drop(&mut self) {
-        self.stream.get_ref().0.close();
+        if !self.is_twin {
+            self.stream.get_ref().0.close();
+        }
     }
 }

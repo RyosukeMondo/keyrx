@@ -1,8 +1,10 @@
 //! A real service in processes of its own, with folders of its own.
 
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::{kill, Signal};
@@ -115,18 +117,29 @@ impl Service {
         assert!(trial.wait().unwrap().success());
     }
 
-    /// Begins a recording as a person does it, on `keyboard`.
-    pub fn record(&self, keyboard: &mut Pretend) {
-        let mut asking = self.command(&["record", "on"]);
-        let mut asking = asking.stdout(Stdio::null()).spawn().unwrap();
-        wait_until("the question", || {
-            !self.ok(&["status"])["record_seconds_left"].is_null()
+    /// Begins a recording as a person does it, on `keyboard`. It ends with
+    /// what is returned.
+    pub fn record(&self, keyboard: &mut Pretend) -> Recording {
+        let mut asking = self.command(&["record"]);
+        let asking = asking.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
+        let mut asking = asking.unwrap();
+        let lines = BufReader::new(asking.stdout.take().unwrap()).lines();
+        let (said, answers) = channel();
+        std::thread::spawn(move || {
+            lines
+                .map_while(Result::ok)
+                .all(|line| said.send(line).is_ok())
         });
+        let recording = Recording { asking, answers };
+        let asked = recording.hear();
+        assert_eq!(asked["ok"]["is"], "confirm_on_keyboard", "{asked}");
+        assert_eq!(asked["ok"]["notice"], false, "there is no desktop here");
         ["Enter", "Space"].iter().for_each(|k| keyboard.down(k));
-        wait_until("the recording", || asking.try_wait().unwrap().is_some());
+        let began = recording.hear();
+        assert_eq!(began["ok"]["is"], "record_began", "{began}");
         ["Enter", "Space"].iter().for_each(|k| keyboard.up(k));
-        assert!(asking.wait().unwrap().success());
         assert_eq!(self.ok(&["status"])["recording"], true);
+        recording
     }
 
     pub fn mode(&self) -> String {
@@ -184,6 +197,43 @@ impl Service {
     /// All it said on standard error.
     pub fn said(&self) -> String {
         std::fs::read_to_string(self.folder.path().join("said")).unwrap()
+    }
+}
+
+/// A program that records, and what can be asked of it.
+pub struct Recording {
+    asking: Child,
+    answers: Receiver<String>,
+}
+
+impl Recording {
+    pub fn hear(&self) -> Value {
+        let line = self.answers.recv_timeout(LIMIT).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
+    pub fn ask(&mut self, line: &str) -> Value {
+        writeln!(self.asking.stdin.as_mut().unwrap(), "{line}").unwrap();
+        self.hear()
+    }
+
+    /// The answer in `ok`; anything else fails the test.
+    pub fn ok(&mut self, line: &str) -> Value {
+        let answer = self.ask(line);
+        assert!(!answer["ok"].is_null(), "{line}: {answer}");
+        answer["ok"].clone()
+    }
+
+    /// Kills the program.
+    pub fn kill(mut self) {
+        self.asking.kill().unwrap();
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let _ = self.asking.kill();
+        let _ = self.asking.wait();
     }
 }
 

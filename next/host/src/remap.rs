@@ -161,9 +161,17 @@ impl<O: Os> Remap<O> {
     }
 
     fn let_go(&mut self, id: KeyboardId) -> Result<(), OsError> {
-        // First of all the keyboard works again, whatever fails after that.
-        self.os.let_go(id);
-        let released = self.release_what_it_held(self.os.now(), id);
+        let last = self.os.let_go(id);
+        self.after(id, last)
+    }
+
+    /// After a keyboard was given back: its last keys, and no key stays down.
+    fn after(&mut self, id: KeyboardId, last: Vec<(Micros, Signal)>) -> Result<(), OsError> {
+        let mut typed = Ok(());
+        for (at, signal) in last {
+            typed = typed.and(self.input(at, id, signal));
+        }
+        let released = typed.and(self.release_what_it_held(self.os.now(), id));
         if let Some(board) = self.board(id) {
             board.hold = Hold::Untouched;
             board.down.clear();
@@ -173,10 +181,13 @@ impl<O: Os> Remap<O> {
 
     /// Gives all keyboards back and leaves no key down.
     pub fn let_go_of_all(&mut self) -> Result<(), OsError> {
+        // First of all the keyboards work again, whatever fails after that.
         let ids: Vec<_> = self.boards.iter().map(|b| b.keyboard.id).collect();
+        let free = |id| (id, self.os.let_go(id));
+        let freed: Vec<_> = ids.into_iter().map(free).collect();
         let mut result = Ok(());
-        for id in ids {
-            result = result.and(self.let_go(id));
+        for (id, last) in freed {
+            result = result.and(self.after(id, last));
         }
         self.retry_at = None;
         result.and(self.release_all())

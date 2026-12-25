@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, Receiver};
 
 use common::{key, profile, profile_text, Bench, TRIAL};
 use keyrx_host::orders::Order;
-use keyrx_host::protocol::{Mode, Status};
+use keyrx_host::protocol::{Device, DeviceState, Mode, Status};
 use keyrx_host::trial::Block;
 
 fn ab() -> Bench {
@@ -57,7 +57,9 @@ fn news_come_after_every_change_and_not_with_every_key() {
     assert_eq!(paused.profile.as_deref(), Some("ab"));
     b.give(Order::Gone(1));
     b.give(Order::Resume);
-    assert_eq!(news.iter().count(), 0, "and nobody listens any more");
+    let ended = news.recv_timeout(common::LIMIT);
+    let nobody = Err(std::sync::mpsc::RecvTimeoutError::Disconnected);
+    assert!(ended.is_err() && ended.map(drop) == nobody);
 }
 
 #[test]
@@ -120,7 +122,7 @@ fn only_one_program_says_which_application_is_in_front() {
     let say = |b: &mut Bench, owner, name: &str| {
         let (reply, answer) = channel();
         b.give(Order::App(vec![name.into()], owner, reply));
-        let mine = answer.recv().unwrap();
+        let mine = answer.recv_timeout(common::LIMIT).unwrap();
         b.key(k, "A", true);
         b.key(k, "A", false);
         (mine, b.typed())
@@ -151,4 +153,46 @@ fn what_blocked_it_before_a_crash_blocks_it_again() {
         b.give(Order::Resume);
         assert!(b.computer.is_taken(k));
     }
+}
+
+#[test]
+fn keyboards_that_come_go_or_are_not_used_are_news() {
+    let mut b = ab();
+    let news = listen(&mut b, 1);
+    news.try_iter().last().unwrap();
+    let latest = |news: &Receiver<Status>| {
+        let latest = news.try_iter().last().unwrap();
+        let one = |d: Device| (d.name, d.state);
+        latest.keyboards.into_iter().map(one).collect::<Vec<_>>()
+    };
+    let is = |name: &str, state| (name.to_owned(), state);
+    let other = b.plug("not chosen");
+    assert_eq!(latest(&news), [is("not chosen", DeviceState::NotChosen)]);
+    b.computer.unplug(other);
+    b.turn();
+    assert_eq!(latest(&news), []);
+    b.plug("kbd");
+    assert_eq!(latest(&news), [is("kbd", DeviceState::Held)]);
+    let rules = "version = 1\n[[keyboard]]\nmatch = \"two\"\n[keyboard.keys]\nA = \"B\"";
+    let _trial = b.try_out(profile_text("two", rules), 1);
+    assert_eq!(latest(&news), [is("kbd", DeviceState::Untouched)]);
+}
+
+#[test]
+fn while_keys_are_plain_the_status_says_which_rules_return() {
+    let mut b = ab();
+    b.plug("kbd");
+    let running = b.status().running.unwrap();
+    assert_eq!(b.status().returns, None);
+    b.give(Order::PlainKeys(true, 1));
+    assert_eq!(b.status().returns, Some(running.clone()));
+    // A trial that ends meanwhile.
+    let _trial = b.try_out(profile("ac", r#"A = "C""#), 2);
+    let tried = b.status().returns.unwrap();
+    assert_eq!((tried.profile.as_str(), tried.on_trial), ("ac", true));
+    b.pass(TRIAL);
+    assert_eq!(b.status().returns, Some(running.clone()));
+    b.give(Order::PlainKeys(false, 1));
+    let status = b.status();
+    assert_eq!((status.running, status.returns), (Some(running), None));
 }

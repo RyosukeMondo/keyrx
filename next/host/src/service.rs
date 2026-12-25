@@ -10,16 +10,19 @@ use keyrx_engine::{Key, Micros};
 
 use crate::beat::{Beat, Sign};
 use crate::choice::Choice;
-use crate::confirm::Confirm;
+use crate::confirm::{Confirm, Press, Rest};
 use crate::emergency::Emergency;
+use crate::notice::Notices;
 use crate::off::rules_off;
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
-use crate::os::{Event, KeyboardId, Os, OsError, Signal};
+use crate::os::{Event, KeyboardId, Os, OsError, Signal, State};
 use crate::others::Others;
 use crate::protocol::{Ended, Mode, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
 use crate::trial::{Block, Trial};
+
+use recording::Recording;
 
 const PAUSE: Key = Key(0x209);
 
@@ -72,9 +75,14 @@ pub struct Service<O, B> {
     record_without_session: bool,
     /// Somebody asked to record.
     confirm: Option<Confirm>,
+    rest: Rest,
+    recording: Option<Recording>,
+    notices: Notices,
+    /// Whether the user is shown that somebody asks to record, or does.
+    noticed: Option<bool>,
     /// Keys whose release nobody else sees, because their press confirmed a
     /// recording.
-    swallow: Vec<(KeyboardId, Key)>,
+    swallow: Vec<Press>,
     /// Who wants to see keys as they are printed.
     plain: Vec<Owner>,
     /// Who says which application is in front.
@@ -112,6 +120,10 @@ impl<O: Os, B: Beat> Service<O, B> {
             others: setup.others,
             record_without_session: setup.record_without_session,
             confirm: None,
+            rest: Rest::default(),
+            recording: None,
+            notices: Notices::default(),
+            noticed: None,
             swallow: Vec::new(),
             plain: Vec::new(),
             app: None,
@@ -123,6 +135,13 @@ impl<O: Os, B: Beat> Service<O, B> {
         };
         service.use_keymap()?;
         Ok(service)
+    }
+
+    /// Where the user is told of recordings. Without it, nowhere.
+    #[must_use]
+    pub fn with_notices(mut self, notices: Notices) -> Self {
+        self.notices = notices;
+        self
     }
 
     /// Runs until it is stopped. Whatever ends it, all keyboards are given
@@ -167,7 +186,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             let on = self.mode() == Mode::Remapping;
             self.remap.sync(&self.choice, on)?;
             self.emergency.forget_unless(|id| self.remap.is_held(id));
-            self.swallow.retain(|(id, _)| self.remap.is_held(*id));
+            self.swallow.retain(|(_, id, _)| self.remap.is_held(*id));
         }
         // Before it sleeps, however long that is.
         self.tell_news();
@@ -197,8 +216,11 @@ impl<O: Os, B: Beat> Service<O, B> {
     pub fn next_wake(&self) -> Micros {
         let trial = self.trial.as_ref().map(|t| t.until);
         let confirm = self.confirm.as_ref().map(Confirm::deadline);
+        // See `Confirm::kept_since`.
+        let kept = self.confirm.as_ref().and_then(Confirm::kept_since);
         let due = [
-            self.remap.deadline(),
+            self.remap.deadline().filter(|_| kept.is_none()),
+            self.recording.as_ref().map(|r| r.until),
             self.emergency.deadline(),
             trial,
             confirm,
@@ -208,8 +230,12 @@ impl<O: Os, B: Beat> Service<O, B> {
     }
 
     fn time(&mut self, now: Micros) -> Result<(), OsError> {
-        self.remap.advance(now)?;
         self.confirm_time(now)?;
+        let kept = self.confirm.as_ref().and_then(Confirm::kept_since);
+        self.remap.advance(kept.map_or(now, |kept| kept.min(now)))?;
+        if self.recording.as_ref().is_some_and(|r| r.until <= now) {
+            self.stop_recording(Refused::Time)?;
+        }
         if self.emergency.deadline().is_some_and(|due| due <= now) {
             self.emergency()?;
         }
@@ -254,7 +280,16 @@ impl<O: Os, B: Beat> Service<O, B> {
                     return Ok(());
                 }
             }
-            Signal::Unnamed { .. } | Signal::Motion { .. } => self.emergency.see_other(),
+            // A key that is stuck, or that something lies on, repeats for ever.
+            Signal::Unnamed {
+                state: State::Repeat | State::Up,
+                ..
+            } => {}
+            Signal::Unnamed { .. } | Signal::Motion { .. } => {
+                if self.emergency.see_other(at) {
+                    return self.emergency();
+                }
+            }
         }
         self.remap.input(at, id, signal)
     }

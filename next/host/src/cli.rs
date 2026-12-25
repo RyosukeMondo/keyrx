@@ -1,6 +1,7 @@
 //! The program `keyrx`. A backend calls [`main`] with its system.
 
 mod long;
+mod record;
 
 use std::path::PathBuf;
 use std::process::{Command as Program, ExitCode};
@@ -12,6 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use crate::client::Client;
 use crate::files::lock;
 use crate::load::{read_for_another, Loader, ProfileFiles, READER};
+use crate::notice::Showing;
 use crate::options::{Folders, RunOptions};
 use crate::os::{Keyboard, Os, OsError};
 use crate::platform::Platform;
@@ -36,6 +38,9 @@ pub struct System<O> {
     pub prepare: fn(Role),
     /// Watches whether the user is there.
     pub session: Watching,
+    /// Shows on the screen that somebody records or asks to:
+    /// [`crate::notice::nowhere`] if there is no way.
+    pub notices: Showing,
     /// Everything that is not about keys.
     pub platform: &'static dyn Platform,
 }
@@ -91,29 +96,16 @@ enum Command {
     Pause,
     /// Use the keyboards again, after a pause, the emergency keys or crashes.
     Resume,
-    /// Keep the latest typing in memory, for `why` and `save`. It begins when
-    /// Enter and Space are held together on the keyboard for a second.
-    Record { switch: Switch },
-    /// Say for the latest keys what they did and why. Other keys than those
-    /// that decide something are hidden.
-    #[command(visible_alias = "explain")]
-    Why {
-        /// Name every key.
-        #[arg(long)]
-        all_keys: bool,
-        /// Explain in Japanese.
+    /// Keep the latest typing in memory for ten minutes and answer questions
+    /// about it. It begins when Enter and Space are held together on the
+    /// keyboard for a second, and ends with this command.
+    Record {
+        /// `off` ends the recording of any program.
+        #[arg(default_value = "on")]
+        switch: Switch,
+        /// Speak Japanese, also in the notice on the screen.
         #[arg(long)]
         ja: bool,
-    },
-    /// Write the recording to a new file.
-    Save {
-        file: PathBuf,
-        /// Write down every key, not only those that decide something.
-        #[arg(long)]
-        all_keys: bool,
-        /// It is all right that some keys that can type are readable.
-        #[arg(long)]
-        yes: bool,
     },
     /// Say whether the service starts at sign-in, or change that. For this user
     /// only; no administrator is needed.
@@ -203,6 +195,7 @@ fn work<O: Os>(system: &System<O>, start: &str, settings: &str) -> ExitCode {
                 platform: system.platform,
                 loader,
                 session: system.session,
+                notices: system.notices,
             };
             worker::work(parts, &folders, &options, &start)
         }
@@ -278,19 +271,14 @@ impl<O> Asking<'_, O> {
             Command::Profiles(ProfileCommand::Back) => Ask::Back,
             Command::Pause => Ask::Pause,
             Command::Resume => Ask::Resume,
-            Command::Record { switch: Switch::On } => return self.record(),
             Command::Record {
-                switch: Switch::Off,
-            } => Ask::Record { on: false },
-            Command::Why { all_keys, ja } => Ask::Why {
-                all_keys: *all_keys,
+                switch: Switch::On,
+                ja,
+            } => return self.record(*ja),
+            Command::Record { ja, .. } => Ask::Record {
+                on: false,
                 japanese: *ja,
             },
-            Command::Save {
-                file,
-                all_keys,
-                yes,
-            } => return self.save(file, *all_keys, *yes),
             Command::Autostart { switch } => return self.autostart(*switch),
             Command::Lock => Ask::Lock,
             Command::Stop
@@ -322,12 +310,19 @@ impl<O> Asking<'_, O> {
 
     fn connect(&self) -> Result<Client, Fault> {
         let none = |message: String| Fault::new(FaultKind::NoService, message);
-        let socket = self.folders.socket().map_err(none)?;
-        let stream = self.system.platform.connect(&socket);
-        stream.map(Client::over).map_err(|e| {
-            let socket = socket.display();
-            none(format!("no service answers on {socket}: {e}"))
-        })
+        let platform = self.system.platform;
+        let places = self.folders.sockets(platform.installed_socket());
+        let mut tried = Vec::new();
+        for place in places.map_err(none)? {
+            match platform.connect(&place) {
+                Ok(stream) => return Ok(Client::over(stream)),
+                Err(e) => tried.push(format!("{}: {e}", place.display())),
+            }
+        }
+        Err(none(format!(
+            "no service answers; tried {}",
+            tried.join(", then ")
+        )))
     }
 
     fn ask(&self, ask: Ask) -> Result<Answer, Fault> {

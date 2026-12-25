@@ -38,6 +38,7 @@ pub fn main() -> std::process::ExitCode {
         list: keyboards,
         prepare,
         session: watch_session,
+        notices: keyrx_host::notice::nowhere,
         platform: &Pc,
     })
 }

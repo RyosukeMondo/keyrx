@@ -204,9 +204,9 @@ proptest! {
             b.pass(time);
         }
         let (reply, taken) = std::sync::mpsc::channel();
-        b.give(Order::Take(Reveals::AllKeys, reply));
+        b.give(Order::Take(1, Reveals::AllKeys, reply));
         // The emergency keys ended it.
-        let Some((recording, loaded)) = taken.recv().unwrap() else { return Ok(()) };
+        let Some((recording, loaded)) = taken.recv_timeout(common::LIMIT).unwrap() else { return Ok(()) };
         let handled = replay(&recording, &loaded.keymap);
         let cards = explain(&recording, &handled, &loaded.keymap, Language::English);
         let facts = facts(&recording, &handled, &loaded.keymap);

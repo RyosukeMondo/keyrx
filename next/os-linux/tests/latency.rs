@@ -91,9 +91,7 @@ fn measure(recording: bool) -> f64 {
     let mut other = Pretend::new("other");
     let mut held = Pretend::new("held");
     let service = Service::start(&held, &text);
-    if recording {
-        service.record(&mut held);
-    }
+    let _runs = recording.then(|| service.record(&mut held));
     let direct = arrivals(&other.name);
     let through = arrivals(&service.output_name());
     let mut random = Random(9);

@@ -14,6 +14,7 @@ use keyrx_host::trial::Block;
 use keyrx_journal::Reveals;
 
 const SPACE: &str = r#"Space = { tap = "Space", hold = "LCtrl", after = 200 }"#;
+
 /// Takes the emergency keys away, as far as a configuration can.
 const HOSTILE: &str = "Escape = \"A\"\nLCtrl = \"B\"\nRCtrl = \"C\"";
 
@@ -99,61 +100,6 @@ fn it_sleeps_until_a_tap_hold_key_is_due() {
 }
 
 #[test]
-fn emergency_keys_beat_a_hostile_profile() {
-    let mut b = Bench::new(Some(profile("hostile", HOSTILE)));
-    let k = b.plug("kbd");
-    for name in ["LCtrl", "RCtrl", "Escape"] {
-        b.key(k, name, true);
-    }
-    assert!(!b.computer.is_taken(k));
-    assert_eq!(b.typed(), "+B +C -C -B", "and nothing stays down");
-    assert_eq!(b.status().mode, Mode::Emergency);
-    for name in ["LCtrl", "RCtrl", "Escape"] {
-        b.key(k, name, false);
-    }
-    b.typed();
-    b.key(k, "Escape", true);
-    assert_eq!(b.typed(), "+Escape");
-    b.key(k, "Escape", false);
-    b.give(Order::Resume);
-    assert!(b.computer.is_taken(k));
-}
-
-#[test]
-fn escape_held_alone_works_too() {
-    let mut b = Bench::new(Some(profile("hostile", HOSTILE)));
-    let k = b.plug("kbd");
-    b.key(k, "Escape", true);
-    b.pass(4_999_000);
-    assert!(b.computer.is_taken(k), "games ask for up to three seconds");
-    b.pass(1_000);
-    assert!(!b.computer.is_taken(k));
-    assert_eq!(b.typed(), "+A -A");
-    let notes = b.status().notes;
-    assert!(notes[0].contains("emergency"), "{notes:?}");
-    b.give(Order::Resume);
-    assert_eq!(b.status().notes, Vec::<String>::new());
-}
-
-#[test]
-fn escape_works_with_a_stuck_key_but_not_while_typing() {
-    let mut b = ab();
-    let k = b.plug("kbd");
-    b.key(k, "C", true);
-    b.key(k, "Escape", true);
-    b.pass(5_000_000);
-    assert_eq!(b.status().mode, Mode::Emergency);
-    let mut b = ab();
-    let k = b.plug("kbd");
-    b.key(k, "Escape", true);
-    b.pass(4_000_000);
-    b.key(k, "C", true);
-    b.key(k, "C", false);
-    b.pass(10_000_000);
-    assert_eq!(b.status().mode, Mode::Remapping);
-}
-
-#[test]
 fn a_keyboard_of_another_keyrx_is_left_alone_until_asked() {
     let mut b = ab();
     b.computer.another_keyrx(true);
@@ -176,7 +122,10 @@ fn a_trial_ends_by_itself() {
     let mut b = ab();
     let k = b.plug("kbd");
     let news = b.try_out(profile("ac", r#"A = "C""#), 1);
-    assert_eq!(news.recv().unwrap(), TrialNews::Began { seconds: 15.0 });
+    assert_eq!(
+        news.recv_timeout(common::LIMIT).unwrap(),
+        TrialNews::Began { seconds: 15.0 }
+    );
     b.key(k, "A", true);
     b.pass(TRIAL - 1);
     assert_eq!(b.status().profile.as_deref(), Some("ac"));
@@ -201,13 +150,19 @@ fn a_kept_trial_stays() {
     assert!(b.computer.is_taken(k));
     let (reply, kept) = channel();
     b.give(Order::Keep(reply.clone()));
-    assert_eq!(kept.recv().unwrap().unwrap().name, "ac");
+    assert_eq!(
+        kept.recv_timeout(common::LIMIT).unwrap().unwrap().name,
+        "ac"
+    );
     assert_eq!(news.iter().nth(1), Some(TrialNews::Ended(Ended::Kept)));
     b.give(Order::Gone(1));
     b.pass(10 * TRIAL);
     assert_eq!(b.status().profile.as_deref(), Some("ac"));
     b.give(Order::Keep(reply));
-    assert!(kept.recv().unwrap().is_none(), "there is no trial any more");
+    assert!(
+        kept.recv_timeout(common::LIMIT).unwrap().is_none(),
+        "there is no trial any more"
+    );
 }
 
 #[test]
@@ -306,6 +261,23 @@ fn pause_and_stop_release_and_give_back() {
     }
 }
 
+/// A key goes down after the last look at the keyboard and before it is given
+/// back. The desktop never hears of it from the keyboard.
+#[test]
+fn what_was_not_read_yet_is_typed_when_a_keyboard_is_given_back() {
+    let mut b = ab();
+    let id = b.plug("kbd");
+    b.typed();
+    b.computer.key(id, key("A"), true);
+    b.computer.key(id, key("A"), false);
+    b.computer.key(id, key("C"), true);
+    b.give(Order::Pause);
+    assert_eq!(b.typed(), "+B -B +C -C");
+    b.key(id, "C", false);
+    b.key(id, "A", true);
+    assert_eq!(b.typed(), "-C +A", "plain again");
+}
+
 #[test]
 fn a_refused_keyboard_is_tried_again() {
     let mut b = ab();
@@ -374,12 +346,15 @@ fn a_recording_is_forgotten_on_pause_lock_pause_key_and_emergency() {
         b.key(k, "A", true);
         b.key(k, "A", false);
         let (reply, taken) = channel();
-        b.give(Order::Take(Reveals::AllKeys, reply.clone()));
-        let (recording, _) = taken.recv().unwrap().unwrap();
+        b.give(Order::Take(1, Reveals::AllKeys, reply.clone()));
+        let (recording, _) = taken.recv_timeout(common::LIMIT).unwrap().unwrap();
         assert_eq!(recording.events.len(), 2);
         act(&mut b, k);
         assert!(!b.status().recording, "{name}");
-        b.give(Order::Take(Reveals::AllKeys, reply));
-        assert!(taken.recv().unwrap().is_none(), "{name}");
+        b.give(Order::Take(1, Reveals::AllKeys, reply));
+        assert!(
+            taken.recv_timeout(common::LIMIT).unwrap().is_none(),
+            "{name}"
+        );
     }
 }

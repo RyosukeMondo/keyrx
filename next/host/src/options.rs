@@ -34,8 +34,9 @@ const FREEZE_MS: u64 = if cfg!(windows) { 1_500 } else { 2_000 };
 
 #[derive(Clone, Debug, Args, Serialize, Deserialize)]
 pub struct Folders {
-    /// The control socket, on Windows a pipe [default: on Linux
-    /// $XDG_RUNTIME_DIR/keyrx-next/control.sock]
+    /// The control socket, on Windows a pipe. Without it the commands try, on
+    /// Linux, /run/keyrx-USER/control.sock (the installed service) and then
+    /// $XDG_RUNTIME_DIR/keyrx-next/control.sock (`keyrx run` by hand)
     #[arg(long, global = true, env = "KEYRX_SOCKET", value_name = "PATH")]
     pub socket: Option<PathBuf>,
     /// The folder with the profiles [default: ~/.config/keyrx-next/profiles,
@@ -67,6 +68,22 @@ impl Folders {
             .clone()
             .or_else(default)
             .ok_or_else(|| "XDG_RUNTIME_DIR is not set: say --socket PATH".into())
+    }
+
+    /// Where a command looks for the service, in this order: only the place that
+    /// was given; or that of an installed service (`installed`, from
+    /// [`crate::platform::Platform::installed_socket`]), then that of one started
+    /// by hand.
+    ///
+    /// # Errors
+    ///
+    /// When there is no place at all.
+    pub fn sockets(&self, installed: Option<PathBuf>) -> Result<Vec<PathBuf>, String> {
+        let installed = installed.filter(|_| self.socket.is_none());
+        match (installed, self.socket()) {
+            (Some(installed), by_hand) => Ok(std::iter::once(installed).chain(by_hand).collect()),
+            (None, own) => own.map(|own| vec![own]),
+        }
     }
 
     /// # Errors
@@ -138,5 +155,26 @@ impl RunOptions {
     #[must_use]
     pub fn freeze(&self) -> Duration {
         Duration::from_millis(self.freeze_ms.max(40))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_try_the_given_place_only_or_the_installed_service_first() {
+        let folders = |socket: Option<&str>| Folders {
+            socket: socket.map(Into::into),
+            profiles: None,
+            state: None,
+        };
+        let installed = || Some(PathBuf::from("/run/keyrx-me/control.sock"));
+        let given = PathBuf::from("/x/s");
+        assert_eq!(folders(Some("/x/s")).sockets(installed()), Ok(vec![given]));
+        let usual = folders(None).sockets(installed()).unwrap_or_default();
+        assert_eq!(usual.first(), installed().as_ref());
+        let by_hand = folders(None).socket().ok();
+        assert_eq!(usual.get(1), by_hand.as_ref());
     }
 }

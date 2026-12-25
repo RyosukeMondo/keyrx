@@ -11,7 +11,7 @@ use keyrx_host::beat::Unwatched;
 use keyrx_host::choice::Choice;
 use keyrx_host::client::Client;
 use keyrx_host::control;
-use keyrx_host::fake::Computer;
+use keyrx_host::fake::{Computer, Limit};
 use keyrx_host::load::{Loaded, Loader, Problem, ProfileFiles};
 use keyrx_host::orders::Desk;
 use keyrx_host::os::KeyboardId;
@@ -26,6 +26,7 @@ pub struct Running {
     pub computer: Computer,
     pub keyboard: KeyboardId,
     pub client: Client,
+    _limit: Limit,
 }
 
 pub fn rules(rules: &str) -> String {
@@ -96,6 +97,7 @@ impl Running {
             computer,
             keyboard,
             client,
+            _limit: Limit::new(),
         }
     }
 
@@ -156,10 +158,13 @@ impl Running {
     }
 
     pub fn record(&mut self) {
-        let asked = self.ok(Ask::Record { on: true });
+        let asked = self.ok(Ask::Record {
+            on: true,
+            japanese: false,
+        });
         assert!(matches!(asked, Answer::ConfirmOnKeyboard { .. }));
         ["Enter", "Space"].iter().for_each(|k| self.press(k, true));
-        assert_eq!(self.hear(), Answer::RecordBegan);
+        assert_eq!(self.hear(), Answer::RecordBegan { seconds: 600.0 });
         ["Enter", "Space"].iter().for_each(|k| self.press(k, false));
     }
 
