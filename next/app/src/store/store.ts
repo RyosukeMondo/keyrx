@@ -185,13 +185,17 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   function onStatus(status: Status) {
     const before = state.status;
     put({ status });
+    // This window began while the service was not there.
+    if (before.mode === 'offline' && status.mode !== 'offline' && beginning !== 'no' && !state.ready) void doing(begin);
     // Without an answer nobody knows whether it goes on, and what was saved of it.
     if (before.recording === null && status.recording !== null) put({ asked: false, note: null });
     if (status.recording === null && status.mode !== 'offline' && state.saved !== null && before.recording === null) put({ saved: null });
+    // More time was granted: there is nothing left to ask.
+    if (state.dialog === 'renew' && before.confirming && !status.confirming && status.refused === null && status.recording !== null) put({ dialog: null, asked: false });
     if (state.dialog === 'record' && status.recording !== null) put({ dialog: null, recorded: [], openRow: null, source: 'record' });
     // It can end without this window: at the Pause key, or with a pause.
     if (before.recording !== null && status.recording === null) {
-      put({ recorded: [], openRow: null, source: 'try', dialog: state.dialog === 'save' ? null : state.dialog });
+      put({ recorded: [], openRow: null, source: 'try', dialog: state.dialog === 'save' || state.dialog === 'renew' ? null : state.dialog });
       if (status.mode !== 'offline') put({ saved: null, note: { is: 'erased', saved: state.saved } });
       // Who erases what was typed means this list, too.
       forget();
@@ -199,6 +203,29 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     // Also without a new key: the last one may have been released.
     if (status.recording !== null) void doing(lookBack);
     if (before.keyboards.map((k) => k.name).join() !== status.keyboards.map((k) => k.name).join()) follow();
+  }
+
+  /** `missed`: the service came while the first look at it was under way. */
+  let beginning: 'no' | 'now' | 'missed' | 'over' = 'no';
+  async function begin(): Promise<void> {
+    if (beginning === 'now' || beginning === 'missed') {
+      beginning = 'missed';
+      return;
+    }
+    beginning = 'now';
+    try {
+      await refresh();
+      const first = state.profiles.find((p) => p.inUse) ?? state.profiles[0];
+      if (first) await open(first.name);
+      put({ ready: true });
+      beginning = 'over';
+    } catch (error) {
+      const again = (beginning as string) === 'missed';
+      beginning = 'over';
+      if (again) return begin();
+      // Else the top says so, and it goes on when somebody answers.
+      if (state.status.mode !== 'offline') throw error;
+    }
   }
 
   const change = (step: (s: State) => edit.Step) => put(step(state));
@@ -240,10 +267,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
         backend.watchFiles((name) => {
           if (state.docs[name] || state.bad[name]) void doing(async () => take(await backend.load(name)));
         });
-        await refresh();
-        const first = state.profiles.find((p) => p.inUse) ?? state.profiles[0];
-        if (first) await open(first.name);
-        put({ ready: true });
+        await begin();
       }),
 
     // Looking
@@ -344,6 +368,11 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
         put({ dialog: null });
         await backend.record(false);
       }),
+    /** Asks for ten more minutes, in a window that says what for. */
+    renew: () => {
+      put({ dialog: 'renew' });
+      if (!state.status.confirming) void doing(async () => { put({ asked: true }); await backend.record(true); });
+    },
     saveRecording: () =>
       doing(async () => {
         const where = await backend.saveRecording();

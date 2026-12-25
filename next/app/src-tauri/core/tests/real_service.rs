@@ -7,7 +7,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use keyrx_app_core::{Ask, Folders, Shell};
+use keyrx_app_core::{Ask, Folders, Link, Shell};
 use keyrx_engine::Key;
 use keyrx_host::answers::Answers;
 use keyrx_host::beat::Unwatched;
@@ -179,6 +179,48 @@ fn a_change_works_at_once_and_stays_when_it_is_kept() {
     assert_eq!(s.ended()["kept"], true);
     s.shell.leave();
     assert_eq!(s.file(), text);
+}
+
+/// The service talks to eight programs. The window learns that from its first
+/// question, and is let in as soon as one of them goes.
+#[test]
+fn a_window_too_many_is_told_so_and_gets_the_next_place() {
+    let s = setting();
+    let socket = vec![s.folder.path().join("socket")];
+    let mut others: Vec<Link> = Vec::new();
+    for _ in 0..8 {
+        let link = Link::new(socket.clone(), Arc::new(|_, _| {}));
+        link.ask(&Ask::Status).unwrap();
+        others.push(link);
+    }
+    assert_eq!(s.shell.ask(&Ask::News).unwrap_err().kind, "busy");
+    assert_eq!(s.shell.ask(&Ask::News).unwrap_err().kind, "busy");
+    others.pop();
+    let start = Instant::now();
+    while let Err(e) = s.shell.ask(&Ask::News) {
+        assert_eq!(e.kind, "busy");
+        assert!(start.elapsed() < Duration::from_secs(5), "never let in");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Asked again and confirmed, a recording has all its time anew and all it had.
+#[test]
+fn a_recording_goes_on_with_what_it_has() {
+    let s = setting();
+    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.holds(true);
+    s.ask(&Ask::Keep);
+    s.record();
+    assert_eq!(s.press("A"), "B");
+    let (asked, began) = s.record();
+    assert_eq!(asked["is"], "confirm_on_keyboard");
+    assert_eq!(began["seconds"], 600.0);
+    let why = Ask::Why {
+        all_keys: true,
+        japanese: false,
+    };
+    assert_eq!(s.ask(&why)["cards"][0]["key"], "A");
 }
 
 #[test]

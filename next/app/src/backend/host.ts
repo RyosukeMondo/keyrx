@@ -22,7 +22,7 @@ const RENEW = 2000;
 /** Milliseconds between two steps of a countdown on the screen. */
 const TICK = 250;
 
-const OFFLINE: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
+const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: [], recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
 
 type Why = Extract<Answer, { is: 'why' }>;
 
@@ -32,6 +32,8 @@ function problem(file: string, from: HostProblem): Problem {
   const place = from.place ?? (from.line ? { file, line: from.line } : { file, line: 0 });
   return { place, message: from.message };
 }
+
+const isKind = (error: unknown, kind: string): boolean => isRefusal(error) && error.kind === kind;
 
 const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
 
@@ -59,6 +61,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   let asked: { keys: string[]; holdSeconds: number; notice: boolean } | null = null;
   /** The recording that runs is that of this window. */
   let ours = false;
+  /** The service answers, but has no place for this window. */
+  let full = false;
   let ended: RecordEnd | null = null;
   let refused: Refused | null = null;
   /** The recording as it was just looked at, for whoever is told of it. */
@@ -95,7 +99,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       const answer = await wire.ask({ ask: 'why', all_keys: true, japanese: false });
       return answer.is === 'why' ? answer : null;
     } catch (error) {
-      if (isRefusal(error) && error.kind === 'not_recording') return null;
+      if (isKind(error, 'not_recording')) return null;
       throw isRefusal(error) ? refusal(error) : error;
     }
   }
@@ -129,7 +133,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   }
 
   function tell(step: Partial<Status> = {}) {
-    last = told ? { ...last, ...step, ...counted() } : OFFLINE;
+    last = told ? { ...last, full: false, ...step, ...counted() } : { ...OFFLINE, full };
     const counts = last.trialLeft !== null || last.confirming !== null;
     if (counts && !ticking) ticking = setInterval(() => tell(), TICK);
     if (!counts) ticking = stop(ticking);
@@ -184,11 +188,15 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     again = null;
     const before = told;
     try {
-      const { status } = await ask({ ask: 'news' }, 'news');
+      const answer = await wire.ask({ ask: 'news' });
+      if (answer.is !== 'news') throw new BackendError(`the service answered "${answer.is}" instead of "news"`);
+      const { status } = answer;
       if (told === before) await heard(status);
       // The field that listened all the while is new to this connection.
       if (before === null && plain) await wire.plainKeys(true);
-    } catch {
+    } catch (error) {
+      // Nothing else is a reason to refuse news.
+      full = isKind(error, 'busy');
       lost();
     }
   }
@@ -201,7 +209,8 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
 
   function hear(event: Heard) {
     if (event.is === 'news') return void heard(event.status);
-    if (event.is === 'gone') return lost();
+    // Without news nothing depended on it: `listen` knows why.
+    if (event.is === 'gone') return told ? lost() : undefined;
     if (event.is === 'trial_ended') {
       // `begin` has already told whoever waited for the trial before this one.
       if (event.because === 'replaced') return;
@@ -211,6 +220,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
     asked = null;
     if (event.is === 'record_refused') refused = event.because === 'asked' ? null : event.because;
+    // Refused more time, the recording of before goes on.
     else ours = event.is === 'record_began';
     if (event.is === 'record_ended') [ended, recorded, looking] = [event.because, null, stop(looking)];
     // What follows from it is said by the news, which may have come before.

@@ -112,6 +112,7 @@ export const ja = {
     plainKeys: '別のプログラムがキーを調べているので、いまはどのキーも刻印どおり',
     crashed: '何度も異常終了したので止めています: どのキーも刻印どおり',
     offline: 'keyrx 本体につながりません',
+    full: 'keyrx 本体に、この画面をつなぐ空きがありません',
     pause: '一時停止する',
     resume: '再開する',
     /** It is the same order as `anyway`, if other programs change keys, too. */

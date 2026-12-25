@@ -16,7 +16,7 @@ const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
   pass_through: (t) => t.top.crashed,
   plain_keys: (t) => t.top.plainKeys,
   standing_by: (t, s) => t.top.standingBy(s.others),
-  offline: (t) => t.top.offline,
+  offline: (t, s) => (s.full ? t.top.full : t.top.offline),
   unknown: (t) => t.top.unknown,
 };
 
@@ -56,7 +56,10 @@ export function Top() {
       </button>
       {store.backend.kind === 'lab' && <button type="button" id="demo" className="demo" onClick={() => store.dialog('demo')}>{t.top.demo}<span className="more">{t.top.demoMore}</span></button>}
       <span className="space" />
-      {s.status.recording !== null && <p className="recording" role="status"><i aria-hidden="true" />{t.record.on}</p>}
+      {s.status.recording !== null && (
+        // The time is no news for who listens: the line at the foot has it, too.
+        <p className="recording"><i aria-hidden="true" /><span role="status">{t.record.on}</span><span aria-hidden="true">{t.record.left(s.status.recordingLeft ?? 0)}</span></p>
+      )}
       <State />
       <div className="seg layouts" role="group" aria-label={t.top.layout}>
         {layouts.map((layout) => (

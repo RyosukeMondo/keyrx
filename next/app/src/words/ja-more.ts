@@ -1,4 +1,5 @@
 // The texts of the dialogs and the frame in Japanese; `ja.ts` has the rest.
+import { leftOf } from '../model/time.ts';
 
 export const jaMore = {
   demo: {
@@ -18,8 +19,13 @@ export const jaMore = {
     off: '記録: していません',
     start: '記録を始める',
     on: '記録中',
-    onNote: (n: number, minutes: number) => `打ったキーを、このパソコンのメモリにだけ残しています（${n}キー、長くてあと${minutes}分）`,
-    onNoteSaved: (n: number, minutes: number, where: string) => `打ったキーをメモリに残しています（${n}キー、長くてあと${minutes}分）。保存した時までの分は、ファイル ${where} にもあります`,
+    /** How long it still goes on. */
+    left: (seconds: number) => {
+      const left = leftOf(seconds);
+      return 'minutes' in left ? `あと${left.minutes}分` : `あと${left.seconds}秒`;
+    },
+    onNote: (n: number, left: string) => `打ったキーを、このパソコンのメモリにだけ残しています（${n}キー、長くて${left}）`,
+    onNoteSaved: (n: number, left: string, where: string) => `打ったキーをメモリに残しています（${n}キー、長くて${left}）。保存した時までの分は、ファイル ${where} にもあります`,
     /** It was not begun here: what it has can only be read there. */
     others: (program: string) => `${program || 'ほかのプログラム'} が、打ったキーを記録しています`,
     stopOther: 'その記録を止めて消す',
@@ -37,7 +43,7 @@ export const jaMore = {
     },
     facts: [
       ['残す場所', 'このパソコンのメモリだけです。ファイルに書いたり、インターネットに送ったりしません。「ファイルに保存」を選んだ時だけ、ファイルになります。'],
-      ['残す長さ', '新しい方から約2分ぶんです。それより古いものは、順に消えます。始めてから10分たつと記録は終わり、全部消えます。'],
+      ['残す長さ', '新しい方から約2分ぶんです。それより古いものは、順に消えます。始めてから10分たつと記録は終わり、全部消えます。終わる3分前から、もう10分に延ばせます。'],
       ['消し方', '「止めて消す」か、キーボードの Pause キーを押すと、すぐに全部消えます。この画面を閉じた時、一時停止した時、設定を反映した時も、それまでの分は消えます。'],
     ] as [string, string][],
     warning: 'パスワードも、ほかの文字と同じように残ります。打つ前に止めてください。',
@@ -68,6 +74,20 @@ export const jaMore = {
     saved: (where: string) => `保存しました: ${where}`,
     nothing: 'まだ1キーも記録していません。',
     middle: 'キーを押したまま記録が始まったので、そのキーを離すまでの理由は、違っているかもしれません。',
+  },
+
+  renew: {
+    button: 'もう10分に延ばす…',
+    /** For a screen reader, once. */
+    soon: '記録は、あと3分以内に終わります。「もう10分に延ばす」で続けられます。',
+    title: '記録をもう10分に延ばす',
+    lead: '延ばしても、いま残っているキーはそのままです。',
+    hold: (keys: string[], seconds: number) => `キーボードの ${keys.join(' と ')} を、一緒に${seconds}秒押し続けてください。延ばせると、この窓は閉じます。`,
+    why: '記録を続けるのが、キーボードの前にいる人だと確かめるためです。',
+    wait: (n: number) => `あと${n}秒待ちます。それまでに押されなければ、延ばしません。`,
+    else: (left: string) => `延ばさない時は、${left}で記録は終わり、全部消えます。この窓を閉じても、記録は止まりません。`,
+    refused: '延ばしていません。すぐにはもう一度できないことがあります。その時は、少し待って押してください。',
+    again: 'もう一度',
   },
 
   profiles: {
@@ -132,6 +152,7 @@ export const jaMore = {
 
   /** What the system does not let keyrx do. */
   notices: {
+    full: 'keyrx 本体は動いていますが、つながっているプログラムの数がいっぱいで、この画面には何も知らせてくれません。使っていない keyrx の画面や keyrx コマンドを閉じると、この画面はひとりでにつながります。',
     stuck: (keys: string[]) => `キーボードの本物の ${keys.join('、')} を一度押して離してください。Windows の中で押されたままです。`,
     off: (match: string, rules: number, at: string | null) => `「${match}」だけのルール ${rules}個${at === null ? '' : `（${at}）`}は、いま働きません:`,
     lines: (file: string, from: number, to: number) => (from === to ? `${file} ${from}行目` : `${file} ${from}〜${to}行目`),

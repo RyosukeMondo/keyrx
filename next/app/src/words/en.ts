@@ -108,6 +108,7 @@ export const en: Texts = {
     plainKeys: 'Another program is reading the keys: every key is as printed for now',
     crashed: 'Stopped after several crashes: every key is as printed',
     offline: 'Cannot reach the keyrx service',
+    full: 'The keyrx service has no place for this window',
     pause: 'Pause',
     resume: 'Resume',
     resumeWith: (names) => `Resume and use keyrx beside ${names.join(', ')}`,

@@ -39,6 +39,7 @@ const OPENINGS = [
   ['split', 'edit', 'apply', 'keep', 'drop', 'list', 'between'],
   ['vim', 'apply', 'keep', 'copyAsk', 'copy', 'resume', 'vim', 'file'],
   ['record', 'desk', 'ten', 'record', 'save', 'ten'],
+  ['record', 'desk', 'near', 'renew', 'near', 'desk', 'renew', 'near', 'renew'],
   ['edit', 'apply', 'keep', 'outside', 'outside', 'pause'],
   ['stop', 'theirs', 'theirs', 'theirs', 'stopTheirs'],
   ['pause', 'edit', 'remapper', 'keyboards', 'apply', 'keyboards', 'stuck'],
@@ -46,7 +47,7 @@ const OPENINGS = [
 
 /** Never on the screen in this world. */
 const NOT_IN: Record<string, string[]> = {
-  demo: ['top.plainKeys', 'top.offline', 'running.offline', 'record.others', 'record.stopOther', 'record.holdNotice', 'trial.lasts.service', 'script.opened', 'trial.titleStopped', 'record.refused.stopped',
+  demo: ['top.plainKeys', 'top.offline', 'top.full', 'notices.full', 'running.offline', 'record.others', 'record.stopOther', 'record.holdNotice', 'trial.lasts.service', 'script.opened', 'trial.titleStopped', 'record.refused.stopped',
     'top.standingBy', 'top.anyway', 'top.resumeWith', 'running.standingBy', 'bar.useEnds', 'bar.useWaits', 'keyboards.nowStandingBy', 'problems.standingBy', 'notices.stuck'],
   service: ['trial.lasts.page', 'trial.lasts.nothing', 'demo.keeps', 'demo.keepsNot', 'script.shown'],
 };

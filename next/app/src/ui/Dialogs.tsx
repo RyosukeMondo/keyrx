@@ -8,6 +8,7 @@ import { pendingOf } from '../store/pending.ts';
 import { canEdit, draftOf, type Theme } from '../store/state.ts';
 import type { Words } from '../words/words.ts';
 import type { Language } from '../words/words.ts';
+import { RenewRecording } from './Renew.tsx';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
 import { CopyScript, StartRecording, SaveRecording } from './KeptDialogs.tsx';
@@ -181,6 +182,7 @@ export function Dialogs() {
     case 'start': return <BackToStart />;
     case 'copy': return <CopyScript />;
     case 'record': return <StartRecording />;
+    case 'renew': return <RenewRecording />;
     case 'save': return <SaveRecording />;
     case 'demo': return <AboutDemo />;
     case null: return null;

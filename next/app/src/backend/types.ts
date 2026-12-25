@@ -98,6 +98,9 @@ export interface Running {
 
 export interface Status {
   mode: Mode;
+  /** Only while `offline`: the service is there, but too many programs are
+   * connected, so it does not talk to this window. */
+  full: boolean;
   profile: string | null;
   /** Null while every key is as printed, and until it is known. */
   running: Running | null;
@@ -112,7 +115,8 @@ export interface Status {
   recordingFor: string | null;
   /** Why the last recording of this window ended. */
   ended: RecordEnd | null;
-  /** A recording was asked for and starts when these keys are held together. */
+  /** A recording was asked for, or more time for the one that runs: it is
+   * granted when these keys are held together. */
   confirming: Confirming | null;
   /** Why the last wish for a recording came to nothing. */
   refused: Refused | null;
@@ -211,7 +215,9 @@ export interface Backend {
   plainKeys: (wanted: boolean) => Promise<void>;
 
   /** Asks to start, or stops and forgets. It starts only after two keys were
-   * held on the keyboard: `Status` says when it runs, or why it does not. */
+   * held on the keyboard: `Status` says when it runs, or why it does not.
+   * Asked again while it runs, its time begins anew and nothing is forgotten;
+   * if nobody holds the keys, it runs to its end. */
   record: (on: boolean) => Promise<void>;
   recorded: () => Promise<Recorded>;
   /** Keys that would stay readable in a saved recording. */

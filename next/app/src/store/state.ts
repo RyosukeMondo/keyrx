@@ -48,7 +48,7 @@ export interface OnTrial {
   before: Before;
 }
 
-export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'save' | 'demo';
+export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'renew' | 'save' | 'demo';
 
 export interface State {
   ready: boolean;
@@ -89,7 +89,7 @@ export interface State {
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
+export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: [], recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],

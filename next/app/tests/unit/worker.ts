@@ -182,21 +182,30 @@ export class Worker {
     anyway: () => (this.can('anyway') ? void this.store.resume() : null),
     theirs: () => this.world.service?.theirs(this.pick([null, '/usr/bin/python3 (4711)'])),
     stopTheirs: () => (this.can('stop-other') ? void this.store.record(false) : null),
+    near: () => pass(Math.max(0, (this.world.truth().recordUntil ?? 0) - performance.now() - this.pick([170_000, 40_000]))),
+    renew: async () => {
+      if (!this.can('renew')) return;
+      this.store.renew();
+      await pass(60);
+      if (this.next() < 0.6) await this.holdBoth();
+      else if (this.next() < 0.5) await pass(2100);
+    },
     ten: () => pass(605_000),
     stuck: () => this.world.service?.stuck(this.pick([[], ['LCtrl'], ['LCtrl', 'LShift']])),
     // During a trial the shell sees to the file: a test of `src-tauri/core` has that.
     die: () => (this.next() < 0.3 && this.world.truth().until === null ? this.world.service?.die() : null),
+    fill: () => (this.next() < 0.5 && this.world.truth().until === null ? this.world.service?.fill() : null),
     live: () => this.world.service?.live(),
   };
 
   /** These go on whatever is on the screen, and move no focus. */
-  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'die', 'live'];
+  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live'];
 
   async step(name: string) {
     if (!Worker.ASIDE.includes(name)) {
       await this.leaveField();
       const { dialog, status } = this.s;
-      if (status.confirming) void this.store.record(false);
+      if (status.confirming && status.recording === null) void this.store.record(false);
       else if (dialog && name !== 'save') this.store.dialog(null);
       await pass(30);
       // Nobody is as quick as the last moment of a trial.

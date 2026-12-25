@@ -17,6 +17,8 @@ export interface FakeHost extends Wire {
   /** The service is gone: nothing answers, and its connection is closed. */
   die: () => void;
   live: () => void;
+  /** Too many programs are connected: this one loses its place. */
+  fill: () => void;
   type: (key: string, press: boolean) => void;
   mode: () => HostStatus['mode'];
   session: HostStatus['session'];
@@ -53,6 +55,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   let plain = false;
   let others = false;
   let dead = false;
+  let full = false;
   let remappers: string[] = [];
   let allowed: string[] = [];
   let stuck: string[] = [];
@@ -98,7 +101,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   function tellNews() {
     const now = status();
     const lasting = JSON.stringify({ ...now, trial_seconds_left: now.trial_seconds_left !== null, record_seconds_left: now.record_seconds_left !== null, recording_seconds_left: null });
-    if (listens && !dead && lasting !== news) say({ is: 'news', status: now });
+    if (listens && !dead && !full && lasting !== news) say({ is: 'news', status: now });
     news = lasting;
   }
 
@@ -110,10 +113,10 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   }
 
   function forget(because: 'time' | 'asked' | 'away' | 'stopped' = 'stopped') {
-    refuseRecord(because);
     clearTimeout(ending);
     if (recorder) say({ is: 'record_ended', because });
     recorder = theirs = null;
+    refuseRecord(because);
   }
 
   const now = () => performance.now() * 1000;
@@ -136,12 +139,13 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
 
   function record(): Answer {
     if (paused || standsBy() || host.session !== 'present') return refuse('not_recording', 'nothing can be recorded');
-    if (host.busy || theirs !== null) return refuse('busy', 'another program waits for the keys');
-    confirming?.stop();
+    if (host.busy || theirs !== null || confirming) return refuse('busy', 'another program waits for the keys');
     confirming = waitForKeys({ keys: CONFIRM.keys, hold: CONFIRM.hold_seconds * 1000, wait: CONFIRM.seconds * 1000 }, [], () => {}, (held) => {
       if (!held) return tellAfter(() => refuseRecord('time'));
       confirming = null;
-      recorder = startRecorder();
+      // One that runs goes on, with all it has.
+      recorder ??= startRecorder();
+      clearTimeout(ending);
       recordUntil = performance.now() + RECORD * 1000;
       ending = setTimeout(() => tellAfter(() => forget('time')), RECORD * 1000);
       say({ is: 'record_began', seconds: RECORD });
@@ -228,18 +232,29 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     const { form, file, text } = fileOf(name);
     if (form !== 'toml') scripts.set(name, (await runScript(file, text, {})).copy);
   };
-  const alive = () => (dead ? refuse('no_service', 'the service does not answer') : null);
+  const alive = (ask?: Ask) => {
+    if (dead) refuse('no_service', 'the service does not answer');
+    const always = ask?.ask === 'pause' || ask?.ask === 'resume' || ask?.ask === 'back' || (ask?.ask === 'record' && !ask.on);
+    if (full && !always) refuse('busy', 'too many programs are connected');
+  };
+  /** The connection is closed: what belonged to it ends. */
+  const leave = () => {
+    listens = plain = false;
+    if (recorder || confirming) forget('asked');
+    say({ is: 'gone' });
+  };
 
   const host: FakeHost = {
     files, asked: [], written: [], wished: 0, word: null, session: 'present', busy: false,
     die: () => {
       dead = true;
-      listens = plain = false;
-      // It belongs to the connection.
-      if (recorder) forget('asked');
-      say({ is: 'gone' });
+      leave();
     },
-    live: () => { dead = false; },
+    live: () => { dead = full = false; },
+    fill: () => {
+      full = true;
+      leave();
+    },
     other: (on) => tellAfter(() => { others = on; }),
     remappers: (names) => tellAfter(() => {
       const before = mode();
@@ -252,7 +267,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       host.asked.push(request);
       if (request.ask === 'use') await readScripts(request.profile);
       await Promise.resolve();
-      alive();
+      alive(request);
       return tellAfter(() => JSON.parse(JSON.stringify(answer(request))) as Answer);
     },
     plainKeys: (on) => Promise.resolve().then(() => {
@@ -293,7 +308,11 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     saveRecording: () => Promise.resolve('/downloads/keyrx-recording.jsonl'),
     onFileChanged: (tell) => { changes.add(tell); return () => changes.delete(tell); },
     type: (key, press) => {
-      if (confirming) return confirming.key(key, press);
+      if (confirming) {
+        confirming.key(key, press);
+        // Other keys are typed as usual meanwhile.
+        if (CONFIRM.keys.includes(key)) return;
+      }
       if (mode() !== 'remapping') return;
       if (key === 'Pause' && press) return tellAfter(forget);
       recorder?.key(now(), key, press);

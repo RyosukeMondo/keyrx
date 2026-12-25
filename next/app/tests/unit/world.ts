@@ -24,7 +24,8 @@ export interface World {
   /** Files with recordings that were written. */
   recordings: string[];
   /** Only of the service: it dies and lives, others want plain keys. */
-  service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; theirs: (program: string | null) => void; dead: () => boolean;
+  service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; theirs: (program: string | null) => void; /** It does not talk to this window, dead or not. */
+    dead: () => boolean; fill: () => void; full: () => boolean;
     /** What was set last. */
     runs: () => string[]; held: () => string[] } | null;
 }
@@ -54,6 +55,7 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
     const wire = fakeHost('はじめて', 0.5);
     const recordings: string[] = [];
     let dead = false;
+    let full = false;
     let running: string[] = [];
     let held: string[] = [];
     const save = wire.saveRecording;
@@ -69,14 +71,16 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
       editOutside: wire.save,
       service: {
         die: () => { dead = true; wire.die(); },
-        live: () => { dead = false; wire.live(); },
+        live: () => { dead = full = false; wire.live(); },
+        fill: () => { full = true; wire.fill(); },
+        full: () => full && !dead,
         others: wire.other,
         remappers: (names) => { running = names; wire.remappers(names); },
         stuck: (keys) => { held = keys; wire.stuck(keys); },
         theirs: wire.theirs,
         runs: () => running,
         held: () => held,
-        dead: () => dead,
+        dead: () => dead || full,
       },
     };
   },

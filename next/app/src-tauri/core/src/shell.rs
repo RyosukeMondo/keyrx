@@ -60,7 +60,13 @@ impl Shell {
     ///
     /// When the service refuses or is not there.
     pub fn ask(&self, request: &Ask) -> Result<Value, Refusal> {
-        self.link.ask(request)
+        let answer = self.link.ask(request);
+        // The service had no place. This connection would never get one, and
+        // sits on the last way in for whoever has to pause it.
+        if *request == Ask::News && answer.as_ref().is_err_and(|e| e.kind == "busy") {
+            self.link.close();
+        }
+        answer
     }
 
     /// Gives up on a silent page after `patience`.

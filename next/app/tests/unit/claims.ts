@@ -110,7 +110,8 @@ export const CLAIMS: Record<string, Judge> = {
   'top.anyway': (c) => c.truth.standsBy,
   'top.resume': (c) => c.truth.paused && !c.world.service?.runs().length,
   'top.resumeWith': (c, [names]: [string[]]) => c.truth.paused && runs(c, names),
-  'top.offline': (c) => !lives(c),
+  'top.offline': (c) => !lives(c) && !c.world.service?.full(),
+  'top.full': (c) => c.world.service?.full() === true,
 
   'ear.on': (c) => c.s.listening === 'ear' && getsKeys(c),
   'ear.off': (c) => c.s.listening === null || c.html.split('まだ受付していません').length === 2,
@@ -185,14 +186,21 @@ export const CLAIMS: Record<string, Judge> = {
   'record.because.time': (c) => c.truth.recording === null && c.log.recorded !== null && c.log.recorded >= 599_000,
   'record.holdNotice': (c) => c.truth.waits && c.world.service !== null,
   'record.on': (c) => c.truth.recording !== null,
-  'record.onNote': (c, [n, minutes]: [number, number]) => n === recorded(c).length && lasts(c, minutes) && c.log.saved.length === 0 && keepsTwoMinutes(c),
-  'record.onNoteSaved': (c, [n, minutes, where]: [number, number, string]) => n === recorded(c).length && lasts(c, minutes) && c.log.saved.at(-1) === where && keepsTwoMinutes(c),
+  'record.onNote': (c, [n]: [number]) => n === recorded(c).length && c.log.saved.length === 0 && keepsTwoMinutes(c),
+  'record.onNoteSaved': (c, [n, , where]: [number, string, string]) => n === recorded(c).length && c.log.saved.at(-1) === where && keepsTwoMinutes(c),
+  'record.left': (c, _, text) => c.truth.recording === null || lasts(c, text),
   'record.erased': (c) => c.truth.recording === null,
   'record.fileStays': (c, [where]: [string]) => c.log.savedBefore.at(-1) === where,
   'record.saved': (c, [where]: [string]) => c.log.saved.at(-1) === where,
   'record.nothing': (c) => recorded(c).length === 0,
   'record.hold': (c) => c.truth.waits,
   'record.holdLeft': (c, [n]: [number]) => c.truth.waits && n <= 2,
+  'renew.button': (c) => nearEnd(c),
+  'renew.soon': (c) => nearEnd(c),
+  'renew.hold': (c) => c.truth.waits && c.truth.recording !== null,
+  'renew.wait': (c, [n]: [number]) => c.truth.waits && n <= 2,
+  'renew.else': (c) => c.truth.recording !== null,
+  'renew.refused': (c) => c.truth.recording !== null && !c.truth.waits,
   'record.refused.time': (c) => c.truth.recording === null && !c.truth.waits,
   'record.refused.stopped': (c) => c.truth.recording === null && !c.truth.waits,
 
@@ -228,6 +236,7 @@ export const CLAIMS: Record<string, Judge> = {
   'problems.printed': printed,
   'problems.standingBy': (c) => c.truth.standsBy,
 
+  'notices.full': (c) => c.world.service?.full() === true,
   'notices.stuck': (c, [keys]: [string[]]) => keys.length > 0 && keys.length === c.world.service?.held().length,
 
   'chords.within': (c, [ms]: [number]) => draft(c).keyboards.find((b) => b.match === c.s.match)?.chord_within === ms,
@@ -250,10 +259,15 @@ function stays({ truth }: Case): boolean {
   return truth.next !== null && truth.next.active === truth.active && word(truth.next.rules, truth.set);
 }
 
-/** The recording ends in so many minutes, if nobody ends it before. */
-function lasts({ truth: { recordUntil } }: Case, minutes: number): boolean {
-  const left = ((recordUntil ?? 0) - performance.now()) / 60_000;
-  return left <= minutes + 0.02 && left > minutes - 1.02;
+/** Seconds until the recording ends, if nobody ends it before. */
+const secondsLeft = ({ truth: { recordUntil } }: Case) => ((recordUntil ?? 0) - performance.now()) / 1000;
+const nearEnd = (c: Case) => c.truth.recording !== null && secondsLeft(c) <= 181;
+
+/** "7 minutes" are more than six; the last minute is told in seconds. */
+function lasts(c: Case, text: string): boolean {
+  const [, n = '', unit] = /^あと(\d+)(分|秒)$/.exec(text) ?? [];
+  const [left, one] = [secondsLeft(c), unit === '分' ? 60 : 1];
+  return left <= Number(n) * one + 1 && left > (Number(n) - 1) * one - 1 && (unit === '分') === Number(n) * one > 60;
 }
 
 /** All that was typed in the last two minutes, and nothing older. */
@@ -305,7 +319,7 @@ export const LABELS = [
   'bar.label', 'bar.undoOne', 'bar.drop', 'bar.toStart', 'bar.inBlock', 'bar.canTry', 'bar.redoOne', 'bar.applying', 'trial.keep', 'trial.back', 'start.title', 'start.apply',
   'tryIt.badge', 'tryIt.label', 'tryIt.ask*', 'tryIt.idle', 'tryIt.withTab', 'tryIt.heads.', 'tryIt.empty*', 'tryIt.why*', 'tryIt.steps', 'tryIt.toRule', 'tryIt.forget', 'tryIt.source*',
   'demo.title', 'demo.points.', 'record.start', 'record.startTitle', 'record.saveTitle', 'record.saveButton', 'record.holdCancel', 'record.stop', 'record.save', 'record.lead', 'record.what', 'record.warning', 'record.next', 'record.holdTitle', 'record.holdWhy',
-  'record.agree', 'profiles.title', 'profiles.lead', 'profiles.fresh*', 'profiles.badName', 'keyboards.title', 'keyboards.every', 'keyboards.rest', 'keyboards.only',
+  'record.agree', 'renew.title', 'renew.lead', 'renew.why', 'renew.again', 'profiles.title', 'profiles.lead', 'profiles.fresh*', 'profiles.badName', 'keyboards.title', 'keyboards.every', 'keyboards.rest', 'keyboards.only',
   'keyboards.connected', 'keyboards.own', 'keyboards.dropOwn', 'script.open', 'script.openFile', 'script.copy', 'script.copyTitle', 'script.copyLead', 'script.copyPoints.', 'script.copyMake',
   'problems.where', 'problems.open', 'problems.notes', 'problems.failed', 'foot.',
 ];

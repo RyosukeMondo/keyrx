@@ -5,6 +5,7 @@ import { docOf } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
 import { focusOn } from './focus.ts';
+import { HoldKeys } from './HoldKeys.tsx';
 
 export function CopyScript() {
   const s = useApp();
@@ -37,26 +38,6 @@ export function CopyScript() {
   );
 }
 
-function HoldKeys({ keys, holdSeconds, left, notice }: Confirming) {
-  const words = useWords();
-  const { t } = words;
-  const store = useStore();
-  const text = useRef<HTMLDivElement>(null);
-  // Not on a button: the key that is held must not press one.
-  useEffect(() => text.current?.focus(), []);
-  return (
-    <>
-      <div id="hold-keys" ref={text} tabIndex={-1}>
-        <p><strong>{t.record.hold(keys.map(words.key), holdSeconds)}</strong></p>
-        <p>{t.record.holdWhy}</p>
-        {notice && <p>{t.record.holdNotice}</p>}
-      </div>
-      <p className="hint">{t.record.holdLeft(Math.ceil(left))}</p>
-      <p className="ways"><button type="button" onClick={() => void store.record(false)}>{t.cancel}</button><span className="hint">{t.record.holdCancel}</span></p>
-    </>
-  );
-}
-
 function AboutRecording() {
   const { status, asked } = useApp();
   // Of another window or another time: that is no news here.
@@ -80,6 +61,18 @@ function AboutRecording() {
   );
 }
 
+function Waiting({ confirming }: { confirming: Confirming }) {
+  const words = useWords();
+  const { t } = words;
+  const store = useStore();
+  return (
+    <>
+      <HoldKeys confirming={confirming} ask={t.record.hold(confirming.keys.map(words.key), confirming.holdSeconds)} why={t.record.holdWhy} wait={t.record.holdLeft(Math.ceil(confirming.left))} />
+      <p className="ways"><button type="button" onClick={() => void store.record(false)}>{t.cancel}</button><span className="hint">{t.record.holdCancel}</span></p>
+    </>
+  );
+}
+
 export function StartRecording() {
   const { status } = useApp();
   const store = useStore();
@@ -90,7 +83,7 @@ export function StartRecording() {
   useEffect(() => () => { if (store.get().status.recording !== null) focusOn('#recording'); }, [store]);
   return (
     <Dialog title={waiting ? t.record.holdTitle : t.record.startTitle} keysHeld={waiting} onClose={() => { if (waiting) void store.record(false); else store.dialog(null); }}>
-      {status.confirming ? <HoldKeys {...status.confirming} /> : <AboutRecording />}
+      {status.confirming ? <Waiting confirming={status.confirming} /> : <AboutRecording />}
     </Dialog>
   );
 }

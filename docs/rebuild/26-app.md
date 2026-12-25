@@ -101,6 +101,7 @@ window knows (which picture is open, which field listens).
 |---|---|---|
 | `top.working` `top.keyboards` | keys go through rules; that many keyboards are used | `Status` |
 | `top.paused` `top.plainKeys` `top.offline` | paused; another program wants plain keys; the service does not answer | `Status` |
+| `top.full` `notices.full` | the service answers, but too many programs are connected to it, so it tells this window nothing | `Status.full` |
 | `top.standingBy` `top.anyway` `running.standingBy` `keyboards.nowStandingBy` `problems.standingBy` `bar.useWaits` | these other programs change keys and keyrx leaves the keyboards alone; rules that are applied wait, too | `Status.others` |
 | `top.resume` `top.resumeWith` `bar.useEnds` | it is paused; resuming means "beside these programs", too, if there are any | `Status.others` |
 | `notices.stuck` | Windows does not let keyrx release these keys | `Status.stuck` |
@@ -131,8 +132,12 @@ window knows (which picture is open, which field listens).
 | `tryIt.draft` | the picture is not what is applied | `tryingOf` |
 | `tryIt.offScreen` | no key typed here is in the recorder or in a file | the backend gives no keys to the recorder meanwhile |
 | `record.off` `record.on` `record.erased` | the recorder is empty and off, or runs | `Status.recording` |
-| `record.onNote` `record.onNoteSaved` | so many keys, all from the last two minutes; so many minutes until it ends; and there is no file, or this one | `Status.recording`, `State.saved` |
+| `record.onNote` `record.onNoteSaved` | so many keys, all from the last two minutes; and there is no file, or this one | `Status.recording`, `State.saved` |
 | `record.saved` `record.fileStays` `record.nothing` | the file was written; nothing was typed yet | `State.saved` |
+| `record.left` | the recording ends by itself after so many minutes that have begun, in the last minute seconds | `Status.recordingLeft`, `model/time.ts` |
+| `renew.button` `renew.soon` | it ends within three minutes | the same |
+| `renew.hold` `renew.wait` `renew.refused` | the two keys are waited for, or not any more, and the recording runs on | `Status.confirming`, `Status.refused` |
+| `renew.else` | it still runs, whatever becomes of the question | `Status.recording` |
 | `record.others` `record.stopOther` | another program records, by the name the service gives it | `Status.recordingFor` |
 | `record.because.time` | the recording ran for its 10 minutes | `Status.ended` |
 | `record.holdNotice` | the service itself shows who asks | `Confirming.notice` |
@@ -166,6 +171,17 @@ that of another program: the first can be read here, of the second only the name
 and both can be stopped. When the window closes the shell closes the connection, which ends
 a trial, plain keys and its recording; it no longer sends "stop", which would end the
 recording of somebody else. After ten minutes the note says why it ended.
+
+In its last three minutes a recording offers **ten more** (`src/ui/Renew.tsx`): `record` again,
+and the same two keys. Nothing is forgotten; if nobody holds the keys it runs to its end.
+The service cannot take back only the question, so closing that window leaves it open for
+its 15 seconds, and the window says that the recording goes on.
+
+**No place.** The service talks to eight programs; the ninth is refused with `busy`. The top and
+a line above the picture say so, and the page asks again every second. The shell closes such a
+connection at once: it would never get a place, and it is the one way in that is left for
+whoever has to pause keyrx. A window that starts while the service is away or full begins as
+soon as it is answered; before, it stayed empty.
 
 **What a system does not allow** (only Windows says so) is above the picture
 (`src/ui/Notices.tsx`): keys that stay down, and rules for one keyboard that do not work,
@@ -278,4 +294,4 @@ Checks of 2026-12-25, after the third walk of a first-time user (`pnpm check`):
    list of changes says so before.
 3. **`scripts/release/build-app.sh`** was not tried with this app.
 
-Not built: editing chords, hands and conditions on applications; a button that lets a recording go on after its ten minutes.
+Not built: editing chords, hands and conditions on applications.
