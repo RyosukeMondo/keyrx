@@ -26,11 +26,14 @@ pub mod facts;
 pub mod fake;
 mod files;
 pub mod load;
+pub mod notice;
 #[cfg(unix)]
 mod notify;
 pub mod options;
 pub mod orders;
 pub mod os;
+#[cfg(unix)]
+mod peer;
 #[cfg(unix)]
 mod print;
 pub mod profiles;
@@ -44,6 +47,7 @@ pub mod session;
 #[cfg(unix)]
 pub mod supervise;
 pub mod trial;
+mod unplugged;
 #[cfg(unix)]
 mod worker;
 

@@ -7,12 +7,13 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use crate::answers::Answers;
 use crate::orders::Order;
-use crate::protocol::{Body, Fault, FaultKind, Reply, Request, LONGEST_LINE, VERSION};
+use crate::peer::program_of;
+use crate::protocol::{Ask, Body, Fault, FaultKind, Reply, Request, LONGEST_LINE, VERSION};
 use crate::say::say;
 
 /// Programs connected at the same time. Each takes two threads, and the unit
@@ -21,6 +22,10 @@ const MOST: usize = 8;
 /// A program that asks nothing for this long after it connected is cut off, or
 /// a few of them would keep everybody else out.
 const FIRST: Duration = Duration::from_secs(10);
+/// When all places are taken there is one more, only for what the user needs
+/// when something is wrong. Whoever has it keeps it for this long; then the
+/// next one gets it.
+const SPARE: Duration = Duration::from_millis(100);
 /// Replies that wait for a program that does not read.
 const WAITING: usize = 64;
 /// A program that does not read for this long is cut off.
@@ -68,6 +73,7 @@ pub fn open(path: &Path) -> Result<UnixListener, String> {
 /// When the system gives no thread for it.
 pub fn serve(listener: UnixListener, answers: Arc<Answers>) -> std::io::Result<()> {
     let (next, now) = (AtomicU64::new(1), Arc::new(AtomicUsize::new(0)));
+    let mut spare = Spare::default();
     std::thread::Builder::new().spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else {
@@ -78,22 +84,27 @@ pub fn serve(listener: UnixListener, answers: Arc<Answers>) -> std::io::Result<(
             if !is_me(&stream) {
                 continue;
             }
-            let place = Place::take(&now);
             let stream = Arc::new(stream);
+            let place = Place::take(&now).or_else(|| {
+                spare.make_free();
+                Place::take(&now)
+            });
+            let is_spare = place.is_none();
+            if is_spare {
+                spare.give_to(&stream);
+            }
             let owner = next.fetch_add(1, Ordering::Relaxed);
             let answers = Arc::clone(&answers);
-            let begun = place.map(|place| {
-                let stream = Arc::clone(&stream);
-                std::thread::Builder::new().spawn(move || {
-                    let _place = place;
-                    if let Err(e) = connection(&stream, owner, &answers) {
-                        say(&format!("a connection ended: {e}"));
-                    }
-                    // Whatever it had begun ends with it.
-                    answers.desk.give(Order::Gone(owner));
-                })
+            let its = Arc::clone(&stream);
+            let begun = std::thread::Builder::new().spawn(move || {
+                let _place = place;
+                if let Err(e) = connection(&its, owner, &answers, is_spare) {
+                    say(&format!("a connection ended: {e}"));
+                }
+                // Whatever it had begun ends with it.
+                answers.desk.give(Order::Gone(owner));
             });
-            if !matches!(begun, Some(Ok(_))) {
+            if begun.is_err() {
                 refuse(&stream);
             }
         }
@@ -122,10 +133,55 @@ impl Drop for Place {
     }
 }
 
+/// The one more: see [`SPARE`].
+#[derive(Default)]
+struct Spare(Option<(Weak<UnixStream>, Instant)>);
+
+impl Spare {
+    /// Whoever has it is cut off, after it had time to ask.
+    fn make_free(&mut self) {
+        while let Some(old) = self.0.as_ref().and_then(|(old, _)| old.upgrade()) {
+            let since = self.0.as_ref().map(|(_, since)| since.elapsed());
+            if since.is_none_or(|since| since >= SPARE) {
+                let _ = old.shutdown(Shutdown::Both);
+                break;
+            }
+            drop(old);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn give_to(&mut self, stream: &Arc<UnixStream>) {
+        self.0 = Some((Arc::downgrade(stream), Instant::now()));
+    }
+}
+
+/// What can be asked although too many programs are connected. Each of these
+/// is answered at once and leaves nothing behind.
+fn is_for_all(ask: &Ask) -> bool {
+    matches!(
+        ask,
+        Ask::Status
+            | Ask::Pause
+            | Ask::Resume
+            | Ask::Back
+            | Ask::Lock
+            | Ask::Stop
+            | Ask::Record { on: false, .. }
+    )
+}
+
+fn too_many() -> Fault {
+    let message = format!(
+        "too many programs are connected (at most {MOST}), so only status, pause, resume, \
+         record off, lock and stop work"
+    );
+    Fault::new(FaultKind::Busy, message)
+}
+
 /// Says why, without waiting for a program that does not read.
 fn refuse(mut stream: &UnixStream) {
-    let message = format!("too many programs are connected (at most {MOST})");
-    let body = Body::Error(Fault::new(FaultKind::Busy, message));
+    let body = Body::Error(Fault::new(FaultKind::Busy, "no thread can be made"));
     let (v, id) = (VERSION, 0);
     if let Ok(mut line) = serde_json::to_vec(&Reply { v, id, body }) {
         line.push(b'\n');
@@ -157,6 +213,8 @@ pub struct Replies {
     out: SyncSender<Reply>,
     stream: Arc<UnixStream>,
     pub id: u64,
+    /// See [`program_of`].
+    pub program: Arc<str>,
 }
 
 impl Replies {
@@ -181,12 +239,18 @@ const ENDS: [ErrorKind; 3] = [
     ErrorKind::TimedOut,
 ];
 
-fn connection(stream: &Arc<UnixStream>, owner: u64, answers: &Answers) -> std::io::Result<()> {
+fn connection(
+    stream: &Arc<UnixStream>,
+    owner: u64,
+    answers: &Answers,
+    is_spare: bool,
+) -> std::io::Result<()> {
     let (out, replies) = sync_channel(WAITING);
     stream.set_write_timeout(Some(PATIENCE))?;
     stream.set_read_timeout(Some(FIRST))?;
     let writer = Arc::clone(stream);
     std::thread::Builder::new().spawn(move || write(&writer, &replies))?;
+    let program: Arc<str> = program_of(stream).into();
     let mut lines = BufReader::new(&**stream);
     loop {
         let mut line = Vec::new();
@@ -201,14 +265,22 @@ fn connection(stream: &Arc<UnixStream>, owner: u64, answers: &Answers) -> std::i
             Err(e) => return Err(e),
         }
         // It asked something, so it may stay for as long as it likes.
-        stream.set_read_timeout(None)?;
+        if !is_spare {
+            stream.set_read_timeout(None)?;
+        }
         let (id, request) = understand(&line);
         let replies = Replies {
             out: out.clone(),
             stream: Arc::clone(stream),
             id,
+            program: Arc::clone(&program),
         };
-        let body = match request.and_then(|r| answers.to(r.ask, owner, &replies)) {
+        let allowed = |r: Request| {
+            let may = !is_spare || is_for_all(&r.ask);
+            may.then_some(r.ask).ok_or_else(too_many)
+        };
+        let asked = request.and_then(allowed);
+        let body = match asked.and_then(|ask| answers.to(ask, owner, &replies)) {
             Ok(Some(answer)) => Body::Ok(answer),
             // It comes from the loop.
             Ok(None) => continue,

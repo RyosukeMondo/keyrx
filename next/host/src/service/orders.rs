@@ -28,9 +28,13 @@ impl<O: Os, B: Beat> Service<O, B> {
             Order::Gone(owner) => self.gone(owner)?,
             Order::Pause => self.block(Block::Paused)?,
             Order::Resume => self.resume(),
-            Order::Record { owner, tell, reply } => {
-                let _ = reply.send(self.ask_to_record(owner, tell));
+            Order::Record { asker, tell, reply } => {
+                let _ = reply.send(self.ask_to_record(asker, tell));
             }
+            Order::Noticed(number, shown) if self.notices.is_latest(number) => {
+                self.noticed(shown);
+            }
+            Order::Noticed(..) => {}
             Order::RecordOff => self.stop_recording(Refused::Asked)?,
             Order::PlainKeys(on, owner) => self.plain_keys(on, owner)?,
             Order::App(names, owner, reply) => {
@@ -40,8 +44,9 @@ impl<O: Os, B: Beat> Service<O, B> {
                     self.remap.set_app(names)?;
                 }
             }
-            Order::Take(reveals, reply) => {
-                let recording = self.remap.recorded(reveals);
+            Order::Take(owner, reveals, reply) => {
+                let its = self.recording.as_ref().is_some_and(|r| r.owner == owner);
+                let recording = its.then(|| self.remap.recorded(reveals)).flatten();
                 let profile = self.profile.as_ref().map(|p| p.loaded.clone());
                 let _ = reply.send(recording.zip(profile));
             }
@@ -69,6 +74,9 @@ impl<O: Os, B: Beat> Service<O, B> {
     /// Whatever a connection had begun ends with it.
     fn gone(&mut self, owner: Owner) -> Result<(), OsError> {
         self.news.retain(|(listener, _)| *listener != owner);
+        if self.recording.as_ref().is_some_and(|r| r.owner == owner) {
+            self.stop_recording(Refused::Asked)?;
+        }
         if self.confirm.as_ref().is_some_and(|c| c.owner == owner) {
             self.refuse(Refused::Asked)?;
         }

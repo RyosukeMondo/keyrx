@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use keyrx_host::fake::Limit;
 use keyrx_host::supervise::{Start, Supervisor, CANNOT_START};
 use keyrx_host::trial::Block;
 
@@ -26,6 +27,7 @@ impl Told {
 
 /// Runs one script after another; the last has to end well.
 fn supervise_in(state: &Path, scripts: &[&str], good: u64) -> Told {
+    let _limit = Limit::new();
     let starts = RefCell::new(Vec::new());
     let command = |start: &Start| {
         let script = scripts[starts.borrow().len()];

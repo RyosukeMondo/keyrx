@@ -85,7 +85,7 @@ SystemCallErrorNumber=EPERM
 # service must not pay for one that takes all of it.
 MemoryMax=1536M
 OOMPolicy=continue
-# About 25 threads at most: 8 connections with 2 each, and a reader of a profile.
+# About 25 threads at most: 9 connections with 2 each, and a reader of a profile.
 TasksMax=64
 
 [Install]

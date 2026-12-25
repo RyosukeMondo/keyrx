@@ -1,7 +1,9 @@
 //! The program `keyrx`. A backend calls [`main`] with its system.
 
+mod record;
+
 use std::io::{BufRead, IsTerminal, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command as Program, ExitCode};
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,6 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use crate::client::Client;
 use crate::files::lock;
 use crate::load::{read_for_another, Loader, ProfileFiles, READER};
+use crate::notice::Showing;
 use crate::options::{Folders, RunOptions};
 use crate::os::{Keyboard, Os, OsError};
 use crate::print;
@@ -34,6 +37,9 @@ pub struct System<O> {
     pub prepare: fn(Role),
     /// Watches whether the user is there.
     pub session: Watching,
+    /// Shows on the screen that somebody records or asks to:
+    /// [`crate::notice::nowhere`] if there is no way.
+    pub notices: Showing,
 }
 
 /// The two processes of the service.
@@ -85,29 +91,16 @@ enum Command {
     Pause,
     /// Use the keyboards again, after a pause, the emergency keys or crashes.
     Resume,
-    /// Keep the latest typing in memory, for `why` and `save`. It begins when
-    /// Enter and Space are held together on the keyboard for a second.
-    Record { switch: Switch },
-    /// Say for the latest keys what they did and why. Other keys than those
-    /// that decide something are hidden.
-    #[command(visible_alias = "explain")]
-    Why {
-        /// Name every key.
-        #[arg(long)]
-        all_keys: bool,
-        /// Explain in Japanese.
+    /// Keep the latest typing in memory for ten minutes and answer questions
+    /// about it. It begins when Enter and Space are held together on the
+    /// keyboard for a second, and ends with this command.
+    Record {
+        /// `off` ends the recording of any program.
+        #[arg(default_value = "on")]
+        switch: Switch,
+        /// Speak Japanese, also in the notice on the screen.
         #[arg(long)]
         ja: bool,
-    },
-    /// Write the recording to a new file.
-    Save {
-        file: PathBuf,
-        /// Write down every key, not only those that decide something.
-        #[arg(long)]
-        all_keys: bool,
-        /// It is all right that some keys that can type are readable.
-        #[arg(long)]
-        yes: bool,
     },
     /// The screen was locked: stop recording and forget.
     Lock,
@@ -183,9 +176,12 @@ fn work<O: Os>(system: &System<O>, start: &str, settings: &str) -> ExitCode {
     let (Ok((folders, options)), Ok(start)) = (settings, serde_json::from_str(start)) else {
         return ExitCode::from(2);
     };
-    let (open, session) = (system.open, system.session);
+    let watching = worker::Watching {
+        session: system.session,
+        notices: system.notices,
+    };
     match loader() {
-        Ok(loader) => worker::work(open, loader, session, &folders, &options, &start),
+        Ok(loader) => worker::work(system.open, loader, watching, &folders, &options, &start),
         Err(error) => {
             say(&error);
             ExitCode::FAILURE
@@ -254,19 +250,14 @@ impl<O> Asking<'_, O> {
             Command::Profiles(ProfileCommand::Back) => Ask::Back,
             Command::Pause => Ask::Pause,
             Command::Resume => Ask::Resume,
-            Command::Record { switch: Switch::On } => return self.record(),
             Command::Record {
-                switch: Switch::Off,
-            } => Ask::Record { on: false },
-            Command::Why { all_keys, ja } => Ask::Why {
-                all_keys: *all_keys,
+                switch: Switch::On,
+                ja,
+            } => return self.record(*ja),
+            Command::Record { ja, .. } => Ask::Record {
+                on: false,
                 japanese: *ja,
             },
-            Command::Save {
-                file,
-                all_keys,
-                yes,
-            } => return self.save(file, *all_keys, *yes),
             Command::Lock => Ask::Lock,
             Command::Stop
             | Command::Run(_)
@@ -358,42 +349,6 @@ impl<O> Asking<'_, O> {
             self.show(news);
             news = answer_of(client.hear(None))?;
         }
-    }
-
-    /// Stays until somebody confirmed it on the keyboard, or nobody did.
-    fn record(&self) -> Result<ExitCode, Fault> {
-        let mut client = self.connect()?;
-        let mut answer = answer_of(client.ask(Ask::Record { on: true }))?;
-        if matches!(answer, Answer::ConfirmOnKeyboard { .. }) {
-            self.show(answer);
-            answer = answer_of(client.hear(None))?;
-        }
-        let began = matches!(answer, Answer::RecordBegan);
-        self.show(answer);
-        Ok(ExitCode::from(u8::from(!began)))
-    }
-
-    fn save(&self, file: &Path, all_keys: bool, confirmed: bool) -> Result<ExitCode, Fault> {
-        let failed = |e: std::io::Error| {
-            let message = format!("{}: {e}", file.display());
-            Fault::new(FaultKind::Files, message)
-        };
-        let answer = self.ask(Ask::Save {
-            all_keys,
-            confirmed,
-        })?;
-        let Answer::Saved { recording, .. } = &answer else {
-            print::body(&Body::Ok(answer), self.json);
-            return Ok(ExitCode::FAILURE);
-        };
-        // Never over an old file. The umask makes it private.
-        let mut out = std::fs::File::create_new(file).map_err(failed)?;
-        out.write_all(recording.as_bytes()).map_err(failed)?;
-        if self.json {
-            return Ok(self.show(Answer::Done));
-        }
-        println!("Written to {}", file.display());
-        Ok(ExitCode::SUCCESS)
     }
 }
 

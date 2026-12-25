@@ -13,11 +13,11 @@ use nix::fcntl::{fcntl, FcntlArg, OFlag};
 use crate::answers::Answers;
 use crate::beat::{Beat, Sign};
 use crate::load::Loader;
+use crate::notice::{Notices, Showing};
 use crate::options::{Folders, RunOptions};
 use crate::orders::{Desk, Order};
 use crate::profiles::{Kept, Profiles};
 use crate::say::say;
-use crate::session::Watching;
 use crate::supervise::{stop_signals, Start, ALIVE, CANNOT_START, TOO_MANY, USED};
 use crate::trial::Block;
 use crate::{control, End, Os, Service, Setup};
@@ -102,16 +102,23 @@ fn stop_when_asked(desk: Desk) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What goes on beside the keys.
+#[derive(Clone, Copy)]
+pub struct Watching {
+    pub session: crate::session::Watching,
+    pub notices: Showing,
+}
+
 pub fn work<O: Os>(
     open: impl FnOnce() -> Result<O, crate::os::OsError>,
     loader: Arc<dyn Loader>,
-    session: Watching,
+    watching: Watching,
     folders: &Folders,
     options: &RunOptions,
     start: &Start,
 ) -> ExitCode {
     end_on_panic();
-    match run(open, loader, session, folders, options, start) {
+    match run(open, loader, watching, folders, options, start) {
         Ok(Ok(End::Stopped)) => ExitCode::SUCCESS,
         Ok(Ok(End::WatchdogGone)) => {
             say("the watchdog is gone, so the service ends; the keyboard is free");
@@ -134,7 +141,7 @@ type Ended = Result<End, String>;
 fn run<O: Os>(
     open: impl FnOnce() -> Result<O, crate::os::OsError>,
     loader: Arc<dyn Loader>,
-    session: Watching,
+    watching: Watching,
     folders: &Folders,
     options: &RunOptions,
     start: &Start,
@@ -178,13 +185,18 @@ fn run<O: Os>(
         why_blocked,
         record_without_session: options.record_without_logind,
     };
+    let to = desk.clone();
+    let told = move |number, shown| {
+        to.give(Order::Noticed(number, shown));
+    };
+    let notices = Notices::start(watching.notices, told).map_err(|e| e.to_string())?;
     let mut service = match Service::new(os, pipe, orders, setup) {
-        Ok(service) => service,
+        Ok(service) => service.with_notices(notices),
         Err(error) => return Ok(Err(error.0)),
     };
     if !options.record_without_logind {
         let desk = desk.clone();
-        session(Box::new(move |now| desk.give(Order::Session(now))));
+        (watching.session)(Box::new(move |now| desk.give(Order::Session(now))));
     }
     let kept = Mutex::new(kept);
     let answers = Answers {

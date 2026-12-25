@@ -22,6 +22,23 @@ impl Client {
         Ok(Self { stream, id: 0 })
     }
 
+    /// The same connection once more: one of the two asks, the other hears.
+    ///
+    /// # Errors
+    ///
+    /// When there are too many open files.
+    pub fn twin(&self) -> std::io::Result<Self> {
+        let stream = BufReader::new(self.stream.get_ref().try_clone()?);
+        let id = self.id;
+        Ok(Self { stream, id })
+    }
+
+    /// The id that the next request will have.
+    #[must_use]
+    pub const fn next_id(&self) -> u64 {
+        self.id + 1
+    }
+
     /// Asks without waiting. Returns the id of the request.
     ///
     /// # Errors

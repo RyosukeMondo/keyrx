@@ -29,23 +29,47 @@ pub enum TrialNews {
 pub type TellTrial = Box<dyn Fn(TrialNews) + Send>;
 
 /// News for the program that asked to record.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum RecordNews {
-    /// The keys have to be held now.
-    Waits,
-    Began,
+    /// The keys have to be held now. `notice`: keyrx itself says on the screen
+    /// what that means.
+    Waits {
+        notice: bool,
+    },
+    /// It ends by itself after this time.
+    Began {
+        seconds: f64,
+    },
     Refused(Refused),
+    /// It had begun.
+    Ended(Refused),
+}
+
+/// Who asks to record.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Asker {
+    pub owner: Owner,
+    /// As the notice on the screen names it.
+    pub program: String,
+    /// The language of the notice.
+    pub japanese: bool,
 }
 
 pub type TellRecord = Box<dyn Fn(RecordNews) + Send>;
 
 /// Why nothing can be recorded now.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum NoRecord {
     /// No keyboard is held.
     NoKeyboard,
-    /// Another program waits for the confirmation.
+    /// A program waits for the confirmation.
     Busy,
+    /// Another program records.
+    Taken,
+    /// Too soon after a question that nobody confirmed.
+    Rest {
+        seconds: f64,
+    },
     Away,
     /// It cannot be known whether the screen is locked.
     Unknown,
@@ -72,11 +96,13 @@ pub enum Order {
     Resume,
     /// Whether somebody is being asked to confirm it now.
     Record {
-        owner: Owner,
+        asker: Asker,
         tell: TellRecord,
         reply: Sender<Result<(), NoRecord>>,
     },
     RecordOff,
+    /// Whether the notice with this number is on the screen.
+    Noticed(u64, bool),
     /// Keys as they are printed, or not any more.
     PlainKeys(bool, Owner),
     /// The application in front. `false`: another program says that already.
@@ -89,8 +115,9 @@ pub enum Order {
     /// The profile whose rules are running.
     Running(Sender<Option<Profile>>),
     Session(Presence),
-    /// The recording and the profile it was made with; `None` if there is none.
-    Take(Reveals, Sender<Option<(Recording, Loaded)>>),
+    /// The recording and the profile it was made with; `None` if this
+    /// connection has none.
+    Take(Owner, Reveals, Sender<Option<(Recording, Loaded)>>),
     InputMethod(InputMethod),
     Locked,
     Status(Sender<Status>),

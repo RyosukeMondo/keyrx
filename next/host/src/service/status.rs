@@ -28,11 +28,16 @@ impl<O: Os, B: Beat> Service<O, B> {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             mode: self.mode(),
             profile: self.profile.as_ref().map(|p| p.name.clone()),
-            running: self.running(),
+            running: self.rules_of(Mode::Remapping),
+            returns: self.rules_of(Mode::PlainKeys),
             trial_seconds_left: trial,
             keyboards_held: self.remap.held(),
+            keyboards: self.remap.devices(&self.choice),
             layers_on: self.remap.layers_on(),
             recording: self.remap.is_recording(),
+            recording_for: self.recording.as_ref().map(|r| r.program.clone()),
+            recording_seconds_left: self.recording.as_ref().map(|r| left(r.until)),
+            recording_notice: self.noticed,
             record_seconds_left: self.confirm.as_ref().map(|c| left(c.until)),
             session: self.session,
             crashes_in_a_row: self.crashes,
@@ -40,9 +45,10 @@ impl<O: Os, B: Beat> Service<O, B> {
         }
     }
 
-    fn running(&self) -> Option<Running> {
+    /// The rules, if this is the mode now.
+    fn rules_of(&self, mode: Mode) -> Option<Running> {
         let profile = self.profile.as_ref();
-        let profile = profile.filter(|_| self.mode() == Mode::Remapping)?;
+        let profile = profile.filter(|_| self.mode() == mode)?;
         let blocks = profile.loaded.keymap.blocks.iter();
         Some(Running {
             profile: profile.name.clone(),
@@ -93,6 +99,7 @@ fn lasting(status: &Status) -> Status {
     let mut lasting = status.clone();
     lasting.layers_on.clear();
     lasting.trial_seconds_left = status.trial_seconds_left.map(|_| 0.0);
+    lasting.recording_seconds_left = status.recording_seconds_left.map(|_| 0.0);
     lasting.record_seconds_left = status.record_seconds_left.map(|_| 0.0);
     lasting
 }

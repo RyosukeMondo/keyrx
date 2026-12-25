@@ -2,16 +2,21 @@
 #![allow(dead_code)]
 
 use std::sync::mpsc::{channel, Receiver};
+use std::time::Duration;
 
 use keyrx_engine::{Key, Micros};
 use keyrx_host::beat::Unwatched;
 use keyrx_host::choice::Choice;
 use keyrx_host::fake::Computer;
 use keyrx_host::load::{Loader, ProfileFiles};
-use keyrx_host::orders::{Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
+use keyrx_host::orders::{Asker, Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
 use keyrx_host::os::KeyboardId;
 use keyrx_host::protocol::{Device, Presence, Status};
 use keyrx_host::{Os, Service, Setup};
+use keyrx_journal::{Recording, Reveals};
+
+/// No answer takes longer.
+pub const LIMIT: Duration = Duration::from_secs(10);
 
 pub const TRIAL: Micros = 15_000_000;
 
@@ -89,7 +94,12 @@ impl Bench {
     /// Time passes and the service wakes up whenever it asked to.
     pub fn pass(&mut self, time: Micros) {
         let end = self.computer.now() + time;
-        while self.service.next_wake() < end {
+        // With a deadline that never goes away it would turn for ever.
+        for turns in 0.. {
+            if self.service.next_wake() >= end {
+                break;
+            }
+            assert!(turns < 100_000, "it wakes up again and again");
             let due = self.service.next_wake();
             self.computer.pass(due.saturating_sub(self.computer.now()));
             self.turn();
@@ -116,19 +126,38 @@ impl Bench {
         news
     }
 
+    /// What was recorded for `owner`.
+    pub fn take(&mut self, owner: u64) -> Option<Recording> {
+        let (reply, taken) = channel();
+        self.give(Order::Take(owner, Reveals::AllKeys, reply));
+        taken
+            .recv_timeout(LIMIT)
+            .unwrap()
+            .map(|(recording, _)| recording)
+    }
+
     /// Asks to record. What the loop says about it, or why it refuses at once.
     pub fn ask_to_record(&mut self, owner: u64) -> Result<Receiver<RecordNews>, NoRecord> {
         let ((said, news), (reply, answer)) = (channel(), channel());
         let tell = Box::new(move |n| {
             let _ = said.send(n);
         });
-        self.give(Order::Record { owner, tell, reply });
-        answer.recv().unwrap().map(|()| news)
+        let asker = Asker {
+            owner,
+            program: format!("program {owner}"),
+            japanese: false,
+        };
+        self.give(Order::Record { asker, tell, reply });
+        answer.recv_timeout(LIMIT).unwrap().map(|()| news)
     }
 
-    /// Asks to record and confirms it on `id`.
+    /// Asks to record as owner 1 and confirms it on `id`.
     pub fn record(&mut self, id: KeyboardId) {
         self.ask_to_record(1).unwrap();
+        self.confirm(id);
+    }
+
+    pub fn confirm(&mut self, id: KeyboardId) {
         self.key(id, "Enter", true);
         self.key(id, "Space", true);
         self.pass(1_000_000);
@@ -140,13 +169,13 @@ impl Bench {
     pub fn status(&mut self) -> Status {
         let (reply, answer) = channel();
         self.give(Order::Status(reply));
-        answer.recv().unwrap()
+        answer.recv_timeout(LIMIT).unwrap()
     }
 
     pub fn devices(&mut self) -> Vec<Device> {
         let (reply, answer) = channel();
         self.give(Order::Devices(reply));
-        answer.recv().unwrap()
+        answer.recv_timeout(LIMIT).unwrap()
     }
 
     /// What the desktop got since the last call, like `+A -A`.

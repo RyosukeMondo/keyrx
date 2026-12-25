@@ -13,11 +13,12 @@ use crate::confirm::{HOLD, KEYS, WAIT};
 use crate::control::Replies;
 use crate::facts::facts;
 use crate::load::Loaded;
-use crate::orders::{Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
+use crate::orders::{Asker, Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
 use crate::profiles::{Kept, Profiles};
 use crate::protocol::{
     Answer, Ask, Body, Fault, FaultKind, Profile as Listed, RuleRef, RunningBlock, RunningRule,
 };
+use crate::unplugged;
 
 /// The loop answers within microseconds, or something is wrong with it.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -59,17 +60,25 @@ impl Answers {
             }
             Ask::Rules => return self.rules().map(Some),
             Ask::SetApp { names } => return self.set_app(names, owner).map(Some),
-            Ask::Record { on: true } => {
-                self.record(owner, replies)?;
+            Ask::Record { on: true, japanese } => {
+                let program = replies.program.to_string();
+                let asker = Asker {
+                    owner,
+                    program,
+                    japanese,
+                };
+                self.record(asker, replies)?;
                 return Ok(None);
             }
-            Ask::Record { on: false } => Order::RecordOff,
+            Ask::Record { on: false, .. } => Order::RecordOff,
             Ask::PlainKeys { on } => Order::PlainKeys(on, owner),
-            Ask::Why { all_keys, japanese } => return self.why(all_keys, japanese).map(Some),
+            Ask::Why { all_keys, japanese } => {
+                return self.why(owner, all_keys, japanese).map(Some)
+            }
             Ask::Save {
                 all_keys,
                 confirmed,
-            } => return self.save(all_keys, confirmed).map(Some),
+            } => return self.save(owner, all_keys, confirmed).map(Some),
             Ask::InputMethod { on, language } => Order::InputMethod(InputMethod { on, language }),
             Ask::Pause => Order::Pause,
             Ask::Resume => Order::Resume,
@@ -170,18 +179,27 @@ impl Answers {
 
     /// Any program of this user can ask, so somebody at the keyboard has to
     /// agree. The loop says how it went.
-    fn record(&self, owner: u64, replies: &Replies) -> Result<(), Fault> {
+    fn record(&self, asker: Asker, replies: &Replies) -> Result<(), Fault> {
         let replies = replies.clone();
         let tell = Box::new(move |news| {
             replies.from_loop(Body::Ok(match news {
-                RecordNews::Waits => ask_to_confirm(),
-                RecordNews::Began => Answer::RecordBegan,
+                RecordNews::Waits { notice } => ask_to_confirm(notice),
+                RecordNews::Began { seconds } => Answer::RecordBegan { seconds },
                 RecordNews::Refused(because) => Answer::RecordRefused { because },
+                RecordNews::Ended(because) => Answer::RecordEnded { because },
             }));
         });
-        let asked = self.wait(|reply| Order::Record { owner, tell, reply })?;
+        let asked = self.wait(|reply| Order::Record { asker, tell, reply })?;
         asked.map_err(|why| {
             let (kind, message) = match why {
+                NoRecord::Rest { seconds } => {
+                    let message = format!(
+                        "nobody confirmed the last question, so nobody can ask again for \
+                         {seconds:.0} s"
+                    );
+                    return Fault::new(FaultKind::Busy, message);
+                }
+                NoRecord::Taken => (FaultKind::Busy, "another program records already"),
                 NoRecord::NoKeyboard => (
                     FaultKind::NotRecording,
                     "nothing can be recorded while the keyboards are untouched",
@@ -232,16 +250,17 @@ impl Answers {
 
     /// The recording as it is in the loop. It leaves this process only through
     /// [`Self::why`] and [`Self::save`], which somebody has to ask for.
-    fn recorded(&self) -> Result<(Recording, Loaded), Fault> {
-        let taken = self.wait(|reply| Order::Take(Reveals::AllKeys, reply))?;
+    fn recorded(&self, owner: u64) -> Result<(Recording, Loaded), Fault> {
+        let taken = self.wait(|reply| Order::Take(owner, Reveals::AllKeys, reply))?;
         taken.ok_or_else(|| {
-            let message = "nothing is being recorded: `keyrx record on` starts it";
+            let message = "this connection records nothing: only the program that asked for a \
+                           recording can read it, as long as it is connected";
             Fault::new(FaultKind::NotRecording, message)
         })
     }
 
-    fn why(&self, all_keys: bool, japanese: bool) -> Result<Answer, Fault> {
-        let (mut recording, loaded) = self.recorded()?;
+    fn why(&self, owner: u64, all_keys: bool, japanese: bool) -> Result<Answer, Fault> {
+        let (mut recording, loaded) = self.recorded(owner)?;
         if !all_keys {
             recording = mask(&recording, &loaded.keymap);
         }
@@ -260,7 +279,8 @@ impl Answers {
         let ids = ids(&loaded.keymap);
         let id = |number: u32| ids.get(number.checked_sub(1)? as usize).copied();
         let rules = numbers.iter().map(|c| c.line.and_then(id)).collect();
-        let facts = facts(&recording, &handled, &loaded.keymap);
+        let mut facts = facts(&recording, &handled, &loaded.keymap);
+        unplugged::add_to(&mut facts, &cards, &recording);
         let cards: Result<_, _> = cards.iter().map(serde_json::to_value).collect();
         let cards = cards.map_err(|e| Fault::new(FaultKind::Files, e.to_string()))?;
         Ok(Answer::Why {
@@ -273,8 +293,8 @@ impl Answers {
         })
     }
 
-    fn save(&self, all_keys: bool, confirmed: bool) -> Result<Answer, Fault> {
-        let (recording, loaded) = self.recorded()?;
+    fn save(&self, owner: u64, all_keys: bool, confirmed: bool) -> Result<Answer, Fault> {
+        let (recording, loaded) = self.recorded(owner)?;
         let telling = telling_keys(&loaded.keymap).into_iter();
         let readable: Vec<String> = telling.filter_map(Key::name).map(str::to_owned).collect();
         if !confirmed && (all_keys || !readable.is_empty()) {
@@ -314,12 +334,17 @@ fn name(key: Key) -> String {
 }
 
 #[allow(clippy::cast_precision_loss)] // a few seconds
-fn ask_to_confirm() -> Answer {
+fn ask_to_confirm(notice: bool) -> Answer {
+    let mut text = "To allow a recording, hold Enter and Space together for one second.".to_owned();
+    if !notice {
+        text += " keyrx could not show a notice of its own on the screen.";
+    }
     Answer::ConfirmOnKeyboard {
         keys: KEYS.map(name).to_vec(),
         hold_seconds: HOLD as f64 / 1e6,
         seconds: WAIT as f64 / 1e6,
-        text: "To start recording, hold Enter and Space together for one second.".into(),
+        text,
+        notice,
     }
 }
 
@@ -343,4 +368,14 @@ pub fn check(profiles: &Profiles, name: &str) -> Result<Answer, Fault> {
         layers: loaded.keymap.layers.clone(),
         notes: loaded.notes,
     })
+}
+
+impl Fault {
+    pub fn new(kind: FaultKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            problems: Vec::new(),
+        }
+    }
 }
