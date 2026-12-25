@@ -5,6 +5,7 @@ use evdev::{AttributeSet, EventType, InputEvent, Key, RelativeAxisType};
 use keyrx_host::os::{OsError, Signal, State};
 
 use crate::keys::code_of;
+use crate::rights::explain;
 
 /// How the name of every output begins, the old daemon's, too. A device called
 /// like this is never taken.
@@ -53,9 +54,9 @@ impl Output {
                 .build()
         };
         build().map(Self).map_err(|e| {
+            let why = explain("/dev/uinput", &e);
             OsError(format!(
-                "no output keyboard can be made with /dev/uinput: {e}; \
-                 see next/os-linux/system/README.md for the group and the udev rule"
+                "no output keyboard can be made with /dev/uinput: {why}"
             ))
         })
     }

@@ -14,8 +14,14 @@ NAME (a build is `cargo build --release -p keyrx-os-linux`):
 
 `systemctl enable keyrx@NAME` only after it has worked for a while.
 
-- **The commands need the socket**: `export KEYRX_SOCKET=/run/keyrx-NAME/control.sock`,
-  or that line without `export` in `~/.config/environment.d/keyrx.conf`.
+- **The commands find the service by themselves**: first
+  `/run/keyrx-NAME/control.sock` (this unit), then
+  `$XDG_RUNTIME_DIR/keyrx-next/control.sock` (`keyrx run` by hand). With `--socket` or
+  `KEYRX_SOCKET` only that place counts. An error names the places tried.
+- **An older `99-keyrx.rules` can stay.** Its rule comes last and gives
+  `/dev/uinput` to the group `uinput`, so the unit is in that group, too, and the
+  old daemon goes on working. Another rule with yet another group: the start
+  error names the file and the two lines to add.
 - **Nothing happens at first.** Profiles are in `~/.config/keyrx-next/profiles`;
   `keyrx profiles use X` tries one for 15 s and `keyrx profiles keep` keeps it.
 - **The plain keyboard back**: both Ctrl and Esc, or Esc alone for 5 s (for
@@ -54,6 +60,6 @@ does not work, both Ctrl and Esc come first.
     rm /etc/sysusers.d/keyrx.conf /usr/local/bin/keyrx
     rm -r /etc/keyrx /var/lib/keyrx-NAME      # the choice of keyboard, the kept profile
     systemctl daemon-reload && udevadm control --reload && udevadm trigger /dev/uinput
-    groupdel keyrx
+    groupdel keyrx                            # and uinput, if nothing else uses it
 
 What stays are the profiles in `~/.config/keyrx-next`; they are yours.

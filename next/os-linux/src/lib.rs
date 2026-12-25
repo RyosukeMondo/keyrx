@@ -18,6 +18,7 @@ mod node;
 mod notice;
 mod output;
 mod prepare;
+mod rights;
 mod session;
 mod sync;
 

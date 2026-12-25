@@ -27,7 +27,9 @@ RestartSec=1
 RestartPreventExitStatus=2 78
 
 User=%i
-SupplementaryGroups=input keyrx
+# `uinput`: an older keyrx or a guide may have given /dev/uinput to that group,
+# and the later rule wins. The file keyrx.sysusers makes both groups.
+SupplementaryGroups=input keyrx uinput
 # KEYRX_KEYBOARD="the exact name of the keyboard". Without it keyrx refuses.
 EnvironmentFile=-/etc/keyrx/%i.conf
 Environment=KEYRX_SOCKET=/run/keyrx-%i/control.sock KEYRX_STATE=/var/lib/keyrx-%i

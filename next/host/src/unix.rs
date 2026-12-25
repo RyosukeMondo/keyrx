@@ -31,6 +31,13 @@ impl Platform for Unix {
         None
     }
 
+    /// As `RuntimeDirectory` of `next/os-linux/system/keyrx@.service` says.
+    #[cfg(target_os = "linux")]
+    fn installed_socket(&self) -> Option<PathBuf> {
+        let me = nix::unistd::User::from_uid(nix::unistd::geteuid()).ok()??;
+        Some(format!("/run/keyrx-{}/control.sock", me.name).into())
+    }
+
     fn listen(&self, at: &Path) -> Result<Box<dyn Listener>, String> {
         Ok(Box::new(open(at)?))
     }

@@ -94,6 +94,12 @@ pub trait Platform: Sync {
     /// a Unix ([`crate::options::Folders::socket`]).
     fn usual_socket(&self) -> Option<PathBuf>;
 
+    /// Where the service of this user listens if it was installed for the whole
+    /// computer and says so itself. The commands look there first.
+    fn installed_socket(&self) -> Option<PathBuf> {
+        None
+    }
+
     /// Opens the place where programs of this user connect, and nobody else.
     ///
     /// # Errors
