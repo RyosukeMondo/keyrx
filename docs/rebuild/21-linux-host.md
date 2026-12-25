@@ -317,7 +317,7 @@ can come at any time and has to be ignored.
 | `use` | profile | `trial` now, `trial_ended` later |
 | `keep`, `back`, `pause`, `resume`, `lock`, `stop` | | `done` |
 | `plain_keys` | on | `done` |
-| `set_app` | names | `done` |
+| `set_app` | names, because | `done` |
 | `record` | on, japanese | `done` for off; for on `confirm_on_keyboard` now, `record_began` or `record_refused` later, then `record_ended` |
 | `why` | all_keys, japanese | `why`, only where `record` was asked |
 | `save` | all_keys, confirmed | the same: `saved`, or `confirm`: ask the user first |
@@ -478,10 +478,18 @@ Without `all_keys` a key that decides nothing is `"•"` here as in the cards.
 
 ### set_app
 
-`{"ask":"set_app","names":["firefox","Mozilla Firefox"]}`: the program in front, for
-rules that ask for it; `[]`: not known. The first connection that says it is the
-only one until it closes; another gets the error `busy`. When it closes, no
-program is in front.
+`{"ask":"set_app","names":["firefox"]}`: the class of the program in front, for rules
+that ask for it, never a title. `keyrx apps` says it; the app does not have to.
+
+- `"names":[]`: no window has the keyboard. With `"because":"..."` it is **not known**,
+  for this reason, and names do not count.
+- It counts for **10 s**. Say it again every 3 s, also when nothing changed.
+- The first connection that says it is the only one until it closes or is silent
+  for 10 s; another gets the error `busy`.
+- `status` has `app_rules_off` while the profile has such rules and the program is
+  not known: `{"rules","places","everywhere","because"}`. `rules` are off;
+  `everywhere` counts those for all programs but some, which apply in those, too.
+  `notes` says it as a sentence, so `keyrx status` shows it. Without such rules nothing is said.
 
 ## Which program is in front (decided 2026-12-25)
 
@@ -521,8 +529,23 @@ the accessibility bus (it would have to be switched on and shows far more).
   function, `look`. A system says where it runs: in a process of its own
   (`keyrx apps`), or on a thread of the service, which is right for Windows, where
   the service is a program of the user already.
+- **To try it**: `keyrx apps --show` prints the names, only there; that is also how
+  to find the name for a rule.
+- **To start it**: `next/os-linux/system/keyrx-apps.desktop` belongs into
+  `/etc/xdg/autostart` and, for KDE, into `/usr/share/applications`. sway and i3 do not
+  read the first folder without help: `exec keyrx apps` in their configuration.
 - No library: about as much of the X11 and Wayland protocols as is needed, like the
   D-Bus part, so that nothing comes into the program that also reads keys.
+
+**Tested** (2026-12-25) by `scripts/uinput-tests.sh in_front`, in a container with
+Xvfb and Openbox, sway 1.10.1, KWin 6.3.6 and Mutter 48.7, none with a screen, and
+xterm or foot as programs: windows open, close and come back to the front, the desktop is stopped and
+goes on, and is killed; KWin with and without the desktop file; Mutter gives the
+reason. On X11 also with the service and a pretend keyboard: the rule follows the
+window, is off 9.6 s after `keyrx apps` was stopped and 3 ms after it was killed, and comes
+back when the service itself starts again. No title and no name was in any file.
+**Not checked**: a real desktop with a person in front, Hyprland, river, niri, Wayfire, KDE 6.4 and later,
+GNOME Shell itself (Mutter alone was asked), several screens, programs in a sandbox.
 
 ## Privacy
 

@@ -113,3 +113,36 @@ pub(crate) fn watch_inside(open: Open, desk: Desk) -> Result<()> {
     })?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+    use super::*;
+    use std::sync::Arc;
+
+    /// Sees one program, then the desktop is gone.
+    struct Once(bool);
+
+    impl Eye for Once {
+        fn look(&mut self, _: Duration) -> Result<Seen> {
+            if std::mem::replace(&mut self.0, true) {
+                return Err(std::io::Error::other("no desktop"));
+            }
+            Ok(Seen::Program("game".into()))
+        }
+    }
+
+    #[test]
+    fn a_thread_of_the_service_is_a_source_like_any_other() {
+        let (desk, orders) = Desk::new(Arc::new(|| {}));
+        watch_inside(|| Ok(Box::new(Once(false))), desk).unwrap();
+        let mut next = || match orders.recv_timeout(Duration::from_secs(10)) {
+            Ok(Order::App(InFront { names, because }, INSIDE, _)) => (names, because),
+            _ => panic!("nothing was said"),
+        };
+        assert_eq!(next(), (vec!["game".to_owned()], None));
+        assert_eq!(next(), (Vec::new(), Some("no desktop".to_owned())));
+        // It tries again, also after a while.
+        assert_eq!(next().0, ["game"]);
+    }
+}
