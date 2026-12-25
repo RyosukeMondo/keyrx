@@ -91,6 +91,7 @@ function journalText(text: string, entry: Entry, words: Words): string {
   return reasonParts(text, (name) => names.has(name)).map((part) => {
     if ('text' in part) return part.text;
     if ('key' in part) return words.spokenKey(part.key);
+    if ('chords' in part) return part.chords.map((keys) => words.chord(keys)).join(why.between);
     if ('here' in part) return why.here(null);
     if ('rule' in part) {
       const at = lines[part.rule - 1];
@@ -99,8 +100,8 @@ function journalText(text: string, entry: Entry, words: Words): string {
     }
     const set = words.set(entry.keymap, [{ is: 'layer', layer: part.layer, on: true }]);
     if (part.state === 'wasSwitched' || part.state === 'notSwitched') return why.layer(set, part.state === 'wasSwitched');
-    const said = { switchedOn: why.said.layerOn, switchedOff: why.said.layerOff, staysOn: words.language === 'ja' ? '{set}のまま' : '{set} stays on: something else keeps it on' }[part.state];
-    return said.replace('{set}', why.set(set)).replace(/[。.]$/, '');
+    const said = { switchedOn: why.said.layer_on, switchedOff: why.said.layer_off, staysOn: words.language === 'ja' ? '{layer}のまま' : '{layer} stays on: something else keeps it on' }[part.state];
+    return said.replace('{layer}', why.set(set)).replace(/[。.]$/, '');
     // It has other quotation marks, and a space between two sentences.
   }).join('').replace(/"(.+?)"/g, '“$1”').replaceAll('。 ', '。');
 }
@@ -112,7 +113,7 @@ beforeAll(() => { names = new Set(allKeyNames()); });
 function randomTyping(seed: number): Typing {
   const next = random(seed);
   const down = new Set<string>();
-  const all = ['Space', 'H', 'F12', 'U', 'RShift', 'J', 'K', 'D', 'F', 'S', 'A', 'G', 'F11', 'LShift'];
+  const all = ['Space', 'H', 'F12', 'U', 'RShift', 'J', 'K', 'L', 'D', 'F', 'S', 'A', 'G', 'F11', 'LShift'];
   // Few keys, so that the same ones meet again and again.
   const keys = Array.from({ length: 4 + Math.floor(next() * 5) }, () => all[Math.floor(next() * all.length)] ?? 'A');
   let at = 1;
@@ -126,13 +127,15 @@ function randomTyping(seed: number): Typing {
   });
 }
 
-const SEEDS = 400;
+const SEEDS = 2000;
 
 const MIXED: Keymap = { keyboards: [{ ...(KEYMAP.keyboards[0] as Block), rules: [
   ...(KEYMAP.keyboards[0]?.rules ?? []),
   { key: 'F', with: [], when: [], action: { do: 'tap_hold', tap: 'F', hold: { key: 'LCtrl' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
   { key: 'S', with: [], when: [], action: { do: 'tap_hold', tap: null, hold: { key: 'LShift' }, after: 150, typing: 'ignored', pause: 0 }, line: 0 },
-  { key: 'G', with: [], when: [], action: { do: 'tap_hold', tap: null, hold: { key: 'LAlt' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
+  { key: 'G', with: [], when: [], action: { do: 'tap_hold', tap: null, hold: { layer: 'md_00' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
+  { key: 'K', with: ['L'], when: [], action: { do: 'layer', layer: 'md_00' }, line: 0 },
+  { key: 'J', with: ['L'], when: [{ is: 'layer', layer: 'numbers', on: true }], action: { do: 'keys', keys: ['F'] }, line: 0 },
   { key: 'F11', with: [], when: [], action: { do: 'layer', layer: 'md_00' }, line: 0 },
 ] }] };
 
@@ -157,8 +160,10 @@ describe('what is made of the decisions of the engine', () => {
       });
       engine.free();
     }
-    // What one keyboard with keys that it knows can lead to.
-    const never = ['hidden', 'waitsForOther', 'onceUsedElsewhere', 'repeat', 'holdTooMany', 'latchCancelled'];
+    // Another keyboard, one that is unplugged, a key without a name, more than
+    // 32 keys at once, another program in front, or too rare: the words of these
+    // are compared in `reason-table.test.ts`.
+    const never = ['hidden', 'unplugged', 'waits_other', 'once_elsewhere', 'alone_elsewhere', 'repeat', 'hold_many', 'alone_many', 'latch_cancelled', 'still_chord', 'alone_taken', 'alone_unfit', 'was_tap_soon', 'was_tap_hand'];
     expect(Object.keys(words.t.why.said).filter((s) => !seen.has(s)).sort()).toEqual(never.sort());
   }, 60_000);
 

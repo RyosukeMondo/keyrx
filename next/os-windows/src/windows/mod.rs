@@ -26,6 +26,7 @@ use std::time::Instant;
 
 use crate::roster::Roster;
 use keyrx_engine::Micros;
+use keyrx_host::in_front::Where;
 use keyrx_host::os::{Keyboard, OsError};
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
@@ -40,6 +41,7 @@ pub fn main() -> std::process::ExitCode {
         prepare,
         session: watch_session,
         notices: keyrx_host::notice::nowhere,
+        in_front: Where::Nowhere("keyrx does not ask Windows yet"),
         platform: &Pc,
     })
 }

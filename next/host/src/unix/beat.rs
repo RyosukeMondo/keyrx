@@ -106,6 +106,7 @@ mod tests {
         let sign = Sign {
             used: true,
             block: Some(Block::Emergency),
+            stopping: false,
         };
         assert!(pipe.beat(60_000_001, sign), "a change is said at once");
     }

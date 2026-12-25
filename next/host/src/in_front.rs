@@ -1,0 +1,148 @@
+//! Which program is in front, for the rules that ask for one.
+//!
+//! A system brings an [`Eye`] and says with [`Where`] in which process it
+//! looks. On Linux that is `keyrx apps`, a program of the desktop session; the
+//! service itself cannot see the desktop. Where the service is a program of the
+//! user already, a thread of it looks. Either way there is one source at a time.
+//!
+//! Only the name of the program's class leaves an eye, never the title of a
+//! window, and it is written nowhere.
+
+use std::io::Result;
+use std::time::Duration;
+
+use crate::orders::{Desk, InFront, Order, Owner};
+
+/// How long one look waits for a change. What was seen is said again after
+/// each look.
+pub const AGAIN: Duration = Duration::from_secs(3);
+
+/// The source inside the service. Connections count from 1.
+const INSIDE: Owner = 0;
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Seen {
+    /// The name of its class, as the desktop writes it.
+    Program(String),
+    /// No window has the keyboard.
+    Nothing,
+    /// The desktop does not tell now, or never. Why, for the user.
+    Unknown(String),
+}
+
+pub trait Eye {
+    /// Waits for a change, at most this long, and says what is in front then.
+    ///
+    /// Each time the desktop has to have answered: what was seen earlier may
+    /// not be said again when the desktop hangs.
+    ///
+    /// # Errors
+    ///
+    /// When the desktop is gone.
+    fn look(&mut self, within: Duration) -> Result<Seen>;
+}
+
+/// Finds the desktop. An error is for the user.
+pub type Open = fn() -> std::result::Result<Box<dyn Eye>, String>;
+
+/// Where the eye is.
+#[derive(Clone, Copy)]
+pub enum Where {
+    /// In a process of its own, `keyrx apps`.
+    Apart(Open),
+    /// On a thread of the service.
+    Inside(Open),
+    /// Not built for this system; why, for the user.
+    Nowhere(&'static str),
+}
+
+impl Where {
+    /// Why nothing is known before anybody said something.
+    #[must_use]
+    pub const fn before(self) -> &'static str {
+        match self {
+            Self::Apart(_) => "`keyrx apps` does not run in your desktop session",
+            Self::Inside(_) => "the desktop was not asked yet",
+            Self::Nowhere(why) => why,
+        }
+    }
+}
+
+impl From<Seen> for InFront {
+    fn from(seen: Seen) -> Self {
+        let (names, because) = match seen {
+            Seen::Program(name) => (vec![name], None),
+            Seen::Nothing => (Vec::new(), None),
+            Seen::Unknown(why) => (Vec::new(), Some(why)),
+        };
+        Self { names, because }
+    }
+}
+
+/// Looks until `say` returns `false`.
+///
+/// # Errors
+///
+/// When the desktop is gone.
+pub fn watch(eye: &mut dyn Eye, mut say: impl FnMut(Seen) -> bool) -> Result<()> {
+    while say(eye.look(AGAIN)?) {}
+    Ok(())
+}
+
+/// Looks on a thread of the service for as long as it runs.
+pub(crate) fn watch_inside(open: Open, desk: Desk) -> Result<()> {
+    std::thread::Builder::new().spawn(move || {
+        let say = |seen: Seen| {
+            // Nobody else can have taken the place for long: see the lease.
+            let (reply, _) = std::sync::mpsc::channel();
+            desk.give(Order::App(seen.into(), INSIDE, reply))
+        };
+        loop {
+            let why = match open() {
+                Ok(mut eye) => match watch(&mut *eye, say) {
+                    Ok(()) => return,
+                    Err(e) => e.to_string(),
+                },
+                Err(why) => why,
+            };
+            if !say(Seen::Unknown(why)) {
+                return;
+            }
+            std::thread::sleep(AGAIN);
+        }
+    })?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::panic)]
+    use super::*;
+    use std::sync::Arc;
+
+    /// Sees one program, then the desktop is gone.
+    struct Once(bool);
+
+    impl Eye for Once {
+        fn look(&mut self, _: Duration) -> Result<Seen> {
+            if std::mem::replace(&mut self.0, true) {
+                return Err(std::io::Error::other("no desktop"));
+            }
+            Ok(Seen::Program("game".into()))
+        }
+    }
+
+    #[test]
+    fn a_thread_of_the_service_is_a_source_like_any_other() {
+        let (desk, orders) = Desk::new(Arc::new(|| {}));
+        watch_inside(|| Ok(Box::new(Once(false))), desk).unwrap();
+        let next = || match orders.recv_timeout(Duration::from_secs(10)) {
+            Ok(Order::App(InFront { names, because }, INSIDE, _)) => (names, because),
+            _ => panic!("nothing was said"),
+        };
+        assert_eq!(next(), (vec!["game".to_owned()], None));
+        assert_eq!(next(), (Vec::new(), Some("no desktop".to_owned())));
+        // It tries again, also after a while.
+        assert_eq!(next().0, ["game"]);
+    }
+}

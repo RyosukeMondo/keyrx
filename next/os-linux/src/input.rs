@@ -11,7 +11,7 @@ use keyrx_engine::Micros;
 use keyrx_host::os::{KeyboardId, OsError, Signal, State};
 
 use crate::clock;
-use crate::handover::{grab, is_key, left_down, missed_by_others, ungrab};
+use crate::handover::{grab, is_key, left_down, missed_before_return, missed_since_grab, ungrab};
 use crate::keys::key_of;
 use crate::node::Node;
 use crate::sync::{Raw, Sync};
@@ -99,6 +99,10 @@ impl Input {
         unsafe { BorrowedFd::borrow_raw(self.device.fd()) }
     }
 
+    pub const fn since(&self) -> Micros {
+        self.device.since()
+    }
+
     /// Takes it if no key is down and nobody types.
     ///
     /// The others must have seen the release of every key: from the grab on
@@ -131,13 +135,13 @@ impl Input {
         if read.is_ok() && left_down(&theirs).is_some_and(|down| down.is_empty()) {
             self.taken = true;
             self.sync = Sync::default();
-            self.early = missed_by_others(mine, &theirs);
+            self.early = missed_since_grab(mine, &theirs);
             return Ok(Grab::Yes);
         }
-        self.ungrab(&mut mine, &mut theirs);
+        let mut missed = missed_since_grab(mine, &theirs);
+        missed.extend(self.ungrab());
         read?;
         self.try_again = true;
-        let missed = missed_by_others(mine, &theirs);
         let missed = missed.iter().filter(|e| is_key(e) && e.value() == 1);
         Ok(Grab::Missed(missed.map(InputEvent::code).collect()))
     }
@@ -162,6 +166,7 @@ impl Input {
                 Err(e) if e.raw_os_error() == Some(nix::libc::ENODEV) => return Ok(Read::Gone),
                 Err(e) => return Err(e),
             };
+            look_at(&events, &[]);
             self.understand(&events, out);
         }
         let last = out.last().map_or(now, |(at, _)| *at);
@@ -211,24 +216,28 @@ impl Input {
         if !std::mem::take(&mut self.taken) {
             return;
         }
-        let (mut mine, mut theirs) = (std::mem::take(&mut self.early), Vec::new());
-        self.ungrab(&mut mine, &mut theirs);
+        let mut missed = std::mem::take(&mut self.early);
         // It may be gone. What was read before that counts.
-        self.understand(&missed_by_others(mine, &theirs), last);
+        missed.extend(self.ungrab());
+        self.understand(&missed, last);
     }
 
     /// The keyboard is free at once, but the call takes the kernel many
     /// milliseconds, and it keeps only 64 events for each file. So another
     /// thread reads both meanwhile. The call itself does not wait for a thread:
     /// a key that others saw go down has to come up for them, too.
-    fn ungrab(&mut self, mine: &mut Vec<InputEvent>, theirs: &mut Vec<InputEvent>) {
+    ///
+    /// Returns what nobody else got.
+    fn ungrab(&mut self) -> Vec<InputEvent> {
+        let (mut mine, mut theirs) = (Vec::new(), Vec::new());
         let (device, witness) = (&mut self.device, &mut self.witness);
         let (fd, done) = (device.fd(), AtomicBool::new(false));
-        std::thread::scope(|scope| {
+        let asked = std::thread::scope(|scope| {
             let read = || {
                 while !done.load(Ordering::Acquire) {
-                    let read = device.read_all(mine);
-                    if read.and_then(|()| witness.read_all(theirs)).is_err() {
+                    let read = device.read_all(&mut mine);
+                    held_up();
+                    if read.and_then(|()| witness.read_all(&mut theirs)).is_err() {
                         break;
                     }
                     std::thread::sleep(MEANWHILE);
@@ -236,14 +245,36 @@ impl Input {
             };
             // Without it only a flood of keys would get lost.
             let _ = std::thread::Builder::new().spawn_scoped(scope, read);
+            let asked = clock::now();
             ungrab(fd);
             done.store(true, Ordering::Release);
+            asked
         });
-        let _ = self.device.read_all(mine);
+        returned();
+        let _ = self.device.read_all(&mut mine);
+        held_up();
         self.device.settle();
-        let _ = self.witness.read_all(theirs);
+        let _ = self.witness.read_all(&mut theirs);
+        look_at(&mine, &theirs);
+        missed_before_return(mine, &theirs, asked)
     }
 }
+
+/// Where a busy computer can stop this process at the worst moment. A test
+/// makes it happen, and looks whether the kernel had to throw something away.
+#[cfg(not(test))]
+const fn held_up() {}
+/// The keyboard was given back this moment.
+#[cfg(not(test))]
+const fn returned() {}
+#[cfg(not(test))]
+const fn look_at(_mine: &[InputEvent], _theirs: &[InputEvent]) {}
+
+#[cfg(test)]
+use tests::{held_up, look_at, returned};
+
+#[cfg(test)]
+mod tests;
 
 /// `None`: scan codes, lamps and the like, which mean nothing for the others.
 fn understand(event: &InputEvent) -> Option<Raw> {

@@ -1,5 +1,6 @@
 //! The program `keyrx`. A backend calls [`main`] with its system.
 
+mod apps;
 mod long;
 mod record;
 
@@ -12,6 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::client::Client;
 use crate::files::lock;
+use crate::in_front::Where;
 use crate::load::{read_for_another, Loader, ProfileFiles, READER};
 use crate::notice::Showing;
 use crate::options::{Folders, RunOptions};
@@ -41,6 +43,7 @@ pub struct System<O> {
     /// Shows on the screen that somebody records or asks to:
     /// [`crate::notice::nowhere`] if there is no way.
     pub notices: Showing,
+    pub in_front: Where,
     /// Everything that is not about keys.
     pub platform: &'static dyn Platform,
 }
@@ -110,6 +113,13 @@ enum Command {
     /// Say whether the service starts at sign-in, or change that. For this user
     /// only; no administrator is needed.
     Autostart { switch: Option<Switch> },
+    /// Tell the service which program is in front, for rules that ask for one.
+    /// It runs as long as the desktop session, which starts it.
+    Apps {
+        /// Only print the names here, to see what to write into a rule.
+        #[arg(long)]
+        show: bool,
+    },
     /// The screen was locked: stop recording and forget.
     Lock,
     /// End the service.
@@ -196,6 +206,7 @@ fn work<O: Os>(system: &System<O>, start: &str, settings: &str) -> ExitCode {
                 loader,
                 session: system.session,
                 notices: system.notices,
+                in_front: system.in_front,
             };
             worker::work(parts, &folders, &options, &start)
         }
@@ -280,6 +291,7 @@ impl<O> Asking<'_, O> {
                 japanese: *ja,
             },
             Command::Autostart { switch } => return self.autostart(*switch),
+            Command::Apps { show } => return self.apps(*show),
             Command::Lock => Ask::Lock,
             Command::Stop
             | Command::Run(_)

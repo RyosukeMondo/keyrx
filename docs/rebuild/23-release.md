@@ -32,9 +32,9 @@ On um690-01 every heavy step goes through `work/slow.sh`.
 
 | Package | Holds | Depends on |
 |---|---|---|
-| `keyrx-service` (.deb, .tar.gz) | `keyrx`, `keyrx-lab`, unit `keyrx@.service`, udev rule, sysusers file, examples `01`–`08`, READMEs | libc6 ≥ 2.35, libgcc-s1 |
+| `keyrx-service` (.deb, .tar.gz) | `keyrx`, `keyrx-lab`, unit `keyrx@.service`, udev rule, sysusers file, `keyrx-apps.desktop` (autostart and applications), examples `01`–`08`, READMEs | libc6 ≥ 2.35, libgcc-s1 |
 | `keyrx-app` (.deb, .tar.gz) | the window, desktop entry, icons, AppStream data, READMEs | `keyrx-service` of the same version, WebKitGTK 4.1, GTK 3, libsoup 3 |
-| Windows setup.exe and .zip | `keyrx-lab.exe` only, until `next/os-windows` is there | nothing |
+| Windows setup.exe and .zip | `keyrx-lab.exe` only, `next/os-windows` is in the tree now, its line in `products` is not switched on | nothing |
 
 Every package also has `LICENSE`, `THIRD-PARTY-LICENSES`,
 `RUST-STD-COPYRIGHT.html` and `SOURCE`. Beside them: the source archive of the
@@ -57,30 +57,44 @@ is only safe after the old program is gone (stage 7), with `Replaces`.
 | package | `keyrx` | `keyrx-service`, `keyrx-app` | none |
 | programs | `/usr/local/bin/keyrx_daemon`, `keyrx_compiler`, `keyrx-tray` | `/usr/bin/keyrx`, `keyrx-lab`, `keyrx-app` | none |
 | units | `keyrx.service` (system and user) | `keyrx@.service` | none |
-| udev | `99-keyrx.rules`: uinput → group `uinput` | `70-keyrx.rules`: uinput → group `keyrx` | **yes: the old rule wins**, the new service cannot open `/dev/uinput`. README: give the unit `SupplementaryGroups=uinput` |
-| group | `keyrx` (user and group of the old system unit) | `keyrx` | shared; purge removes it only if keyrx's install made it and nobody is in it |
+| udev | `99-keyrx.rules`: uinput → group `uinput` | `70-keyrx.rules`: uinput → group `keyrx` | the old rule wins; the unit is in both groups, so both programs can open `/dev/uinput` |
+| groups | `keyrx` (user and group of the old system unit), `uinput` | `keyrx`, `uinput` | shared; purge removes one only if keyrx's install made it, nobody is in it and (`uinput`) no udev rule names it |
 | `/etc/keyrx/` | `config.krx` | `NAME.conf` | shared folder; purge deletes only files holding nothing but `KEYRX_KEYBOARD` |
 | state | none under `/var/lib` | `/var/lib/keyrx-NAME` | none |
 | sockets | `$XDG_RUNTIME_DIR/keyrx-daemon.sock`, `/tmp/keyrx-daemon-UID.sock` | `/run/keyrx-NAME/control.sock`, `$XDG_RUNTIME_DIR/keyrx-next/` | none |
 | user settings | `~/.config/keyrx` | `~/.config/keyrx-next` | none |
 | menu, icon | `keyrx.desktop`, `keyrx-tray.desktop`, icon `keyrx` | `org.keyrx.app.desktop`, icon `org.keyrx.app` | none; both show as "keyrx"/"KeyRx" |
 
-Not checked: the udev order on a real system. A third rule (a guide's
-`50-uinput.rules`, say) that gives `/dev/uinput` to another group would be
-overruled by ours from the install on; the postinst only warns about the old
-keyrx rule. An old daemon that takes all keyboards may also take the new
+Not checked: the udev order on a real system. A rule that comes after ours and
+gives `/dev/uinput` to a third group stops the unit; its error names the group
+and the two lines to add (seen in `boot-smoke.sh`). An old daemon that takes all keyboards may also take the new
 service's keyboard: the README says not to run both.
+
+## `keyrx apps` at sign-in
+
+`keyrx-service` puts `next/os-linux/system/keyrx-apps.desktop` into
+`/etc/xdg/autostart` (a conffile, so an administrator's `Hidden=true` survives
+upgrades) and into `/usr/share/applications` (KDE looks there for the right to
+see windows). The package adds `TryExec=/usr/bin/keyrx`: after a removal the
+conffile stays, and the session passes over it. It starts for every user of the
+computer, also one without the service, where it waits and does nothing else.
+The READMEs say what leaves it (the class name), how to switch it off, and that
+GNOME on Wayland has no support.
+
+The window needs no wrapper any more: it looks for the unit's socket itself.
 
 ## Maintainer scripts
 
-- Install: makes the group, reloads udev and systemd, says where the README is.
+- Install and every upgrade: `systemd-sysusers` for both groups (the first
+  packages skipped it when `keyrx` existed, so `uinput` would never have come),
+  reloads udev and systemd, says where the README is.
   **It enables and starts nothing** (`check.sh` refuses a package whose scripts
   do, or that installs into `/etc/systemd`).
 - Upgrade: a running service goes on with the old program until restarted.
 - Remove: stops running instances. Profiles, the choice of keyboard, the kept
   profile and the user's enable stay.
 - Purge: removes the choice of keyboard, `/var/lib/keyrx-NAME`, enable links and
-  the group (see above). Profiles in home folders stay. If somebody had put a
+  the groups (see above). Profiles in home folders stay. If somebody had put a
   unit of the same name in `/etc/systemd/system` by hand, none of this is touched.
 
 ## Scripts
@@ -94,6 +108,7 @@ service's keyboard: the README says not to run both.
 | `build.sh`, `build-app.sh`, `inside.sh`, `build.Dockerfile`, `container.sh` | the build; Linux in an Ubuntu 22.04 image, from a copy of the files |
 | `check.sh DIR`, `test-check.sh` | the checks, and proof that each fails when it should |
 | `deb-roundtrip.sh`, `lintian.sh` | install, upgrade, remove, purge in containers; lintian, desktop and AppStream validators |
+| `boot-smoke.sh` | the unit of the .deb under a booted systemd, on a pretend keyboard |
 | `app-smoke.sh` | the packaged window on a virtual screen against a pretend service |
 | `reproducible.sh` | builds again from a copy in another folder and compares with `target/dist` |
 | `wine-check.sh` | Windows installer under Wine |
@@ -145,13 +160,14 @@ start, say the version and need no newer glibc than allowed.
 | What | How | Result |
 |---|---|---|
 | whole release | `all.sh`, `check.sh` | 10 files, ok |
-| checks fail when they should | `test-check.sh` | 35 of 35 broken cases caught |
-| install → upgrade → remove → purge | `deb-roundtrip.sh`, Ubuntu 22.04 and Debian trixie, clean and beside a pretend old set-up | 4 of 4: nothing enabled or running; after purge the file list, the old files' contents and the groups are as before |
+| checks fail when they should | `test-check.sh` | 38 of 38 broken cases caught |
+| install → upgrade → remove → purge | `deb-roundtrip.sh`, Ubuntu 22.04 and Debian trixie, clean and beside a pretend old set-up (conffile switched off and upgraded); each also from the packages of the round before (`KEYRX_LAST`) | 8 of 8: nothing enabled or running; after purge the file list, the old files' contents and the groups are as before |
 | unit | `systemd-analyze verify keyrx@alice` in those containers | nothing said about it |
+| unit running | `boot-smoke.sh`: Ubuntu 22.04 and Debian trixie with systemd as process 1 | starts, `keyrx status` finds it, in groups `input` `keyrx` `uinput`, holds the pretend keyboard with a kept profile, active and never restarted after 40 s; also with `/dev/uinput` owned by `uinput`; with a third group it does not start and the journal names it |
 | the round trip notices | purge changed to keep the state folder | it failed and named the files |
 | packaged `keyrx` | `KEYRX_BINARY=… scripts/uinput-tests.sh safety`, pretend keyboards | 14 of 14 with the `keyrx` of the final .deb; with `/usr/bin/false` in its place it fails. One earlier run, at load 12, failed `layer_1_escape_alone_for_five_seconds` (the test allows 50 ms); three reruns and the whole file passed |
-| packaged window | `app-smoke.sh`, looked at the picture | window up, title and keyboard drawn, connected ("はたらいています"), window class as in the desktop entry. With the pretend service as committed it shows one error line (see "Found"); with that line fixed in a copy it shows none |
-| reproducible | `reproducible.sh` | all 11 files byte for byte the same from two folders (commit `2d5819f7`) |
+| packaged window | `app-smoke.sh`, looked at the picture | window up, title and keyboard drawn, connected ("はたらいています"), window class as in the desktop entry. No error line; the window finds the socket in `/run/keyrx-NAME` without a wrapper |
+| reproducible | `reproducible.sh` | all 11 files byte for byte the same from two folders (last run of this round) |
 
 ## Sizes
 
@@ -159,12 +175,12 @@ Measured on version 1.1.0. Installed size is the deb's own figure.
 
 | File | Bytes | Installed |
 |---|---|---|
-| `keyrx-service_…_amd64.deb` | 1,979,200 | 9,744 KiB (`keyrx` 5.1 MB, `keyrx-lab` 4.2 MB) |
-| `keyrx-app_…_amd64.deb` | 2,084,004 | 7,087 KiB (program 6.3 MB), without WebKitGTK |
-| `keyrx-service-…-linux-x86_64.tar.gz` | 3,939,992 | |
-| `keyrx-app-…-linux-x86_64.tar.gz` | 2,695,227 | |
-| Windows `setup.exe` / `.zip` | 1,555,661 / 1,897,983 | `keyrx-lab.exe` 5.0 MB |
-| source archive | 12,317,356 | |
+| `keyrx-service_…_amd64.deb` | 2,127,088 | 10,147 KiB (`keyrx` 5.3 MB, `keyrx-lab` 4.2 MB) |
+| `keyrx-app_…_amd64.deb` | 2,085,444 | 6,885 KiB (program 6.1 MB), without WebKitGTK |
+| `keyrx-service-…-linux-x86_64.tar.gz` | 4,132,619 | |
+| `keyrx-app-…-linux-x86_64.tar.gz` | 2,684,355 | |
+| Windows `setup.exe` / `.zip` | 1,569,239 / 1,910,475 | `keyrx-lab.exe` 5.0 MB |
+| source archive | 12,605,871 | |
 
 Times on um690-01 (queue not counted): `all.sh` with downloads and a warm cache
 about 4 to 5 minutes, the second build of `reproducible.sh` about 5,
@@ -232,23 +248,18 @@ only one that may write). Actions pinned by commit SHA. `lint.sh` passes
 
 - `next/app/src-tauri/Cargo.lock` did not follow `keyrx-config`: a locked build
   failed. Fixed in its own commit.
-- The window's lock has **rhai 1.27.0, the service's 1.23.6**: a script may be
-  judged differently by the two. One lock or one pinned version should decide.
-- `next/app/tests/shell/service.ts` does not answer `plain_keys` (its fake has
-  `plainKeys` beside `ask`), so the window shows "missing field `kind`". One
-  line: `request.ask === 'plain_keys' ? host.plainKeys(request.on) : host.ask(request)`.
-- The `keyrx` command does not look for the unit's socket
-  `/run/keyrx-$USER/control.sock`; users set `KEYRX_SOCKET`. The window's
-  package has a wrapper for that; better: a default in `next/host`.
 - `next/profile/src/apart.rs`: `SPACE_BYTES` is unused on Windows (a warning).
 - The app's own version says 0.1.0; packages use the workspace version.
 
 ## Not checked
 
 - Anything on real Windows, GitHub, a real desktop or a real keyboard.
-- A booted systemd: the unit was verified and enabled in containers, never
-  started from the package. Its sandbox with the packaged program is untested.
+- The unit on a real computer. In the booted container there is no udevd (the
+  test gives the nodes their groups itself), no logind, no desktop, no key is
+  pressed, and Docker's seccomp and AppArmor are off; the container has
+  `SYS_ADMIN` so that systemd can build the unit's sandbox.
 - udev rules taking effect; `apt` upgrade while the service runs.
+- `boot-smoke.sh` is not in CI.
 - Another build machine for reproducibility; the Ubuntu and Debian packages in
   the images are not pinned.
 - A lawyer's view of the licences.

@@ -2,159 +2,16 @@
 //! keyboard of this machine is opened.
 #![allow(clippy::unwrap_used)]
 
+mod setting;
+
 use std::fs;
-use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use keyrx_app_core::{Ask, Folders, Shell};
-use keyrx_engine::Key;
-use keyrx_host::answers::Answers;
-use keyrx_host::beat::Unwatched;
-use keyrx_host::choice::Choice;
-use keyrx_host::fake::Computer;
-use keyrx_host::load::ProfileFiles;
-use keyrx_host::orders::Desk;
-use keyrx_host::os::KeyboardId;
-use keyrx_host::others::Others;
-use keyrx_host::profiles::{Kept, Profiles};
-use keyrx_host::{control, Os, Service, Setup};
+use keyrx_app_core::{Ask, Link};
 use serde_json::Value;
-use tempfile::TempDir;
 
-const EMPTY: &str = "version = 1\n[[keyboard]]\n[keyboard.keys]\n";
-
-struct Setting {
-    folder: TempDir,
-    computer: Computer,
-    keyboard: KeyboardId,
-    shell: Shell,
-    heard: Receiver<Value>,
-}
-
-fn with(rule: &str) -> String {
-    format!("{EMPTY}{rule}\n")
-}
-
-/// A service with the empty profile "work"; a trial lasts 0.6 s.
-fn setting() -> Setting {
-    let folder = TempDir::new().unwrap();
-    let at = |name: &str| folder.path().join(name);
-    let folders = Folders {
-        socket: at("socket"),
-        profiles: at("p"),
-        state: at("s"),
-    };
-    fs::create_dir(&folders.profiles).unwrap();
-    fs::write(at("p/work.toml"), EMPTY).unwrap();
-    let loader = || Arc::new(ProfileFiles::in_this_process());
-    let computer = Computer::live();
-    let keyboard = computer.plug(&["kbd"]);
-    let (desk, orders) = Desk::new(computer.waker());
-    let setup = Setup {
-        choice: Choice::Named(vec!["kbd".into()]),
-        profile: None,
-        trial: 600_000,
-        crashes: 0,
-        block: None,
-        notes: Vec::new(),
-        why_blocked: Vec::new(),
-        record_without_session: true,
-        others: Others::default(),
-    };
-    let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
-    let listener = control::open(&folders.socket).unwrap();
-    let profiles = Profiles::new(folders.profiles.clone(), loader(), Duration::from_secs(5));
-    let kept = Mutex::new(Kept::new(&at("host"), loader()));
-    control::serve(
-        listener,
-        Arc::new(Answers {
-            desk,
-            profiles,
-            kept,
-        }),
-    )
-    .unwrap();
-    std::thread::spawn(move || service.run().unwrap());
-    let (tell, heard) = channel();
-    let shell = Shell::new(&folders, move |heard| drop(tell.send(heard)));
-    Setting {
-        folder,
-        computer,
-        keyboard,
-        shell,
-        heard,
-    }
-}
-
-impl Setting {
-    fn file(&self) -> String {
-        fs::read_to_string(self.folder.path().join("p/work.toml")).unwrap()
-    }
-    /// The next thing of this kind that comes without a question.
-    fn hears(&self, is: &str) -> Value {
-        loop {
-            let heard = self.heard.recv_timeout(Duration::from_secs(5)).unwrap();
-            if heard["is"] == is {
-                return heard;
-            }
-        }
-    }
-    fn ended(&self) -> Value {
-        self.hears("trial_ended")
-    }
-    /// The first news in which this is so.
-    fn news(&self, so: impl Fn(&Value) -> bool) -> Value {
-        loop {
-            let status = self.hears("news")["status"].take();
-            if so(&status) {
-                return status;
-            }
-        }
-    }
-    fn ask(&self, ask: &Ask) -> Value {
-        self.shell.ask(ask).unwrap()
-    }
-    /// Waits until the service holds the keyboard, or no longer.
-    fn holds(&self, held: bool) {
-        let start = Instant::now();
-        while self.computer.is_taken(self.keyboard) != held {
-            assert!(start.elapsed() < Duration::from_secs(5), "never {held}");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-    /// Somebody at the keyboard agrees that it is recorded.
-    fn record(&self) -> Value {
-        let asked = self.ask(&Ask::Record { on: true });
-        self.both(true);
-        assert_eq!(self.hears("record_began")["is"], "record_began");
-        self.both(false);
-        asked
-    }
-    fn both(&self, press: bool) {
-        for name in ["Enter", "Space"] {
-            let key = Key::from_name(name).unwrap();
-            self.computer.key(self.keyboard, key, press);
-        }
-    }
-    /// What the computer gets for one press and release of `key`.
-    fn press(&self, key: &str) -> String {
-        let before = self.computer.typed_keys().len();
-        for press in [true, false] {
-            self.computer
-                .key(self.keyboard, Key::from_name(key).unwrap(), press);
-        }
-        let start = Instant::now();
-        loop {
-            let all = self.computer.typed_keys();
-            if let [.., (key, false)] = all.get(before..).unwrap_or_default() {
-                return key.name().unwrap().to_owned();
-            }
-            assert!(start.elapsed() < Duration::from_secs(5), "nothing came");
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-}
+use setting::{setting, with, Setting, EMPTY, RECORD};
 
 #[test]
 fn a_change_works_at_once_and_stays_when_it_is_kept() {
@@ -175,6 +32,48 @@ fn a_change_works_at_once_and_stays_when_it_is_kept() {
     assert_eq!(s.file(), text);
 }
 
+/// The service talks to eight programs. The window learns that from its first
+/// question, and is let in as soon as one of them goes.
+#[test]
+fn a_window_too_many_is_told_so_and_gets_the_next_place() {
+    let s = setting();
+    let socket = vec![s.folder.path().join("socket")];
+    let mut others: Vec<Link> = Vec::new();
+    for _ in 0..8 {
+        let link = Link::new(socket.clone(), Arc::new(|_, _| {}));
+        link.ask(&Ask::Status).unwrap();
+        others.push(link);
+    }
+    assert_eq!(s.shell.ask(&Ask::News).unwrap_err().kind, "busy");
+    assert_eq!(s.shell.ask(&Ask::News).unwrap_err().kind, "busy");
+    others.pop();
+    let start = Instant::now();
+    while let Err(e) = s.shell.ask(&Ask::News) {
+        assert_eq!(e.kind, "busy");
+        assert!(start.elapsed() < Duration::from_secs(5), "never let in");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Asked again and confirmed, a recording has all its time anew and all it had.
+#[test]
+fn a_recording_goes_on_with_what_it_has() {
+    let s = setting();
+    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.holds(true);
+    s.ask(&Ask::Keep);
+    s.record();
+    assert_eq!(s.press("A"), "B");
+    let (asked, began) = s.record();
+    assert_eq!(asked["is"], "confirm_on_keyboard");
+    assert_eq!(began["seconds"], 600.0);
+    let why = Ask::Why {
+        all_keys: true,
+        japanese: false,
+    };
+    assert_eq!(s.ask(&why)["cards"][0]["key"], "A");
+}
+
 #[test]
 fn a_change_nobody_keeps_is_gone_from_the_file_too() {
     let s = setting();
@@ -187,6 +86,27 @@ fn a_change_nobody_keeps_is_gone_from_the_file_too() {
         (&false.into(), &"time".into())
     );
     assert_eq!(s.file(), EMPTY);
+}
+
+/// The window says so on the button: applying ends a pause, and the pause is
+/// back if nobody keeps the rules.
+#[test]
+fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
+    let s = setting();
+    s.ask(&Ask::Pause);
+    let text = with("CapsLock = \"Escape\"");
+    s.shell.try_text("work".into(), &text).unwrap();
+    s.holds(true);
+    assert_eq!(s.press("CapsLock"), "Escape");
+    s.ask(&Ask::Back);
+    assert_eq!(s.ended()["because"], "asked");
+    s.holds(false);
+    assert_eq!(s.ask(&Ask::Status)["mode"], "paused");
+    // Kept, it is over.
+    s.shell.try_text("work".into(), &text).unwrap();
+    s.ask(&Ask::Keep);
+    s.holds(true);
+    assert_eq!(s.ask(&Ask::Status)["mode"], "remapping");
 }
 
 #[test]
@@ -262,7 +182,11 @@ fn a_recording_ends_with_the_window_that_shows_it() {
     s.record();
     s.press("A");
     s.shell.leave();
-    assert_eq!(s.ask(&Ask::Status)["recording"], false);
+    let start = Instant::now();
+    while s.ask(&Ask::Status)["recording"] == true {
+        assert!(start.elapsed() < Duration::from_secs(5), "it goes on");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 #[test]
@@ -316,7 +240,9 @@ fn the_page_and_the_service_mean_the_same_messages() {
     let again = s.news(|n| n["mode"] == "remapping");
     assert_eq!(again["running"], kept["running"]);
     s.holds(true);
-    keep("confirm", s.record());
+    let (asked, began) = s.record();
+    keep("confirm", asked);
+    keep("record_began", began);
     let mut recording = s.news(|n| n["recording"] == true);
     // This test program, which has another place and number each time.
     let program = recording["recording_for"].take();
@@ -333,13 +259,18 @@ fn the_page_and_the_service_mean_the_same_messages() {
     assert_eq!(why["fingerprint"], again["running"]["fingerprint"]);
     keep("why", why);
     s.ask(&Ask::Pause);
-    let paused = s.news(|n| n["mode"] == "paused");
+    keep("record_ended", s.hears("record_ended"));
+    s.shell.ask(&Ask::News).unwrap();
+    let paused = s.ask(&Ask::Status);
     assert_eq!(paused["recording"], false);
-    keep("not_recording", refusal(&s, &Ask::Record { on: true }));
+    keep("not_recording", refusal(&s, &RECORD));
     s.ask(&Ask::Resume);
     s.holds(true);
-    s.ask(&Ask::Record { on: true });
-    s.ask(&Ask::Record { on: false });
+    s.ask(&RECORD);
+    s.ask(&Ask::Record {
+        on: false,
+        japanese: false,
+    });
     keep("record_refused", s.hears("record_refused"));
     same_as_the_file(&Value::Object(told));
 }

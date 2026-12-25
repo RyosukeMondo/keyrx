@@ -310,7 +310,9 @@ impl Now {
             // Not written: the memory stays for the next start.
             return;
         }
-        self.saw(&trial.path);
+        if same {
+            self.saw(&trial.path);
+        }
         let _ = std::fs::remove_file(memory);
     }
 }

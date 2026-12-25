@@ -91,7 +91,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   worse: async (page) => {
     await MOMENTS['set']?.(page);
     await roll(page);
-    await page.click('[data-offer]');
+    await page.click('.offer li:first-child [data-offer]');
     await page.click('#pad');
     await page.keyboard.press('Space', { delay: 160 });
     await sleep(100);
@@ -101,6 +101,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await page.click('#apply');
     await page.click('#back');
   },
+  slip: async (page) => { for (const [ms, key, down] of [[0, 'KeyG', 1], [50, 'KeyG', 0], [60, 'Space', 1], [60, 'KeyH', 1], [50, 'KeyH', 0], [20, 'Space', 0]] as const) { if (ms === 0) { await MOMENTS['set']?.(page); await page.click('[data-view="usual"]'); await page.click('#pad'); } await sleep(ms); if (down) await page.keyboard.down(key); else await page.keyboard.up(key); } },
   record: async (page) => page.click('#record'),
   split: async (page) => {
     for (const [name, key] of [['Desk Keyboard', 'Escape'], ['Travel Keyboard', 'Delete']]) {
@@ -119,7 +120,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await page.click('[data-match="*"]');
   },
   boards: async (page) => { await page.click('#keyboard'); await page.click('[data-own="Desk Keyboard"]'); await page.click('#keyboard'); },
-  asked: async (page) => {
+  undone: async (page) => {
     await page.click('.cap[data-key="CapsLock"]');
     await page.click('.chooser [data-out="Escape"]');
     await page.click('#apply');
@@ -165,6 +166,11 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   recording: async (page) => {
     await MOMENTS['save']?.(page);
     await page.keyboard.press('Escape');
+  },
+  saved: async (page) => {
+    await MOMENTS['save']?.(page);
+    if (await page.locator('dialog input[type="checkbox"]').count()) await page.check('dialog input[type="checkbox"]');
+    await Promise.all([page.waitForEvent('download'), page.click('#save-file', { timeout: 3000 })]);
   },
   english: async (page) => {
     await page.click('#look');

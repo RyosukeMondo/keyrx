@@ -1,4 +1,5 @@
 // A sentence with its keys drawn as keys: for reading, or with blanks to fill.
+import type { MouseEvent } from 'react';
 import type { KeyName } from '../model/keymap.ts';
 import { draftOf } from '../store/state.ts';
 import type { Part, SlotName, Value } from '../words/sentence.ts';
@@ -63,7 +64,7 @@ interface BlanksProps {
   parts: Part[];
   about: KeyName;
   active: SlotName | null;
-  onPick: (slot: SlotName) => void;
+  onPick: (slot: SlotName, event: MouseEvent) => void;
 }
 
 /** Every blank is a button; the subject of the sentence is not. */
@@ -77,7 +78,7 @@ export function Blanks({ parts, about, active, onPick }: BlanksProps) {
         const label = t.panel.choose[part.slot];
         return (
           <span key={i} className={mark ? 'kept' : undefined}>
-            <button type="button" className={part.value ? 'blank' : 'blank empty'} data-slot={part.slot} aria-pressed={active === part.slot} title={label} onClick={() => onPick(part.slot)}>
+            <button type="button" className={part.value ? 'blank' : 'blank empty'} data-slot={part.slot} aria-pressed={active === part.slot} title={label} onClick={(e) => onPick(part.slot, e)}>
               <span className="sr">{label}: </span>
               <Filled {...part} about={about} />
             </button>

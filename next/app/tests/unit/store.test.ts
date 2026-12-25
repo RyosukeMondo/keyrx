@@ -2,8 +2,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile } from '../../src/backend/engine.ts';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
 import { addressAt, ruleAt, sameKeymap, type Term } from '../../src/model/keymap.ts';
-import { actionAt, docOf, draftOf, inUse, pendingIn } from '../../src/store/state.ts';
+import { actionAt, docOf, draftOf, inUse } from '../../src/store/state.ts';
 import { standing } from '../../src/store/inforce.ts';
+import { noteOf } from '../../src/store/notes.ts';
+import { pendingOf } from '../../src/store/pending.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { handClock } from './clock.ts';
 import { engineFromDisk, runScript } from './engine.ts';
@@ -15,7 +17,8 @@ let lab: LabBackend;
 let pass: (ms: number) => void;
 const held: Term[] = [{ is: 'layer', layer: 'hold_Space', on: true }];
 const standingIs = (...[s]: Parameters<typeof standing>) => standing(s).is;
-const count = () => pendingIn(docOf(store.get())).count;
+const count = () => pendingOf(store.get()).count;
+const note = () => noteOf(store.get(), store.words().t, store.backend.keeps)?.text;
 const hear = (...keys: string[]) => keys.forEach((k) => store.hear(k, []));
 
 beforeEach(async () => {
@@ -102,18 +105,18 @@ describe('changes', () => {
     store.select('Space');
     store.backToPrinted();
     expect(count()).toBe(0);
-    store.undo();
+    void store.undo();
     expect(count()).toBe(2);
-    store.undo();
-    store.undo();
+    void store.undo();
+    void store.undo();
     expect(count()).toBe(0);
     expect(docOf(store.get())?.past).toHaveLength(0);
   });
 
   it('never leaves the picture in a set that is gone', () => {
     spaceAndH();
-    store.undo();
-    store.undo();
+    void store.undo();
+    void store.undo();
     expect(store.get().when).toEqual([]);
   });
 
@@ -131,17 +134,17 @@ describe('changes', () => {
     hear('CapsLock', 'Escape');
     await store.apply();
     expect(count()).toBe(1);
-    expect(store.get().note?.text).toContain('前の設定に戻しました');
+    expect(note()).toContain('前の設定に戻しました');
     expect(lab.files.get('はじめて')?.text).not.toContain('Escape');
   });
 
   it('can be taken back and done again, until something else is changed', () => {
     hear('CapsLock', 'Escape');
     const done = draftOf(store.get());
-    store.undo();
+    void store.undo();
     store.redo();
     expect(draftOf(store.get())).toBe(done);
-    store.undo();
+    void store.undo();
     store.unselect();
     hear('A', 'B');
     store.redo();
@@ -165,10 +168,10 @@ describe('changes', () => {
     // Nobody has to press "keep": printed keys lock nobody out.
     await store.toStart();
     expect(store.get()).toMatchObject({ status: { trialLeft: null }, busy: false });
-    expect(store.get().note?.text).toBe('どのキーも刻印どおりに戻しました');
+    expect(note()).toBe('どのキーも刻印どおりです。このページを閉じると消えます');
     expect(lab.files.get('はじめて')?.text).not.toContain('Escape');
     expect(standingIs(store.get())).toBe('same');
-    store.undo();
+    void store.undo();
     expect(actionAt(store.get(), 'CapsLock')).toEqual({ do: 'keys', keys: ['Escape'] });
     expect(standingIs(store.get())).toBe('changes');
     // Nor for rules that were kept before.
@@ -285,7 +288,7 @@ describe('what the sentence does not show', () => {
     const [every] = draftOf(store.get()).keyboards;
     store.ownKeyboard('Travel Keyboard');
     expect(draftOf(store.get()).keyboards[0]).toEqual({ ...every, match: 'Travel Keyboard' });
-    store.undo();
+    void store.undo();
     void store.toStart();
     expect(draftOf(store.get()).keyboards).toEqual([{ ...every, rules: [] }]);
   });
@@ -320,41 +323,6 @@ describe('trying and why', () => {
     expect(store.get().entries.map((e) => e.card.sent)).toEqual([['Escape']]);
   });
 
-  it('offers a limit that turns a quick roll into a hold, and keeps what happened', () => {
-    spaceAndH();
-    roll(155);
-    expect(store.get().entries.map((e) => e.card.sent)).toEqual([['Space'], ['H']]);
-    const { offer } = store.get();
-    expect(offer).toMatchObject({ key: 'Space', held: 155, to: 130, want: 'hold', tap: 'Space', effect: { was: ['Space', 'H'], then: ['Left'] }, others: [] });
-    if (offer) store.acceptOffer(offer);
-    expect(actionAt(store.get(), 'Space', [])).toMatchObject({ after: 130 });
-    expect(store.get().entries.map((e) => e.card.sent)).toEqual([['Space'], ['H']]);
-    expect(store.get().entries.map((e) => e.now.sent)).toEqual([[], ['Left']]);
-  });
-
-  it('says which other tries an offer would change, and to what', () => {
-    spaceAndH();
-    roll(155);
-    const first = store.get().offer;
-    if (first) store.acceptOffer(first);
-    store.tryKey('Space', true); pass(150);
-    store.tryKey('Space', false); pass(300);
-    expect(store.get().offer).toMatchObject({
-      want: 'tap', held: 150,
-      effect: { was: [], then: ['Space'] },
-      others: [{ held: 155, was: ['Left'], then: ['Space', 'H'] }],
-    });
-  });
-
-  it('would rather leave little room than change another try', () => {
-    spaceAndH();
-    store.tryKey('Space', true); pass(142);
-    store.tryKey('Space', false); pass(300);
-    roll(155);
-    // 130 would take away the space that was typed with 142 ms.
-    expect(store.get().offer).toMatchObject({ want: 'hold', to: 150, others: [] });
-  });
-
   it('names the setting of each verdict, and offers nothing for the typing of another', async () => {
     spaceAndH();
     roll(155);
@@ -365,7 +333,7 @@ describe('trying and why', () => {
     expect(store.get().offer).toBeNull();
     roll(155);
     expect(store.get().entries.map((e) => e.setting.profile)).toEqual(['はじめて', 'はじめて', 'vim-copy', 'vim-copy']);
-    expect(store.get().offer).toMatchObject({ id: 2, others: [] });
+    expect(store.get().offer).toMatchObject({ id: 2, ways: [{ others: [] }] });
   });
 
   it('leads from a reason to its rule', () => {
@@ -377,43 +345,5 @@ describe('trying and why', () => {
     store.look([]);
     if (at) store.lookAt(at);
     expect(store.get()).toMatchObject({ selected: 'H', when: held });
-  });
-});
-
-describe('a script', () => {
-  beforeEach(() => store.open('vim'));
-
-  it('is shown like any profile and changed by nothing', () => {
-    const before = lab.files.get('vim');
-    const draft = draftOf(store.get());
-    store.select('CapsLock');
-    expect(store.get().editing).toBeNull();
-    store.kind('swap');
-    store.fill('out', { keys: ['A'] });
-    hear('B');
-    store.backToPrinted();
-    store.undo();
-    store.dropChanges();
-    store.ownKeyboard('Travel Keyboard');
-    expect(draftOf(store.get())).toBe(draft);
-    expect(lab.files.get('vim')).toBe(before);
-  });
-
-  it('is not emptied by "back to the start"', async () => {
-    const before = lab.files.get('vim')?.text;
-    await store.toStart();
-    expect(draftOf(store.get()).keyboards[0]?.rules).toHaveLength(8);
-    expect(lab.files.get('vim')?.text).toBe(before);
-  });
-
-  it('is copied to a profile that can be changed, and stays in use', async () => {
-    const using = store.apply();
-    await vi.waitFor(() => expect(store.get().status.trialLeft).not.toBeNull());
-    await store.keep();
-    await using;
-    await store.copyScript('vim', 'vim-copy');
-    expect(store.get()).toMatchObject({ open: 'vim-copy', status: { profile: 'vim' } });
-    hear('A', 'B');
-    expect(count()).toBe(1);
   });
 });

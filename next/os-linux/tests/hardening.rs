@@ -246,6 +246,23 @@ fn a_program_cannot_begin_to_record_by_itself() {
     assert_eq!(out.typed(), "");
 }
 
+/// `keyrx record` is keyrx itself. Whoever started it is the one who asks.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
+fn a_program_cannot_ask_in_the_name_of_keyrx() {
+    let mut k = Pretend::new("name");
+    let service = Service::start(&k, &rules("A = \"B\""));
+    let _recording = service.record(&mut k);
+    let status = service.ok(&["status"]);
+    let program = status["recording_for"].as_str().unwrap();
+    println!("{program}");
+    let me = std::env::current_exe().unwrap();
+    let me = me.file_name().unwrap().to_str().unwrap().to_owned();
+    let (asks, by) = program.split_once(", started by ").unwrap();
+    assert!(asks.contains("/keyrx ("), "{program}");
+    assert!(by.contains(&me), "{program}");
+}
+
 /// Run as an ordinary user: another program of the same user gets nothing out
 /// of the two processes.
 #[test]

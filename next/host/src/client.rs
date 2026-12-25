@@ -32,7 +32,7 @@ impl Client {
     /// When no service listens there.
     #[cfg(unix)]
     pub fn connect(socket: &std::path::Path) -> std::io::Result<Self> {
-        let stream = std::os::unix::net::UnixStream::connect(socket)?;
+        let stream = crate::unix::connect(socket)?;
         Ok(Self::over(Arc::new(stream)))
     }
 

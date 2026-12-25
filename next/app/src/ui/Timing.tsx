@@ -40,7 +40,10 @@ export function Timing({ after }: { after: number }) {
     setDraft(null);
     if (draft !== null) set(Math.max(LEAST, draft));
   };
-  const status = down ? (held < after ? t.panel.meterTap(held) : t.panel.meterHold(held)) : done ? t.panel.meterDone : t.panel.meterIdle;
+  // What it is by now is for the engine to say: other keys and pauses count, too.
+  const verdict = s.entries.findLast((e) => e.card.key === s.selected)?.now.kind;
+  const meter = verdict === 'hold' ? t.panel.meterHold : verdict === 'undecided' ? t.panel.meterTap : t.panel.meterDown;
+  const status = down ? meter(held) : done ? t.panel.meterDone : t.panel.meterIdle;
   return (
     <section className="timing" aria-label={t.panel.choose.after}>
       <h3>{t.panel.choose.after}</h3>
@@ -50,11 +53,12 @@ export function Timing({ after }: { after: number }) {
       </p>
       <input type="range" min={0} max={LONGEST} step={10} value={now} aria-label={t.panel.choose.after}
         onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
-      <p className="ends"><span>{`0（${t.panel.sooner}）`}</span><span>{`${LONGEST}（${t.panel.later}）`}</span></p>
+      <p className="ends"><span>{t.panel.sooner}</span><span>{`${LONGEST}（${t.panel.later}）`}</span></p>
       <div className="meter" style={{ '--limit': Math.min(1, now / LONGEST) }} aria-hidden="true">
         <i style={{ transform: `scaleX(${down || done ? Math.min(1, held / LONGEST) : 0})` }} />
         <em />
       </div>
+      {now > LONGEST && <p className="hint">{t.panel.veryLong(now)}</p>}
       <p className="hint">{status}</p>
     </section>
   );

@@ -69,16 +69,15 @@ for (const [how, erase] of [
   });
 }
 
-test('one step back during a trial: every text stays true, and the change can come back', async ({ page }) => {
-  await page.goto('./?trial=1.5');
+test('one step back during a trial ends it, and the change can come back', async ({ page }) => {
+  await page.goto('./?trial=6');
   await page.waitForSelector('body[data-ready="yes"]');
   await capsIs(page, 'Escape');
   await page.click('#apply');
   await expect(running(page)).toHaveAttribute('data-running', 'trial');
   await page.click('#undo');
-  await expect(running(page)).toHaveAttribute('data-running', 'trialOther');
-  await expect(running(page)).not.toContainText('前のルール');
-  await expect(running(page)).not.toContainText('ファイル');
+  await expect(page.locator('.trial')).toHaveCount(0);
+  await expect(running(page)).toHaveAttribute('data-running', 'same');
   await expect(page.locator('.note')).toContainText('前の設定に戻しました');
   await expect(page.locator('.note')).not.toContainText('残っています');
   await expect(page.locator('.note')).toContainText('やり直す');
@@ -137,7 +136,7 @@ test('a keyboard of its own begins with what it uses, not with what is on view',
   await own(page, 'Desk Keyboard');
   await capsIs(page, 'Delete');
   await page.click('#keyboard');
-  await expect(page.locator('dialog .connected li', { hasText: 'Travel Keyboard' })).toContainText('個別設定のないキーボードの割り当てを写します');
+  await expect(page.locator('dialog .connected li', { hasText: 'Travel Keyboard' })).toContainText('未反映の変更も入ります');
   await page.click('[data-own="Travel Keyboard"]');
   await expect(page.locator('.cap[data-key="CapsLock"] .legend')).toHaveText('Esc');
 });
@@ -147,10 +146,9 @@ test('a chord that came too late is named, with how late it was', async ({ user:
   await page.click('[data-profile="同時押し"]');
   await pace(page, [['+J', 0], ['+K', 120], ['-J', 60], ['-K', 60]]);
   const why = page.locator('#rows > li[data-key="K"] .why');
-  await expect(why).toContainText('「J + K を一緒に押すと Esc になる」');
-  await expect(why).toContainText(/1[2-9]\d ミリ秒後/);
-  await expect(why).toContainText('60 ミリ秒以内');
-  await expect(why).not.toContainText('ルールはない');
+  await expect(why).toContainText('同時押し 「J + K を一緒に押すと Esc になる」 になりませんでした');
+  await expect(why).toContainText(/1[2-9]\d ミリ秒後（J の後）/);
+  await expect(why).toContainText('境目は 60 ミリ秒');
 });
 
 test('that rules for an application do not work yet is said where they are', async ({ user: { page } }) => {
@@ -204,7 +202,7 @@ test('the slider and the bar below have one scale', async ({ user: { page } }) =
 
 test('the page says what is only a demo, and its file viewer is no editor', async ({ user: { page } }) => {
   await page.setViewportSize({ width: 900, height: 640 });
-  await expect(page.locator('.foot')).toContainText('この見本では動きません');
+  await expect(page.locator('.foot')).toContainText('お試し版では動きません');
   await page.click('#demo');
   await expect(page.locator('dialog')).toContainText('本物のキーボード');
   await page.keyboard.press('Escape');

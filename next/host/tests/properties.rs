@@ -6,7 +6,7 @@ mod common;
 use common::{key, profile, Bench};
 use keyrx_host::facts::facts;
 use keyrx_host::fake::left_down;
-use keyrx_host::orders::{Order, Profile};
+use keyrx_host::orders::{InFront, Order, Profile};
 use keyrx_host::os::{Signal, State};
 use keyrx_host::protocol::Presence;
 use keyrx_host::Os;
@@ -117,7 +117,14 @@ fn run(start: usize, acts: &[Act]) -> (Bench, [Option<keyrx_host::os::KeyboardId
             Act::PlainKeys(on) => b.give(Order::PlainKeys(on, 2)),
             Act::App(on) => {
                 let names = on.then(|| "game".to_owned()).into_iter().collect();
-                b.give(Order::App(names, 2, std::sync::mpsc::channel().0));
+                b.give(Order::App(
+                    InFront {
+                        names,
+                        because: None,
+                    },
+                    2,
+                    std::sync::mpsc::channel().0,
+                ));
             }
             Act::Turn => b.turn(),
             Act::Plug(_) => {}

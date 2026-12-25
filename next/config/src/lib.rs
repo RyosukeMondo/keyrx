@@ -18,6 +18,10 @@
 //!
 //! [`parse`] reports every problem with its line; [`write`] is its inverse.
 //!
+//! A screen does not write a file again to change it: [`edit`] changes only the
+//! lines concerned, by [`Changes`] that [`changes`] finds between two keymaps
+//! and [`rebase`] fits to a file that changed meanwhile.
+//!
 //! [`check`] and [`notes`] look at the keymap alone, so they are right for any
 //! form.
 //!
@@ -28,7 +32,9 @@
 #![forbid(unsafe_code)]
 
 mod action;
+mod change;
 mod check;
+mod edit;
 mod layers;
 mod limits;
 mod notes;
@@ -37,7 +43,12 @@ mod suggest;
 mod syntax;
 mod write;
 
+pub use change::{
+    apply, changes, rebase, Change, Changes, Conflict, KeyboardIs, Place, Rebased, RuleIs, There,
+    Unfit,
+};
 pub use check::check;
+pub use edit::{edit, EditError, Edited, Removed};
 pub use limits::{MOST_KEYBOARDS, MOST_KEYS, MOST_LAYERS, MOST_RULES};
 pub use notes::notes;
 pub use parse::{is_language, parse};

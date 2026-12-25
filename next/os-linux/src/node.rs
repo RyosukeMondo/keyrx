@@ -34,6 +34,11 @@ impl Node {
         Ok(Self { device, since })
     }
 
+    /// Marks of a loss that are not newer do not count: see [`Node::fetch`].
+    pub const fn since(&self) -> Micros {
+        self.since
+    }
+
     pub fn fd(&self) -> RawFd {
         self.device.as_raw_fd()
     }

@@ -4,15 +4,17 @@ import { emptyKeymap, type Keymap } from '../model/keymap.ts';
 import { withUnder } from '../typing/under.ts';
 import { readFile, withWhy, writeFile } from './engine.ts';
 import {
-  BackendError, goodName, mustBeEditable,
-  type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Mode, type Place, type Problem, type Refused, type Running, type Status, type Trial, type TrialEnd,
+  BackendError, goodName, MODES, mustBeEditable,
+  type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Mode, type Place, type Problem, type RecordEnd, type Refused, type Running, type Status, type Trial, type TrialEnd,
 } from './types.ts';
-import type { Answer, Ask, Heard, HostDevice, HostProblem, HostStatus, Refusal, TrialEnded, Wire } from './wire.ts';
+import type { Answer, Ask, Heard, HostProblem, HostStatus, Refusal, TrialEnded, Wire } from './wire.ts';
 
 export interface HostOptions {
   /** Milliseconds between two looks at a recording, and between two tries to
    * find a service that is gone. */
   every?: number;
+  /** The language of what the service itself shows on the screen. */
+  japanese?: () => boolean;
 }
 
 /** Milliseconds between two wishes for plain keys; the shell gives up after 6 s. */
@@ -20,7 +22,7 @@ const RENEW = 2000;
 /** Milliseconds between two steps of a countdown on the screen. */
 const TICK = 250;
 
-const OFFLINE: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null, refused: null };
+const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
 
 type Why = Extract<Answer, { is: 'why' }>;
 
@@ -30,6 +32,8 @@ function problem(file: string, from: HostProblem): Problem {
   const place = from.place ?? (from.line ? { file, line: from.line } : { file, line: 0 });
   return { place, message: from.message };
 }
+
+const isKind = (error: unknown, kind: string): boolean => isRefusal(error) && error.kind === kind;
 
 const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)));
 
@@ -52,10 +56,14 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   let last: Status = OFFLINE;
   /** What the service said last, and when. */
   let told: { status: HostStatus; at: number } | null = null;
-  let devices: HostDevice[] = [];
   let rules: { fingerprint: string; keymap: Keymap } | null = null;
   /** This window asked for a recording, and these keys start it. */
-  let asked: { keys: string[]; holdSeconds: number } | null = null;
+  let asked: { keys: string[]; holdSeconds: number; notice: boolean } | null = null;
+  /** The recording that runs is that of this window. */
+  let ours = false;
+  /** The service answers, but has no place for this window. */
+  let full = false;
+  let ended: RecordEnd | null = null;
   let refused: Refused | null = null;
   /** The recording as it was just looked at, for whoever is told of it. */
   let looked: Why | null = null;
@@ -85,7 +93,16 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
   }
 
-  const why = () => ask({ ask: 'why', all_keys: true, japanese: false }, 'why');
+  /** Null: it ended while it was asked for; that is told by the news. */
+  async function whyIfAny(): Promise<Why | null> {
+    try {
+      const answer = await wire.ask({ ask: 'why', all_keys: true, japanese: false });
+      return answer.is === 'why' ? answer : null;
+    } catch (error) {
+      if (isKind(error, 'not_recording')) return null;
+      throw isRefusal(error) ? refusal(error) : error;
+    }
+  }
 
   /** The rules with this fingerprint, if they are running; ids and all. */
   async function rulesOf(fingerprint: string): Promise<Keymap | null> {
@@ -97,30 +114,26 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     return rules?.fingerprint === fingerprint ? rules.keymap : null;
   }
 
-  async function runningNow({ mode, running, profile, trial_seconds_left }: HostStatus): Promise<Running | null> {
-    if (running) {
-      const keymap = await rulesOf(running.fingerprint);
-      return keymap && { profile: running.profile, keymap, trial: running.on_trial };
-    }
-    // While a field of this window listens, the service does not name the rules
-    // that come back afterwards. They are the ones before, unless a trial ended.
-    const before = last.running;
-    const same = before && before.profile === profile && before.trial === (trial_seconds_left !== null);
-    return mode === 'plain_keys' && mine && same ? before : null;
+  async function runningNow({ mode, running, returns }: HostStatus): Promise<Running | null> {
+    // While a field of this window listens, the rules that come back count.
+    const of = mode === 'plain_keys' && mine ? returns : running;
+    const keymap = of && (await rulesOf(of.fingerprint));
+    return of && keymap && { profile: of.profile, keymap, trial: of.on_trial };
   }
 
   const left = (seconds: number | null) => (told && seconds !== null ? Math.max(0, seconds - (performance.now() - told.at) / 1000) : null);
 
-  function counted(): Pick<Status, 'trialLeft' | 'confirming' | 'recording' | 'refused'> {
+  function counted(): Pick<Status, 'trialLeft' | 'confirming' | 'recording' | 'recordingLeft' | 'refused' | 'ended'> {
     const waits = left(told?.status.record_seconds_left ?? null);
     return {
-      trialLeft: left(told?.status.trial_seconds_left ?? null), recording: recorded, refused,
+      trialLeft: left(told?.status.trial_seconds_left ?? null), recording: recorded, refused, ended,
+      recordingLeft: recorded === null ? null : left(told?.status.recording_seconds_left ?? null),
       confirming: asked && waits !== null ? { ...asked, left: waits } : null,
     };
   }
 
   function tell(step: Partial<Status> = {}) {
-    last = told ? { ...last, ...step, ...counted() } : OFFLINE;
+    last = told ? { ...last, full: false, ...step, ...counted() } : { ...OFFLINE, full };
     const counts = last.trialLeft !== null || last.confirming !== null;
     if (counts && !ticking) ticking = setInterval(() => tell(), TICK);
     if (!counts) ticking = stop(ticking);
@@ -135,33 +148,38 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
 
   // One after the other: older news never come after newer ones.
   let turn = Promise.resolve();
-  const heard = (status: HostStatus) => {
-    told = { status, at: performance.now() };
+  const heard = (status: HostStatus, at = performance.now()) => {
+    told = { status, at };
     turn = turn.then(() => take(status)).catch(lost);
     return turn;
   };
 
   async function take(status: HostStatus) {
-    const found = await ask({ ask: 'devices' }, 'devices');
     const running = await runningNow(status);
     if (told?.status !== status) return;
-    ({ devices } = found);
-    if (!status.recording) [recorded, looking] = [null, stop(looking)];
+    // Its first news can come before `record_began`; nobody else can begin
+    // one while this window is asked for the keys.
+    const own = status.recording && (ours || asked !== null);
+    if (!own) [recorded, looking] = [null, stop(looking)];
     else if (!looking) {
       looking = setInterval(() => void look().then(() => tell()), every);
       await look();
     }
     if (status.mode !== 'plain_keys' && !plain) mine = false;
     // A field of this window that listens is no news for the user.
-    const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : status.mode;
-    tell({ mode, profile: status.profile, running, keyboards: devices.map((d) => ({ name: d.name, taken: d.state !== 'not_chosen' && d.state !== 'failed', problem: d.problem })) });
+    const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : MODES.find((m) => m === status.mode) ?? 'unknown';
+    tell({
+      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [],
+      recordingFor: status.recording && !own ? status.recording_for ?? '' : null,
+      keyboards: status.keyboards.map((d) => ({ name: d.name, is: d.state === 'not_chosen' ? 'left' : d.state === 'failed' ? 'failed' : 'used', problem: d.problem })),
+    });
   }
 
   /** There are no news of each key, so a recording is looked at. */
   async function look() {
-    const now = await why().catch(() => null);
+    const now = await whyIfAny().catch(() => null);
     // It can end while the answer is on its way: the news say so.
-    if (!now || !told?.status.recording) return;
+    if (!now || !told?.status.recording || (!ours && !asked)) return;
     [looked, recorded] = [now, now.cards.length];
   }
 
@@ -170,22 +188,29 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     again = null;
     const before = told;
     try {
-      const { status } = await ask({ ask: 'news' }, 'news');
+      const answer = await wire.ask({ ask: 'news' });
+      if (answer.is !== 'news') throw new BackendError(`the service answered "${answer.is}" instead of "news"`);
+      const { status } = answer;
       if (told === before) await heard(status);
-    } catch {
+      // The field that listened all the while is new to this connection.
+      if (before === null && plain) await wire.plainKeys(true);
+    } catch (error) {
+      // Nothing else is a reason to refuse news.
+      full = isKind(error, 'busy');
       lost();
     }
   }
 
   function lost() {
-    [told, asked, recorded, looking] = [null, null, null, stop(looking)];
+    [told, asked, ours, recorded, looking] = [null, null, false, null, stop(looking)];
     tell();
     if (watchers.size && !again) again = setTimeout(() => void listen(), every);
   }
 
   function hear(event: Heard) {
     if (event.is === 'news') return void heard(event.status);
-    if (event.is === 'gone') return lost();
+    // Without news nothing depended on it: `listen` knows why.
+    if (event.is === 'gone') return told ? lost() : undefined;
     if (event.is === 'trial_ended') {
       // `begin` has already told whoever waited for the trial before this one.
       if (event.because === 'replaced') return;
@@ -195,6 +220,11 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
     asked = null;
     if (event.is === 'record_refused') refused = event.because === 'asked' ? null : event.because;
+    // Refused more time, the recording of before goes on.
+    else ours = event.is === 'record_began';
+    if (event.is === 'record_ended') [ended, recorded, looking] = [event.because, null, stop(looking)];
+    // What follows from it is said by the news, which may have come before.
+    if (event.is === 'record_began' && told) void heard(told.status, told.at);
     tell();
   }
   wire.onHeard(hear);
@@ -215,7 +245,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     const form = formOf(written);
     if (form === 'script') {
       try {
-        return { good: true, name, form, file, ...(await shell(wire.readScript(name))), handWritten: true };
+        return { good: true, name, form, file, text, ...(await shell(wire.readScript(name))), handWritten: true };
       } catch (error) {
         if (!(error instanceof BackendError) || !error.problems.length) throw error;
         return { good: false, name, form, file, problems: error.problems };
@@ -223,7 +253,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
     const read = readFile(text);
     if (!read.good) return { good: false, name, form, file, problems: read.problems.map((p) => problem(file, p)) };
-    return { good: true, name, form, file, keymap: read.keymap, places: placesIn(read.keymap, file), notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
+    return { good: true, name, form, file, text, keymap: read.keymap, places: placesIn(read.keymap, file), notes: read.notes.map((p) => problem(file, p)), handWritten: read.handWritten, copy: null };
   }
 
   async function goodProfile(name: string): Promise<GoodProfile> {
@@ -239,10 +269,10 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   }
 
   async function startRecording() {
-    refused = null;
+    [refused, ended] = [null, null];
     try {
-      const answer = await wire.ask({ ask: 'record', on: true });
-      if (answer.is === 'confirm_on_keyboard') asked = { keys: answer.keys, holdSeconds: answer.hold_seconds };
+      const answer = await wire.ask({ ask: 'record', on: true, japanese: options.japanese?.() ?? false });
+      if (answer.is === 'confirm_on_keyboard') asked = { keys: answer.keys, holdSeconds: answer.hold_seconds, notice: answer.notice };
     } catch (error) {
       if (!isRefusal(error)) throw error;
       refused = cannotRecord(error, told?.status ?? null);
@@ -254,6 +284,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   return {
     kind: 'host',
     hasEditor: true,
+    keeps: 'service',
     watch: (w) => {
       watchers.add(w);
       w(last);
@@ -289,20 +320,28 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     plainKeys: async (wanted) => {
       const had = plain !== null;
       plain = stop(plain);
-      if (wanted && last.mode !== 'offline') {
-        mine = true;
+      if (wanted) {
+        // Another program had them before: then every key is as printed anyway.
+        mine = last.mode !== 'plain_keys';
         // Again after a loss, too: a new connection has to be told.
         plain = setInterval(() => void wire.plainKeys(true).catch(() => undefined), RENEW);
-        await answered(wire.plainKeys(true), 'done');
-      } else if (had) await wire.plainKeys(false).catch(() => undefined); // Gone: then they have ended, too.
+        if (last.mode !== 'offline') await answered(wire.plainKeys(true), 'done');
+      } else if (had) {
+        // Gone: then they have ended, too.
+        await wire.plainKeys(false).catch(() => undefined);
+        mine = false;
+        // Somebody else may want them since: that alone is no news.
+        if (told?.status.mode === 'plain_keys') await listen();
+      }
     },
     record: async (on) => {
       if (on) return startRecording();
       [asked, refused] = [null, null];
-      await ask({ ask: 'record', on }, 'done');
+      await ask({ ask: 'record', on, japanese: false }, 'done');
     },
     recorded: async () => {
-      const now = looked ?? (await why());
+      const now = looked ?? (await whyIfAny());
+      if (!now) return { cards: [], keymap: emptyKeymap(), inTheMiddle: false };
       const keymap = (await rulesOf(now.fingerprint)) ?? emptyKeymap();
       const cards = now.cards.map((card, i) => ({ ...card, facts: now.facts[i] ?? [] }));
       return { cards: withWhy(withUnder(cards), keymap), keymap, inTheMiddle: now.in_the_middle };

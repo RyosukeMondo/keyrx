@@ -5,6 +5,7 @@ import { docOf } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
 import { focusOn } from './focus.ts';
+import { HoldKeys } from './HoldKeys.tsx';
 
 export function CopyScript() {
   const s = useApp();
@@ -23,7 +24,7 @@ export function CopyScript() {
   return (
     <Dialog title={t.script.copyTitle}>
       <p>{t.script.copyLead(doc?.loaded.file ?? from, name)}</p>
-      <ul>{t.script.copyPoints.map((p) => <li key={p}>{p}</li>)}</ul>
+      <ul>{t.script.copyPoints.map((p) => <li key={p}>{p}</li>)}<li>{s.status.profile === null ? t.script.copyNone : t.script.copyUsing(s.status.profile)}</li></ul>
       <p className="line">
         <label htmlFor="copy-name">{t.profiles.freshName}</label>
         <input id="copy-name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!good} aria-describedby="copy-bad" />
@@ -37,28 +38,9 @@ export function CopyScript() {
   );
 }
 
-function HoldKeys({ keys, holdSeconds, left }: Confirming) {
-  const words = useWords();
-  const { t } = words;
-  const store = useStore();
-  const text = useRef<HTMLDivElement>(null);
-  // Not on a button: the key that is held must not press one.
-  useEffect(() => text.current?.focus(), []);
-  return (
-    <>
-      <div id="hold-keys" ref={text} tabIndex={-1}>
-        <p><strong>{t.record.hold(keys.map(words.key), holdSeconds)}</strong></p>
-        <p>{t.record.holdWhy}</p>
-      </div>
-      <p className="hint">{t.record.holdLeft(Math.ceil(left))}</p>
-      <p className="ways"><button type="button" onClick={() => void store.record(false)}>{t.cancel}</button><span className="hint">{t.record.holdCancel}</span></p>
-    </>
-  );
-}
-
-/** `asked`: in this window. An old refusal is no news. */
-function AboutRecording({ asked, ask }: { asked: boolean; ask: () => void }) {
-  const { status } = useApp();
+function AboutRecording() {
+  const { status, asked } = useApp();
+  // Of another window or another time: that is no news here.
   const refused = asked ? status.refused : null;
   const store = useStore();
   const { t } = useWords();
@@ -68,14 +50,25 @@ function AboutRecording({ asked, ask }: { asked: boolean; ask: () => void }) {
     <>
       <p role="status" id="refused">{refused ? t.record.refused[refused] : ''}</p>
       <p>{t.record.lead}</p>
-      <dl className="facts">{t.record.facts.map(([what, how]) => <div key={what}><dt>{what}</dt><dd>{how}</dd></div>)}</dl>
+      <dl className="facts"><div><dt>{t.record.what}</dt><dd>{t.record.whatOf[store.backend.kind]}</dd></div>{t.record.facts.map(([what, how]) => <div key={what}><dt>{what}</dt><dd>{how}</dd></div>)}</dl>
       <p><strong>{t.record.warning}</strong></p>
       <p>{t.record.next}</p>
-      {store.backend.kind === 'lab' && <p className="hint">{t.record.demo}</p>}
       <p className="ways">
-        <button type="button" id="record-start" ref={start} className="main" onClick={() => { ask(); void store.record(true); }}>{t.record.start}</button>
+        <button type="button" id="record-start" ref={start} className="main" onClick={() => void store.record(true)}>{t.record.start}</button>
         <button type="button" onClick={() => store.dialog(null)}>{t.cancel}</button>
       </p>
+    </>
+  );
+}
+
+function Waiting({ confirming }: { confirming: Confirming }) {
+  const words = useWords();
+  const { t } = words;
+  const store = useStore();
+  return (
+    <>
+      <HoldKeys confirming={confirming} ask={t.record.hold(confirming.keys.map(words.key), confirming.holdSeconds)} why={t.record.holdWhy} wait={t.record.holdLeft(Math.ceil(confirming.left))} />
+      <p className="ways"><button type="button" onClick={() => void store.record(false)}>{t.cancel}</button><span className="hint">{t.record.holdCancel}</span></p>
     </>
   );
 }
@@ -85,13 +78,12 @@ export function StartRecording() {
   const store = useStore();
   const { t } = useWords();
   const waiting = status.confirming !== null;
-  const [asked, setAsked] = useState(false);
   // The button that opened this is gone when the recording runs, and the held
   // keys are still down: so not to another button.
   useEffect(() => () => { if (store.get().status.recording !== null) focusOn('#recording'); }, [store]);
   return (
     <Dialog title={waiting ? t.record.holdTitle : t.record.startTitle} keysHeld={waiting} onClose={() => { if (waiting) void store.record(false); else store.dialog(null); }}>
-      {status.confirming ? <HoldKeys {...status.confirming} /> : <AboutRecording asked={asked} ask={() => setAsked(true)} />}
+      {status.confirming ? <Waiting confirming={status.confirming} /> : <AboutRecording />}
     </Dialog>
   );
 }

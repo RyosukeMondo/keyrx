@@ -1,6 +1,7 @@
 //! What a page gets from the engine.
-#![allow(clippy::unwrap_used)]
-use super::{action_kinds, fits, keymap_of, readable_keys, shape, text_of, Lab};
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+use super::keeper::{AGE, MOST};
+use super::{action_kinds, fits, keymap_of, readable_keys, shape, text_of, Keeper, Lab};
 
 const LAYOUT: &str = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n\
     Space = { tap = \"Space\", hold = \"LCtrl\" }\nCapsLock = { toggle = \"nav\" }\n\
@@ -152,4 +153,123 @@ fn every_card_has_what_the_engine_decided() {
     assert!(is(hold, "outcome", "hold") && is(hold, "why", "time_up"));
     let rule = serde_json::json!({"block": 0, "rule": 0});
     assert_eq!(hold.get("rule").unwrap(), &rule);
+}
+
+#[test]
+fn the_page_forgets_when_the_service_does() {
+    let service = include_str!("../../host/src/remap.rs");
+    let number = |name: &str| {
+        let line = service.lines().find(|l| l.starts_with(name)).unwrap();
+        let digits: String = line
+            .split('=')
+            .nth(1)
+            .unwrap()
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        digits.parse::<u64>().unwrap()
+    };
+    assert_eq!(number("const AGE"), AGE);
+    assert_eq!(number("const MOST"), MOST as u64);
+
+    let mut keeper = Keeper::start(&keymap_of(LAYOUT).unwrap(), "test", 5e6).unwrap();
+    let tap = |k: &mut Keeper, at: f64, name: &str| {
+        k.key(at * 1e6, name, true).unwrap();
+        k.key(at * 1e6 + 9e4, name, false).unwrap();
+    };
+    tap(&mut keeper, 10.0, "A");
+    tap(&mut keeper, 60.0, "B");
+    keeper.passes(129e6);
+    assert_eq!(keeper.count(), 2);
+    // Nobody types any more.
+    keeper.passes(131e6);
+    assert_eq!(keeper.count(), 1);
+    assert!(!keeper.recording(false).unwrap().contains("\"A\""));
+    keeper.passes(181e6);
+    assert_eq!(keeper.count(), 0);
+    tap(&mut keeper, 200.0, "S");
+    assert!(!keeper.recording(true).unwrap().contains("\"S\""));
+}
+
+/// What the window does with its draft when the file changed meanwhile.
+#[test]
+fn a_draft_is_kept_as_changes() {
+    use super::edit::{apply, changes, edit, inverse, rebase};
+    let value = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    let base = keymap_of(LAYOUT).unwrap();
+    let draft = LAYOUT
+        .replace("hold = \"LCtrl\"", "hold = \"LAlt\", after = 150")
+        .replace("H = \"Left\"\n", "H = \"Left\"\n\"J+K\" = \"Escape\"\n")
+        .replace(
+            "match = \"*\"\n",
+            "match = \"*\"\nchord_within = 60\nhands.left = [\"B\"]\n",
+        );
+    let pad =
+        "\n[[keyboard]]\nmatch = \"*pad\"\n[keyboard.keys]\nA = \"B\"\n[[keyboard]]\nmatch = \"*\"";
+    let draft = draft.replace("\n[[keyboard]]\nmatch = \"*\"", pad);
+    let draft = keymap_of(&draft).unwrap();
+
+    let list = changes(&base, &draft).unwrap();
+    let kinds: Vec<String> = value(&list)
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["what"].as_str().unwrap().to_owned())
+        .collect();
+    for kind in ["rule", "chord_within", "hand", "keyboard"] {
+        assert!(kinds.iter().any(|k| k == kind), "{kind} in {list}");
+    }
+    let made = apply(&base, &list).unwrap();
+    assert_eq!(changes(&made, &draft).unwrap(), "[]");
+    let undone = apply(&made, &inverse(&list).unwrap()).unwrap();
+    assert_eq!(changes(&undone, &base).unwrap(), "[]");
+
+    let theirs = LAYOUT
+        .replace("CapsLock =", "F1 = \"F2\" # mine\nCapsLock =")
+        .replace("hold = \"LCtrl\"", "hold = \"LShift\"");
+    let fitted = value(&rebase(&list, &keymap_of(&theirs).unwrap()).unwrap());
+    let fight = &fitted["conflicts"][0];
+    assert_eq!(fight["options"], serde_json::json!(["hold"]));
+    assert_eq!(fight["there"]["rule"]["do"], "tap_hold");
+    let mine = &fight["mine"];
+    assert_eq!(mine["now"]["hold"]["key"], "LAlt", "{mine}");
+    assert_eq!(mine["was"]["hold"]["key"], "LShift", "{mine}");
+    let done = value(&edit(&theirs, &fitted["applies"].to_string()).unwrap());
+    let text = done["text"].as_str().unwrap();
+    assert!(
+        text.contains("F1 = \"F2\" # mine\n") && text.contains("Escape"),
+        "{text}"
+    );
+    assert_eq!(done["removed"], serde_json::json!([]));
+
+    let f1 =
+        r#"[{"what":"rule","match":"*","key":"F1","was":{"do":"keys","keys":["F2"]},"now":null}]"#;
+    let done = value(&edit(&theirs, f1).unwrap());
+    assert_eq!(done["removed"][0]["text"], "# mine");
+    assert_eq!(done["removed"][0]["rule"]["key"], "F1");
+    let error = value(&edit(LAYOUT, f1).unwrap_err());
+    assert_eq!(
+        (&error["why"], &error["there"]["rule"]),
+        (&"unfit".into(), &serde_json::Value::Null)
+    );
+    assert_eq!(
+        value(&edit("version = ", f1).unwrap_err())["why"],
+        "not_read"
+    );
+
+    // An order that is not the usual one.
+    let (ime, app) = (
+        "ime = true\nkeys.A = \"B\"\n",
+        "app = [\"x\"]\nkeys.A = \"C\"\n",
+    );
+    let two = |a: &str, b: &str| {
+        keymap_of(&format!(
+            "{LAYOUT}[[keyboard.when]]\n{a}[[keyboard.when]]\n{b}"
+        ))
+        .unwrap()
+    };
+    let (one, other) = (two(ime, app), two(app, ime));
+    let list = changes(&one, &other).unwrap();
+    assert!(list.contains("_before"), "{list}");
+    assert_eq!(changes(&apply(&one, &list).unwrap(), &other).unwrap(), "[]");
 }

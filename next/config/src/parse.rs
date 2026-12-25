@@ -6,7 +6,7 @@ use toml_edit::{Document, InlineTable, Item, TableLike, Value};
 use crate::layers::Layers;
 use crate::limits::{MOST_KEYBOARDS, MOST_LAYERS, MOST_NAMES, MOST_RULES};
 use crate::suggest::closest;
-use crate::syntax::{mistake, Lines};
+use crate::syntax::{mistake, refused, Lines};
 use crate::{action, check, Problem};
 
 /// Reads a configuration file.
@@ -20,10 +20,8 @@ pub fn parse(source: &str) -> Result<Keymap, Vec<Problem>> {
         return Err(vec![problem]);
     }
     let doc = Document::parse(source).map_err(|e| {
-        vec![Problem {
-            line: e.span().map_or(0, |s| lines.at(s.start)),
-            message: e.message().to_owned(),
-        }]
+        let at = e.span().map(|s| s.start);
+        vec![refused(&lines, at, e.message())]
     })?;
     let mut reader = Reader {
         lines,
@@ -81,6 +79,20 @@ pub fn is_language(tag: &str) -> bool {
 /// `Space.tap = "A"` instead of `Space = { tap = "A" }`.
 fn is_dotted(value: &Value) -> bool {
     value.as_inline_table().is_some_and(InlineTable::is_dotted)
+}
+
+/// The conditions of a `[[keyboard.when]]` in a file that was read before.
+pub fn terms_of(block: &dyn TableLike, layers: &mut Layers) -> Vec<Term> {
+    let mut reader = Reader {
+        lines: Lines::new(""),
+        layers: std::mem::take(layers),
+        problems: Vec::new(),
+        rules: 0,
+        full: false,
+    };
+    let terms = reader.terms(block);
+    *layers = reader.layers;
+    terms
 }
 
 impl Reader<'_> {

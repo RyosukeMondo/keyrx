@@ -1,5 +1,5 @@
 // The engine in WebAssembly, with types: configurations and typing.
-import init, { action_kinds, fits as fits_, key_names, keymap_of, Lab, notes, readable_keys, text_of } from '../engine/keyrx_web.js';
+import init, { action_kinds, fits as fits_, keymap_of, key_names, Keeper, Lab, notes, readable_keys, text_of } from '../engine/keyrx_web.js';
 import type { Keymap, KeyName } from '../model/keymap.ts';
 import { isModifier } from '../model/keys.ts';
 import { whyOf, type Why } from '../typing/why.ts';
@@ -76,6 +76,38 @@ function withModifiers(cards: RawCard[], sent: [KeyName, boolean][]): Omit<Card,
 export function withWhy<C extends RawCard>(cards: C[], keymap: Keymap): (C & Why)[] {
   const why = whyOf(cards, keymap);
   return cards.map((card, i) => ({ ...card, ...(why[i] ?? { because: [], steps: [], rule: null }) }));
+}
+
+export interface Kept {
+  key: (at: number, key: KeyName, press: boolean) => void;
+  /** Forgets what is too old by now. */
+  passes: (at: number) => void;
+  count: () => number;
+  inTheMiddle: () => boolean;
+  recording: (masked: boolean) => string;
+  free: () => void;
+}
+
+/** The recorder of the service, for a keyboard called `name`. */
+export function keepTyping(keymap: Keymap, name: string, at: number): Kept {
+  const keeper = Keeper.start(JSON.stringify(keymap), name, at);
+  return {
+    key: (time, key, press) => keeper.key(time, key, press),
+    passes: (time) => keeper.passes(time),
+    count: () => keeper.count(),
+    inTheMiddle: () => keeper.in_the_middle(),
+    recording: (masked) => keeper.recording(masked),
+    free: () => keeper.free(),
+  };
+}
+
+/** The cards of a recording that was made elsewhere. */
+export function cardsIn(recording: string, keymap: Keymap, name: string, at: number): Card[] {
+  const typed = typeWith(keymap, name);
+  typed.load(recording, at);
+  const cards = typed.cards();
+  typed.free();
+  return cards;
 }
 
 /** A keyboard called `name` with this keymap; times are microseconds. */

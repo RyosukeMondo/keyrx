@@ -2,7 +2,7 @@
 // the picture, always, so that a picture is never taken for what works.
 import { EVERY_KEYBOARD } from '../model/keymap.ts';
 import { docOf, draftOf, type State } from '../store/state.ts';
-import { isSplit, standing, usersOf, type Standing } from '../store/inforce.ts';
+import { failingOf, isSplit, standing, usersOf, type Standing } from '../store/inforce.ts';
 import type { Texts } from '../words/ja.ts';
 import { AppNote } from './AppNote.tsx';
 import { useApp, useStore, useWords } from './context.ts';
@@ -11,9 +11,10 @@ import { focusOn } from './focus.ts';
 function said(how: Standing, s: State, { running }: Texts): string {
   if (how.is === 'unknown') return '';
   if (how.is === 'other') return running.other(how.profile);
+  if (how.is === 'standingBy') return running.standingBy(s.status.others);
   if (!('who' in how)) return running[how.is];
   // Names only where not all keyboards are meant.
-  const some = isSplit(s) || how.who.length < usersOf(s).length;
+  const some = isSplit(s) || how.who.length < usersOf(s).length || failingOf(s).length > 0;
   return running[how.is](running.who(some ? how.who : null));
 }
 
@@ -42,7 +43,7 @@ export function Running() {
   const how = standing(s);
   return (
     <>
-      <p id="running" className="running" data-running={how.is} role="status">
+      <p id="running" className="running" data-running={how.is} role="status" tabIndex={-1}>
         <i className={how.is === 'same' || how.is === 'trial' ? 'lamp on' : 'lamp'} aria-hidden="true" />
         <span>{said(how, s, t)}</span>
         {how.is === 'other' && <button type="button" className="link" onClick={() => void store.open(how.profile)}>{t.running.show(how.profile)}</button>}

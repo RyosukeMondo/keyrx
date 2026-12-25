@@ -13,7 +13,7 @@ import { fakeHost } from './fake-host.ts';
 
 beforeAll(engineFromDisk);
 
-type Name = 'news' | 'trial' | 'news_on_trial' | 'rules' | 'trial_ended' | 'news_plain_keys' | 'confirm' | 'news_recording' | 'why' | 'not_recording' | 'record_refused';
+type Name = 'news' | 'trial' | 'news_on_trial' | 'rules' | 'trial_ended' | 'news_plain_keys' | 'confirm' | 'record_began' | 'record_ended' | 'news_recording' | 'why' | 'not_recording' | 'record_refused';
 const TOLD = JSON.parse(readFileSync(new URL('./service-answers.json', import.meta.url), 'utf8')) as Record<Name, unknown>;
 
 /** The page with a service that gives the written answers. */
@@ -50,13 +50,26 @@ describe('what the real service answers', () => {
   it('is understood: a recording with its reasons', async () => {
     const p = page();
     await p.until((s) => s?.mode === 'no_profile');
+    // Of another program: then it is told, and nothing of it is read.
+    p.news('news_recording');
+    await p.until((s) => s?.recordingFor === '/usr/bin/keyrx-app (1)');
+    expect(p.now()?.recording).toBeNull();
+    await p.backend.record(true);
+    p.say('record_began');
     p.news('news_recording');
     await p.until((s) => s?.recording === 1);
+    expect(p.now()).toMatchObject({ recordingFor: null, ended: null });
+    expect(p.now()?.recordingLeft).toBeGreaterThan(590);
     const { cards, keymap } = await p.backend.recorded();
     const starts = startsOf(cards);
     const words = createWords('ja', 'jis');
     const said = cards.map((card, id) => reasonText(card.because, { id, card, now: card, keymap, start: starts[id] ?? 0, setting: { profile: 'work', match: null, split: false, changed: false } }, words));
     expect(said).toEqual(['ルールどおり: 「Caps を押すと Esc になる」。']);
+    p.say('record_ended');
+    // At once: the kept keys are gone, and the news come only later.
+    expect(p.now()).toMatchObject({ recording: null, ended: 'stopped' });
+    p.news('news_on_trial');
+    await p.until((s) => s?.recording === null && s.ended === 'stopped');
   });
 
   it('is understood: whom a wish for a recording waits for, and why it was refused', async () => {
@@ -68,6 +81,8 @@ describe('what the real service answers', () => {
     // This one was asked for: nothing to tell.
     expect(p.now()?.refused).toBeNull();
     p.wire.ask = () => Promise.reject(TOLD.not_recording as Error);
+    // It ended while its keys were asked for: there are none, and no failure.
+    expect((await p.backend.recorded()).cards).toEqual([]);
     await p.backend.record(true);
     expect(['no_keyboard', 'unknown'] satisfies Refused[]).toContain(p.now()?.refused);
   });

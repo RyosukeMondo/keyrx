@@ -41,11 +41,7 @@ program_in() {
     folder=$(folder_of "$1")
     case $1 in
         *.deb)
-            if [ "$(bundle_of "$1")" = app ]; then
-                echo "$tmp/$1/root/usr/lib/keyrx-app/$2"
-            else
-                echo "$tmp/$1/root/usr/bin/$2"
-            fi
+            echo "$tmp/$1/root/usr/bin/$2"
             ;;
         *) echo "$folder/$2$(exe_suffix "$(system_of "$1")")" ;;
     esac
@@ -112,6 +108,12 @@ check_service_files() { # name folder
         fail "$name: the udev rule is missing or another"
     cmp -s "$system/keyrx.sysusers" "$root/usr/lib/sysusers.d/keyrx.conf" ||
         fail "$name: the sysusers file is missing or another"
+    for f in etc/xdg/autostart usr/share/applications; do
+        cmp -s "$system/keyrx-apps.desktop" <(grep -v '^TryExec=' "$root/$f/keyrx-apps.desktop" 2>/dev/null) ||
+            fail "$name: $f/keyrx-apps.desktop is missing or another"
+    done
+    grep -qx /etc/xdg/autostart/keyrx-apps.desktop "$tmp/$name/control/conffiles" 2>/dev/null ||
+        fail "$name: the autostart file is not a conffile"
 }
 
 check_app_files() { # name folder

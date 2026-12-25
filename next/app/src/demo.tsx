@@ -1,7 +1,7 @@
 // Only for the page in a browser: made-up files, a "computer" that sees what is
 // typed into this page, and a handle for the tests.
 import type { ReactNode } from 'react';
-import { createLab, type LabBackend } from './backend/lab.ts';
+import { createLab, type LabBackend, type Memory, type Remembered } from './backend/lab.ts';
 import { runInWorker } from './backend/scripts.ts';
 import type { Prefs } from './store/state.ts';
 import { createStore, type Store } from './store/store.ts';
@@ -21,6 +21,28 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
 
+const PLACE = 'keyrx-demo';
+
+/** Rules that somebody kept stay until the tab is closed. */
+const memory: Memory = {
+  read: () => {
+    try {
+      const text = sessionStorage.getItem(PLACE);
+      return text === null ? null : (JSON.parse(text) as Remembered);
+    } catch {
+      return null;
+    }
+  },
+  write: (now) => {
+    try {
+      sessionStorage.setItem(PLACE, JSON.stringify(now));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
 export function demo(prefs: Prefs, savePrefs: (prefs: Prefs) => void): { store: Store; more: ReactNode } {
   const query = new URLSearchParams(location.search);
   let showFile: ((shown: Shown) => void) | null = null;
@@ -28,6 +50,7 @@ export function demo(prefs: Prefs, savePrefs: (prefs: Prefs) => void): { store: 
     runScript: runInWorker,
     give: download,
     layout: () => store.get().prefs.layout,
+    memory,
     show: (file, line) => showFile?.({ file, line }),
     trialSeconds: Number(query.get('trial') ?? 15),
     ...(query.has('profile') ? { active: query.get('profile') ?? '' } : {}),

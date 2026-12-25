@@ -2,8 +2,8 @@
 //
 // The way out is the same as from every other control: Tab and Shift+Tab. Only
 // where a user asks to try the Tab key itself, holding Esc leaves instead.
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
-import { useStore } from './context.ts';
+import { useEffect, useRef, type FocusEvent, type KeyboardEvent } from 'react';
+import { useApp, useStore } from './context.ts';
 
 const LEAVE_MS = 1500;
 
@@ -18,16 +18,23 @@ export interface KeyField {
   };
 }
 
-export function useKeys(heard: (code: string, press: boolean) => void, left: () => void, takesTab = false): KeyField {
+export function useKeys(where: 'ear' | 'pad', heard: (code: string, press: boolean) => void, left: () => void, takesTab = false): KeyField {
   const store = useStore();
-  const [listening, setListening] = useState(false);
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(leaving.current), []);
+  const { listening: field, status } = useApp();
+  const listening = field === where;
+  // A field that goes away with the focus does not say that it lost it.
+  useEffect(() => () => {
+    clearTimeout(leaving.current);
+    void store.listens(where, false);
+  }, [store, where]);
 
   const on = (press: boolean) => (event: KeyboardEvent<HTMLElement>) => {
     if (!listening) return;
     if (event.code === 'Tab' && !takesTab) return;
     event.preventDefault();
+    // The service sees no keys while a field listens, so this one is passed on.
+    if (event.code === 'Pause' && press && status.recording !== null) void store.record(false);
     if (event.code === 'Escape' && takesTab) {
       if (!press) clearTimeout(leaving.current);
       else if (!event.repeat) {
@@ -42,15 +49,11 @@ export function useKeys(heard: (code: string, press: boolean) => void, left: () 
     listening,
     props: {
       tabIndex: 0,
-      onFocus: () => {
-        setListening(true);
-        void store.plainKeys(true);
-      },
+      onFocus: () => void store.listens(where, true),
       onBlur: () => {
         clearTimeout(leaving.current);
-        setListening(false);
         left();
-        void store.plainKeys(false);
+        void store.listens(where, false);
       },
       onKeyDown: on(true),
       onKeyUp: on(false),

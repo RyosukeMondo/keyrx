@@ -35,12 +35,8 @@ From the tar archives, see system/README.md in the service archive.
        echo 'KEYRX_KEYBOARD="the exact name"' | sudo tee /etc/keyrx/$USER.conf
        sudo systemctl start keyrx@$USER
 
-3. Let the `keyrx` command find the service (the window does this by itself):
-
-       export KEYRX_SOCKET=/run/keyrx-$USER/control.sock
-
-   To keep it, put the line without `export`, with your name written out, into
-   `~/.config/environment.d/keyrx.conf`, and sign in again.
+The `keyrx` command and the window find the service by themselves. `keyrx
+status` says what it does.
 
 ## First profile
 
@@ -66,26 +62,58 @@ Examples are in `examples/` beside this file (in the .deb:
 
 When it has worked for a while: `sudo systemctl enable keyrx@$USER`.
 
+## Rules for one program
+
+A rule can ask for the program in front (`app = "firefox"`). For that,
+`keyrx apps` runs in your desktop session and tells your keyrx service the class
+name of the front window's program. **Only the class name leaves it**, never a
+window title, and it writes no file. `keyrx apps --show` prints the names, to
+find the one for a rule; `keyrx status` says when such rules are off.
+
+The package starts it at sign-in (`/etc/xdg/autostart/keyrx-apps.desktop`), for
+every user of this computer. It works on X11, KDE, and the Wayland compositors
+sway, labwc, Hyprland, river, Wayfire and niri. **GNOME on Wayland does not
+support it**: there these rules are off. sway and i3 do not read the autostart
+folder by themselves: put `exec keyrx apps` into their configuration.
+
+To switch it off for yourself, from the next sign-in:
+
+    mkdir -p ~/.config/autostart
+    cp /etc/xdg/autostart/keyrx-apps.desktop ~/.config/autostart/
+    echo Hidden=true >>~/.config/autostart/keyrx-apps.desktop
+    pkill -u "$USER" -f 'keyrx apps$'      # and now
+
+For everybody: add the line `Hidden=true` to the file in `/etc/xdg/autostart`;
+an upgrade keeps it. (An `exec` line of sway or i3 you remove yourself.)
+
 ## Who can read your keys
 
-Only the service reads keyboards. Do not add yourself to the groups `input` or
-`keyrx`: then every program of yours could read or type keys. A recording (for
-`keyrx why`) begins only when you hold Enter and Space; while it runs, every
-program of yours can ask for it.
+Only the service reads keyboards. Do not add yourself to the groups
+`uinput`, `input` or `keyrx`: with `uinput` every program you run can type for
+you, with `input` or `keyrx` it can read or type every key.
+
+A recording (for `keyrx why`) does not begin by itself: somebody has to hold
+Enter and Space on the keyboard for a second. keyrx then shows a notice on the
+screen that names the program. **Do not hold these keys because another window
+tells you to.** Only that program can read the recording, which ends when the
+program does, or after 10 minutes. `keyrx status` says who records;
+`keyrx record off` ends the recording and forgets it, and so do the key Pause, a
+locked screen and another user in front.
+
+The notice needs a desktop with a notification service (GNOME, KDE, dunst, ...);
+without one, `keyrx record` says that nothing was shown. GNOME and KDE tell
+keyrx that the screen is locked. A small screen locker often does not, unless it
+is started by `loginctl lock-session`: then let it run `keyrx lock`.
 
 ## The old keyrx_daemon
 
 This package does not touch it: other program, unit, folders and socket names.
 
 - Do not run both on one keyboard.
-- If the old one installed `/etc/udev/rules.d/99-keyrx.rules`, that rule gives
-  `/dev/uinput` to the group `uinput` and the new service cannot open it. Keep
-  the old rule and give the service that group too:
-
-      sudo systemctl edit keyrx@$USER
-      # add:
-      #   [Service]
-      #   SupplementaryGroups=uinput
+- Its rule `/etc/udev/rules.d/99-keyrx.rules` can stay. It gives `/dev/uinput`
+  to the group `uinput`, and the service is in that group, too. If another rule
+  gives `/dev/uinput` to a third group, the error at the start names the file and
+  the lines to add.
 
 ## Uninstall
 

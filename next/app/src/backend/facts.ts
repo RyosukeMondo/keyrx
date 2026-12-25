@@ -11,23 +11,39 @@ export interface RuleRef {
 export type Outcome = 'tap' | 'hold' | 'nothing';
 export type Because = 'released_early' | 'time_up' | 'other_key_typed' | 'same_hand' | 'just_typed' | 'too_many_waiting';
 
+/** The key that would have switched the layer on, had it been a hold. */
+export interface WasTap {
+  key: KeyName;
+  keyboard: number;
+  why: Because;
+  other: KeyName | null;
+  rule: RuleRef;
+  term: number;
+}
+
 type Of =
-  | { what: 'input' | 'resumes' | 'sent' | 'shared'; key: KeyName; press: boolean }
-  | { what: 'repeat' | 'passed_through' | 'chord' | 'again'; key: KeyName }
-  | { what: 'waits'; key: KeyName; press: boolean; behind: KeyName; keyboard: number }
+  | { what: 'input' | 'resumes' | 'sent' | 'shared' | 'repeat'; key: KeyName; press: boolean }
+  | { what: 'chord' | 'again'; key: KeyName }
+  | { what: 'passed_through'; key: KeyName; was_tap: WasTap | null }
+  | { what: 'waits'; key: KeyName; press: boolean; behind: KeyName; keyboard: number; chord: boolean }
+  | { what: 'still_counts'; key: KeyName; keyboard: number; chord_of: KeyName | null }
+  | { what: 'in_time_for'; modifier: KeyName; keyboard: number }
   | { what: 'skipped'; rule: RuleRef; term: number }
   | { what: 'matched'; rule: RuleRef }
   | { what: 'released_as_pressed'; key: KeyName; rule: RuleRef | null }
   | { what: 'gathers'; key: KeyName; within: number }
-  | { what: 'alone'; key: KeyName; why: 'time_up' | 'released' | 'other_key'; other: KeyName | null }
+  | { what: 'alone'; key: KeyName; why: 'time_up' | 'released' | 'other_key' | 'too_many_waiting'; other: KeyName | null; keyboard: number | null; with: KeyName[]; chords: RuleRef[]; taken: RuleRef[] }
+  | { what: 'too_late'; key: KeyName; first: KeyName; rule: RuleRef; after: number; within: number }
   | { what: 'joins'; key: KeyName; rule: RuleRef; first: KeyName }
-  | { what: 'decided'; key: KeyName; rule: RuleRef; outcome: Outcome; why: Because; other: KeyName | null; after: number; limit: number }
+  | { what: 'decided'; key: KeyName; rule: RuleRef; outcome: Outcome; why: Because; other: KeyName | null; after: number; limit: number; ago: number | null; pause: number | null }
   | { what: 'layer'; layer: string; on: boolean }
   | { what: 'layer_shared'; layer: string }
   | { what: 'latched'; modifier: KeyName }
-  | { what: 'not_latched'; modifier: KeyName; why: 'used' | 'used_elsewhere' | 'held' | 'pressed_again' }
+  | { what: 'not_latched'; modifier: KeyName; why: 'used' | 'used_elsewhere' | 'held' | 'pressed_again'; after: number | null; limit: number | null }
   | { what: 'outlasts'; modifier: KeyName; behind: KeyName; keyboard: number }
-  | { what: 'unlatched'; modifier: KeyName; why: 'used' | 'cancelled' | 'pressed_again' | 'time_up' };
+  | { what: 'unlatched'; modifier: KeyName; why: 'used' | 'cancelled' | 'pressed_again' | 'time_up' }
+  | { what: 'unplugged' };
 
-/** `at`: microseconds since the start, like `pressed` of a card. */
-export type Fact = Of & { at: number };
+/** `at`: microseconds since the start, like `pressed` of a card; `n` counts
+ * the facts of all keys in the order they happened. */
+export type Fact = Of & { at: number; n: number };

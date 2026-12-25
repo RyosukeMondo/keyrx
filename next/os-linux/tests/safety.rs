@@ -44,8 +44,10 @@ fn layer_1_both_ctrl_and_escape() {
     ["Escape", "RCtrl", "LCtrl"].iter().for_each(|n| k.up(n));
     let time = until_plain(&mut k, &mut plain, start);
     println!("emergency keys to plain keyboard: {time:?}");
-    out.expect("+B +C -C -B");
-    assert_eq!(service.mode(), "emergency");
+    wait_until("the emergency", || service.mode() == "emergency");
+    // What was typed in the moment of the give-back is plain, too.
+    let typed = out.typed().replace(" +F13 -F13", "");
+    assert_eq!(typed, "+B +C -C -B");
     service.ok(&["resume"]);
     service.wait_until_held();
 }
@@ -329,6 +331,20 @@ fn layer_6_stop_pause_and_change_release_what_is_held() {
     service.stop();
     out.expect("-X");
     out.wait_until_gone();
+}
+
+/// The watchdog waits for 0.3 s only, but not for one that ends.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
+fn layer_6_a_stop_that_takes_long_is_no_crash() {
+    let mut k = Pretend::new("slow end");
+    let options = ["--freeze-ms", "300"];
+    let mut service = Service::with(&faulty(), &k, &rules("A = \"F22\""), &options);
+    let mut out = service.output();
+    k.tap("A");
+    out.expect("+F22 -F22");
+    service.stop();
+    assert!(!service.said().contains("crashed"), "{}", service.said());
 }
 
 /// Killed politely, as systemd does it.

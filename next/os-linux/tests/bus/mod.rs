@@ -1,6 +1,6 @@
 //! A bus of its own for a test, with Python programs on it. It needs
 //! `dbus-daemon` and Python with `dbus` and `gi` (Debian: python3-dbus,
-//! python3-gi); without them the test says so and passes.
+//! python3-gi); without them the test fails.
 #![allow(dead_code)]
 
 use std::io::{BufRead, BufReader, Write};
@@ -30,7 +30,7 @@ pub struct Bus {
     _limit: Limit,
 }
 
-pub fn bus() -> Option<Bus> {
+pub fn bus() -> Bus {
     let has = Command::new(PYTHON)
         .args(["-c", "import dbus.service, gi.repository.GLib"])
         .stderr(Stdio::null())
@@ -43,17 +43,16 @@ pub fn bus() -> Option<Bus> {
         .stderr(Stdio::null())
         .spawn();
     let (Ok(daemon), true) = (daemon, has.is_ok_and(|s| s.success())) else {
-        eprintln!("NOT TESTED: no dbus-daemon, or no Python with dbus and gi");
-        return None;
+        panic!("no dbus-daemon, or no {PYTHON} with dbus and gi: see tests/bus/mod.rs");
     };
     let daemon = Ends(daemon);
     wait_for(&socket);
-    Some(Bus {
+    Bus {
         address,
         _daemon: daemon,
         folder,
         _limit: Limit::new(),
-    })
+    }
 }
 
 fn wait_for(file: &Path) {

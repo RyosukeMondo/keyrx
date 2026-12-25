@@ -12,7 +12,7 @@ const DESKTOP: &str = include_str!("pretend/desktop.py");
 
 #[test]
 fn it_says_who_asks_and_what_the_keys_mean_and_goes_away() {
-    let Some(bus) = bus() else { return };
+    let bus = bus();
     let desktop = Script::start(&bus, "desktop.py", DESKTOP);
     desktop.done();
     let mut show = show_notices_at(bus.address.clone());
@@ -44,7 +44,7 @@ fn it_says_who_asks_and_what_the_keys_mean_and_goes_away() {
 
 #[test]
 fn it_is_known_when_nothing_can_be_shown_and_a_new_desktop_is_found() {
-    let Some(bus) = bus() else { return };
+    let bus = bus();
     let (program, japanese) = ("x", false);
     let text = Notice::Asks { program, japanese }.text();
     let mut nowhere = show_notices_at("unix:path=/nonexistent/bus".into());

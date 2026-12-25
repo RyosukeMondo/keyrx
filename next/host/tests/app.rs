@@ -1,11 +1,11 @@
-//! What the app needs from the loop: news, plain keys, the program in front.
+//! What the app needs from the loop: news and plain keys.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 mod common;
 
 use std::sync::mpsc::{channel, Receiver};
 
-use common::{key, profile, profile_text, Bench, TRIAL};
+use common::{profile, profile_text, Bench, TRIAL};
 use keyrx_host::orders::Order;
 use keyrx_host::protocol::{Device, DeviceState, Mode, Status};
 use keyrx_host::trial::Block;
@@ -111,32 +111,6 @@ fn plain_keys_are_not_the_pause_of_the_user() {
     b.give(Order::Gone(1));
     assert_eq!(b.status().mode, Mode::Paused);
     assert!(!b.computer.is_taken(k));
-}
-
-#[test]
-fn only_one_program_says_which_application_is_in_front() {
-    let text = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nA = \"B\"\n\
-                [[keyboard.when]]\napp = \"game\"\n[keyboard.when.keys]\nA = \"A\"\n";
-    let mut b = Bench::new(Some(profile_text("x", text)));
-    let k = b.plug("kbd");
-    let say = |b: &mut Bench, owner, name: &str| {
-        let (reply, answer) = channel();
-        b.give(Order::App(vec![name.into()], owner, reply));
-        let mine = answer.recv_timeout(common::LIMIT).unwrap();
-        b.key(k, "A", true);
-        b.key(k, "A", false);
-        (mine, b.typed())
-    };
-    assert_eq!(say(&mut b, 1, "editor"), (true, "+B -B".into()));
-    assert_eq!(say(&mut b, 1, "game"), (true, "+A -A".into()));
-    assert_eq!(say(&mut b, 2, "editor"), (false, "+A -A".into()));
-    b.give(Order::Gone(2));
-    b.computer.key(k, key("A"), true);
-    b.computer.key(k, key("A"), false);
-    b.turn();
-    assert_eq!(b.typed(), "+A -A", "only its owner ends it");
-    b.give(Order::Gone(1));
-    assert_eq!(say(&mut b, 2, "editor"), (true, "+B -B".into()));
 }
 
 #[test]

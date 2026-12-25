@@ -1,7 +1,7 @@
 //! What the loop says about itself.
 
 use crate::beat::Beat;
-use crate::off::sentence;
+use crate::off::{app_sentence, sentence};
 use crate::orders::{Owner, TellNews};
 use crate::os::Os;
 use crate::protocol::{Mode, Running, Status};
@@ -46,6 +46,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             other_remappers: self.others.running.clone(),
             stuck_keys: self.stuck_keys(),
             rules_off: self.rules_off.clone(),
+            app_rules_off: self.app_rules_off(),
             notes: self.notes(),
         }
     }
@@ -79,6 +80,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         notes.extend(pressed.then(|| emergency.to_owned()));
         notes.extend(self.others.note());
         notes.extend(self.rules_off.iter().map(sentence));
+        notes.extend(self.app_rules_off().as_ref().map(app_sentence));
         notes.extend(self.remap.os.notes());
         notes
     }

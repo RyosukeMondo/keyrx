@@ -208,15 +208,13 @@ keyrx-os-windows  keyrx-background  keyrx-background  windows  service
 
 Both have to be in one folder. `next/os-windows/tools/build.sh people` renames in this way already, and holds the linker options that a release needs.
 
-## Two wishes to the app helper
+## What the app shows of it
 
-The service tells both as facts; the app shows neither yet (looked at in `rebuild/2026-12` at 8cf6bea3).
+Both facts that only Windows tells are on the screen (`next/app/src/ui/Top.tsx`, `Notices.tsx`; the list of all such texts is in `26-app.md`):
 
-- **`mode: "standing_by"`** is not in `Mode` of `next/app/src/backend/types.ts`, so `MODE[status.mode]` in `Top.tsx` fails on Windows while another remapper runs.
-  Text: "NAME is running and changes keys, too, so keyrx stands by" / 「NAME もキーを変えているので、keyrx は待機中: どのキーも刻印どおり」, with the button
-  that sends `resume` ("Use it anyway" / 「それでも使う」). The names are in `other_remappers`.
-- **`stuck_keys`** (names such as `LCtrl`): "Press and release the real left Ctrl once: Windows still holds it" /
-  「キーボードの本物の左Ctrlを一度押して離してください。Windowsの中で押されたままです」.
+- **`mode: "standing_by"`**: "待機中: NAME がキーを変えています" / "Standing by: NAME changes keys", with a button that sends `resume` ("それでも keyrx を使う").
+  It does not say that every key is as printed: NAME changes them. The names are those of `other_remappers`.
+- **`stuck_keys`** (names such as `LCtrl`): "キーボードの本物の 左Ctrl を一度押して離してください。Windows の中で押されたままです。" / "Press and release the real left Ctrl once: Windows still holds it."
 
 ## Keyboard numbers
 
