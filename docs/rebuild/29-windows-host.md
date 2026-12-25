@@ -28,10 +28,15 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
 - **Repeat** comes from the keyboard: when it repeats a key, keyrx presses the key again that it pressed last and still holds, as
   the Linux kernel does for its output.
 - **A key pressed before keyrx took over** keeps its release: the hook only stops the release of a press it stopped.
+- **A release ends the open press of that key**, whichever keyboard the press was counted to (`gate.rs`). A keyboard can get its number, or lose it, while a
+  key is held; then press and release come from two keyboards. The host hears both from the one that had the press. If two keyboards hold the same
+  key and the release has no sure owner, it ends both: a hold that ends too early begins again, one that nobody ends stays for ever.
+  A press that the programs saw stays theirs until it is released, however long it takes; so a release that was missed costs one stroke without rules.
 - **Out of sight** (lock, Win+L, Ctrl+Alt+Del, UAC, user switch, sleep, an administrator window in front): releases can be missed there. The
   loop then acts as if the keyboard were unplugged and plugged in again: layers held by a key end, and keyrx sends the release of everything it
   held. **Windows does not take these releases there.** They arrive when the ordinary desktop is back; until then see "A modifier that stays down".
-  keyrx hears of the window in front from Windows, and the loop also looks itself 4 times a second.
+  keyrx hears of the window in front from Windows, and the loop also looks itself 4 times a second. A new worker looks before anything
+  else: `Output::new` cannot be called without the answer.
 - **Win+L made by a rule**: Win goes up in the same call as the L, because on the lock screen it is too late. If the hand still holds it, it comes
   down again before the next key. Only by place: on a layout where another key types L (Dvorak) this does not help. *(VM: whether Windows locks
   at a sent Win+L at all, and whether it takes a real L before the hook.)*
@@ -64,6 +69,8 @@ does not go around that wall.
 **A frozen watchdog.** Until the worker notices (it was 7.8 s, now 3.3 s in Wine), keys and rules work as always. What is lost in that time is the second
 guard only: if the worker froze too, nobody would end it; Windows itself then passes over the hook that does not answer. After it the keyboard is
 plain, and keyrx has to be started again. It is not shorter because a busy PC can hold a process up for a second or two.
+
+**Started again.** `keyrx status` says how often since `keyrx run`, and why the last time.
 
 **A slow hook of another program.** Windows gives a key to one hook after the other, and keyrx waits inside that chain. That time is not counted against the
 hook thread; if the whole worker is held up for 1.5 s it is ended and started again, and that is not a crash.
@@ -123,8 +130,26 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
 | Windows VM | what Wine cannot show: a hook that Windows removes; windows of an administrator and the refusal to run as one; lock screen, sleep, user switch; rights, label and
 first instance of a pipe; which releases a Japanese layout swallows; real times; any driver.
 
-Every VM test proves its own situation first (locked, administrator in front, NumLock on, processor busy ...) and else says WRONG or SKIP. The password goes in only
-when Windows says that the screen is locked, and into no log. 03, 18, 19 and 20 need `KEYRX_VM_PASSWORD`. `16-load.sh` takes an hour (`KEYRX_LOAD_MINUTES`).
+Every VM test proves its own situation first (keyrx runs, locked, administrator in front, NumLock on, processor busy ...) and else says WRONG or SKIP. It ends with 0
+(all right), 1 (a fault) or 3 (something was not tried); `run.sh` shows that and the seconds of each, and ends with 0 only if everything was tried and is right.
+
+`vm-tests/without-keyrx/run.sh` runs all of them against a pretend VM (`vm.py`) in which keyrx does nothing: it is missing, or says "remapping" and changes no key, or
+is there and says nothing. **None may pass**; it is part of `cargo test`. It needs no Windows.
+
+The password: 03, 18, 19 and 20 need `KEYRX_VM_PASSWORD`. It is typed only while the sign-in screen itself (`LogonUI.exe`) has the session and none of our
+programs that write keys down runs. It goes by standard input, so it is in no list of processes, and into no log. `trial.exe --watch` writes held modifiers only, never another key.
+
+**A wish to the VM helper**: `windows-vm.sh keys type KEYBOARD -` has to read the text from standard input, on its whole way (`docker exec -i`, ssh without `-n`, `sys.stdin.read()`
+in `keyboards.py`). Until then these four say WRONG and type nothing.
+
+| Order in `run.sh` | Minutes, **a guess** |
+|---|---|
+| 10 unit tests, 01 basics, 06 safety, 04 administrator, 13 number pad | 2, 2, 3, 2, 1 |
+| 11 Japanese keys, 02 Japanese layout, 05 AltGr, 14 sticky keys, 15 slow hook | 2, 2, 1, 1, 2 |
+| 07 times, 09 pipe, 17 low trust | 3, 1, 1 |
+| with the password: 03 lock, 20 second user, 19 sleep | 4, 4, 3 |
+| with restarts: 12 hook lost, 08 sign-in, 18 sign-out | 5, 5, 6 |
+| 16 load (`KEYRX_LOAD_MINUTES`, 60) | 61 |
 
 The scripts were compared by reading with `scripts/windows-vm.sh` of `rebuild/2026-12-vm` (e7172add): `copy`, `run`, `run --desktop`, `run --admin-desktop`,
 `keys press|down|up|type`, `screenshot`, the keyboards `ps2 kbd1 kbd2 kbd3` and the mark `C:\keyrx-test-vm` are the same there.
@@ -181,7 +206,7 @@ built or run: **all of this is tried with pretend drivers only.**
 
 ## Progress
 
-2026-12-25: stages 1 to 5, the Wine trials, keyboard numbers, and the repairs after the first outside review. Not run on real Windows. Next: `vm-tests/run.sh` as soon as the
+2026-12-25: stages 1 to 5, the Wine trials, keyboard numbers, and the repairs after two outside reviews. Not run on real Windows. Next: `vm-tests/run.sh` as soon as the
 VM is up. Open: the two programs in the release list, a sign in the tray.
 
 Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 70 checks):
