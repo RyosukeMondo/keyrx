@@ -153,6 +153,28 @@ The mistakes were put back one by one: 19 of 19 in the host, the messages of
 logind and the notice were seen, and 4 of 4 with pretend keyboards (lock by device
 instead of name, last keys thrown away, hidden mark believed, no look after the grab).
 
+### Escape on a computer with too much to do (2026-12-25)
+
+The packaged program failed the test of the five seconds once, at load 12. That
+test keeps Escape down, so the service did let go, but later than the 50 ms the
+test allowed: two files of a keyboard were closed one after the other, and the
+kernel takes up to some 15 ms for each. With the times of the kernel the release
+came 21 to 50 ms after the 5 s; now 11 to 23 ms, and 17 to 23 ms in `safety`.
+
+Looking for it showed something worse. `tests/overload.rs` holds Escape for 4.7,
+5.01 or 5.06 s with endless loops beside it. If the service got to run only after
+the release, it forgot the hold: **Escape was held for 5.06 s and the rules stayed.**
+24 tests of up to 6 rounds each (they stop at the first failure), on 16 threads:
+
+| Loops beside it | packaged (`8d48a675`) | before the repair | now |
+|---|---|---|---|
+| 0 | 0 failed | not run | 0 failed |
+| 24 | 1 failed | not run | 0 failed |
+| 64 | 3 failed | 6 failed | 0 failed, three times |
+
+Now each key that is read asks first whether the five seconds were over when it
+was typed. The watchdog never ended the service in the rounds that were looked at.
+
 `tests/fuzz.rs`: random typing with crashes, frozen workers, pauses, trials and
 killed clients. 30 rounds
 (`ROUNDS=30 SHOW=1 scripts/uinput-tests.sh fuzz`, repeated after the second review):
@@ -217,8 +239,11 @@ the same; one file is not read by the old compiler either.
 
 ## The socket, for the app
 
-`$XDG_RUNTIME_DIR/keyrx-next/control.sock`, or `KEYRX_SOCKET`; mode 0600, and
-the service asks the kernel for the user of every connection. One JSON object
+The commands try `/run/keyrx-USER/control.sock` (the unit), then
+`$XDG_RUNTIME_DIR/keyrx-next/control.sock` (`keyrx run` by hand); with `--socket` or
+`KEYRX_SOCKET` only that. In code: `Folders::sockets` with
+`Platform::installed_socket`; the app still has its own copy. Mode 0600, and the
+service asks the kernel for the user of every connection. One JSON object
 per line. `next/host/src/protocol.rs` is the only definition; use its types.
 The version stays 1 until the first release; a new field or a new word in a list
 can come at any time and has to be ignored.
@@ -435,13 +460,25 @@ refuses. Rights and the unit: `next/os-linux/system/README.md`.
 
 `keyrx@.service`: `systemd-analyze verify` finds nothing, `systemd-analyze
 security --offline=yes` says 0.8 (safe). `udevadm verify` only says that the group
-`keyrx` does not exist here. **The unit has never run**: that needs root on a
+`keyrx` does not exist here.
+
+**An older `99-keyrx.rules` can stay.** Its rule comes after ours and gives
+`/dev/uinput` to the group `uinput`. A final assignment (`GROUP:=`) in our rule would
+win but take the device from the old daemon, so the unit is in both groups, and
+`keyrx.sysusers` makes both. `udevadm test` with both files, in a container without
+the device: ours sets `keyrx`, then the old one `uinput`. If another rule wins, the
+start error names its file and the lines to add (`next/os-linux/src/rights.rs`).
+**The unit has never run**: that needs root on a
 real system. The watchdogs are a chain: key loop, then the watchdog of keyrx
 (2 s), then systemd (30 s, longer than the slowest start), which only matters if
 the watchdog of keyrx freezes.
 
 ## Not done, and known limits
 
+- **Escape while the service is restarted**: if the computer is so busy that the
+  watchdog ends the service (2 s without a sign of life), the keyboard is plain at
+  once, but the time Escape was held before does not count for the next worker.
+  When all keys are up the rules come back; hold Escape again. Not seen in the tests.
 - **Screen lockers that tell nobody** (i3lock, swaylock by themselves) are not
   noticed; `loginctl lock-session` or `keyrx lock` is. Tried with a pretend
   logind, and read once from the real one of um690-01, which has only remote
