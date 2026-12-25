@@ -11,6 +11,8 @@
 #   scripts/uinput-tests.sh --release latency  one file of tests, release build
 #   scripts/uinput-tests.sh safety kill        only tests with "kill" in the name
 #
+# KEYRX_BINARY=FILE          test this `keyrx` (say, the one out of a package)
+#                            where the tests start the one cargo built.
 # KEYRX_OWNER_CONFIG=FOLDER  also give the tests this folder (read-only).
 # THREADS=N                  tests at the same time (4).
 # ROUNDS=N SEED=N            of the fuzz (6 rounds, seed 1).
@@ -45,6 +47,14 @@ owner=(-e "ROUNDS=${ROUNDS:-}" -e "SEED=${SEED:-}")
 if [ -n "${KEYRX_OWNER_CONFIG:-}" ]; then
   owner+=(-v "$KEYRX_OWNER_CONFIG:/owner-config:ro" -e KEYRX_OWNER_CONFIG=/owner-config)
 fi
+# The tests start the program from where cargo builds it: put the other one there.
+if [ -n "${KEYRX_BINARY:-}" ]; then
+  [ -x "$KEYRX_BINARY" ] || fail "$KEYRX_BINARY is not a program"
+  program_of_cargo=$CARGO_TARGET_DIR/$([ ${#profile[@]} -gt 0 ] && echo release || echo debug)/keyrx
+  [ -x "$program_of_cargo" ] || fail "cargo built no $program_of_cargo"
+  owner+=(-v "$(realpath "$KEYRX_BINARY"):$program_of_cargo:ro")
+  echo "uinput-tests: the program under test is $KEYRX_BINARY"
+fi
 failed=0 ran=0
 for test in "${tests[@]}"; do
   read -r name program <<<"$test"
@@ -53,6 +63,8 @@ for test in "${tests[@]}"; do
   [ "$name" != latency ] || [ "$only" = latency ] || continue
   ran=$((ran + 1))
   echo "== $name"
+  # An empty SHOW and filter are no words at all.
+  # shellcheck disable=SC2086
   docker run --rm --init --network none --memory 1g --cap-add SYS_PTRACE --ulimit memlock=-1:-1 \
     --device /dev/uinput -v /dev/input:/dev/input --device-cgroup-rule 'c 13:* rmw' \
     -v "$root:$root:ro" -v "$CARGO_TARGET_DIR:$CARGO_TARGET_DIR:ro" -w "$root" "${owner[@]}" \

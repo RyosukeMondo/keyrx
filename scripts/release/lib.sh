@@ -17,8 +17,18 @@ source "$RELEASE_DIR/versions.env"
 die() { echo "error: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is not installed ($2)"; }
 
-# Lines of "package program".
-products() { grep -Ev '^[[:space:]]*(#|$)' "${KEYRX_PRODUCTS:-$RELEASE_DIR/products}"; }
+APP_DIR=next/app
+
+# product_lines [SYSTEM] [BUNDLE]: lines of "package program systems bundle".
+product_lines() {
+    awk -v os="${1:-}" -v bundle="${2:-}" '
+        /^[[:space:]]*(#|$)/ { next }
+        (os == "" || index("," $3 ",", "," os ",")) && (bundle == "" || $4 == bundle)
+    ' "${KEYRX_PRODUCTS:-$RELEASE_DIR/products}"
+}
+
+# The bundles that exist for a system, one per line.
+bundles() { product_lines "$1" | awk '!seen[$4]++ { print $4 }'; }
 
 target_triple() {
     case $1 in
@@ -30,10 +40,10 @@ target_triple() {
 
 exe_suffix() { if [ "$1" = windows ]; then echo .exe; fi; }
 
-# The version of the released packages, from Cargo.toml and nowhere else.
+# The version of the release, from Cargo.toml and nowhere else.
 version() {
     local names
-    names=$(products | awk '{print $1}' | tr '\n' ' ')
+    names=$(product_lines '' service | awk '{print $1}' | tr '\n' ' ')
     (cd "$REPO" && cargo metadata --format-version 1 --no-deps --locked) |
         python3 -I "$RELEASE_DIR/version.py" "$names"
 }

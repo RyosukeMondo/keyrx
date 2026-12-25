@@ -1,0 +1,50 @@
+#!/bin/sh
+# remove: the files are gone, tell systemd and udev. purge: also what the
+# service and its setup made. The users' profiles in their home folders stay,
+# and so does everything of the old keyrx_daemon (/etc/keyrx/config.krx, ...).
+set -e
+
+reload() {
+    if [ -d /run/systemd/system ]; then systemctl daemon-reload || true; fi
+    if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+        udevadm control --reload || true
+        udevadm trigger --name-match=uinput || true
+    fi
+}
+
+remove_group() {
+    [ -e /var/lib/keyrx.pkg/created-group ] || return 0
+    entry=$(getent group keyrx) || return 0
+    gid=$(echo "$entry" | cut -d: -f3)
+    # Somebody uses it meanwhile: it stays.
+    [ -z "$(echo "$entry" | cut -d: -f4)" ] || return 0
+    if getent passwd | cut -d: -f4 | grep -qx "$gid"; then return 0; fi
+    groupdel keyrx || true
+}
+
+purge() {
+    # A keyrx installed by hand still uses all of this.
+    [ ! -e /etc/systemd/system/keyrx@.service ] || return 0
+    rm -f /etc/systemd/system/multi-user.target.wants/keyrx@*.service
+    # The choice of keyboard: only files that hold nothing else.
+    for f in /etc/keyrx/*.conf; do
+        [ -f "$f" ] || continue
+        grep -qvE '^[[:space:]]*(#|$|KEYRX_KEYBOARD=)' "$f" || rm -f "$f"
+    done
+    rmdir /etc/keyrx 2>/dev/null || true
+    # The kept profile of each user's unit, keyrx@NAME.
+    for d in /var/lib/keyrx-*; do
+        [ -d "$d" ] || continue
+        if getent passwd "${d#/var/lib/keyrx-}" >/dev/null; then rm -rf "$d"; fi
+    done
+    remove_group
+}
+
+case $1 in
+    remove) reload ;;
+    purge)
+        purge
+        rm -rf /var/lib/keyrx.pkg
+        reload
+        ;;
+esac

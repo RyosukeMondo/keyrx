@@ -8,7 +8,7 @@
 | Scripts (Rhai) | merged; two outside reviews, 0 blocking left. Move to Rhai 1.27 when the old crates go |
 | Linux service | merged; two outside reviews, 0 blocking left; memory limit for bus signals, end of a recording with its program and a possible lost key at the take-over are being repaired. Only pretend keyboards so far |
 | App | merged and connected to the service; third fresh walk: every job done, but six false statements about state, being repaired as one class |
-| Release line | builds deb, tar, exe installer and zip; service and app not yet in the list of products; CI file never run on GitHub |
+| Release line | two packages for Linux, `keyrx-service` and `keyrx-app` (deb, tar), built twice with the same bytes, installed and removed in containers; Windows: only the lab tool; never tried on a real desktop; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
 | Windows driver | our own only for the test Windows: reviewed, test-signed, never loaded; not to grow |
 | Windows host | merged: works in Wine (70 checks); the two blocking findings are repaired as far as Windows allows, second outside review: nothing blocking without a driver, one blocking fault in rules for single keyboards (under repair); not yet on real Windows (test Windows ready since 2026-12-25, last day 2027-03-25) |

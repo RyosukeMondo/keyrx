@@ -17,7 +17,9 @@ for package in json.load(sys.stdin)["packages"]:
     if "next" not in parts:
         continue
     folder = parts[parts.index("next") + 1]
-    if folder == "app" or (folder.startswith("os-") and folder != "os-" + os_name):
+    # "os-windows-probe" is a Windows crate, too.
+    other = folder.startswith("os-") and folder.split("-")[1] != os_name
+    if folder == "app" or other:
         continue
     if os_name == "windows" and folder == "migrate":
         continue  # checks against the old compiler; Linux covers it
