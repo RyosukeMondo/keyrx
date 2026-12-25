@@ -163,6 +163,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         }
         if self.look_again || self.remap.retry_is_due(now) {
             self.look_again = false;
+            self.look_at_rules();
             let on = self.mode() == Mode::Remapping;
             self.remap.sync(&self.choice, on)?;
             self.emergency.forget_unless(|id| self.remap.is_held(id));
@@ -279,12 +280,17 @@ impl<O: Os, B: Beat> Service<O, B> {
     fn use_keymap(&mut self) -> Result<(), OsError> {
         self.refuse(Refused::Stopped)?;
         self.look_again = true;
-        let why = self.remap.os.one_for_all();
-        let off = self.profile.as_ref().zip(why);
-        let off = off.map(|(profile, why)| rules_off(&profile.loaded, why));
-        self.rules_off = off.unwrap_or_default();
+        self.look_at_rules();
         let keymap = self.profile.as_ref().map(|p| p.loaded.keymap.clone());
         self.remap.set_keymap(keymap.unwrap_or_default())
+    }
+
+    /// Which rules cannot apply depends on the keyboards that are there.
+    fn look_at_rules(&mut self) {
+        let os = &self.remap.os;
+        let off = self.profile.as_ref();
+        let off = off.map(|p| rules_off(&p.loaded, |pattern| os.why_off(pattern)));
+        self.rules_off = off.unwrap_or_default();
     }
 
     fn try_out(&mut self, new: Profile, owner: Owner, tell: TellTrial) -> Result<(), OsError> {
