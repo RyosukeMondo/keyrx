@@ -42,6 +42,8 @@ pub enum Ask {
     },
     Record {
         on: bool,
+        /// The language of the notice that keyrx itself shows.
+        japanese: bool,
     },
     Why {
         all_keys: bool,
@@ -81,7 +83,8 @@ impl Drop for Open {
 }
 
 pub struct Link {
-    socket: PathBuf,
+    /// The first one that answers is the service.
+    sockets: Vec<PathBuf>,
     heard: Heard,
     open: Mutex<Option<Open>>,
     next: AtomicU64,
@@ -98,9 +101,9 @@ fn offline(e: &dyn std::fmt::Display) -> Refusal {
 
 impl Link {
     #[must_use]
-    pub fn new(socket: PathBuf, heard: Heard) -> Self {
+    pub fn new(sockets: Vec<PathBuf>, heard: Heard) -> Self {
         Self {
-            socket,
+            sockets,
             heard,
             open: Mutex::default(),
             next: AtomicU64::new(1),
@@ -148,8 +151,25 @@ impl Link {
         Ok(())
     }
 
+    fn reach(&self) -> std::io::Result<Wire> {
+        let mut tried = Vec::new();
+        for socket in &self.sockets {
+            match Wire::connect(socket, PATIENCE) {
+                Ok(wire) => return Ok(wire),
+                Err(e) => tried.push(format!("{}: {e}", socket.display())),
+            }
+        }
+        Err(std::io::Error::other(tried.join(", then ")))
+    }
+
+    /// Ends the connection, and with it a trial, plain keys and a recording:
+    /// the service takes them back itself. The next question makes a new one.
+    pub fn close(&self) {
+        drop(lock(&self.open).take());
+    }
+
     fn connect(&self) -> std::io::Result<Open> {
-        let wire = Wire::connect(&self.socket, PATIENCE)?;
+        let wire = self.reach()?;
         let waiting = Arc::new(Mutex::new(Waiting::default()));
         let (reader, shared, heard) = (wire.clone(), Arc::clone(&waiting), Arc::clone(&self.heard));
         std::thread::spawn(move || read(reader, &shared, &heard));

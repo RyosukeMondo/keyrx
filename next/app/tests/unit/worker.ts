@@ -44,7 +44,7 @@ export class Worker {
     this.next = next;
     this.store = createStore({ backend: world.backend, prefs: { language: 'ja', theme: 'auto', layout: 'jis' } });
     this.last = world.truth();
-    this.log = { calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, shown: false };
+    this.log = { calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, recorded: null, shown: false };
   }
 
   pick<T>(all: readonly T[]): T { return all[Math.floor(this.next() * all.length)] as T; }
@@ -180,6 +180,9 @@ export class Worker {
     others: () => (this.s.listening ? null : this.world.service?.others(this.next() < 0.3)),
     remapper: () => this.world.service?.remappers(this.pick([[], [], [], ['PowerToys'], ['PowerToys', 'AutoHotkey']])),
     anyway: () => (this.can('anyway') ? void this.store.resume() : null),
+    theirs: () => this.world.service?.theirs(this.pick([null, '/usr/bin/python3 (4711)'])),
+    stopTheirs: () => (this.can('stop-other') ? void this.store.record(false) : null),
+    ten: () => pass(605_000),
     stuck: () => this.world.service?.stuck(this.pick([[], ['LCtrl'], ['LCtrl', 'LShift']])),
     // During a trial the shell sees to the file: a test of `src-tauri/core` has that.
     die: () => (this.next() < 0.3 && this.world.truth().until === null ? this.world.service?.die() : null),
@@ -187,7 +190,7 @@ export class Worker {
   };
 
   /** These go on whatever is on the screen, and move no focus. */
-  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'die', 'live'];
+  static readonly ASIDE = ['desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'die', 'live'];
 
   async step(name: string) {
     if (!Worker.ASIDE.includes(name)) {
@@ -224,6 +227,7 @@ export class Worker {
       log.calm = now;
     }
     if (now.recording === null && (before.recording !== null || name === 'record') && !world.service?.dead()) {
+      if (before.recordUntil !== null) log.recorded = performance.now() - (before.recordUntil - 600_000);
       log.savedBefore = [...log.savedBefore, ...log.saved];
       log.saved = [];
     }

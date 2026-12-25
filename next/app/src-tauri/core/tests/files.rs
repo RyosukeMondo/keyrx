@@ -68,7 +68,7 @@ fn no_link_leads_a_write_to_a_script() {
     symlink(&script, place.at("fresh.toml")).unwrap();
     assert!(files.create("fresh", "x").is_err());
     let folders = keyrx_app_core::Folders {
-        socket: place.dir.path().join("socket"),
+        sockets: vec![place.dir.path().join("socket")],
         profiles: place.dir.path().join("p"),
         state,
     };

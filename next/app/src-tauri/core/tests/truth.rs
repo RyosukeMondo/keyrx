@@ -28,7 +28,7 @@ fn tap(b: &mut Bench, k: KeyboardId, name: &str) {
 /// How many presses are kept.
 fn kept(b: &mut Bench) -> usize {
     let (reply, taken) = channel();
-    b.give(Order::Take(Reveals::AllKeys, reply));
+    b.give(Order::Take(1, Reveals::AllKeys, reply));
     let events = taken.recv().unwrap().unwrap().0.events;
     let pressed = |what: &What| matches!(what, What::Key { press: true, .. });
     events.iter().filter(|e| pressed(&e.what)).count()
@@ -47,6 +47,19 @@ fn a_recording_keeps_two_minutes() {
     b.pass(61 * SECOND);
     assert_eq!(kept(&mut b), 0);
     assert!(b.status().recording);
+}
+
+/// "After 10 minutes the recording ends and all of it is erased."
+#[test]
+fn a_recording_ends_after_ten_minutes() {
+    let (mut b, k) = bench();
+    b.record(k);
+    let left = |b: &mut Bench| b.status().recording_seconds_left;
+    assert!(left(&mut b).unwrap() <= 600.0);
+    b.pass(599 * SECOND);
+    assert!(b.status().recording);
+    b.pass(2 * SECOND);
+    assert!(!b.status().recording && left(&mut b).is_none());
 }
 
 /// "Applying a profile erases what was recorded so far."

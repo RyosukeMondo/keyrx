@@ -43,7 +43,7 @@ createServer((stream) => {
   stream.on('error', leave).on('close', leave);
   createInterface({ input: stream }).on('line', (line) => {
     const { id, ...request } = JSON.parse(line) as (Ask | { ask: 'plain_keys'; on: boolean }) & { id: number; v: number };
-    if (request.ask !== 'news' && request.ask !== 'devices' && request.ask !== 'why') console.log(line);
+    if (request.ask !== 'news' && request.ask !== 'why') console.log(line);
     if (request.ask === 'news' || request.ask === 'record') asked[request.ask] = id;
     readFolder();
     (request.ask === 'plain_keys' ? host.plainKeys(request.on) : host.ask(request)).then(

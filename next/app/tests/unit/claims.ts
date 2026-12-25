@@ -22,6 +22,8 @@ export interface Log {
   savedBefore: string[];
   /** The last thing done to the changes. */
   turned: string | null;
+  /** How long the last recording that ended was, in milliseconds. */
+  recorded: number | null;
   /** The file was opened. */
   shown: boolean;
 }
@@ -78,6 +80,15 @@ const keyboardLine = (c: Case, should: (keyboard: string) => boolean, text: stri
 const thenOf = (c: Case, keyboard: string) => {
   const [now, then] = [blockOf(c.truth.rules, keyboard), blockOf(draft(c), keyboard)];
   return c.truth.rules !== null && inUse(c) && now === then ? undefined : then;
+};
+/** The picture has the very rules that this keyboard goes through now: more
+ * than the same for the few keys that are pressed here. */
+const copied = (c: Case, keyboard: string) => {
+  const rulesFor = (keymap: Keymap | null) => {
+    const block = keymap?.keyboards.find((b) => b.match === blockOf(keymap, keyboard));
+    return block?.rules.length ? asFile({ keyboards: [{ ...block, match: '*' }] }) : '';
+  };
+  return c.truth.rules !== null && rulesFor(c.truth.rules) === rulesFor(draft(c));
 };
 const profiles = (c: Case, text: string, should: (name: string) => boolean) =>
   marks(c, c.s.profiles.map((p) => p.name), (n) => `data-profile="${n}"`, `>${text}<`, should);
@@ -168,10 +179,14 @@ export const CLAIMS: Record<string, Judge> = {
   'panel.pressOr': (c) => c.s.listening === 'ear' && getsKeys(c),
   'panel.pickOnly': (c) => c.s.listening !== 'ear',
 
-  'record.off': (c) => c.truth.recording === null && lives(c),
+  'record.off': (c) => c.truth.recording === null && c.truth.recordingFor === null && lives(c),
+  'record.others': (c, [program]: [string]) => c.truth.recordingFor === program,
+  'record.stopOther': (c) => c.truth.recordingFor !== null,
+  'record.because.time': (c) => c.truth.recording === null && c.log.recorded !== null && c.log.recorded >= 599_000,
+  'record.holdNotice': (c) => c.truth.waits && c.world.service !== null,
   'record.on': (c) => c.truth.recording !== null,
-  'record.onNote': (c, [n]: [number]) => n === recorded(c).length && c.log.saved.length === 0 && keepsTwoMinutes(c),
-  'record.onNoteSaved': (c, [n, where]: [number, string]) => n === recorded(c).length && c.log.saved.at(-1) === where && keepsTwoMinutes(c),
+  'record.onNote': (c, [n, minutes]: [number, number]) => n === recorded(c).length && lasts(c, minutes) && c.log.saved.length === 0 && keepsTwoMinutes(c),
+  'record.onNoteSaved': (c, [n, minutes, where]: [number, number, string]) => n === recorded(c).length && lasts(c, minutes) && c.log.saved.at(-1) === where && keepsTwoMinutes(c),
   'record.erased': (c) => c.truth.recording === null,
   'record.fileStays': (c, [where]: [string]) => c.log.savedBefore.at(-1) === where,
   'record.saved': (c, [where]: [string]) => c.log.saved.at(-1) === where,
@@ -197,8 +212,8 @@ export const CLAIMS: Record<string, Judge> = {
     return then != null && text === `この画面を反映すると: ${blockName(draft(c), then)}の割り当て`;
   }, text),
   'keyboards.changed': (c) => marks(c, draft(c).keyboards.map((b) => b.match), (m) => `data-match="${m}"`, '>未反映の変更あり<', (m) => !hasBlock(base(c), m) || !word(only(base(c), m), only(draft(c), m))),
-  'keyboards.copies': (c, _, text) => marks(c, KEYBOARDS, (k) => `data-own="${k}"`, text, (k) => agrees(c, k)),
-  'keyboards.copiesPicture': (c, _, text) => marks(c, KEYBOARDS, (k) => `data-own="${k}"`, text, (k) => !agrees(c, k)),
+  'keyboards.copies': (c, _, text) => marks(c, KEYBOARDS, (k) => `data-own="${k}"`, text, (k) => agrees(c, k) && copied(c, k)),
+  'keyboards.copiesPicture': (c, _, text) => marks(c, KEYBOARDS, (k) => `data-own="${k}"`, text, (k) => !copied(c, k)),
 
   'script.readOnly': (c) => c.world.file(open(c))?.form !== 'toml',
   'script.copyUsing': (c, [name]: [string]) => c.truth.active === name,
@@ -233,6 +248,12 @@ function cameBack({ truth, log: { calm } }: Case): boolean {
 /** A new start begins with the rules that run. */
 function stays({ truth }: Case): boolean {
   return truth.next !== null && truth.next.active === truth.active && word(truth.next.rules, truth.set);
+}
+
+/** The recording ends in so many minutes, if nobody ends it before. */
+function lasts({ truth: { recordUntil } }: Case, minutes: number): boolean {
+  const left = ((recordUntil ?? 0) - performance.now()) / 60_000;
+  return left <= minutes + 0.02 && left > minutes - 1.02;
 }
 
 /** All that was typed in the last two minutes, and nothing older. */
@@ -331,6 +352,9 @@ export const ELSEWHERE: Record<string, string> = {
   'record.facts.': 'unit/told.test.ts',
   'record.whatOf.': 'unit/told.test.ts',
   'record.middle': 'unit/told.test.ts',
+  'record.because.away': 'unit/told.test.ts',
+  'record.because.stopped': 'unit/told.test.ts',
+  'record.because.asked': 'unit/told.test.ts',
   'record.refused.away': 'unit/told.test.ts',
   'record.refused.busy': 'unit/told.test.ts',
   'record.refused.unknown': 'unit/told.test.ts',

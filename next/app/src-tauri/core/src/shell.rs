@@ -1,7 +1,6 @@
 //! The service and the files together: a text is on trial as long as the
 //! profile is, whatever becomes of the window.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -27,8 +26,6 @@ pub struct Shell {
     pub files: Arc<Files>,
     plain: Arc<Mutex<Plain>>,
     patience: Duration,
-    /// This window asked for the recording.
-    records: Arc<AtomicBool>,
 }
 
 impl Shell {
@@ -38,27 +35,22 @@ impl Shell {
     pub fn new(folders: &Folders, heard: impl Fn(Value) + Send + Sync + 'static) -> Self {
         let files = Arc::new(Files::new(folders.profiles.clone(), &folders.state));
         let plain = Arc::<Mutex<Plain>>::default();
-        let records = Arc::<AtomicBool>::default();
-        let (settle, wish, recording) =
-            (Arc::clone(&files), Arc::clone(&plain), Arc::clone(&records));
+        let (settle, wish) = (Arc::clone(&files), Arc::clone(&plain));
         let hear = move |id: u64, body: Value| {
             match body["is"].as_str() {
                 Some("trial_ended") => settle.ended(id, body["kept"] == true),
-                // Another program may begin one now: it is not ours to end.
-                Some("record_refused") => recording.store(false, Ordering::Release),
                 // The next wish for plain keys is a new one.
                 Some("gone") => lock(&wish).until = None,
                 _ => {}
             }
             heard(body);
         };
-        let link = Link::new(folders.socket.clone(), Arc::new(hear));
+        let link = Link::new(folders.sockets.clone(), Arc::new(hear));
         Self {
             link: Arc::new(link),
             files,
             plain,
             patience: PLAIN,
-            records,
         }
     }
 
@@ -68,11 +60,7 @@ impl Shell {
     ///
     /// When the service refuses or is not there.
     pub fn ask(&self, request: &Ask) -> Result<Value, Refusal> {
-        let answer = self.link.ask(request);
-        if let (Ask::Record { on }, Ok(_)) = (request, &answer) {
-            self.records.store(*on, Ordering::Release);
-        }
-        answer
+        self.link.ask(request)
     }
 
     /// Gives up on a silent page after `patience`.
@@ -107,17 +95,13 @@ impl Shell {
         Ok(answer)
     }
 
-    /// The window closes: nothing of it may stay behind. A recording that no
-    /// window shows any more is forgotten.
+    /// The window closes: nothing of it may stay behind. The service takes
+    /// back what belongs to a connection when that closes: plain keys, a trial,
+    /// a recording. One of another program goes on.
     pub fn leave(&self) {
         self.files.give_up();
-        if self.records.swap(false, Ordering::AcqRel) {
-            let _ = self.link.ask(&Ask::Record { on: false });
-        }
-        if lock(&self.plain).until.is_some() {
-            // Without a service there is nothing to wake.
-            let _ = self.plain_keys(false);
-        }
+        lock(&self.plain).until = None;
+        self.link.close();
     }
 
     /// Writes `text` into the file of `profile` and tries it.

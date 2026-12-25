@@ -37,7 +37,7 @@ export function CopyScript() {
   );
 }
 
-function HoldKeys({ keys, holdSeconds, left }: Confirming) {
+function HoldKeys({ keys, holdSeconds, left, notice }: Confirming) {
   const words = useWords();
   const { t } = words;
   const store = useStore();
@@ -49,6 +49,7 @@ function HoldKeys({ keys, holdSeconds, left }: Confirming) {
       <div id="hold-keys" ref={text} tabIndex={-1}>
         <p><strong>{t.record.hold(keys.map(words.key), holdSeconds)}</strong></p>
         <p>{t.record.holdWhy}</p>
+        {notice && <p>{t.record.holdNotice}</p>}
       </div>
       <p className="hint">{t.record.holdLeft(Math.ceil(left))}</p>
       <p className="ways"><button type="button" onClick={() => void store.record(false)}>{t.cancel}</button><span className="hint">{t.record.holdCancel}</span></p>

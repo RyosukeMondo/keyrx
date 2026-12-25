@@ -66,7 +66,7 @@
       "rules": 2
     },
     "session": "unknown",
-    "trial_seconds_left": 0.599972,
+    "trial_seconds_left": 0.599978,
     "version": "1.1.0"
   },
   "news_plain_keys": {
@@ -118,7 +118,7 @@
     "recording": true,
     "recording_for": "/usr/bin/keyrx-app (1)",
     "recording_notice": false,
-    "recording_seconds_left": 599.999975,
+    "recording_seconds_left": 599.999983,
     "returns": null,
     "running": {
       "fingerprint": "90b7a6e586493cc6",
@@ -135,6 +135,14 @@
     "kind": "not_recording",
     "message": "nothing can be recorded while the keyboards are untouched",
     "problems": []
+  },
+  "record_began": {
+    "is": "record_began",
+    "seconds": 600.0
+  },
+  "record_ended": {
+    "because": "stopped",
+    "is": "record_ended"
   },
   "record_refused": {
     "because": "asked",
@@ -223,11 +231,13 @@
         {
           "at": 0,
           "key": "CapsLock",
+          "n": 0,
           "press": true,
           "what": "input"
         },
         {
           "at": 0,
+          "n": 1,
           "rule": {
             "block": 0,
             "rule": 1
@@ -237,18 +247,21 @@
         {
           "at": 0,
           "key": "Escape",
+          "n": 2,
           "press": true,
           "what": "sent"
         },
         {
           "at": 2,
           "key": "CapsLock",
+          "n": 3,
           "press": false,
           "what": "input"
         },
         {
           "at": 2,
           "key": "CapsLock",
+          "n": 4,
           "rule": {
             "block": 0,
             "rule": 1
@@ -258,6 +271,7 @@
         {
           "at": 2,
           "key": "Escape",
+          "n": 5,
           "press": false,
           "what": "sent"
         }

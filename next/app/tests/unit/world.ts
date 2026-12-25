@@ -24,7 +24,7 @@ export interface World {
   /** Files with recordings that were written. */
   recordings: string[];
   /** Only of the service: it dies and lives, others want plain keys. */
-  service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; dead: () => boolean;
+  service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; theirs: (program: string | null) => void; dead: () => boolean;
     /** What was set last. */
     runs: () => string[]; held: () => string[] } | null;
 }
@@ -73,6 +73,7 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
         others: wire.other,
         remappers: (names) => { running = names; wire.remappers(names); },
         stuck: (keys) => { held = keys; wire.stuck(keys); },
+        theirs: wire.theirs,
         runs: () => running,
         held: () => held,
         dead: () => dead,

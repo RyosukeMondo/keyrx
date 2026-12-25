@@ -198,7 +198,7 @@ describe('the way to the service', () => {
     const status = watching(all.backend);
     expect((await status.until((s) => s.mode === 'remapping')).recording).toBeNull();
     // Another program asked: these keys are not the business of this window.
-    await wire.ask({ ask: 'record', on: true });
+    await wire.ask({ ask: 'record', on: true, japanese: false });
     wire.type('Enter', true);
     wire.type('Space', true);
     await status.until((s) => s.recording === 0);

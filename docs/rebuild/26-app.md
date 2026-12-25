@@ -58,7 +58,7 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/ta
 | Mending a slip | up to three settings that would have read the same press the other way: the limit, what another key does, a pause in the middle of text. The engine judges the whole field again for each; each says its price and every other try that changes, before its button. A tap less than 300 ms after another key is taken as text and nothing is offered (`src/typing/advice.ts`, `tests/unit/advice.test.ts`) | each of them has a price, and only the user knows what was meant |
 | Chords, `chord_within`, `hands`, `app` | shown (list, picture, "why?"), not editable; the panel says in which file and line they are written. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
 | Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until somebody tells the service with `set_app`; it is said on the tab, above the picture and in the list |
-| What a recording keeps | the latest two minutes; not what is typed into the two fields. The demo has the recorder of the service itself (`Keeper` in `next/web`), and a test compares the limits | |
+| What a recording keeps | the latest two minutes, for ten at most; not what is typed into the two fields. The demo has the recorder of the service itself (`Keeper` in `next/web`), and a test compares the limits | |
 | A real key for a blank | a click on a blank gives the field for choosing the focus, so the next key fills it. With Tab and Enter the list below is next, and it says how to use a real key | |
 | Texts of the two fields | as large as the longer of two (`src/ui/Either.tsx`) | a click takes the focus from a field first; when its text then needed one line less, the button under the mouse moved away and got no click. Found by the walks, there since the texts of the fields differ |
 | Mistakes in a file | in the language of the screen (`src/words/ja-problems.ts`). A test breaks a file in some thousand ways and wants Japanese for each message; one that is new would show in English | the reader speaks English for the command line |
@@ -131,8 +131,11 @@ window knows (which picture is open, which field listens).
 | `tryIt.draft` | the picture is not what is applied | `tryingOf` |
 | `tryIt.offScreen` | no key typed here is in the recorder or in a file | the backend gives no keys to the recorder meanwhile |
 | `record.off` `record.on` `record.erased` | the recorder is empty and off, or runs | `Status.recording` |
-| `record.onNote` `record.onNoteSaved` | so many keys, all from the last two minutes; and there is no file, or this one | `Status.recording`, `State.saved` |
+| `record.onNote` `record.onNoteSaved` | so many keys, all from the last two minutes; so many minutes until it ends; and there is no file, or this one | `Status.recording`, `State.saved` |
 | `record.saved` `record.fileStays` `record.nothing` | the file was written; nothing was typed yet | `State.saved` |
+| `record.others` `record.stopOther` | another program records, by the name the service gives it | `Status.recordingFor` |
+| `record.because.time` | the recording ran for its 10 minutes | `Status.ended` |
+| `record.holdNotice` | the service itself shows who asks | `Confirming.notice` |
 | `record.hold` `record.holdLeft` `record.refused.time` `record.refused.stopped` | the two keys are waited for; it was given up | `Status` |
 | `profiles.inUse` `profiles.script` `profiles.broken` | the profile in use; the kind of file; it has mistakes | `Status`, the file |
 | `script.readOnly` `script.copyUsing` `script.copied` `script.stillUsed` | a script; this profile is in use; the copy is there | the file, `Status` |
@@ -155,6 +158,24 @@ demo are gone after a reload (they stay in the tab).
 `rules`, by their `fingerprint`: whatever the file says and whoever put them to use. The
 seconds of a trial count down in the page. When the connection is lost the page asks again
 every second, and a field that still listens gets plain keys from the next service, too.
+Where the service is, `keyrx_host::options::Folders` says to the shell, as it does to the
+commands: the first of its places that answers is taken.
+
+A **recording** belongs to the connection that asked, so the page tells one of its own from
+that of another program: the first can be read here, of the second only the name is shown,
+and both can be stopped. When the window closes the shell closes the connection, which ends
+a trial, plain keys and its recording; it no longer sends "stop", which would end the
+recording of somebody else. After ten minutes the note says why it ended.
+
+**What a system does not allow** (only Windows says so) is above the picture
+(`src/ui/Notices.tsx`): keys that stay down, and rules for one keyboard that do not work,
+with file, lines and reason. While another remapper runs the button at the top uses keyrx all
+the same. A mode that this page does not know is told as "not known".
+
+`tests/unit/locks.test.ts` fails when `Cargo.lock` and `src-tauri/Cargo.lock` differ in what
+reads a profile or a script: `rhai`, its macros and strings, `toml_edit`, `toml_parser`,
+`toml_datetime`, `winnow`. A new dependency of `keyrx-config` or `keyrx-script` has to be added
+to that list or the test fails, too.
 
 `src-tauri/core/src/link.rs` passes on everything that comes without a question as the
 event `service`, with `gone` for a lost connection. The answers of the real service are
@@ -243,7 +264,7 @@ Checks of 2026-12-25, after the third walk of a first-time user (`pnpm check`):
 
 | Check | Result |
 |---|---|
-| unit tests | 235 of 235; one takes 4,032 random steps (54 seeds, 48 steps, both backends) and asks after each whether every text is true, another 3,200 for what runs |
+| unit tests | 260 of 260; one takes 5,184 random steps (54 seeds, 48 steps, both backends) and asks after each whether every text is true, another 3,200 for what runs |
 | walks in a browser | 82 of 82; 38 of them ask axe, 0 violations |
 | engine for the page | 9 of 9 |
 | shell without a window | 39 of 39; some of them talk to the real service on a pretend computer |
@@ -252,14 +273,9 @@ Checks of 2026-12-25, after the third walk of a first-time user (`pnpm check`):
 ## Needed from others
 
 1. **Facts of the service** that the app has to work out or leave out:
-   - During `plain_keys` nobody says which rules come back (`running` is null, `rules`
-     refuses). If a trial ends in that time, the line above the picture is empty until the
-     field is left.
-   - A keyboard that is plugged in but not used makes no news; the list of keyboards shows
-     it at the next one.
    - `set_app`: nobody tells the app in front yet; then the note goes.
 2. **`keyrx-config`**: an edit that keeps comments and order. Now writing loses them; the
    list of changes says so before.
 3. **`scripts/release/build-app.sh`** was not tried with this app.
 
-Not built: editing chords, hands and conditions on applications.
+Not built: editing chords, hands and conditions on applications; a button that lets a recording go on after its ten minutes.

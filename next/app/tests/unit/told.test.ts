@@ -15,13 +15,18 @@ afterEach(() => vi.useRealTimers());
 
 describe('what the window tells', () => {
   /** The demo, but the service tells something else. */
-  async function told(step: Partial<Status>, work: (store: Store) => unknown = () => null): Promise<string> {
-    const { backend } = (WORLDS['demo'] as (stays: boolean) => World)(true);
+  async function told(step: Partial<Status>, work: (store: Store) => unknown = () => null, desk: string[] = []): Promise<string> {
+    const { backend, type } = (WORLDS['demo'] as (stays: boolean) => World)(true);
     const other: Backend = { ...backend, watch: (w) => backend.watch((status) => w({ ...status, ...step })) };
     const store = createStore({ backend: other, prefs: { language: 'ja', theme: 'auto', layout: 'jis' } });
     void store.start();
     await pass(100);
     await work(store);
+    await pass(50);
+    for (const key of desk) {
+      if (key === desk.at(-1)) await pass(80);
+      type(key, true);
+    }
     await pass(50);
     return screenOf(store).html;
   }
@@ -37,6 +42,17 @@ describe('what the window tells', () => {
   ])('%s', async (_, step, text) => {
     expect(await told(step)).toContain(text);
     expect(await told({}, () => null)).not.toContain(text);
+  });
+
+  it('why a recording ended, if nobody here ended it', async () => {
+    for (const [ended, text] of [['away', '画面がロックされたか、使う人が替わったので、記録を止めて'], ['stopped', '>記録を止めて'], ['asked', '>記録を止めて']] as const) {
+      const html = await told({ ended }, async (store) => {
+        store.dialog('record');
+        void store.record(true);
+        await pass(50);
+      }, ['Enter', 'Space', 'Pause']);
+      expect(html, ended).toContain(text);
+    }
   });
 
   it('rules for one keyboard that do not work: how many, where, and why', async () => {

@@ -9,6 +9,8 @@ repository = "https://github.com/RyosukeMondo/keyrx"
 publish = false
 
 [dependencies]
+# Where the service is, and on Windows the pipe to it.
+keyrx-host = { path = "../../../host" }
 keyrx-profile = { path = "../../../profile" }
 # What a screen shows of a script has one definition, for the page and here.
 keyrx-web = { path = "../../../web", features = ["scripts"] }
@@ -17,13 +19,11 @@ serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 # The pipe to the service, with its rights and checks.
-keyrx-host = { path = "../../../host" }
 keyrx-os-windows = { path = "../../../os-windows" }
 
 [dev-dependencies]
 # The real service, on a pretend computer without keyboards.
 keyrx-engine = { path = "../../../engine" }
-keyrx-host = { path = "../../../host" }
 keyrx-journal = { path = "../../../journal" }
 tempfile = "3"
 

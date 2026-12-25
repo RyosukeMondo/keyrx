@@ -104,8 +104,14 @@ export interface Status {
   /** Seconds until the profile on trial is dropped; told several times a second. */
   trialLeft: number | null;
   keyboards: Keyboard[];
-  /** How many keys are recorded; null when nothing is recorded. */
+  /** How many keys are recorded for this window; null when nothing is. */
   recording: number | null;
+  /** Seconds until that ends by itself. */
+  recordingLeft: number | null;
+  /** Another program that records what is typed. */
+  recordingFor: string | null;
+  /** Why the last recording of this window ended. */
+  ended: RecordEnd | null;
   /** A recording was asked for and starts when these keys are held together. */
   confirming: Confirming | null;
   /** Why the last wish for a recording came to nothing. */
@@ -122,12 +128,18 @@ export interface Status {
  * screen is locked; there is no keyboard to record. */
 export type Refused = 'time' | 'away' | 'stopped' | 'busy' | 'unknown' | 'no_keyboard';
 
+/** After its time; the screen was locked; keyrx let the keyboards go; somebody
+ * wanted it. */
+export type RecordEnd = 'time' | 'away' | 'stopped' | 'asked';
+
 export interface Confirming {
   keys: KeyName[];
   /** How long to hold them. */
   holdSeconds: number;
   /** Seconds until it is given up. */
   left: number;
+  /** The service itself shows on the screen who asks, and what for. */
+  notice: boolean;
 }
 
 /** One key, from press to release: `Card` in `next/journal/src/explain.rs`. */

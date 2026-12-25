@@ -68,7 +68,7 @@ export function textOf(s: State, note: Note, t: Texts, keeps: 'service' | 'page'
     case 'copied': return `${t.script.copied(note.name)}${note.using === null ? '' : t.script.stillUsed(note.using)}`;
     case 'opened': return note.editor ? t.script.opened : t.script.shown;
     case 'saved': return t.record.saved(note.where);
-    case 'erased': return `${t.record.erased}${note.saved === null ? '' : t.record.fileStays(note.saved)}`;
+    case 'erased': return `${t.record.because[s.status.ended ?? 'asked']}${t.record.erased}${note.saved === null ? '' : t.record.fileStays(note.saved)}`;
   }
 }
 

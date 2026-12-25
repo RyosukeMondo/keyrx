@@ -2,7 +2,7 @@
 // by the commands of `src-tauri`. Only the shapes the app uses are here.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Place, RawCard, RulesOff, ScriptResult } from './types.ts';
+import type { Place, RawCard, RecordEnd, RulesOff, ScriptResult } from './types.ts';
 import type { Fact } from './facts.ts';
 
 export interface HostProblem {
@@ -11,18 +11,31 @@ export interface HostProblem {
   message: string;
 }
 
+export interface HostRunning {
+  profile: string;
+  on_trial: boolean;
+  fingerprint: string;
+}
+
 /** What the service says of itself. The seconds count down without news. */
 export interface HostStatus {
   /** Mostly a `Mode`; a newer service may know more. */
   mode: string;
   profile: string | null;
   /** The rules that keys go through now; null in every mode but `remapping`. */
-  running: { profile: string; on_trial: boolean; fingerprint: string } | null;
+  running: HostRunning | null;
+  /** The rules that come back after plain keys. */
+  returns: HostRunning | null;
   trial_seconds_left: number | null;
   recording: boolean;
   /** Seconds left to confirm a recording on the keyboard. */
   record_seconds_left: number | null;
   session: 'present' | 'away' | 'unknown';
+  /** Everything that is plugged in. */
+  keyboards: HostDevice[];
+  /** The program that records, and the seconds until that ends. */
+  recording_for: string | null;
+  recording_seconds_left: number | null;
   /** These three are left out when there is nothing to tell. */
   other_remappers?: string[];
   stuck_keys?: string[];
@@ -36,9 +49,9 @@ export interface HostDevice {
 }
 
 export type Ask =
-  | { ask: 'news' | 'rules' | 'devices' | 'profiles' | 'keep' | 'back' | 'pause' | 'resume' }
+  | { ask: 'news' | 'rules' | 'profiles' | 'keep' | 'back' | 'pause' | 'resume' }
   | { ask: 'use'; profile: string }
-  | { ask: 'record'; on: boolean }
+  | { ask: 'record'; on: boolean; japanese: boolean }
   | { ask: 'why'; all_keys: boolean; japanese: boolean }
   | { ask: 'save'; all_keys: false; confirmed: boolean };
 
@@ -46,9 +59,8 @@ export type Answer =
   | { is: 'done' }
   | News
   | { is: 'rules'; fingerprint: string; text: string }
-  | { is: 'confirm_on_keyboard'; keys: string[]; hold_seconds: number; seconds: number }
-  | { is: 'record_began' }
-  | { is: 'devices'; devices: HostDevice[] }
+  | { is: 'confirm_on_keyboard'; keys: string[]; hold_seconds: number; seconds: number; notice: boolean }
+  | { is: 'record_began'; seconds: number }
   | { is: 'profiles'; profiles: { name: string; form: string; in_use: boolean }[] }
   | { is: 'trial'; profile: string; seconds: number }
   | { is: 'why'; fingerprint: string; cards: Omit<RawCard, 'facts'>[]; facts: Fact[][]; in_the_middle: boolean }
@@ -71,8 +83,8 @@ export interface TrialEnded {
 export type Heard =
   | News
   | TrialEnded
-  | { is: 'record_began' }
-  | { is: 'record_refused'; because: 'time' | 'asked' | 'away' | 'stopped' }
+  | { is: 'record_began'; seconds: number }
+  | { is: 'record_refused' | 'record_ended'; because: RecordEnd }
   /** The connection is closed, and with it all that depends on it. The next
    * question makes a new one. */
   | { is: 'gone' };

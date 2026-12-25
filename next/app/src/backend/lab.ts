@@ -10,7 +10,7 @@ import { waitForKeys, type HeldKeys } from './held-keys.ts';
 import { cardsIn, keepTyping, readableKeys, readFile, writeFile, type Kept } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
-  type Backend, type EditableProfile, type LoadedProfile, type Refused, type Status, type Trial, type TrialEnd,
+  type Backend, type EditableProfile, type LoadedProfile, type RecordEnd, type Refused, type Status, type Trial, type TrialEnd,
 } from './types.ts';
 
 export interface LabOptions {
@@ -60,6 +60,9 @@ export interface Truth {
   recording: string | null;
   /** When it began to keep them: anew with each other set of rules. */
   since: number | null;
+  /** When it ends by itself, and who else records. */
+  recordUntil: number | null;
+  recordingFor: string | null;
   /** Keys are waited for, to begin a recording. */
   waits: boolean;
   /** A field of the window has the keys. */
@@ -92,6 +95,8 @@ interface OnTrial {
 const FORGET = 500;
 /** The service asks for the same two. */
 const CONFIRM = ['Enter', 'Space'];
+/** And ends a recording after so many seconds. */
+const RECORD = 600;
 
 const micros = () => Math.round(performance.now() * 1000);
 
@@ -110,6 +115,9 @@ export function createLab(options: LabOptions): LabBackend {
   let forgetting: ReturnType<typeof setInterval> | undefined;
   let count = 0;
   let since = 0;
+  /** When the recording ends, by `performance.now()`. */
+  let recordUntil = 0;
+  let ended: RecordEnd | null = null;
   /** A field of the page listens: the keyboards are given back meanwhile. */
   let plain = false;
   /** What stays was written down. */
@@ -155,8 +163,9 @@ export function createLab(options: LabOptions): LabBackend {
       { name: 'Desk Keyboard', taken: true, problem: null },
       { name: 'Travel Keyboard', taken: true, problem: null },
     ],
-    recording: recorder ? count : null,
-    confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left() },
+    recording: recorder ? count : null, recordingFor: null, ended,
+    recordingLeft: recorder && Math.max(0, (recordUntil - performance.now()) / 1000),
+    confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left(), notice: false },
     refused, others: [], stuck: [], rulesOff: [],
   });
   const tell = () => watchers.forEach((w) => w(status()));
@@ -177,7 +186,8 @@ export function createLab(options: LabOptions): LabBackend {
   })();
 
   /** Like the service: also on a pause and at the Pause key. */
-  function erase() {
+  function erase(how: RecordEnd = 'stopped') {
+    if (recorder) ended = how;
     if (confirming) refused = 'stopped';
     confirming?.stop();
     confirming = null;
@@ -194,7 +204,15 @@ export function createLab(options: LabOptions): LabBackend {
     recorder = keepTyping(recordedWith, 'Desk Keyboard', micros());
     count = 0;
     clearInterval(forgetting);
-    forgetting = setInterval(() => { if (counted()) tell(); }, FORGET);
+    // The screen says how many are left.
+    const minutes = () => (recordUntil - performance.now()) / 60_000;
+    let shown = Math.ceil(minutes());
+    forgetting = setInterval(() => {
+      if (performance.now() >= recordUntil) erase('time');
+      else if (!counted() && Math.ceil(minutes()) === shown) return;
+      shown = Math.ceil(minutes());
+      tell();
+    }, FORGET);
   }
 
   /** Whether there are more or fewer keys than before. */
@@ -206,11 +224,12 @@ export function createLab(options: LabOptions): LabBackend {
   }
 
   function askForKeys() {
-    refused = null;
+    [refused, ended] = [null, null];
     confirming?.stop();
     const over = (held: boolean) => {
       confirming = null;
       refused = held ? null : 'time';
+      if (held) recordUntil = performance.now() + RECORD * 1000;
       if (held) startRecorder(rules ?? emptyKeymap());
       tell();
     };
@@ -313,7 +332,7 @@ export function createLab(options: LabOptions): LabBackend {
       later(() => {
         if (on) askForKeys();
         else {
-          erase();
+          erase('asked');
           refused = null;
         }
         tell();
@@ -354,7 +373,7 @@ export function createLab(options: LabOptions): LabBackend {
     },
     truth: () => ({
       rules: active !== null && !paused ? rules : null, set: rules ?? emptyKeymap(), active, paused, standsBy: false, until: trial?.until ?? null,
-      recording: recorder?.recording(false) ?? null, since: recorder && since, waits: confirming !== null, plain, next: options.memory?.read() ?? null,
+      recording: recorder?.recording(false) ?? null, since: recorder && since, recordUntil: recorder && recordUntil, recordingFor: null, waits: confirming !== null, plain, next: options.memory?.read() ?? null,
     }),
   };
 }
