@@ -123,6 +123,8 @@ pub struct Reply {
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+// One at a time, on its way to a line of text.
+#[allow(clippy::large_enum_variant)]
 pub enum Body {
     Ok(Answer),
     Error(Fault),

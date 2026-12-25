@@ -43,5 +43,9 @@ pub fn sentence(off: &RulesOff) -> String {
         because,
         ..
     } = off;
-    format!("the {rules} rules for the keyboard \"{pattern}\"{lines} are off: {because}")
+    let (count, are) = match rules {
+        1 => ("the rule".to_owned(), "is"),
+        more => (format!("the {more} rules"), "are"),
+    };
+    format!("{count} for the keyboard \"{pattern}\"{lines} {are} off: {because}")
 }
