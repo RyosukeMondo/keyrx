@@ -14,7 +14,8 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
  keyrx worker         no visible window, ever
    +- hook thread     only the hook: queue the key, answer. Highest priority
    +- loop            Os trait: queue -> engine -> SendInput
-   +- eyes            hidden window: lock, user switch, sleep, sign-out, desktop, window in front
+   +- eyes            hidden window: lock, user switch, sleep, sign-out, desktop, window in front, keyboards come and go
+   +- drivers         asks the drivers that mark keys, if there are any
    +- parent          waits for the end of the watchdog
    +- pipe threads    \\.\pipe\keyrx-next-SESSION-USER  <- CLI, app
         +- keyrx read-profile   (a script, in a process of its own with 1 GB at most)
@@ -22,14 +23,29 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
 
 - **While keyrx is on, the hook stops every key that is not injected**, and the loop sends all of them again, changed or not.
   So keys stay in order when the engine has to wait (tap or hold). Injected keys, ours included, pass untouched.
-- **One keyboard for the host**, "All keyboards", with no name a pattern could fit. So `"*"` works and a rule for one keyboard is off.
-  Status names its lines and the reason. Which keyboard a key is from is asked in one place, the trait `Marks`, from
-  `dwExtraInfo`; without the driver it always answers "not known". Nothing guesses.
+- **Without a driver there is one keyboard for the host**, "All keyboards", with no name a pattern could fit. So `"*"` works and a rule for one
+  keyboard is off. Status names its lines and the reason. With a driver see "Keyboard numbers". Nothing guesses.
 - **Repeat** comes from the keyboard: when it repeats a key, keyrx presses the key again that it pressed last and still holds, as
   the Linux kernel does for its output.
 - **A key pressed before keyrx took over** keeps its release: the hook only stops the release of a press it stopped.
 - **Out of sight** (lock, Win+L, Ctrl+Alt+Del, UAC, user switch, sleep, an administrator window in front): releases can be missed there. The
-  loop then acts as if the keyboard were unplugged and plugged in again: everything held is released, layers held by a key end.
+  loop then acts as if the keyboard were unplugged and plugged in again: layers held by a key end, and keyrx sends the release of everything it
+  held. **Windows does not take these releases there.** They arrive when the ordinary desktop is back; until then see "A modifier that stays down".
+  keyrx hears of the window in front from Windows, and the loop also looks itself 4 times a second.
+- **Win+L made by a rule**: Win goes up in the same call as the L, because on the lock screen it is too late. If the hand still holds it, it comes
+  down again before the next key. Only by place: on a layout where another key types L (Dvorak) this does not help. *(VM: whether Windows locks
+  at a sent Win+L at all, and whether it takes a real L before the hook.)*
+
+## A modifier that stays down
+
+**What the user sees.** A rule gives Ctrl, Shift, Alt or Win (say CapsLock = Ctrl). The key is held while a window of an administrator comes to the
+front, or the lock screen, and is let go there. For Windows Ctrl is still down: letters act as commands, a password is not accepted.
+
+**What helps: press and release the real Ctrl (Shift, Alt, Win) once.** `keyrx status` says it with the name of the key. When the
+ordinary desktop is back, keyrx releases it by itself.
+
+It cannot be repaired fully: Windows takes nothing from an ordinary program there. keyrx does not ask for the rights of an administrator and
+does not go around that wall.
 
 ## Layers of safety
 
@@ -39,11 +55,18 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
 | 2 | trial, "keep it?" | a new profile locks the user out. In the host |
 | 3a | the hook lets every key pass when the loop has not fetched one for 1 s | the loop hangs |
 | 3b | watchdog: no byte for 1.5 s, the worker is ended | anything in the worker hangs, the hook thread too: when the hook thread does not answer for 0.75 s, the loop ends the worker |
-| 3c | the worker ends when the watchdog ends or stops | the watchdog is killed |
+| 3c | the worker ends when the watchdog ends, or stops for 3 s | the watchdog is killed or hangs |
 | 4 | Windows removes the hook with its process; **the watchdog releases the keys the worker held** (Windows does not) | the worker crashes or is killed |
-| 5 | after 3 crashes in a row no keyboard is used | it crashes at every start |
+| 5 | after 3 crashes in a row no keyboard is used. An end while a slow hook of another program had the key is not counted, 10 times in a row at most | it crashes at every start |
 | 6 | everything is released at stop, pause and change | always. In the host |
 | 7 | a silent loss of the hook is noticed and it is set again | Windows removed it (a hook that answers too late is removed and nobody is told) |
+
+**A frozen watchdog.** Until the worker notices (it was 7.8 s, now 3.3 s in Wine), keys and rules work as always. What is lost in that time is the second
+guard only: if the worker froze too, nobody would end it; Windows itself then passes over the hook that does not answer. After it the keyboard is
+plain, and keyrx has to be started again. It is not shorter because a busy PC can hold a process up for a second or two.
+
+**A slow hook of another program.** Windows gives a key to one hook after the other, and keyrx waits inside that chain. That time is not counted against the
+hook thread; if the whole worker is held up for 1.5 s it is ended and started again, and that is not a crash.
 
 ## The pipe, and why it is safe
 
@@ -52,22 +75,27 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
 - **Rights**: only this one sign-in of this user (its logon SID) may open it: no other user, no service, no other sign-in of the
   same user. Programs of lower trust (a browser tab, a sandbox) may not even read it.
 - **No network**: `PIPE_REJECT_REMOTE_CLIENTS`.
-- **Nobody can take the name before**: the service does not start if the name is taken (`FILE_FLAG_FIRST_PIPE_INSTANCE`); a client
-  asks who made the pipe before it says a word, and lets the service only look at who it is, not act as it.
+- **A name taken before** gives nothing away: the service does not start then (`FILE_FLAG_FIRST_PIPE_INSTANCE`), and a client asks who made the pipe
+  and with how much trust before it says a word. A sandboxed program of the same user (low integrity) can take the name; it is
+  refused by its label. So it can keep keyrx from starting, but not listen or answer. The client lets the service only look at who it is, not act as it.
+- **Never as an administrator**: started that way keyrx refuses, because every ordinary program of the user could command it. (Where Windows
+  makes no difference, with UAC off, it starts.)
+- Libraries are loaded from the folder of Windows only (`/DEPENDENTLOADFLAG:0x800`), not from the folder of the program.
 - The service asks for the session of every client once more. What a program of the user can do through the pipe it could do without keyrx, too.
 
 ## Beside another remapper, and at sign-in
 
-- yamy, nyamy, AutoHotkey, PowerToys Keyboard Manager and others (`remappers.rs`, by name of the program): while one runs, the mode is
+- yamy, nyamy, AutoHotkey, PowerToys Keyboard Manager and others (`remappers.rs`, by name of the program; a script of AutoHotkey made
+  into a program of its own by the hidden window that each script has): while one runs, the mode is
   `standing_by`, no key is touched, and `keyrx status` says the name. `keyrx resume` means "use it anyway", for that one, until keyrx ends;
   `run --beside NAME` says it at the start. No other program is ever ended.
 - `keyrx autostart on` writes one value into the registry of the user (`HKCU\...\Run`); no administrator. It starts
-  `keyrx-background.exe`, the same program without a window for its text. The Task Manager shows it and can switch it off. The uninstaller removes it.
+  `keyrx-background.exe`, the same program without a window for its text. The Task Manager shows it and can switch it off; `keyrx autostart` then says so. The uninstaller removes it.
 - For the status there is the app. A sign in the tray is not built.
 
 ## Not possible without a driver
 
-- Rules for one keyboard.
+- Rules for one keyboard. They need an extra driver; everything else works.
 - Any rule in an administrator window, on the lock screen, at sign-in and in the UAC question: the hook is not called there. Keys type as
   they are printed.
 - Win+L and Ctrl+Alt+Del cannot be changed: Windows takes them before the hook.
@@ -75,51 +103,84 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
 - **Some keys on a Japanese layout** (半角/全角, 英数, ひらがな): a hook gets the press but not the release (reported, `28-yamy.md`). They work as a
   tap, not as a key to hold. *(VM)*
 
+## Known limits
+
+- 半角/全角 held for longer than half a second arrives twice, not more: nothing tells a repeat from a second press.
+- If a Japanese key goes down as an ordinary one and Windows never says that it went up, what a rule holds for it stays down until the next press
+  of that key. A release with the other code is understood. Whether Windows sends such pairs is not known; `vm-tests/11-raw-japanese.sh` shows it.
+- If keyrx is stopped while a window of an administrator is in front and a key is held, nobody releases it later: press the real key once.
+- With a driver: whether the Ctrl that Windows makes up for AltGr has the mark of the keyboard is not known. If not, a Ctrl could be seen too much
+  or too little when only some keyboards have rules.
+- A remapper that is not in the list and is no script of AutoHotkey is not noticed.
+- Three times without power, and never a key used in between, counts like three crashes.
+
 ## Tests
 
 | Where | What | How |
 |---|---|---|
 | Linux | all that decides: gate, keys (against the Linux table), output, checks, the whole service on a pretend Windows | `cargo test -p keyrx-os-windows` |
 | Wine | the real program: hook, SendInput, pipe, two processes, killed and frozen ones, other remappers, sign-in value | `next/os-windows/tools/wine/run.sh` |
-| Windows VM | what Wine cannot show: lock, UAC, administrator windows, Japanese keys, AltGr, times, rights of the pipe | `next/os-windows/vm-tests/run.sh` **not run yet** |
+| Windows VM | what Wine cannot show: a hook that Windows removes; windows of an administrator and the refusal to run as one; lock screen, sleep, user switch; rights, label and
+first instance of a pipe; which releases a Japanese layout swallows; real times; any driver.
 
-Wine cannot show: a hook that Windows removes; windows of an administrator; lock screen, sleep, user switch; rights and first instance of
-a pipe; which releases a Japanese layout swallows; real times.
+Every VM test proves its own situation first (locked, administrator in front, NumLock on, processor busy ...) and else says WRONG or SKIP. The password goes in only
+when Windows says that the screen is locked, and into no log. 03, 18, 19 and 20 need `KEYRX_VM_PASSWORD`. `16-load.sh` takes an hour (`KEYRX_LOAD_MINUTES`).
+
+The scripts were compared by reading with `scripts/windows-vm.sh` of `rebuild/2026-12-vm` (e7172add): `copy`, `run`, `run --desktop`, `run --admin-desktop`,
+`keys press|down|up|type`, `screenshot`, the keyboards `ps2 kbd1 kbd2 kbd3` and the mark `C:\keyrx-test-vm` are the same there.
+
+**Not tried and without a script**: Remote Desktop, Modern Standby (the VM can at most do S3), a keyboard pulled out and put in again, a game.
 
 ## Before a release
 
 - [ ] `vm-tests/run.sh` green on Windows 11, with the Japanese layout
-- [ ] sleep and a second user on a real PC (the VM has neither)
-- [ ] the programs in `scripts/release/products`, called `keyrx.exe` and `keyrx-background.exe`, then an installation and a removal in the VM
+- [ ] what `vm-tests` skipped, and sleep, on a real PC
+- [ ] the programs in `scripts/release/products` (wish below), then an installation and a removal in the VM
 - [ ] `tools/build.sh people`: `check_exe.py` finds no new system call; no network library
 - [ ] a signature, or a word about the blue SmartScreen window
 - [ ] a day of typing beside an IME
 
-## Keyboard numbers (next stage)
+## Names of the shipped programs: a wish to the release helper
 
-Supported source: `kbdaddid`; our driver only in the test Windows (`17-decisions.md`, table in `24-windows-keyboards.md`).
+People get `keyrx.exe` and `keyrx-background.exe`. The first is built as `keyrx-windows`, because `keyrx-os-linux` already has a program `keyrx`, and two of
+one name in one workspace overwrite each other. So the list `scripts/release/products` needs one more column, the name it is shipped with:
 
-- Done, pure: `marks.rs` reads both marks with the list of keyboards and says this keyboard, no mark or not sure; `marks/theirs.rs` reads the
-  list of kbdaddid strictly and counts its number for an instance path. Held to `next/windows-driver/test/mark-vectors.list` and to
-  `src/marks/theirs-vectors.list`. Nothing of kbdaddid was downloaded, built or run.
-- To do: ask both drivers for their lists (read only, again when keyboards come and go); a gate that takes single keyboards; their names in
-  `keyrx devices`; status when the driver is there but marks nothing, when two share a number, and when one of its own key maps is on.
-- What a profile can match: the hardware id names a model, so both of two equal keyboards. The number for an instance path (16-bit FNV-1a) leads to
-  exactly one plugged-in keyboard, whose product name Windows knows. That is worth it: it gives readable names, and equal keyboards apart.
-  In mode 1 of the driver, or when two paths give one number, only the model remains.
+```
+# package         program           shipped as        systems  bundle
+keyrx-os-windows  keyrx-windows     keyrx             windows  service
+keyrx-os-windows  keyrx-background  keyrx-background  windows  service
+```
+
+Both have to be in one folder. `next/os-windows/tools/build.sh people` renames in this way already, and holds the linker options that a release needs.
+
+## Keyboard numbers
+
+Supported source: `kbdaddid`; our driver only in the test Windows (`17-decisions.md`, table in `24-windows-keyboards.md`). Nothing of kbdaddid was downloaded,
+built or run: **all of this is tried with pretend drivers only.**
+
+- `windows/drivers.rs` asks (read only): the list of kbdaddid, the interfaces of our driver, the keyboards that Windows knows. `drivers.rs` makes
+  one list of it, `roster.rs` gives each keyboard a number for the host, `gate.rs` stops only keys of keyboards that have rules.
+- Asked on a thread of its own at the start (1 s at most, then keyrx works without), 0.3 s after keyboards come or go, and every 5 to 60 s while one has no number yet.
+- **From number to keyboard**: the list of kbdaddid names only the model. Its number is a hash of the instance path (16-bit FNV-1a), so keyrx finds the one
+  plugged-in keyboard that has this model and this number. In mode 1 of that driver only the model is known.
+- **What a pattern can match**: product name, hardware ids, instance path. `keyrx devices` shows the product name; two of one name get their number behind it.
+- **Not sure**: two keyboards with one number. Both are named in `devices` and status, rules for either alone are off, rules for all apply.
+- Status says: the driver marks nothing (no licence, or a restart is missing), it does not answer, its list is not understood, one keyboard has no number yet, or
+  a key map of the driver itself is on.
+- Keys without a mark or with an unknown one belong to "All other keyboards", for which only `"*"` applies.
 
 ## Progress
 
-2026-12-25: stages 1 to 5 and the Wine trials. Not run on real Windows. Open: the VM tests, the two programs in `scripts/release/products`
-(their names there have to become `keyrx.exe`), a sign in the tray, keyboard numbers.
+2026-12-25: stages 1 to 5, the Wine trials, keyboard numbers, and the repairs after the first outside review. Not run on real Windows. Next: `vm-tests/run.sh` as soon as the
+VM is up. Open: the two programs in the release list, a sign in the tray.
 
-Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 60 checks):
+Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 70 checks):
 
 | | |
 |---|---|
 | hook, longest of 100 calls | 0.21 ms |
-| worker killed: its key released / rules back | 0.16 s / 1.05 s |
-| worker stopped, loop hangs, hook hangs, hook thread hangs: ended after | 1.67 s, 1.46 s, 1.06 s, 1.08 s |
-| watchdog killed / stopped: the worker ends after | 0.07 s / 7.8 s |
+| worker killed: its key released / rules back | 0.18 s / 1.08 s |
+| worker stopped, loop hangs, hook hangs, hook thread hangs: ended after | 1.81 s, 1.45 s, 1.07 s, 1.09 s |
+| watchdog killed / stopped: the worker ends after | 0.06 s / 3.3 s |
 
 Learned: a mutant tested in a copy of the tree must not share `CARGO_TARGET_DIR` with the tree; cargo takes the changed library for the real one.

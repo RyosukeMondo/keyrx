@@ -222,7 +222,7 @@ first 10 s is cut off.
   (crashed too often, or crashes cannot be counted), and new: `plain_keys`.
 - `session`: `present`, `away` (locked, or another user is in front), `unknown`
   (there is no logind to ask).
-- `rules_off` (missing when there are none): the blocks of the profile that name a
+- `rules_off` (missing when there are none): the blocks of the profile, and the rules with a condition, that name a
   keyboard on a system that cannot tell keyboards apart, as
   `{"match","rules","places":[{"file","line",..}],"because"}`. `notes` says each as a sentence.
 - `other_remappers` (missing when there are none): programs that change keys, too,
