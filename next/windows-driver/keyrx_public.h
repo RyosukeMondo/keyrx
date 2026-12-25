@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-License-Identifier: MIT OR AGPL-3.0-or-later */
 /*
  * What a program may know about the driver. Include <initguid.h> first in the
  * one file that defines the values.
@@ -7,6 +7,7 @@
  * The property on the interface holds the number (DEVPROP_TYPE_UINT32); the
  * instance path of the keyboard is in DEVPKEY_Device_InstanceId.
  *
+ * An interface without the property, or with 0, counts as no interface.
  * A number means nothing without its interface: forget it when the interface
  * goes, read it again when one comes. After an uninstall numbers start again.
  */

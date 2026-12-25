@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 # Both sides of the mark must pass every line: the driver (C) and keyrx (Rust).
 #   mark NUMBER MARK        the mark of a number; 0 = there is none
 #   read EXTRA NUMBER       the number in the hook's dwExtraInfo; 0 = not our mark
@@ -32,7 +33,13 @@ read 1 0
 read 0xFFFF 0
 over 0 0x4B580001 0x4B580001
 over 0x4B580001 0x4B580001 0x4B580001
+# ours, but of another copy of the driver or without a number: replaced
+over 0x4B580007 0x4B580001 0x4B580001
+over 0x4B580000 0x4B580001 0x4B580001
+over 0x4B58FFFF 0x4B580001 0x4B580001
 over 7 0x4B580001 7
+over 0x4B570001 0x4B580001 0x4B570001
+over 0xCB580001 0x4B580002 0xCB580001
 over 0xFF515700 0x4B580001 0xFF515700
 next 0 1
 next 1 2

@@ -40,6 +40,9 @@ The source of exactly this version:
   online:  $url/tree/${sha%-dirty}
   archive: keyrx-$ver-source.tar.gz, offered in the same place as this package
 TEXT
+while read -r folder text spdx; do
+    printf '\nIn the source, %s may also be used under its %s (%s).\n' "$folder" "$text" "$spdx"
+done < <(grep -Ev '^[[:space:]]*(#|$)' "$RELEASE_DIR/own-licences") >> "$out/SOURCE"
 
 while read -r glob; do
     found=0

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 # A job for later. NOT enabled and never tried: no workflow reads this file.
 driver:
   runs-on: windows-2025

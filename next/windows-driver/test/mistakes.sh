@@ -1,7 +1,8 @@
 #!/bin/sh
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 # Judges the test, not the driver: puts one mistake at a time into a copy of
-# driver.c. Each must compile and then be caught by the pretend Windows.
+# driver.c. Each must compile and then be caught by the pretend Windows or by
+# pageable.sh.
 #   mistakes.sh WORK      WORK holds the header stubs that check.sh makes
 set -eu
 work=$1
@@ -21,7 +22,7 @@ mistake() {
     fi
     ${CC:-cc} -std=c11 -w -I "$work" -I "$work/bad/test" -o "$work/bad/run" "$work/bad/test/test_driver.c" ||
         { echo "mistake '$1' does not compile: repair this script"; exit 1; }
-    if "$work/bad/run" >"$work/bad/said" 2>&1; then
+    if { "$here/pageable.sh" "$work/bad/driver.c" && "$work/bad/run"; } >"$work/bad/said" 2>&1; then
         echo "NOT caught: $1"
         missed=$((missed + 1))
     elif [ -n "${VERBOSE:-}" ]; then
@@ -47,10 +48,26 @@ mistake "mark never set" 's/^        KeyrxKeyboard(device)->Mark = .*//'
 mistake "events go to the filter itself" 's/next(keyboard->Class.ClassDeviceObject/next(self/'
 mistake "second connection taken" 's/keyboard->Class.ClassService != NULL/FALSE/'
 mistake "second connection passed on" 's/return STATUS_SHARING_VIOLATION/return STATUS_SUCCESS/'
+mistake "short connection passed on" 's/return STATUS_INVALID_PARAMETER/return STATUS_SUCCESS/'
 mistake "number written under another name" 's/WdfRegistryAssignULong(boot, &valueName/WdfRegistryAssignULong(boot, \&keyName/'
 mistake "request not completed when sending fails" 's/^        WdfRequestComplete(Request, WdfRequestGetStatus.*//'
 mistake "error of the queue ignored" 's/^        status = KeyrxListen(device);/        KeyrxListen(device);/'
-mistake "error of publishing ignored" 's/^        status = KeyrxPublish(device, number);/        KeyrxPublish(device, number);/'
+mistake "error of publishing stops the keyboard" '/"keyrxmark: number %lu told/,/^}/s/return STATUS_SUCCESS/return status/'
+mistake "told without a connection" 's/if (keyboard->Connected) {/if (TRUE) {/'
+mistake "told at every start" 's/if (keyboard->Told) {/if (FALSE) {/'
+mistake "number of another copy kept" 's/= KeyrxMarkOver(event->ExtraInformation, /= event->ExtraInformation != 0 ? event->ExtraInformation : (/'
+mistake "failed connection kept" 's/^        RtlZeroMemory(&keyboard->Class.*//'
+mistake "failed connection left in the request" 's/^        \*keyboard->Asked = .*//'
+mistake "connection sent and forgotten" 's/^    WdfRequestSetCompletionRoutine(.*//'
+mistake "connection not formatted" 's/^    WdfRequestFormatRequestUsingCurrentType(.*//'
+mistake "answer to the connection lost" 's/Params->IoStatus.Status, Params->IoStatus.Information/STATUS_SUCCESS, 0/'
+
+mistake "framework handle given as device object" 's/= WdfDeviceWdmGetDeviceObject(Device)/= (PDEVICE_OBJECT)Device/'
+mistake "device object taken as framework handle" 's/KeyrxKeyboard(WdfWdmDeviceGetWdfDeviceHandle(self))/KeyrxKeyboard((WDFDEVICE)self)/'
+mistake "callback for events pageable" 's/^#pragma alloc_text(PAGE, KeyrxDeviceAdd)/&\n#pragma alloc_text(PAGE, KeyrxServiceCallback)/'
+mistake "context of another type" 's/CONTEXT_TYPE(&attributes, KEYRX_KEYBOARD)/CONTEXT_TYPE(\&attributes, KEYRX_DRIVER)/'
+mistake "no DeviceAdd registered" 's/WDF_DRIVER_CONFIG_INIT(&config, KeyrxDeviceAdd)/WDF_DRIVER_CONFIG_INIT(\&config, NULL)/'
+mistake "filter declared after the device was made" '/^    WdfFdoInitSetFilter/d; s/^    status = WdfDeviceCreate(.*/&\n    WdfFdoInitSetFilter(DeviceInit);/'
 
 echo "$tried mistakes put into driver.c, $missed not caught"
 [ "$missed" -eq 0 ]

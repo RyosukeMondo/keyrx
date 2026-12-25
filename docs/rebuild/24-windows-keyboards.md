@@ -15,14 +15,15 @@ The owner requires them. State of the facts: 2026-12-25.
 
 | Stage | What | Per keyboard |
 |---|---|---|
-| 0 | run the probe on the Dell (below) | decides whether a driver is needed at all |
-| 1 | the hook, plus reading the mark. The user who wants it installs an existing signed driver, `kbdaddid` | yes, for 3 USD a quarter or 30 USD once per PC, paid to its maker |
-| 2 | our own marking driver, free for everybody | yes, free; we carry the signing |
+| 1 | keyrx without a driver, for every day | no: rules for all keyboards work, rules for one are off, and keyrx says so |
+| 2 | the same keyrx; the user who wants it installs `kbdaddid`, a signed driver of another maker | yes, for 3 USD a quarter or 30 USD once per PC, paid to its maker |
+
+Our own marking driver (document 27) is only for tests in a virtual machine (owner, 2026-12-25, document 17).
 
 - Without a mark, only the rules for that one keyboard are off, and their line numbers are told; all others work. It never guesses.
-- The mark is an interface, not a product: stage 2 replaces the driver and nothing in keyrx.
+- The mark is an interface, not a product: another driver can take the place of this one, and nothing else in keyrx changes.
 - **Gives up:** sign-in and UAC screens; administrator windows unless keyrx runs elevated; games keep the limits of
-  every hook. A kernel driver, a restart to install it, and in stage 1 a payment to a small maker.
+  every hook. A kernel driver, a restart to install it, and a payment to a small maker (stage 2 only).
 
 **Measured on the owner's PC (second run, below): 0 of 52 strokes were known while the hook waited.** Windows tells Raw Input
 about a key only after the hook has let it go. So waiting cannot work, however long, and the driver is needed.
@@ -295,12 +296,38 @@ Two USB keyboards, no remapper running, nothing lost: hook and Raw Input both sa
 **One way without a driver is left, reported not to work:** stop every key and send it again once Raw Input names the keyboard.
 If Raw Input told about stopped keys, no driver were needed. Two reports and our own old commit say it does not, and the order
 measured here fits that, but no measurement of ours shows it. It costs one short test, so it is done **before any money is
-spent on signing**, together with the next program that has to run on that PC anyway.
+spent on a driver**, together with the next program that has to run on that PC anyway.
+
+## Two marks, one way in
+
+Read in the public source and README of kbdaddid (commit `9faedbc0`, 2026-09-27; MIT). Nothing of it was built, run or bought, and
+no code was taken.
+
+| | ours (`keyrx_mark.h`) | kbdaddid |
+|---|---|---|
+| Bits 31 to 16 of `dwExtraInfo` | `0x4B58`, always | the number of the keyboard |
+| Bits 15 to 0 | the number, 1 to 65535 | left as they were |
+| No number | tag missing | upper half 0: not decided yet, or `License` is 0 |
+| Where the number comes from | counted since the driver was loaded | 16-bit hash of the instance path (`DeviceIdMode` 0) or of the hardware id (1); the last resort is `0xFFF2` |
+| After replugging | a new number | the same, in mode 0 as long as the instance path is the same |
+| Two keyboards with one number | never | possible; always for two of one model in mode 1 |
+| From number to keyboard | our interface with its property | `IOCTL_KBDADDID_LIST_DEVICES` on `\\.\KbdAddIdControl`: number, hardware id |
+| Highest bit | 0 | may be 1: read the lower 32 bits only, whatever Windows puts above |
+| Sent keys | no mark; the injected flag decides | the same |
+
+What follows for the one place in keyrx that reads a number:
+
+- **The value does not say whose mark it is**: kbdaddid's number can by chance be `0x4B58`. The driver that is present decides
+  (our interface, or their control device), and with both present ours counts for the keyboards that have our interface.
+- The reader gives: this keyboard, no mark, or **not sure** (two keyboards share the number). "Not sure" counts as no mark: only
+  the rules of single keyboards are off, and keyrx names both. Never a guess.
+- kbdaddid has key maps of its own in the kernel. If one is on, keyrx says so, because the hook then sees changed keys.
 
 ## Progress (package H)
 
 - Done: comparison; both runs of the probe; answer: a driver.
-- Next: the driver, `27-windows-driver.md`; the short test of stopped keys before paying.
+- Next: the version without a driver; the reader for both marks, tried in the test Windows; the short test of stopped keys before
+  a signed build is bought.
 - Open: price and conditions of an EV certificate for this owner; whether Microsoft accepts them; how Windows will treat
   attestation from 2027; signature of kbdaddid (its maker says WHQL, not looked at); sign-out and sleep of the probe.
 
