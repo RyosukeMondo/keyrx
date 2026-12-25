@@ -109,10 +109,14 @@ impl Gate {
         self.gave_up = false;
     }
 
-    /// Its keys pass from now on. What was not fetched is lost, as in a kernel.
-    pub fn let_go(&mut self, slot: Slot) {
+    /// Its keys pass from now on. Returns the strokes that were not fetched: the
+    /// hook stopped them, so nobody else got them.
+    #[must_use]
+    pub fn let_go(&mut self, slot: Slot) -> Vec<Stroke> {
         self.taken.retain(|s| *s != slot);
-        self.queue.retain(|stroke| stroke.from != slot);
+        let (its, others) = self.queue.drain(..).partition(|stroke| stroke.from == slot);
+        self.queue = others;
+        Vec::from(its)
     }
 
     pub fn let_go_of_all(&mut self) {
@@ -124,7 +128,8 @@ impl Gate {
     /// now; `rest` stands for all that no driver marks.
     pub fn list_changed(&mut self, gone: &[Slot], rest: Slot) {
         self.rest = Some(rest);
-        gone.iter().for_each(|slot| self.let_go(*slot));
+        self.taken.retain(|slot| !gone.contains(slot));
+        self.queue.retain(|stroke| !gone.contains(&stroke.from));
         // The host ends what they held. Of a press that passed, the other
         // programs still have to see the release.
         let lost = |held: &Held| held.went == Verdict::Stop && gone.contains(&held.to);

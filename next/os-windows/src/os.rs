@@ -54,9 +54,9 @@ impl<M: Machine> Windows<M> {
         }
     }
 
-    fn event(stroke: Stroke) -> Event {
+    fn signal(stroke: Stroke) -> Signal {
         let press = stroke.kind == Kind::Down;
-        let signal = match stroke.place.key() {
+        match stroke.place.key() {
             Some(key) => Signal::Key { key, press },
             None => Signal::Unnamed {
                 code: stroke.place.0.into(),
@@ -66,11 +66,14 @@ impl<M: Machine> Windows<M> {
                     Kind::Again => State::Repeat,
                 },
             },
-        };
+        }
+    }
+
+    fn event(stroke: Stroke) -> Event {
         Event::Input {
             at: stroke.at,
             keyboard: KeyboardId(stroke.from.0),
-            signal,
+            signal: Self::signal(stroke),
         }
     }
 
@@ -186,11 +189,12 @@ impl<M: Machine> Os for Windows<M> {
         Ok(Taken::Yes)
     }
 
-    /// The strokes that were not fetched yet could be returned here; now they
-    /// are lost: see [`crate::gate::Gate::let_go`].
     fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
-        self.front.lock().gate.let_go(Slot(id.0));
-        Vec::new()
+        let last = self.front.lock().gate.let_go(Slot(id.0));
+        // No key repeats any more: its end comes at once.
+        let typed = last.into_iter().filter(|stroke| stroke.kind != Kind::Again);
+        let named = |stroke: Stroke| (stroke.at, Self::signal(stroke));
+        typed.map(named).collect()
     }
 
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {

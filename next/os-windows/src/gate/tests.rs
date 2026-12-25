@@ -56,7 +56,7 @@ fn keys_pass_until_it_is_taken_and_then_go_to_the_loop() {
 fn a_key_held_while_it_is_let_go_stays_silent_until_its_release() {
     let mut gate = taken();
     gate.see(ONE, &raw(A, true), 1);
-    gate.let_go(ONE);
+    drop(gate.let_go(ONE));
     assert!(!gate.is_idle());
     assert_eq!(
         gate.see(ONE, &raw(A, true), 500_000),
@@ -109,7 +109,7 @@ fn the_ctrl_of_altgr_is_stopped_unless_we_send_altgr() {
     gate.sending.alt = true;
     assert_eq!(gate.see(ONE, &ctrl, 2), Verdict::Pass);
     gate.sending.alt = false;
-    gate.let_go(ONE);
+    drop(gate.let_go(ONE));
     assert_eq!(gate.see(ONE, &ctrl, 3), Verdict::Pass);
 }
 
@@ -161,7 +161,7 @@ fn each_keyboard_is_taken_for_itself() {
     assert!(gate.queue.iter().all(|s| s.from == ONE) && gate.is_taken());
     // B is still down on the first one.
     assert_eq!(gate.see(ONE, &raw(B, true), 8), Verdict::Stop);
-    gate.let_go(ONE);
+    drop(gate.let_go(ONE));
     assert!(!gate.is_idle(), "until B is released");
     gate.see(ONE, &raw(B, false), 9);
     assert!(gate.is_idle());
@@ -236,7 +236,7 @@ proptest! {
         for (at, step) in steps.iter().enumerate() {
             match *step {
                 Step::Take => gate.take(ONE, [], at as Micros),
-                Step::LetGo => gate.let_go(ONE),
+                Step::LetGo => drop(gate.let_go(ONE)),
                 Step::Key(key, down) => {
                     // A person can only release what is down.
                     if !down && went[key].is_none() {
