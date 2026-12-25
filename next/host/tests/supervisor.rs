@@ -189,3 +189,17 @@ fn ends_through_another_program_do_not_count_but_not_for_ever() {
     counts.extend([1, 2]);
     assert_eq!(told.counts(), counts);
 }
+
+#[test]
+fn a_worker_is_told_how_often_it_was_started_again_and_why() {
+    let folder = tempfile::tempdir().unwrap();
+    let scripts = ["exit 1", "printf .; exec sleep 100", "exit 0"];
+    let told = supervise_in(folder.path(), &scripts, 60_000);
+    let again: Vec<_> = told.starts.into_iter().map(|s| s.again).collect();
+    let (crashed, frozen) = ("it crashed".to_owned(), "it was frozen".to_owned());
+    assert_eq!(again, [None, Some((1, crashed)), Some((2, frozen))]);
+
+    let told = supervise_on(&HeldUp, folder.path(), &["exit 1", "exit 0"], 60_000);
+    let (_, why) = told.starts[1].again.clone().unwrap();
+    assert!(why.contains("another program"), "{why}");
+}
