@@ -432,6 +432,47 @@ rules that ask for it; `[]`: not known. The first connection that says it is the
 only one until it closes; another gets the error `busy`. When it closes, no
 program is in front.
 
+## Which program is in front (decided 2026-12-25)
+
+The older design documents only say that the host tells and the engine never asks.
+
+**One process of the user, `keyrx apps`**, started with the desktop session. Not in
+the service: that one holds the keyboard, has no way to the desktop on purpose, and
+runs before anybody signs in. Not in the window of keyrx: that is mostly closed. It
+connects to the service like any other program and says `set_app`.
+
+| Desktop | Source | |
+|---|---|---|
+| X11 | `_NET_ACTIVE_WINDOW` of the root window, then `WM_CLASS` of that window, the second word (the class) | every window manager that follows EWMH |
+| Wayland: sway, labwc, Hyprland, river, Wayfire, niri | `zwlr_foreign_toplevel_manager_v1`: `app_id` and "activated" | meant for programs like this |
+| Wayland: KDE | `org_kde_plasma_window_management`: `app_id` and "active" | no extension. Up to some 6.x KWin shows it only to a program whose `.desktop` file asks for it (`X-KDE-Wayland-Interfaces`); in today's source only programs in a sandbox are refused. Its description says "regular clients must not use this protocol", so KDE may take it away |
+| Wayland: GNOME | **nothing without an extension** | `org.gnome.Shell.Introspect` answers only the portals, and Mutter has none of the two protocols. `keyrx apps` says so |
+
+Sources: [KWin 6.3](https://github.com/KDE/kwin/blob/Plasma/6.3/src/wayland_server.cpp)
+and [today](https://github.com/KDE/kwin/blob/master/src/wayland_server.cpp),
+[plasma-window-management](https://github.com/KDE/plasma-wayland-protocols/blob/master/src/protocols/plasma-window-management.xml),
+[wlr-foreign-toplevel](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-foreign-toplevel-management-unstable-v1.xml),
+[GNOME introspect.js](https://github.com/GNOME/gnome-shell/blob/main/js/misc/introspect.js).
+On Wayland X11 is not asked instead: there it only knows the X11 programs. Rejected:
+the accessibility bus (it would have to be switched on and shows far more).
+
+- **Only the class leaves it.** Titles are never asked for on X11; the Wayland
+  protocols send them unasked, and they are skipped unread. Nothing is written to a
+  file. So a rule that hopes for a title (`!*private*`) never matches one.
+- **One source at a time**, the first connection; the others are told `busy`.
+- **Never the last program for ever.** What it says counts for 10 s; it looks
+  again and repeats it every 3 s, each time after an answer of the desktop. If the
+  process dies, hangs, or the desktop does not answer, the program is not known.
+- **Not known**: rules with `app = "x"` are off, and `status` says how many, where
+  and why. A rule with only `app = "!x"` then applies everywhere, as decided in
+  `22-changed-behaviour.md`; that is said, too.
+- **The interface for every system** is `keyrx_host::in_front`: an `Eye` with one
+  function, `look`. A system says where it runs: in a process of its own
+  (`keyrx apps`), or on a thread of the service, which is right for Windows, where
+  the service is a program of the user already.
+- No library: about as much of the X11 and Wayland protocols as is needed, like the
+  D-Bus part, so that nothing comes into the program that also reads keys.
+
 ## Privacy
 
 - The recorder is off after every start. It forgets when it is switched off, on
