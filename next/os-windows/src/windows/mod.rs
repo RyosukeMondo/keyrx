@@ -5,7 +5,7 @@ mod drivers;
 mod eyes;
 pub mod fault;
 mod hook;
-mod look;
+pub mod look;
 mod machine;
 mod memory;
 pub mod pipe;

@@ -3,8 +3,9 @@
 //! - It can be opened with the sign-in of this user only: not by other users,
 //!   other sign-ins, services, sandboxed programs or programs of low trust.
 //! - Nobody can reach it over the network.
-//! - The name is taken once. If somebody else has it, the service does not
-//!   start; and a client looks who made the pipe before it says anything.
+//! - The name is taken once. If another program has it, the service does not
+//!   start; and a client looks who made the pipe, and with how much trust,
+//!   before it says anything.
 
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
@@ -31,7 +32,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
-use super::user::{attributes, me, owner, Me, Rights};
+use super::user::{attributes, me, owner, trust, Me, Rights, ORDINARY};
 use super::{last_error, wide, Handle};
 
 const BUFFER: u32 = 64 * 1024;
@@ -249,7 +250,7 @@ impl Door {
                 }
                 Err(e) if is(&e, ERROR_ACCESS_DENIED) => {
                     let at = at.display();
-                    return Err(format!("{at}: another service uses it"));
+                    return Err(format!("{at}: another service or program uses it"));
                 }
                 other => break other.map_err(said)?,
             }
@@ -348,6 +349,11 @@ pub fn connect(at: &Path) -> Result<Pipe> {
     };
     if owner(&pipe)? != me()?.user {
         let message = "the pipe was made by somebody else";
+        return Err(Error::new(ErrorKind::PermissionDenied, message));
+    }
+    // A sandboxed program of this user would be the same owner.
+    if trust(&pipe)? < ORDINARY {
+        let message = "the pipe was made by a program of lower trust";
         return Err(Error::new(ErrorKind::PermissionDenied, message));
     }
     Pipe::new(pipe)

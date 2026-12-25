@@ -19,6 +19,8 @@ struct World {
     locked: bool,
     /// A window of an administrator is in front.
     elevated: bool,
+    /// The same, as far as keyrx was told.
+    told: bool,
     typed: Vec<(Place, bool)>,
     down: Vec<Place>,
     another: bool,
@@ -113,8 +115,14 @@ impl Pc {
 
     /// A window of an administrator comes to the front, or goes.
     pub fn elevated(&self, on: bool) {
-        self.world().elevated = on;
+        self.elevated_silently(on);
+        self.world().told = on;
         self.front.out_of_sight(on);
+    }
+
+    /// The same, but Windows does not report it.
+    pub fn elevated_silently(&self, on: bool) {
+        self.world().elevated = on;
     }
 
     pub fn lose_the_hook(&self) {
@@ -159,6 +167,15 @@ impl Machine for Pc {
         let mut world = self.world();
         (world.hooked, world.hook_is_gone) = (on, false);
         Ok(())
+    }
+
+    fn look_around(&mut self) {
+        let mut world = self.world();
+        let on = world.elevated;
+        if std::mem::replace(&mut world.told, on) != on {
+            drop(world);
+            self.front.out_of_sight(on);
+        }
     }
 
     fn send(&mut self, presses: &[Press]) -> usize {

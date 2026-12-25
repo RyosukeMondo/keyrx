@@ -182,7 +182,7 @@ unsafe fn window() -> std::io::Result<HWND> {
 }
 
 /// What can be asked at any time comes with every message.
-fn look(news: &[News]) {
+pub fn look(news: &[News]) {
     if let Some(eyes) = EYES.get() {
         let desktop = News::Desktop(desktop_is_there());
         let elevated = News::Elevated(front_is_elevated());

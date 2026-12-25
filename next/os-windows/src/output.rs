@@ -1,11 +1,25 @@
 //! What keyrx sends, and what Windows believes to be down because of it.
 
 use crate::board::Board;
-use crate::keys::Place;
+use crate::keys::{Place, BREAK, PAUSE_KEY};
 use crate::machine::{Machine, Press};
 
 const ALT: [Place; 2] = [Place(0x38), Place(0xE038)];
 const WIN: [Place; 2] = [Place(0xE05B), Place(0xE05C)];
+const CTRL: [Place; 2] = [Place(0x1D), Place(0xE01D)];
+/// Together with Win it locks the screen.
+const L: Place = Place(0x26);
+/// The keys that change others, in the words for people.
+const CHANGE_OTHERS: [(Place, &str); 8] = [
+    (Place(0x1D), "left Ctrl"),
+    (Place(0xE01D), "right Ctrl"),
+    (Place(0x2A), "left Shift"),
+    (Place(0x36), "right Shift"),
+    (Place(0x38), "left Alt"),
+    (Place(0xE038), "right Alt"),
+    (Place(0xE05B), "left Windows key"),
+    (Place(0xE05C), "right Windows key"),
+];
 /// A virtual key that nobody has. Between press and release of Alt or Win it
 /// keeps the menu closed that Windows would open for that key alone (an idea
 /// from the manual of AutoHotkey, `A_MenuMaskKey`).
@@ -17,6 +31,9 @@ pub struct Output {
     last: Option<Place>,
     /// Releases that Windows has not taken, or perhaps not.
     owed: Vec<Place>,
+    /// Keys that the rules hold but that Windows got released, see
+    /// [`Output::expand`].
+    lent: Vec<Place>,
     /// The window in front belongs to an administrator: Windows drops what is
     /// sent and does not say so.
     pub blind: bool,
@@ -30,6 +47,7 @@ impl Output {
             last: None,
             // Of a worker before this one that the watchdog could not release.
             owed: board.held(),
+            lent: Vec::new(),
             blind: false,
         }
     }
@@ -40,6 +58,71 @@ impl Output {
     }
 
     pub fn send(&mut self, machine: &mut impl Machine, presses: &[Press]) {
+        let mut held = self.board.held();
+        let mut all = Vec::with_capacity(presses.len());
+        for press in presses {
+            for press in self.expand(*press, &held) {
+                held.retain(|place| *place != press.place);
+                if press.down {
+                    held.push(press.place);
+                }
+                all.push(press);
+            }
+        }
+        self.send_all(machine, &all);
+    }
+
+    /// What Windows needs to be told for one press.
+    ///
+    /// Win+L locks the screen, and there Windows takes no release: Win would
+    /// stay down. So both go up at once, and Win comes down again before the
+    /// next key if the hand still holds it. Pause with Ctrl is another key.
+    fn expand(&mut self, press: Press, held: &[Place]) -> Vec<Press> {
+        let Press { place, down } = press;
+        let is_lent = self.lent.contains(&place);
+        self.lent.retain(|lent| *lent != place);
+        if is_lent && !down {
+            return Vec::new();
+        }
+        let is_held = |place: &Place| held.contains(place);
+        if place == PAUSE_KEY {
+            let with_ctrl = CTRL.iter().any(is_held);
+            let is_break = if down { with_ctrl } else { is_held(&BREAK) };
+            let place = if is_break { BREAK } else { PAUSE_KEY };
+            return vec![Press { place, down }];
+        }
+        if !down {
+            return vec![press];
+        }
+        let (again, others) = self.lent.iter().partition(|lent| WIN.contains(lent));
+        let again: Vec<Place> = again;
+        self.lent = others;
+        let mut all: Vec<Press> = again.iter().map(|&place| Press { place, down }).collect();
+        all.push(press);
+        if place == L {
+            let win = WIN.into_iter().filter(|w| is_held(w) || again.contains(w));
+            let win: Vec<Place> = win.collect();
+            if !win.is_empty() {
+                let up = [L].into_iter().chain(win);
+                self.lent = up.collect();
+            }
+            let up = |&place| Press { place, down: false };
+            all.extend(self.lent.iter().map(up));
+        }
+        all
+    }
+
+    /// Keys that change others and that Windows did not let go, for people.
+    #[must_use]
+    pub fn stuck(&self) -> Vec<&'static str> {
+        let owed = |(place, _): &&(Place, _)| self.owed.contains(place);
+        CHANGE_OTHERS.iter().filter(owed).map(|key| key.1).collect()
+    }
+
+    fn send_all(&mut self, machine: &mut impl Machine, presses: &[Press]) {
+        if presses.is_empty() {
+            return;
+        }
         for press in presses.iter().filter(|p| p.down) {
             // Noted first: this process can end at any moment.
             self.board.note(press.place, true);

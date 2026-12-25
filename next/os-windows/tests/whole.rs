@@ -6,7 +6,9 @@ mod common;
 use common::{place, Bench, SPACE};
 use keyrx_host::orders::Order;
 use keyrx_host::protocol::Mode;
-use keyrx_os_windows::keys::Place;
+use keyrx_os_windows::gate::Verdict;
+use keyrx_os_windows::keys::{Place, Raw, BREAK};
+use keyrx_os_windows::machine::{Machine as _, Press};
 
 #[test]
 fn rules_apply_and_the_original_key_is_not_seen() {
@@ -99,7 +101,7 @@ fn the_emergency_keys_give_the_plain_keyboard_back() {
 }
 
 #[test]
-fn nothing_stays_down_behind_a_lock_screen() {
+fn after_the_lock_screen_nothing_stays_down() {
     let mut b = Bench::new("CapsLock = \"LMeta\"");
     b.key("CapsLock", true);
     b.key("LShift", true);
@@ -117,7 +119,7 @@ fn nothing_stays_down_behind_a_lock_screen() {
 }
 
 #[test]
-fn nothing_stays_down_behind_a_window_of_an_administrator() {
+fn after_a_window_of_an_administrator_nothing_stays_down() {
     let mut b = Bench::new("CapsLock = \"LCtrl\"");
     b.key("CapsLock", true);
     b.pc.elevated(true);
@@ -234,4 +236,155 @@ fn it_stands_by_while_another_remapper_runs() {
     assert_eq!(b.status().mode, Mode::StandingBy);
     b.order(Order::OtherRemappers(Vec::new()));
     assert_eq!(b.status().mode, Mode::Remapping);
+}
+
+/// What Windows gives for a key, with the codes it says.
+fn hook(b: &mut Bench, scan: u32, vk: u32, extended: bool, down: bool) -> Verdict {
+    let raw = Raw {
+        scan,
+        vk,
+        extended,
+        down,
+        ..Raw::default()
+    };
+    let now = b.pc.now();
+    let verdict = b.pc.front.see(&raw, || now);
+    b.turn();
+    verdict
+}
+
+/// Windows takes no release there, and nothing can change that without the
+/// rights of an administrator. So the user has to be told what helps.
+#[test]
+fn a_modifier_stuck_in_a_window_of_an_administrator_is_said_and_the_real_key_helps() {
+    let mut b = Bench::new("CapsLock = \"LCtrl\"");
+    b.key("CapsLock", true);
+    b.pc.elevated(true);
+    b.turn();
+    b.key("CapsLock", false);
+    b.pass(20_000_000);
+    assert_eq!(b.pc.held(), [place("LCtrl")], "Windows holds it");
+    let notes = b.status().notes.join("\n");
+    let help = "press and release the real left Ctrl once";
+    assert!(notes.contains(help), "{notes}");
+    b.key("LCtrl", true);
+    b.key("LCtrl", false);
+    assert!(b.pc.held().is_empty(), "the real key ends it");
+    b.pc.elevated(false);
+    b.turn();
+    assert!(!b.status().notes.join("\n").contains("left Ctrl"));
+}
+
+#[test]
+fn a_window_of_an_administrator_is_noticed_without_news_from_windows() {
+    let mut b = Bench::new("CapsLock = \"LCtrl\"");
+    b.key("CapsLock", true);
+    b.pc.elevated_silently(true);
+    b.pass(250_000);
+    assert!(b.status().notes.iter().any(|n| n.contains("administrator")));
+    b.key("CapsLock", false);
+    b.pc.elevated_silently(false);
+    b.pass(250_000);
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}
+
+#[test]
+fn win_is_up_before_win_l_locks_the_screen() {
+    let mut b = Bench::new("LAlt = \"LMeta\"\nLMeta = \"LAlt\"");
+    b.key("LAlt", true);
+    b.key("L", true);
+    assert_eq!(b.typed(), "+LMeta +L -L -LMeta");
+    b.pc.lock(true);
+    b.turn();
+    b.key("L", false);
+    b.key("LAlt", false);
+    b.pass(1_000_000);
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}
+
+#[test]
+fn win_l_that_does_not_lock_leaves_win_usable() {
+    let mut b = Bench::new("CapsLock = \"LMeta\"");
+    b.key("CapsLock", true);
+    b.key("L", true);
+    b.key("L", true);
+    b.key("L", false);
+    b.typed();
+    b.key("E", true);
+    b.key("E", false);
+    b.key("CapsLock", false);
+    assert_eq!(b.typed(), "+LMeta +E -E -LMeta");
+    b.key("CapsLock", true);
+    b.key("L", true);
+    b.key("CapsLock", false);
+    b.key("L", false);
+    assert_eq!(b.typed(), "+LMeta +L -L -LMeta");
+    b.key("L", true);
+    b.key("L", false);
+    assert_eq!(b.typed(), "+L -L", "alone it is a letter");
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}
+
+/// Shift+CapsLock on a Japanese layout. Whether Windows sends this pair is not
+/// known yet (`vm-tests`).
+#[test]
+fn a_release_with_another_code_than_the_press_counts() {
+    let mut b = Bench::new("CapsLock = \"LCtrl\"");
+    assert_eq!(hook(&mut b, 0x3A, 0x14, false, true), Verdict::Stop);
+    assert_eq!(b.pc.held(), [place("LCtrl")]);
+    assert_eq!(hook(&mut b, 0x3A, 0xF0, false, true), Verdict::Stop);
+    assert_eq!(b.typed(), "+LCtrl +LCtrl", "a repeat");
+    assert_eq!(hook(&mut b, 0x3A, 0xF0, false, false), Verdict::Stop);
+    assert!(b.pc.held().is_empty());
+}
+
+/// Nothing in the event tells a repeat from a second press: a known limit.
+#[test]
+fn half_and_full_width_held_down_is_sent_twice_and_not_more() {
+    let mut b = Bench::new("A = \"B\"");
+    hook(&mut b, 0x29, 0xF3, false, true);
+    b.pass(500_000);
+    for _ in 0..30 {
+        hook(&mut b, 0x29, 0xF4, false, true);
+        b.pass(33_000);
+    }
+    assert_eq!(b.typed(), "+Grave -Grave +Grave -Grave");
+}
+
+#[test]
+fn shift_goes_up_around_a_key_of_the_number_pad() {
+    let mut b = Bench::new("A = \"B\"");
+    b.key("LShift", true);
+    let lift = |b: &mut Bench, down| hook(b, 0x22A, 0xA0, false, down);
+    assert_eq!(lift(&mut b, false), Verdict::Stop, "for the real key");
+    assert_eq!(lift(&mut b, true), Verdict::Stop);
+    let four = [Press {
+        place: place("Numpad4"),
+        down: true,
+    }];
+    let front = std::sync::Arc::clone(&b.pc.front);
+    let passed = front.while_sending(&four, || lift(&mut b, false));
+    assert_eq!(passed, Verdict::Pass, "for the one that is sent");
+    assert_eq!(lift(&mut b, true), Verdict::Pass, "and it comes back");
+    assert_eq!(lift(&mut b, false), Verdict::Stop);
+    // It is no reason to let the Ctrl of AltGr pass.
+    let ctrl = front.while_sending(&four, || hook(&mut b, 0x21D, 0xA2, false, true));
+    assert_eq!(ctrl, Verdict::Stop);
+}
+
+#[test]
+fn ctrl_and_pause_is_break() {
+    let mut b = Bench::new("A = \"B\"");
+    b.key("LCtrl", true);
+    b.typed();
+    hook(&mut b, 0x46, 0x03, true, true);
+    hook(&mut b, 0x46, 0x03, true, false);
+    assert_eq!(b.pc.typed(), [(BREAK, true), (BREAK, false)]);
+    let sent = BREAK.send();
+    assert_eq!((sent.vk, sent.scan, sent.extended), (3, 0x46, true));
+    b.key("LCtrl", false);
+    b.typed();
+    b.key("Pause", true);
+    b.key("Pause", false);
+    assert_eq!(b.typed(), "+Pause -Pause");
 }

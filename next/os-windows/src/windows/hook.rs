@@ -13,6 +13,7 @@ use keyrx_engine::Micros;
 use keyrx_host::os::{OsError, Waker};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
@@ -23,6 +24,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{now, why};
+use crate::board::Board;
 use crate::front::Front;
 use crate::gate::Verdict;
 use crate::keys::Raw;
@@ -37,6 +39,7 @@ pub const SAY_TIMES: &str = "KEYRX_TIMES";
 struct Shared {
     front: Arc<Front>,
     wake: Waker,
+    board: &'static Board,
 }
 
 /// Windows gives the hook no place for data of ours.
@@ -61,9 +64,9 @@ impl HookThread {
     /// # Errors
     ///
     /// When there is no thread for it, or one is there already.
-    pub fn start(front: Arc<Front>, wake: Waker) -> Result<Self, OsError> {
+    pub fn start(front: Arc<Front>, wake: Waker, board: &'static Board) -> Result<Self, OsError> {
         let failed = |e: String| OsError(format!("the keyboard hook cannot start: {e}"));
-        if SHARED.set(Shared { front, wake }).is_err() {
+        if SHARED.set(Shared { front, wake, board }).is_err() {
             return Err(failed("it runs already".into()));
         }
         let (orders, taken) = channel();
@@ -113,9 +116,16 @@ pub fn nudge(id: u32) {
     unsafe { PostThreadMessageW(id, WM_APP, 0, 0) };
 }
 
-/// When the hook thread last gave a sign of life; 0: there is none.
+/// When the hook thread last gave a sign of life; 0: there is none. While it
+/// waits for the hook of another program it is alive.
 #[must_use]
 pub fn sign() -> Micros {
+    /// Windows itself waits for no hook as long as this.
+    const PATIENCE: u32 = 10_000;
+    let out = SHARED.get().and_then(|s| s.board.with_others(ticks()));
+    if out.is_some_and(|since| since < PATIENCE) {
+        return now();
+    }
     SIGN.load(Ordering::Acquire)
 }
 
@@ -168,8 +178,23 @@ unsafe extern "system" fn on_key(code: i32, message: WPARAM, info: LPARAM) -> LR
             return STOP;
         }
     }
+    // Other programs with a hook get the key now, one after the other, and this
+    // thread waits for them.
+    let board = SHARED.get().map(|shared| shared.board);
+    let out = board.filter(|board| board.hand_on(ticks()));
     // SAFETY: hands on exactly what was received.
-    unsafe { CallNextHookEx(null_mut(), code, message, info) }
+    let answer = unsafe { CallNextHookEx(null_mut(), code, message, info) };
+    if let Some(board) = out {
+        board.back(ticks());
+    }
+    answer
+}
+
+/// Milliseconds since the computer started: the watchdog has the same clock.
+#[must_use]
+pub fn ticks() -> u32 {
+    // SAFETY: only asks for a number.
+    (unsafe { GetTickCount64() } & 0xFFFF_FFFF) as u32
 }
 
 fn look(key: &KBDLLHOOKSTRUCT, message: WPARAM) -> Verdict {

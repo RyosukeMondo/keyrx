@@ -29,6 +29,10 @@ pub trait Machine {
     /// When Windows refuses.
     fn hook(&mut self, on: bool) -> Result<(), OsError>;
 
+    /// Looks whether Windows hides keys now and tells the front, for the case
+    /// that Windows did not say it by itself.
+    fn look_around(&mut self);
+
     /// Sends in this order. Says how many Windows took: none of them while
     /// another desktop is there, such as the lock screen.
     fn send(&mut self, presses: &[Press]) -> usize;

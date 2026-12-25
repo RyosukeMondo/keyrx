@@ -17,6 +17,8 @@ use crate::roster::Slot;
 
 /// How soon a release that Windows did not take is tried again.
 const AGAIN: Micros = 100_000;
+/// How often it looks around by itself.
+const LOOK: Micros = 250_000;
 
 pub struct Windows<M> {
     machine: M,
@@ -26,6 +28,7 @@ pub struct Windows<M> {
     output: Output,
     hooked: bool,
     check: Check,
+    look_at: Micros,
     /// How often Windows had taken the hook away.
     set_again: u32,
 }
@@ -41,6 +44,7 @@ impl<M: Machine> Windows<M> {
             output: Output::new(board),
             hooked: false,
             check: Check::default(),
+            look_at: 0,
             set_again: 0,
         }
     }
@@ -66,7 +70,9 @@ impl<M: Machine> Windows<M> {
     }
 
     /// Whenever releases may have been missed, every keyboard gets a new
-    /// number: for the host it was unplugged and plugged in again.
+    /// number: for the host it was unplugged and plugged in again, so the host
+    /// sends the releases of all it held. Windows may not take them, see
+    /// [`Output::settle`].
     fn gone(at: Micros, slots: Vec<Slot>, events: &mut Vec<Event>) {
         let ids = slots.into_iter().map(|slot| KeyboardId(slot.0));
         events.extend(ids.map(|keyboard| Event::Unplugged { at, keyboard }));
@@ -102,6 +108,16 @@ impl<M: Machine> Windows<M> {
         if self.hooked && self.front.lock().gate.is_idle() {
             self.hooked = self.machine.hook(false).is_err();
             self.check.restart();
+        }
+    }
+
+    /// Everything about lost keys hangs on knowing which window is in front, so
+    /// it does not depend on news from Windows alone.
+    fn look_around(&mut self) {
+        let now = self.machine.now();
+        if self.hooked && now >= self.look_at {
+            self.look_at = now.saturating_add(LOOK);
+            self.machine.look_around();
         }
     }
 
@@ -168,6 +184,7 @@ impl<M: Machine> Os for Windows<M> {
 
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
         self.unhook_if_idle();
+        self.look_around();
         self.look_after_the_hook()?;
         self.output.settle(&mut self.machine);
         let nothing = {
@@ -178,7 +195,9 @@ impl<M: Machine> Os for Windows<M> {
         if nothing {
             let soon = self.machine.now().saturating_add(AGAIN);
             let soon = self.output.is_owing().then_some(soon);
-            let due = until.into_iter().chain(soon).chain(self.check.next());
+            let look = self.hooked.then_some(self.look_at);
+            let due = until.into_iter().chain(soon).chain(look);
+            let due = due.chain(self.check.next());
             self.machine.sleep(due.min());
         }
         self.output.blind = self.front.lock().blind;
@@ -232,6 +251,13 @@ impl<M: Machine> Os for Windows<M> {
                      keyrx, so they type as they are printed";
         let again = "Windows had taken the keyboard hook away, and it was set again";
         let blind = self.output.blind.then(|| blind.to_owned());
+        let stuck = self.output.stuck().join(" and the ");
+        let stuck = (!stuck.is_empty()).then(|| {
+            format!(
+                "Windows still holds the {stuck} for keyrx, because it takes no release here; \
+                 press and release the real {stuck} once"
+            )
+        });
         let again = (self.set_again > 0).then(|| format!("{again} ({} times)", self.set_again));
         let inner = self.front.lock();
         let shared = inner
@@ -246,7 +272,12 @@ impl<M: Machine> Os for Windows<M> {
             )
         });
         let notes = self.seen.notes.iter().cloned();
-        notes.chain(shared).chain(blind).chain(again).collect()
+        notes
+            .chain(shared)
+            .chain(blind)
+            .chain(stuck)
+            .chain(again)
+            .collect()
     }
 }
 

@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use keyrx_engine::Micros;
 
 use crate::drivers::Seen;
-use crate::gate::{Gate, Verdict};
+use crate::gate::{Gate, Sending, Verdict};
 use crate::keys::{Place, Raw};
 use crate::machine::Press;
 use crate::roster::Roster;
@@ -75,17 +75,22 @@ impl Front {
         self.seen.load(Ordering::Acquire)
     }
 
-    /// Runs `send`, which sends `presses`. For `AltGr` Windows makes up a left
-    /// Ctrl meanwhile, and that one has to pass.
+    /// Runs `send`, which sends `presses`. Windows makes up keys meanwhile, a
+    /// left Ctrl for `AltGr` and Shift for the number pad, and these have to
+    /// pass.
     pub fn while_sending<T>(&self, presses: &[Press], send: impl FnOnce() -> T) -> T {
         const ALT_GR: Place = Place(0xE038);
-        let alt = presses.iter().any(|p| p.place == ALT_GR);
-        if alt {
-            self.lock().gate.sending_alt = true;
+        let sending = Sending {
+            alt: presses.iter().any(|p| p.place == ALT_GR),
+            pad: presses.iter().any(|p| p.place.is_on_the_pad()),
+        };
+        let nothing = Sending::default();
+        if sending != nothing {
+            self.lock().gate.sending = sending;
         }
         let sent = send();
-        if alt {
-            self.lock().gate.sending_alt = false;
+        if sending != nothing {
+            self.lock().gate.sending = nothing;
         }
         sent
     }

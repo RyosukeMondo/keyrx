@@ -1,13 +1,16 @@
-//! Which programs that change keys run now. Reads names only; opens, ends and
+//! Which programs that change keys run now. Reads names and the class of one window only; opens, ends and
 //! changes no process.
+
+use std::ptr::null;
 
 use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
 
 use super::Handle;
-use crate::remappers::{known, names};
+use crate::remappers::{known, names, SCRIPT_WINDOW};
 
 /// By the names people know.
 #[must_use]
@@ -33,6 +36,12 @@ pub fn remappers() -> Vec<String> {
             }
             more = Process32NextW(all.raw(), &mut one);
         }
+    }
+    let (class, name) = SCRIPT_WINDOW;
+    let class = super::wide(class);
+    // SAFETY: the text ends with zero and lives until the call returns.
+    if !unsafe { FindWindowW(class.as_ptr(), null()) }.is_null() {
+        found.push(name.to_owned());
     }
     names(found.iter().map(String::as_str))
 }

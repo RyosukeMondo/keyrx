@@ -56,6 +56,15 @@ struct Held {
     went: Verdict,
 }
 
+/// What the loop sends at this moment, if Windows makes up other keys for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Sending {
+    /// `RAlt`: a left Ctrl comes with it on some layouts.
+    pub alt: bool,
+    /// The number pad: with `NumLock`, Shift goes up around such a key.
+    pub pad: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Gate {
     /// The keyboards whose keys go to the loop.
@@ -66,8 +75,9 @@ pub struct Gate {
     tapped: Option<(Slot, Place, Micros)>,
     /// The loop was late, so the keys pass.
     gave_up: bool,
-    /// `RAlt` is being sent: Windows makes up a left Ctrl for it.
-    pub sending_alt: bool,
+    pub sending: Sending,
+    /// A made-up release of Shift passed, so its press has to pass, too.
+    shift_is_lifted: bool,
     queue: VecDeque<Stroke>,
 }
 
@@ -160,21 +170,44 @@ impl Gate {
             return Verdict::Pass;
         }
         if raw.is_made_up() {
-            // It belongs to a key that is stopped, or to one that is sent.
-            let stop = self.taken.contains(&from) && !self.sending_alt;
-            return if stop { Verdict::Stop } else { Verdict::Pass };
+            return self.made_up(from, raw);
         }
         if self.oldest().is_some_and(|old| at > old + LOOP_IS_LATE) {
             self.let_go_of_all();
             self.gave_up = true;
         }
         let place = raw.place();
-        match (raw.down, raw.has_no_release()) {
-            (true, true) => self.tap(from, place, at),
+        // One key can come both ways, by which Shift is down. If its press was
+        // an ordinary one, this is its repeat or its release.
+        let held = self.find(from, place).and_then(|held| self.down.get(held));
+        let since = held.map(|held| at.saturating_sub(held.at));
+        match (raw.down, raw.has_no_release(), since) {
+            (true, true, Some(since)) if since < REPEATS_WITHIN => self.down(from, place, at),
+            (true, true, _) => {
+                self.up(from, place, at);
+                self.tap(from, place, at)
+            }
             // Only its press counts.
-            (false, true) => self.verdict(from),
-            (true, false) => self.down(from, place, at),
-            (false, false) => self.up(from, place, at),
+            (false, true, None) => self.verdict(from),
+            (true, false, _) => self.down(from, place, at),
+            (false, _, _) => self.up(from, place, at),
+        }
+    }
+
+    /// It belongs to a key that is stopped, or to one that is being sent.
+    fn made_up(&mut self, from: Slot, raw: &Raw) -> Verdict {
+        let passes = if raw.is_shift() {
+            self.sending.pad || self.shift_is_lifted
+        } else {
+            self.sending.alt
+        };
+        if raw.is_shift() && passes {
+            self.shift_is_lifted = !raw.down;
+        }
+        if passes {
+            Verdict::Pass
+        } else {
+            self.verdict(from)
         }
     }
 

@@ -29,7 +29,8 @@ fn every_key_with_a_name_can_be_sent_and_comes_back_as_itself() {
         assert_eq!(Place::of_number(place.number()), place, "{name}");
         assert!(place.number() < Place::NUMBERS);
     }
-    assert_eq!(sent, TABLE.len() + 1, "Zenkaku shares a place");
+    // Zenkaku shares a place, and Pause has a second one.
+    assert_eq!(sent, TABLE.len());
 }
 
 /// Linux numbers its first keys like the scan codes, so its table says the
