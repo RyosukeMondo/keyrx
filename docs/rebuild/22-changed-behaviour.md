@@ -205,6 +205,10 @@ and the reader of settings files:
 
 Old against new: 294,100,992 events (seeds 101 and 202), **0 differences**, 800,000 of 800,000 streams to their
 end. 30,000 random scripts: 0 differences. Nine deliberate mistakes in what the review touched: all caught.
+After the last repair (events have an order) the comparison and the scripts were run again with the same
+result, and every property test of engine, journal, config and host ran 200,000 cases without a failure.
+**Many cases alone prove little:** 200,000 did not find that fault either. The made-up typing now uses few
+keys and short gaps (`next/engine/tests/common`), finds it after 1,432 cases, and passes 200,000 with the repair.
 The walks of pages a and explain pass; that of page b holds keys in real time and is **not settled**: at a
 load of 26 to 41 it passed 2 of 6 times, and with the engine before the review 1 of 6. Speed was not measured again.
 
