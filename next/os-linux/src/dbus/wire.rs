@@ -49,7 +49,12 @@ pub struct Message {
     pub path: String,
     pub interface: String,
     pub member: String,
+    /// The connection it came from, as the bus says.
+    pub sender: String,
+    /// See [`Message::read_body`].
     pub body: Vec<Value>,
+    signature: String,
+    body_at: usize,
 }
 
 /// Whom to call.
@@ -83,7 +88,8 @@ pub fn length(start: &[u8]) -> Option<usize> {
         .checked_add(usize::try_from(body).ok()?)
 }
 
-pub fn parsed(all: &[u8]) -> Option<Message> {
+/// Everything but the body.
+pub fn head(all: &[u8]) -> Option<Message> {
     let mut reader = reader(all)?;
     let mut message = Message {
         kind: *all.get(1)?,
@@ -94,7 +100,6 @@ pub fn parsed(all: &[u8]) -> Option<Message> {
     }
     reader.at = 8;
     message.serial = u32::try_from(reader.number(4)?).ok()?;
-    let mut signature = String::new();
     for field in reader.value(&mut "a(yv)", DEEPEST)?.many() {
         let [Value::Number(code), value] = field.many() else {
             return None;
@@ -105,16 +110,27 @@ pub fn parsed(all: &[u8]) -> Option<Message> {
             (2, _) => message.interface = text()?,
             (3, _) => message.member = text()?,
             (5, Value::Number(serial)) => message.answers = u32::try_from(*serial).ok(),
-            (8, _) => signature = text()?,
+            (7, _) => message.sender = text()?,
+            (8, _) => message.signature = text()?,
             _ => {}
         }
     }
     reader.align(8)?;
-    let mut signature = signature.as_str();
-    while !signature.is_empty() {
-        message.body.push(reader.value(&mut signature, DEEPEST)?);
-    }
+    message.body_at = reader.at;
     Some(message)
+}
+
+impl Message {
+    /// Reads the body out of the same bytes. `None` if it makes no sense.
+    pub fn read_body(&mut self, all: &[u8]) -> Option<()> {
+        let mut reader = reader(all)?;
+        reader.at = self.body_at;
+        let mut signature = self.signature.as_str();
+        while !signature.is_empty() {
+            self.body.push(reader.value(&mut signature, DEEPEST)?);
+        }
+        Some(())
+    }
 }
 
 struct Reader<'a> {
@@ -179,15 +195,18 @@ impl<'a> Reader<'a> {
                 let one = *signature;
                 let mut values = Vec::new();
                 while self.at < end {
-                    let mut again = one;
+                    let (before, mut again) = (self.at, one);
                     values.push(self.value(&mut again, deep)?);
+                    // Else it would never end. No type is without bytes.
+                    (self.at > before).then_some(())?;
                 }
                 *signature = after_one(one)?;
                 Value::Many(values)
             }
             '(' | '{' => {
                 self.align(8)?;
-                let mut values = Vec::new();
+                // The specification forbids empty ones.
+                let mut values = vec![self.value(signature, deep)?];
                 while !signature.starts_with([')', '}']) {
                     values.push(self.value(signature, deep)?);
                 }
@@ -225,9 +244,58 @@ fn after_one(signature: &str) -> Option<&str> {
     None
 }
 
-pub fn written(serial: u32, call: Call, arguments: &[&str]) -> Vec<u8> {
+/// What a call can bring along.
+#[derive(Clone, Copy)]
+pub enum Argument<'a> {
+    Text(&'a str),
+    Number(u32),
+    /// `i`.
+    Signed(i32),
+    /// `as`, without any.
+    NoTexts,
+    /// `a{sv}` with one byte in it, or none.
+    Hint(Option<(&'a str, u8)>),
+}
+
+impl Argument<'_> {
+    const fn signature(self) -> &'static str {
+        match self {
+            Self::Text(_) => "s",
+            Self::Number(_) => "u",
+            Self::Signed(_) => "i",
+            Self::NoTexts => "as",
+            Self::Hint(_) => "a{sv}",
+        }
+    }
+
+    fn put(self, out: &mut Vec<u8>) {
+        if let Self::Text(text) = self {
+            return put_text(out, text);
+        }
+        pad(out, 4);
+        match self {
+            Self::Text(_) => {}
+            Self::Number(number) => out.extend(number.to_le_bytes()),
+            Self::Signed(number) => out.extend(number.to_le_bytes()),
+            Self::NoTexts => put_length(out, 0),
+            Self::Hint(hint) => {
+                let mut entry = Vec::new();
+                if let Some((name, byte)) = hint {
+                    put_text(&mut entry, name);
+                    entry.extend([1, b'y', 0, byte]);
+                }
+                put_length(out, entry.len());
+                // Entries begin at 8, and that space does not count.
+                pad(out, 8);
+                out.extend(entry);
+            }
+        }
+    }
+}
+
+pub fn written(serial: u32, call: Call, arguments: &[Argument]) -> Vec<u8> {
     let mut body = Vec::new();
-    arguments.iter().for_each(|text| put_text(&mut body, text));
+    arguments.iter().for_each(|one| one.put(&mut body));
     let mut fields = Vec::new();
     let texts = [
         (1, b'o', call.path),
@@ -240,11 +308,12 @@ pub fn written(serial: u32, call: Call, arguments: &[&str]) -> Vec<u8> {
         fields.extend([code, 1, kind, 0]);
         put_text(&mut fields, text);
     }
-    if !arguments.is_empty() {
+    let signature: String = arguments.iter().map(|one| one.signature()).collect();
+    if !signature.is_empty() {
         pad(&mut fields, 8);
         fields.extend([8, 1, b'g', 0]);
-        fields.extend(u8::try_from(arguments.len()));
-        fields.extend(arguments.iter().map(|_| b's'));
+        fields.extend(u8::try_from(signature.len()));
+        fields.extend(signature.as_bytes());
         fields.push(0);
     }
     let mut all = vec![b'l', CALL, 0, 1];
@@ -274,70 +343,4 @@ fn put_text(out: &mut Vec<u8>, text: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::*;
-
-    const CALLED: Call = Call {
-        to: "a.b",
-        path: "/x",
-        interface: "c.d",
-        member: "Go",
-    };
-
-    #[test]
-    fn what_is_written_can_be_read() {
-        let bytes = written(7, CALLED, &["one", "", "drei"]);
-        assert_eq!(length(&bytes), Some(bytes.len()));
-        let read = parsed(&bytes).unwrap();
-        assert_eq!((read.serial, read.member.as_str()), (7, "Go"));
-        let texts: Vec<_> = read.body.iter().filter_map(Value::text).collect();
-        assert_eq!(texts, ["one", "", "drei"]);
-    }
-
-    #[test]
-    fn a_dictionary_with_values_of_many_types() {
-        let mut body = vec![0; 4];
-        for (name, kind, value) in [("Active", 'b', &[1, 0, 0, 0][..]), ("T", 'q', &[5, 1])] {
-            pad(&mut body, 8);
-            put_text(&mut body, name);
-            body.extend([1, kind as u8, 0]);
-            pad(&mut body, value.len());
-            body.extend(value);
-        }
-        // The length does not count the space before the first entry.
-        let length = u32::try_from(body.len() - 8).unwrap().to_le_bytes();
-        body.splice(..4, length);
-        let mut reader = Reader {
-            all: &body,
-            at: 0,
-            big: false,
-        };
-        let value = reader.value(&mut "a{sv}", DEEPEST).unwrap();
-        assert_eq!(value.get("Active"), Some(&Value::Bool(true)));
-        assert_eq!(value.get("T"), Some(&Value::Number(261)));
-        assert_eq!(value.get("None"), None);
-    }
-
-    #[test]
-    fn nonsense_is_refused_and_ends() {
-        let good = written(7, CALLED, &["one"]);
-        for at in 0..good.len() {
-            assert!(parsed(good.get(..at).unwrap()).is_none(), "cut at {at}");
-            for byte in [0, 1, 7, 0x7f, 0xff] {
-                let mut bytes = good.clone();
-                *bytes.get_mut(at).unwrap() = byte;
-                // Whatever it says, it comes back without a panic.
-                let _ = (length(&bytes), parsed(&bytes));
-            }
-        }
-        let deep = "a".repeat(300);
-        let zeros = vec![0; 4000];
-        let mut reader = reader(b"l").unwrap();
-        reader.all = &zeros;
-        reader.value(&mut deep.as_str(), DEEPEST);
-        assert!(reader.at < 100);
-        assert_eq!(after_one("a{s(ov)}us"), Some("us"));
-        assert_eq!(after_one("a{s"), None);
-    }
-}
+mod tests;
