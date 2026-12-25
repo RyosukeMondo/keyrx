@@ -113,8 +113,22 @@ impl Running {
         running
     }
 
+    /// Before that a key passes as it is printed.
+    fn has_the_keyboard(&self) -> bool {
+        let said = self.ask(&["--json", "status"]).stdout;
+        let status: serde_json::Value = serde_json::from_slice(&said).unwrap_or_default();
+        status.pointer("/ok/keyboards_held") != Some(&0.into())
+            && status.pointer("/ok/mode") == Some(&"remapping".into())
+    }
+
     fn press(&self) {
-        std::fs::write(self.folder.path().join("hands"), "+A").unwrap();
+        until("it has the keyboard", || {
+            self.has_the_keyboard().then_some(())
+        });
+        // In one step: the other side reads the file as soon as it is there.
+        let at = |name| self.folder.path().join(name);
+        std::fs::write(at("hands.new"), "+A").unwrap();
+        std::fs::rename(at("hands.new"), at("hands")).unwrap();
         until("Shift is down", || {
             self.said("typed").contains("+LShift").then_some(())
         });
