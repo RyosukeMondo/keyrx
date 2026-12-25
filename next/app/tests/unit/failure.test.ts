@@ -33,9 +33,15 @@ it('a service that did not answer is told of until it does', async () => {
   await pass(100);
   expect(html()).toContain(SAID);
   expect(html()).not.toContain('does not answer');
+  expect(html()).toContain('data-notice="offline"');
   at?.live();
   await pass(3000);
   expect(store.get().status.mode).toBe('remapping');
+  expect(html()).not.toContain(SAID);
+  // Gone again, nobody asked it anything.
+  at?.die();
+  await pass(100);
+  expect(html()).toContain('data-notice="offline"');
   expect(html()).not.toContain(SAID);
 });
 
