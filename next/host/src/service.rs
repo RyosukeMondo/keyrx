@@ -1,16 +1,22 @@
 //! The loop that handles keys.
 
+mod orders;
+mod recording;
+mod status;
+
 use std::sync::mpsc::Receiver;
 
 use keyrx_engine::{Key, Micros};
 
-use crate::beat::Beat;
+use crate::beat::{Beat, Sign};
 use crate::choice::Choice;
+use crate::confirm::Confirm;
 use crate::emergency::Emergency;
-use crate::orders::{Order, Owner, Profile, TellTrial, TrialNews};
+use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal};
-use crate::protocol::{Ended, Mode, Status};
+use crate::protocol::{Ended, Mode, Refused, Status};
 use crate::remap::Remap;
+use crate::session::Presence;
 use crate::trial::{Block, Trial};
 
 const PAUSE: Key = Key(0x209);
@@ -24,10 +30,14 @@ pub struct Setup {
     pub trial: Micros,
     /// How often in a row it crashed before.
     pub crashes: u32,
-    /// Crashed too often: touch no keyboard.
-    pub pass_through: bool,
+    /// Touch no keyboard until somebody asks for it.
+    pub block: Option<Block>,
     /// Things the user should know.
     pub notes: Vec<String>,
+    /// Why it is blocked, as long as it is.
+    pub why_blocked: Vec<String>,
+    /// Record although nobody can say whether the screen is locked.
+    pub record_without_session: bool,
 }
 
 /// Why the loop ended.
@@ -50,6 +60,21 @@ pub struct Service<O, B> {
     emergency: Emergency,
     crashes: u32,
     notes: Vec<String>,
+    why_blocked: Vec<String>,
+    session: Presence,
+    record_without_session: bool,
+    /// Somebody asked to record.
+    confirm: Option<Confirm>,
+    /// Keys whose release nobody else sees, because their press confirmed a
+    /// recording.
+    swallow: Vec<(KeyboardId, Key)>,
+    /// Who wants to see keys as they are printed.
+    plain: Vec<Owner>,
+    /// Who says which application is in front.
+    app: Option<Owner>,
+    news: Vec<(Owner, TellNews)>,
+    /// What the listeners know.
+    told: Option<Status>,
     /// A key was handled.
     used: bool,
     /// Which keyboards to hold has to be looked at again.
@@ -68,12 +93,21 @@ impl<O: Os, B: Beat> Service<O, B> {
             orders,
             choice: setup.choice,
             profile: setup.profile,
-            block: setup.pass_through.then_some(Block::Crashes),
+            block: setup.block,
             trial: None,
             trial_time: setup.trial,
             emergency: Emergency::default(),
             crashes: setup.crashes,
             notes: setup.notes,
+            why_blocked: setup.why_blocked,
+            session: Presence::default(),
+            record_without_session: setup.record_without_session,
+            confirm: None,
+            swallow: Vec::new(),
+            plain: Vec::new(),
+            app: None,
+            news: Vec::new(),
+            told: None,
             used: false,
             look_again: true,
             events: Vec::new(),
@@ -97,8 +131,8 @@ impl<O: Os, B: Beat> Service<O, B> {
             }
         };
         self.end_trial(Ended::Stopped);
-        self.remap.record(false);
-        let released = self.remap.let_go_of_all();
+        let typed = self.stop_recording(Refused::Stopped);
+        let released = typed.and(self.remap.let_go_of_all());
         end.and_then(|end| released.map(|()| end))
     }
 
@@ -109,7 +143,7 @@ impl<O: Os, B: Beat> Service<O, B> {
     /// When the system fails.
     pub fn turn(&mut self) -> Result<Option<End>, OsError> {
         let now = self.remap.os.now();
-        if !self.beat.beat(now, self.used) {
+        if !self.beat.beat(now, self.sign()) {
             return Ok(Some(End::WatchdogGone));
         }
         while let Ok(order) = self.orders.try_recv() {
@@ -121,8 +155,9 @@ impl<O: Os, B: Beat> Service<O, B> {
         if self.look_again || self.remap.retry_is_due(now) {
             self.look_again = false;
             let on = self.mode() == Mode::Remapping;
-            self.remap.sync(on.then_some(&self.choice))?;
+            self.remap.sync(&self.choice, on)?;
             self.emergency.forget_unless(|id| self.remap.is_held(id));
+            self.swallow.retain(|(id, _)| self.remap.is_held(*id));
         }
         let mut events = std::mem::take(&mut self.events);
         let until = self.next_wake();
@@ -132,20 +167,38 @@ impl<O: Os, B: Beat> Service<O, B> {
         }
         self.events = events;
         self.time(now)?;
+        self.tell_news();
         Ok(None)
+    }
+
+    /// What the next process has to know, should this one crash: a profile on
+    /// trial would be gone.
+    fn sign(&self) -> Sign {
+        let before = self.trial.as_ref().map(|t| t.block_before);
+        Sign {
+            used: self.used,
+            block: before.unwrap_or(self.block),
+        }
     }
 
     /// The latest moment it has to wake up without a reason from outside.
     #[must_use]
     pub fn next_wake(&self) -> Micros {
         let trial = self.trial.as_ref().map(|t| t.until);
-        let due = [self.remap.deadline(), self.emergency.deadline(), trial];
+        let confirm = self.confirm.as_ref().map(Confirm::deadline);
+        let due = [
+            self.remap.deadline(),
+            self.emergency.deadline(),
+            trial,
+            confirm,
+        ];
         let due = due.into_iter().flatten().min().unwrap_or(Micros::MAX);
         due.min(self.beat.next())
     }
 
     fn time(&mut self, now: Micros) -> Result<(), OsError> {
         self.remap.advance(now)?;
+        self.confirm_time(now)?;
         if self.emergency.deadline().is_some_and(|due| due <= now) {
             self.emergency()?;
         }
@@ -184,7 +237,10 @@ impl<O: Os, B: Beat> Service<O, B> {
                     return self.emergency();
                 }
                 if key == PAUSE && press {
-                    self.remap.record(false);
+                    self.stop_recording(Refused::Asked)?;
+                }
+                if self.belongs_to_confirming(at, id, key, press)? {
+                    return Ok(());
                 }
             }
             Signal::Unnamed { .. } | Signal::Motion { .. } => self.emergency.see_other(),
@@ -203,13 +259,15 @@ impl<O: Os, B: Beat> Service<O, B> {
     fn block(&mut self, why: Block) -> Result<(), OsError> {
         self.block = Some(why);
         self.emergency = Emergency::default();
-        self.remap.record(false);
+        self.why_blocked.clear();
+        let typed = self.stop_recording(Refused::Stopped);
         self.look_again = true;
-        self.remap.let_go_of_all()
+        typed.and(self.remap.let_go_of_all())
     }
 
     /// The profile changed: its rules apply from now on.
     fn use_keymap(&mut self) -> Result<(), OsError> {
+        self.refuse(Refused::Stopped)?;
         self.look_again = true;
         let keymap = self.profile.as_ref().map(|p| p.loaded.keymap.clone());
         self.remap.set_keymap(keymap.unwrap_or_default())
@@ -260,78 +318,9 @@ impl<O: Os, B: Beat> Service<O, B> {
 
     fn resume(&mut self) {
         self.block = None;
+        self.why_blocked.clear();
+        self.remap.claim_again();
         self.look_again = true;
-    }
-
-    /// Whoever asked may be gone when the answer comes, so nobody checks
-    /// whether it arrived.
-    fn order(&mut self, order: Order) -> Result<(), OsError> {
-        match order {
-            Order::Use {
-                profile,
-                owner,
-                tell,
-            } => self.try_out(profile, owner, tell)?,
-            Order::Keep(reply) => {
-                let _ = reply.send(self.keep());
-            }
-            Order::Back(reply) => {
-                let _ = reply.send(self.trial.is_some());
-                self.go_back(Ended::Asked)?;
-            }
-            Order::Gone(owner) => {
-                if self.trial.as_ref().is_some_and(|t| t.owner == owner) {
-                    self.go_back(Ended::ClientGone)?;
-                }
-            }
-            Order::Pause => self.block(Block::Paused)?,
-            Order::Resume => self.resume(),
-            Order::Record(on, reply) => {
-                self.remap.record(on && self.mode() == Mode::Remapping);
-                let _ = reply.send(self.remap.is_recording());
-            }
-            Order::Take(reveals, reply) => {
-                let recording = self.remap.recorded(reveals);
-                let profile = self.profile.as_ref().map(|p| p.loaded.clone());
-                let _ = reply.send(recording.zip(profile));
-            }
-            Order::InputMethod(new) => self.remap.set_input_method(new)?,
-            Order::Locked => self.remap.record(false),
-            Order::Status(reply) => {
-                let _ = reply.send(self.status());
-            }
-            Order::Devices(reply) => {
-                let _ = reply.send(self.remap.devices(&self.choice));
-            }
-            Order::Stop => {}
-        }
-        Ok(())
-    }
-
-    fn mode(&self) -> Mode {
-        match self.block {
-            Some(Block::Crashes) => Mode::PassThrough,
-            Some(Block::Emergency) => Mode::Emergency,
-            Some(Block::Paused) => Mode::Paused,
-            None if self.profile.is_none() => Mode::NoProfile,
-            None => Mode::Remapping,
-        }
-    }
-
-    fn status(&self) -> Status {
-        let now = self.remap.os.now();
-        let left = |t: &Trial| seconds(t.until.saturating_sub(now));
-        Status {
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-            mode: self.mode(),
-            profile: self.profile.as_ref().map(|p| p.name.clone()),
-            trial_seconds_left: self.trial.as_ref().map(left),
-            keyboards_held: self.remap.held(),
-            layers_on: self.remap.layers_on(),
-            recording: self.remap.is_recording(),
-            crashes_in_a_row: self.crashes,
-            notes: self.notes.clone(),
-        }
     }
 }
 

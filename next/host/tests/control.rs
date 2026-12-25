@@ -73,8 +73,10 @@ impl Running {
             profile,
             trial: 300_000,
             crashes: 0,
-            pass_through: false,
+            block: None,
             notes,
+            why_blocked: Vec::new(),
+            record_without_session: true,
         };
         let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
         let _ = std::fs::remove_file(place.join("socket"));
@@ -85,7 +87,7 @@ impl Running {
             profiles,
             kept,
         };
-        control::serve(listener, Arc::new(answers));
+        control::serve(listener, Arc::new(answers)).unwrap();
         std::thread::spawn(move || service.run().unwrap());
         let client = Client::connect(&place.join("socket")).unwrap();
         Self {
@@ -137,6 +139,27 @@ impl Running {
         let limit = Some(Duration::from_secs(2));
         let two = [(); 2].map(|()| self.client.hear(limit).unwrap().body);
         assert!(two.contains(&Body::Ok(Answer::Done)), "{two:?}");
+    }
+
+    fn hear(&mut self) -> Answer {
+        let limit = Some(Duration::from_secs(3));
+        match self.client.hear(limit).unwrap().body {
+            Body::Ok(answer) => answer,
+            Body::Error(fault) => panic!("{fault:?}"),
+        }
+    }
+
+    fn press(&self, name: &str, press: bool) {
+        let key = Key::from_name(name).unwrap();
+        self.computer.key(self.keyboard, key, press);
+    }
+
+    fn record(&mut self) {
+        let asked = self.ok(Ask::Record { on: true });
+        assert!(matches!(asked, Answer::ConfirmOnKeyboard { .. }));
+        ["Enter", "Space"].iter().for_each(|k| self.press(k, true));
+        assert_eq!(self.hear(), Answer::RecordBegan);
+        ["Enter", "Space"].iter().for_each(|k| self.press(k, false));
     }
 
     fn tap(&self, name: &str) -> Vec<Key> {
@@ -287,7 +310,7 @@ fn why_names_the_line_and_hides_the_other_keys() {
     let space = r#"Space = { tap = "Space", hold = "LCtrl", after = 200 }"#;
     r.profile("p.toml", &rules(space));
     r.keep("p");
-    r.ok(Ask::Record { on: true });
+    r.record();
     r.tap("Space");
     r.tap("Q");
     let mut why = |all_keys| {

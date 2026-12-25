@@ -7,6 +7,7 @@ use common::{key, profile, Bench};
 use keyrx_host::fake::left_down;
 use keyrx_host::orders::{Order, Profile};
 use keyrx_host::os::{Signal, State};
+use keyrx_host::protocol::Presence;
 use keyrx_host::Os;
 use proptest::prelude::*;
 
@@ -48,6 +49,10 @@ enum Act {
     Gone,
     Pause,
     Resume,
+    Record,
+    Here(bool),
+    PlainKeys(bool),
+    App(bool),
     Turn,
 }
 
@@ -65,6 +70,10 @@ fn act() -> impl Strategy<Value = Act> {
         1 => Just(Act::Gone),
         1 => Just(Act::Pause),
         2 => Just(Act::Resume),
+        2 => Just(Act::Record),
+        1 => any::<bool>().prop_map(Act::Here),
+        1 => any::<bool>().prop_map(Act::PlainKeys),
+        1 => any::<bool>().prop_map(Act::App),
         10 => Just(Act::Turn),
     ]
 }
@@ -100,6 +109,14 @@ fn run(start: usize, acts: &[Act]) -> (Bench, [Option<keyrx_host::os::KeyboardId
             Act::Gone => b.give(Order::Gone(1)),
             Act::Pause => b.give(Order::Pause),
             Act::Resume => b.give(Order::Resume),
+            Act::Record => drop(b.ask_to_record(1)),
+            Act::Here(true) => b.give(Order::Session(Presence::Present)),
+            Act::Here(false) => b.give(Order::Session(Presence::Away)),
+            Act::PlainKeys(on) => b.give(Order::PlainKeys(on, 2)),
+            Act::App(on) => {
+                let names = on.then(|| "game".to_owned()).into_iter().collect();
+                b.give(Order::App(names, 2, std::sync::mpsc::channel().0));
+            }
             Act::Turn => b.turn(),
             Act::Plug(_) => {}
         }

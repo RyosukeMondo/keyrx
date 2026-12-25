@@ -49,6 +49,8 @@ pub struct Loaded {
     pub places: Places,
     /// Files in this folder are named without it.
     pub folder: PathBuf,
+    /// The same for the same rules.
+    pub fingerprint: String,
 }
 
 impl Loaded {
@@ -129,7 +131,7 @@ pub fn read_for_another(file: &Path, limit: Duration) -> String {
         use rustix::process;
         // The keys of the parent come first. Without it a script is only
         // more of a burden.
-        let _ = process::nice(19);
+        let _ = process::setpriority_process(None, 19);
         #[cfg(target_os = "linux")]
         let _ = process::set_parent_process_death_signal(Some(process::Signal::KILL));
     }
@@ -157,8 +159,18 @@ fn ours(problems: Vec<keyrx_profile::Problem>, folder: &Path) -> Vec<Problem> {
     problems.into_iter().map(our).collect()
 }
 
+/// FNV-1a over what the rules are, so that programs can compare it.
+fn fingerprint(theirs: &keyrx_profile::Loaded) -> String {
+    let text =
+        keyrx_profile::editable_copy(theirs, "").unwrap_or_else(|_| format!("{:?}", theirs.keymap));
+    let mix = |hash: u64, byte: u8| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325, mix);
+    format!("{hash:016x}")
+}
+
 fn loaded(theirs: keyrx_profile::Loaded, folder: &Path) -> Loaded {
     Loaded {
+        fingerprint: fingerprint(&theirs),
         keymap: Arc::new(theirs.keymap),
         form: theirs.form.ending().to_owned(),
         notes: ours(theirs.notes, folder),

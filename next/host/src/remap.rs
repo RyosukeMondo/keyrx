@@ -29,6 +29,8 @@ enum Hold {
 #[derive(Debug)]
 struct Board {
     keyboard: Keyboard,
+    /// Whether no other keyrx uses it; `None`: not asked yet.
+    mine: Option<bool>,
     hold: Hold,
     /// Keys that are down, by what the keyboard says.
     down: Vec<Key>,
@@ -46,6 +48,8 @@ pub struct Remap<O> {
     sent: Sent,
     boards: Vec<Board>,
     input_method: InputMethod,
+    /// The application in front.
+    app: Vec<String>,
     retry_at: Option<Micros>,
 }
 
@@ -59,6 +63,7 @@ impl<O: Os> Remap<O> {
             sent: Sent::default(),
             boards: Vec::new(),
             input_method: InputMethod::default(),
+            app: Vec::new(),
             retry_at: None,
         }
     }
@@ -71,6 +76,8 @@ impl<O: Os> Remap<O> {
         let InputMethod { on, language } = &self.input_method;
         self.engine
             .set_ime(now, *on, language, &mut Vec::new(), &mut Silent);
+        self.engine
+            .set_app(now, &self.app, &mut Vec::new(), &mut Silent);
         for board in &mut self.boards {
             if let Hold::Held(device) = &mut board.hold {
                 *device = self.engine.attach(board.keyboard.names.clone());
@@ -84,8 +91,8 @@ impl<O: Os> Remap<O> {
     }
 
     /// Takes the keyboards that `choice` allows and a rule is for, and lets go
-    /// of the others. Without a choice it lets go of all.
-    pub fn sync(&mut self, choice: Option<&Choice>) -> Result<(), OsError> {
+    /// of the others; of all, if it is not `on`.
+    pub fn sync(&mut self, choice: &Choice, on: bool) -> Result<(), OsError> {
         let listed = self.os.keyboards()?;
         let is_listed = |id| listed.iter().any(|k| k.id == id);
         let gone = self.boards.iter().map(|b| b.keyboard.id);
@@ -97,6 +104,7 @@ impl<O: Os> Remap<O> {
             if !self.boards.iter().any(|b| b.keyboard.id == keyboard.id) {
                 self.boards.push(Board {
                     keyboard,
+                    mine: None,
                     hold: Hold::Untouched,
                     down: Vec::new(),
                     stale: Vec::new(),
@@ -105,20 +113,54 @@ impl<O: Os> Remap<O> {
             }
         }
         self.retry_at = None;
+        self.claim(choice);
         for at in 0..self.boards.len() {
             let Some(board) = self.boards.get(at) else {
                 continue;
             };
             let id = board.keyboard.id;
-            let wanted = choice.is_some_and(|c| c.takes(&board.keyboard.name))
+            let wanted = on
+                && board.mine == Some(true)
                 && has_rules(self.engine.keymap(), &board.keyboard.names);
             match (&board.hold, wanted) {
                 (Hold::Held(_), true) | (Hold::Untouched, false) => {}
                 (_, true) => self.take(id),
+                (Hold::Failed(_), false) if board.mine != Some(true) => {}
                 (_, false) => self.let_go(id)?,
             }
         }
         Ok(())
+    }
+
+    /// Asks for every chosen keyboard once, whether it is used now or not: a
+    /// second keyrx must not take it while this one lets it rest.
+    fn claim(&mut self, choice: &Choice) {
+        for board in &mut self.boards {
+            if board.mine.is_some() || !choice.takes(&board.keyboard.name) {
+                continue;
+            }
+            match self.os.claim(board.keyboard.id) {
+                Ok(true) => board.mine = Some(true),
+                Ok(false) => {
+                    board.mine = Some(false);
+                    let why = "another keyrx uses it: stop that one, then `keyrx resume`";
+                    board.hold = Hold::Failed(why.into());
+                }
+                Err(OsError(why)) => {
+                    board.hold = Hold::Failed(why);
+                    self.retry_at = Some(self.os.now().saturating_add(RETRY));
+                }
+            }
+        }
+    }
+
+    /// The user wants it tried again: another keyrx may be gone.
+    pub fn claim_again(&mut self) {
+        for board in &mut self.boards {
+            if board.mine == Some(false) {
+                board.mine = None;
+            }
+        }
     }
 
     fn board(&mut self, id: KeyboardId) -> Option<&mut Board> {
@@ -335,6 +377,22 @@ impl<O: Os> Remap<O> {
             }
         };
         self.boards.iter().map(device).collect()
+    }
+
+    /// Another application is in front.
+    pub fn set_app(&mut self, names: Vec<String>) -> Result<(), OsError> {
+        let (at, mut out) = (self.os.now(), Vec::new());
+        self.engine.set_app(at, &names, &mut out, &mut Silent);
+        self.app.clone_from(&names);
+        let what = What::App(names);
+        self.recorder.see(Kept { at, what });
+        self.emit(&out)
+    }
+
+    /// Whether a key is down on any keyboard that is held.
+    pub fn any_down(&self) -> bool {
+        let is_down = |b: &Board| !b.down.is_empty() || !b.unnamed_down.is_empty();
+        self.boards.iter().any(is_down)
     }
 
     /// The input method was switched.

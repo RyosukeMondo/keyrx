@@ -3,34 +3,57 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use keyrx_host::supervise::{Supervisor, CANNOT_START};
+use keyrx_host::supervise::{Start, Supervisor, CANNOT_START};
+use keyrx_host::trial::Block;
 
-/// Runs one script after another; the last has to end well. Returns the
-/// crashes each was told, the exit code and the count that was left.
-fn supervise(scripts: &[&str], before: &str, good: u64) -> (Vec<u32>, u8, String) {
-    let folder = tempfile::tempdir().unwrap();
-    let count = folder.path().join("crashes");
-    std::fs::write(&count, before).unwrap();
-    let told = RefCell::new(Vec::new());
-    let mut supervisor = Supervisor {
-        command: |crashes| {
-            let script = scripts[told.borrow().len()];
-            told.borrow_mut().push(crashes);
-            let mut command = Command::new("sh");
-            command.args(["-c", script]);
-            command
-        },
-        freeze: Duration::from_millis(200),
-        good: Duration::from_millis(good),
-        count: count.clone(),
+struct Told {
+    starts: Vec<Start>,
+    code: u8,
+    /// What the files say at the end.
+    crashes: Option<String>,
+    block: Option<String>,
+}
+
+impl Told {
+    fn counts(&self) -> Vec<u32> {
+        self.starts.iter().map(|s| s.crashes).collect()
+    }
+}
+
+/// Runs one script after another; the last has to end well.
+fn supervise_in(state: &Path, scripts: &[&str], good: u64) -> Told {
+    let starts = RefCell::new(Vec::new());
+    let command = |start: &Start| {
+        let script = scripts[starts.borrow().len()];
+        starts.borrow_mut().push(start.clone());
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
     };
+    let (freeze, good) = (Duration::from_millis(200), Duration::from_millis(good));
+    let mut supervisor = Supervisor::new(command, freeze, good, state).unwrap();
     let code = supervisor.run().unwrap();
     drop(supervisor);
-    let left = std::fs::read_to_string(count).unwrap();
-    (told.into_inner(), code, left)
+    let left = |file: &str| std::fs::read_to_string(state.join(file)).ok();
+    Told {
+        code,
+        crashes: left("crashes"),
+        block: left("block"),
+        starts: starts.into_inner(),
+    }
+}
+
+/// Returns the crashes each was told, the exit code and the count that was
+/// left.
+fn supervise(scripts: &[&str], before: &str, good: u64) -> (Vec<u32>, u8, String) {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("crashes"), before).unwrap();
+    let told = supervise_in(folder.path(), scripts, good);
+    (told.counts(), told.code, told.crashes.unwrap())
 }
 
 #[test]
@@ -72,4 +95,35 @@ fn a_run_is_good_only_some_time_after_the_first_key() {
 fn what_cannot_start_is_not_started_again() {
     let (told, code, left) = supervise(&["exit 78"], "2", 60_000);
     assert_eq!((told, code, left.as_str()), (vec![2], CANNOT_START, "2"));
+}
+
+#[test]
+fn crashes_that_cannot_be_written_down_are_still_counted() {
+    let folder = tempfile::tempdir().unwrap();
+    // Where the new file would be written first.
+    std::fs::create_dir(folder.path().join("crashes.new")).unwrap();
+    let told = supervise_in(folder.path(), &["exit 1", "exit 1", "exit 1", "exit 0"], 50);
+    assert_eq!(told.counts(), [0, 1, 2, 3]);
+    let why = |s: &Start| s.uncounted.clone().unwrap();
+    assert!(told.starts.iter().all(|s| why(s).contains("crashes")));
+}
+
+#[test]
+fn a_pause_survives_a_crash_of_either_process_but_not_a_good_end() {
+    let folder = tempfile::tempdir().unwrap();
+    let scripts = ["printf .R; printf .E; exit 1", "printf .E; exit 1"];
+    let mut told = supervise_in(folder.path(), &[scripts[0], scripts[1], "exit 78"], 50);
+    let blocks = |told: &Told| told.starts.iter().map(|s| s.block).collect::<Vec<_>>();
+    let emergency = Some(Block::Emergency);
+    assert_eq!(blocks(&told), [None, emergency, emergency]);
+    assert_eq!(told.block.as_deref(), Some("E"), "for another watchdog");
+    told = supervise_in(
+        folder.path(),
+        &["printf .P; exit 1", "printf .R; exit 0"],
+        50,
+    );
+    assert_eq!(blocks(&told), [emergency, Some(Block::Paused)]);
+    assert_eq!(told.block, None);
+    told = supervise_in(folder.path(), &["exit 0"], 50);
+    assert_eq!(blocks(&told), [None]);
 }

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
+use keyrx_engine::Keymap;
 use serde::{Deserialize, Serialize};
 
 use crate::load::{Loader, Problem};
@@ -74,6 +75,15 @@ impl Profiles {
         Ok(found)
     }
 
+    /// See [`Loader::plain`].
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written down.
+    pub fn plain(&self, keymap: &Keymap) -> Result<String, Problem> {
+        self.loader.plain(keymap)
+    }
+
     fn unreadable(&self, error: &std::io::Error) -> Fault {
         let folder = self.folder.display();
         Fault::new(FaultKind::Files, format!("{folder}: {error}"))
@@ -113,12 +123,19 @@ impl Profiles {
         let (done, result) = mpsc::channel();
         let (loader, busy) = (Arc::clone(&self.loader), Arc::clone(&self.busy));
         let (path, limit) = (found.path.clone(), self.limit);
-        std::thread::spawn(move || {
+        let reading = std::thread::Builder::new().spawn(move || {
             let loaded = loader.load(&path, limit);
             busy.store(false, Ordering::Release);
             // Nobody listens any more if it took too long.
             let _ = done.send(loaded);
         });
+        if let Err(e) = reading {
+            self.busy.store(false, Ordering::Release);
+            return Err(Fault::new(
+                FaultKind::Busy,
+                format!("no thread for it: {e}"),
+            ));
+        }
         result.recv_timeout(self.limit).map_err(|_| {
             let limit = self.limit.as_secs_f32();
             let message = format!(

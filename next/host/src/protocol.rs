@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::load::{Place, Problem};
+pub use crate::session::Presence;
 
 pub const VERSION: u32 = 1;
 
@@ -56,10 +57,28 @@ pub enum Ask {
     Keep,
     /// Ends the trial and goes back. Answers [`Answer::Done`].
     Back,
+    /// Answers [`Answer::News`] now and after every change, until the
+    /// connection closes.
+    News,
+    /// The rules that are running. Answers [`Answer::Rules`].
+    Rules,
+    /// Lets go of the keyboards while this connection wants to see keys as
+    /// they are printed. Not the pause of the user.
+    PlainKeys {
+        on: bool,
+    },
+    /// The names of the application in front, or none if that is not known.
+    /// Only one connection at a time can say it.
+    SetApp {
+        names: Vec<String>,
+    },
     /// Lets go of all keyboards until [`Ask::Resume`].
     Pause,
     Resume,
     /// Starts or stops to keep the latest typing in memory. Stopping forgets.
+    /// Starting has to be confirmed on the keyboard: it answers
+    /// [`Answer::ConfirmOnKeyboard`] and later [`Answer::RecordBegan`] or
+    /// [`Answer::RecordRefused`].
     Record {
         on: bool,
     },
@@ -114,6 +133,28 @@ pub enum Body {
 pub enum Answer {
     Done,
     Status(Status),
+    News {
+        status: Status,
+    },
+    Rules {
+        fingerprint: String,
+        layers: Vec<String>,
+        /// The rules as a settings file; it has the same ids.
+        text: String,
+        blocks: Vec<RunningBlock>,
+    },
+    ConfirmOnKeyboard {
+        keys: Vec<String>,
+        hold_seconds: f64,
+        /// How long the service waits.
+        seconds: f64,
+        /// What to do, in English.
+        text: String,
+    },
+    RecordBegan,
+    RecordRefused {
+        because: Refused,
+    },
     Devices {
         devices: Vec<Device>,
     },
@@ -143,6 +184,12 @@ pub enum Answer {
         cards: Vec<Value>,
         /// Where the rule of each card is, in the same order.
         places: Vec<Option<Place>>,
+        /// That rule, in the same order.
+        rules: Vec<Option<RuleRef>>,
+        /// What the engine decided about each key, in the same order. See
+        /// [`crate::facts`].
+        facts: Vec<Vec<Value>>,
+        fingerprint: String,
         /// Recording began while a key was down: answers can be wrong until
         /// that key was released.
         in_the_middle: bool,
@@ -160,6 +207,41 @@ pub enum Answer {
         /// Every key would be readable.
         everything: bool,
     },
+}
+
+/// A rule of the profile that is running: only good for one fingerprint.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct RuleRef {
+    pub block: usize,
+    pub rule: u32,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct RunningBlock {
+    #[serde(rename = "match")]
+    pub pattern: String,
+    pub rules: Vec<RunningRule>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct RunningRule {
+    /// More than one for a chord.
+    pub keys: Vec<String>,
+    pub place: Option<Place>,
+}
+
+/// Why a recording did not begin.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refused {
+    /// Nobody confirmed it.
+    Time,
+    /// Somebody asked to stop it.
+    Asked,
+    /// The screen was locked, or another user is there.
+    Away,
+    /// The keyboards are not held any more, or another profile is in use.
+    Stopped,
 }
 
 /// How a trial ended.
@@ -188,6 +270,9 @@ pub struct Status {
     /// The profile in use, on trial or not. When the mode is not `remapping`
     /// it is what [`Ask::Resume`] would use.
     pub profile: Option<String>,
+    /// The rules that keys go through now; `None` in every mode but
+    /// `remapping`.
+    pub running: Option<Running>,
     /// Seconds left to keep it, if it is on trial.
     pub trial_seconds_left: Option<f64>,
     /// How many keyboards the service holds.
@@ -195,9 +280,21 @@ pub struct Status {
     pub layers_on: Vec<String>,
     /// The latest typing is kept in memory. A screen must show it.
     pub recording: bool,
+    /// Seconds left to confirm a recording on the keyboard.
+    pub record_seconds_left: Option<f64>,
+    pub session: Presence,
     pub crashes_in_a_row: u32,
     /// Things the user should know, in English.
     pub notes: Vec<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Running {
+    pub profile: String,
+    pub form: String,
+    pub on_trial: bool,
+    pub rules: usize,
+    pub fingerprint: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -212,6 +309,8 @@ pub enum Mode {
     Emergency,
     /// The service crashed several times in a row: the keyboards are untouched.
     PassThrough,
+    /// A program wants to see keys as they are printed.
+    PlainKeys,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -264,6 +363,8 @@ pub enum FaultKind {
     /// The service speaks another [`VERSION`].
     OtherVersion,
     NoSuchProfile,
+    /// No rules are running.
+    NoProfile,
     BadProfile,
     NotRecording,
     NoTrial,

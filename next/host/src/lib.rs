@@ -17,9 +17,11 @@ pub mod choice;
 pub mod cli;
 #[cfg(unix)]
 pub mod client;
+mod confirm;
 #[cfg(unix)]
 pub mod control;
 mod emergency;
+pub mod facts;
 pub mod fake;
 pub mod load;
 #[cfg(unix)]
@@ -32,11 +34,13 @@ mod print;
 pub mod profiles;
 pub mod protocol;
 mod remap;
+mod say;
 mod sent;
 mod service;
+pub mod session;
 #[cfg(unix)]
 pub mod supervise;
-mod trial;
+pub mod trial;
 #[cfg(unix)]
 mod worker;
 

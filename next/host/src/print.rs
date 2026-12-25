@@ -2,7 +2,9 @@
 
 use serde_json::Value;
 
-use crate::protocol::{Answer, Body, Device, DeviceState, Ended, Fault, Mode, Place, Status};
+use crate::protocol::{
+    Answer, Body, Device, DeviceState, Ended, Fault, Mode, Place, Refused, Status,
+};
 
 /// Prints what the service said: JSON to standard output, or text, with errors
 /// going to standard error.
@@ -30,7 +32,15 @@ fn fault(fault: &Fault) {
 fn answer(answer: &Answer) {
     match answer {
         Answer::Done => println!("Done"),
-        Answer::Status(status) => self::status(status),
+        Answer::Status(status) | Answer::News { status } => self::status(status),
+        Answer::Rules { text, .. } => print!("{text}"),
+        Answer::ConfirmOnKeyboard { text, seconds, .. } => {
+            println!("{text} You have {seconds:.0} seconds.");
+        }
+        Answer::RecordBegan => println!(
+            "Recording. Until `keyrx record off` every program of yours can ask what you typed."
+        ),
+        Answer::RecordRefused { because } => refused(*because),
         Answer::Devices { devices } if devices.is_empty() => println!("No keyboard found"),
         Answer::Devices { devices } => devices.iter().for_each(device),
         Answer::Profiles { profiles } => {
@@ -68,6 +78,7 @@ fn answer(answer: &Answer) {
             cards,
             places,
             in_the_middle,
+            ..
         } => why(cards, places, *in_the_middle),
         Answer::Saved { recording, .. } => print!("{recording}"),
         Answer::Confirm {
@@ -83,7 +94,10 @@ fn status(status: &Status) {
         Mode::NoProfile => "no profile chosen; the keyboards are untouched",
         Mode::Paused => "paused; the keyboards are untouched",
         Mode::Emergency => "stopped by the emergency keys; the keyboards are untouched",
-        Mode::PassThrough => "it crashed too often; the keyboards are untouched",
+        Mode::PassThrough => {
+            "it crashed too often, or crashes cannot be counted; the keyboards are untouched"
+        }
+        Mode::PlainKeys => "a program wants to see keys as they are printed",
     };
     println!("{mode}");
     if let Some(profile) = &status.profile {
@@ -98,6 +112,9 @@ fn status(status: &Status) {
     }
     if status.recording {
         println!("RECORDING  the latest keys are kept in memory");
+    }
+    if let Some(left) = status.record_seconds_left {
+        println!("waiting    {left:.0} s left to confirm a recording on the keyboard");
     }
     if status.crashes_in_a_row > 0 {
         println!("crashes    {} in a row", status.crashes_in_a_row);
@@ -117,6 +134,16 @@ fn device(device: &Device) {
     let problem = device.problem.as_deref().unwrap_or_default();
     let line = format!("{:<40} {state} {problem}", device.name);
     println!("{}", line.trim_end());
+}
+
+fn refused(because: Refused) {
+    let why = match because {
+        Refused::Time => "nobody confirmed it on the keyboard",
+        Refused::Asked => "somebody asked to stop it",
+        Refused::Away => "the screen was locked, or another user is there",
+        Refused::Stopped => "the keyboards or the rules changed meanwhile",
+    };
+    println!("Nothing is recorded: {why}");
 }
 
 fn trial_ended(profile: &str, kept: bool, because: Ended) {

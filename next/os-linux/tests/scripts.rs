@@ -71,7 +71,7 @@ fn a_script_is_a_profile_and_its_mistakes_have_lines() {
     k.tap("A");
     out.expect("+B -B");
     service.use_and_keep("good");
-    service.ok(&["record", "on"]);
+    service.record(&mut k);
     k.tap("A");
     k.tap("S");
     out.expect("+C -C +C -C");
