@@ -145,13 +145,13 @@ start, say the version and need no newer glibc than allowed.
 | What | How | Result |
 |---|---|---|
 | whole release | `all.sh`, `check.sh` | 10 files, ok |
-| checks fail when they should | `test-check.sh` | @TESTS@ |
+| checks fail when they should | `test-check.sh` | 35 of 35 broken cases caught |
 | install → upgrade → remove → purge | `deb-roundtrip.sh`, Ubuntu 22.04 and Debian trixie, clean and beside a pretend old set-up | 4 of 4: nothing enabled or running; after purge the file list, the old files' contents and the groups are as before |
 | unit | `systemd-analyze verify keyrx@alice` in those containers | nothing said about it |
 | the round trip notices | purge changed to keep the state folder | it failed and named the files |
-| packaged `keyrx` | `KEYRX_BINARY=… scripts/uinput-tests.sh safety`, pretend keyboards | @UINPUT@ |
-| packaged window | `app-smoke.sh`, looked at the picture | @SMOKE@ |
-| reproducible | `reproducible.sh` | @REPRO@ |
+| packaged `keyrx` | `KEYRX_BINARY=… scripts/uinput-tests.sh safety`, pretend keyboards | 14 of 14 with the `keyrx` of the final .deb; with `/usr/bin/false` in its place it fails. One earlier run, at load 12, failed `layer_1_escape_alone_for_five_seconds` (the test allows 50 ms); three reruns and the whole file passed |
+| packaged window | `app-smoke.sh`, looked at the picture | window up, title and keyboard drawn, connected ("はたらいています"), window class as in the desktop entry. With the pretend service as committed it shows one error line (see "Found"); with that line fixed in a copy it shows none |
+| reproducible | `reproducible.sh` | all 11 files byte for byte the same from two folders (commit `2d5819f7`) |
 
 ## Sizes
 
@@ -159,12 +159,23 @@ Measured on version 1.1.0. Installed size is the deb's own figure.
 
 | File | Bytes | Installed |
 |---|---|---|
-| `keyrx-service_…_amd64.deb` | 1,979,700 | 9,744 KiB (`keyrx` 5.1 MB, `keyrx-lab` 4.2 MB) |
-| `keyrx-app_…_amd64.deb` | 2,083,952 | 7,087 KiB (program 6.3 MB), without WebKitGTK |
-| `keyrx-service-…-linux-x86_64.tar.gz` | 3,940,050 | |
-| `keyrx-app-…-linux-x86_64.tar.gz` | 2,694,381 | |
-| Windows `setup.exe` / `.zip` | 1,555,527 / 1,897,971 | `keyrx-lab.exe` 5.0 MB |
-| source archive | 12,313,296 | |
+| `keyrx-service_…_amd64.deb` | 1,979,200 | 9,744 KiB (`keyrx` 5.1 MB, `keyrx-lab` 4.2 MB) |
+| `keyrx-app_…_amd64.deb` | 2,084,004 | 7,087 KiB (program 6.3 MB), without WebKitGTK |
+| `keyrx-service-…-linux-x86_64.tar.gz` | 3,939,992 | |
+| `keyrx-app-…-linux-x86_64.tar.gz` | 2,695,227 | |
+| Windows `setup.exe` / `.zip` | 1,555,661 / 1,897,983 | `keyrx-lab.exe` 5.0 MB |
+| source archive | 12,317,356 | |
+
+Times on um690-01 (queue not counted): `all.sh` with downloads and a warm cache
+about 4 to 5 minutes, the second build of `reproducible.sh` about 5,
+`deb-roundtrip.sh` about 4. The first run also builds the images (the build
+image is several GB).
+
+**Same bytes needed:** prefixes remapped, `SOURCE_DATE_EPOCH` = commit time,
+`/Brepro` and `/DEBUG:NONE` on Windows, `CONST_RANDOM_SEED` = commit (rhai's
+hashing takes random numbers at build time otherwise), and fixed paths inside
+the build container (cargo names crates outside their workspace, as the app's
+are, by their path).
 
 ## The Tauri app for Windows
 
@@ -197,8 +208,8 @@ in the installer, a Start menu entry.
    both stay, nothing else.
 6. `…-setup.exe /S` and `uninstall.exe /S` do the same silently.
 
-Under Wine (last run before this round, with `keyrx-lab` only): install,
-upgrade, start and uninstall as expected. @WINE@
+Under Wine, final installer: install, upgrade, start of `keyrx-lab.exe` and
+uninstall as expected, leaving only the user's own file.
 
 ## Signing
 
