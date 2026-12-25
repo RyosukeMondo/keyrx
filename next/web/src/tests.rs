@@ -1,6 +1,7 @@
 //! What a page gets from the engine.
 #![allow(clippy::unwrap_used)]
-use super::{action_kinds, fits, keymap_of, readable_keys, shape, text_of, Lab};
+use super::keeper::{AGE, MOST};
+use super::{action_kinds, fits, keymap_of, readable_keys, shape, text_of, Keeper, Lab};
 
 const LAYOUT: &str = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n\
     Space = { tap = \"Space\", hold = \"LCtrl\" }\nCapsLock = { toggle = \"nav\" }\n\
@@ -152,4 +153,40 @@ fn every_card_has_what_the_engine_decided() {
     assert!(is(hold, "outcome", "hold") && is(hold, "why", "time_up"));
     let rule = serde_json::json!({"block": 0, "rule": 0});
     assert_eq!(hold.get("rule").unwrap(), &rule);
+}
+
+#[test]
+fn the_page_forgets_when_the_service_does() {
+    let service = include_str!("../../host/src/remap.rs");
+    let number = |name: &str| {
+        let line = service.lines().find(|l| l.starts_with(name)).unwrap();
+        let digits: String = line
+            .split('=')
+            .nth(1)
+            .unwrap()
+            .chars()
+            .filter(char::is_ascii_digit)
+            .collect();
+        digits.parse::<u64>().unwrap()
+    };
+    assert_eq!(number("const AGE"), AGE);
+    assert_eq!(number("const MOST"), MOST as u64);
+
+    let mut keeper = Keeper::start(&keymap_of(LAYOUT).unwrap(), "test", 5e6).unwrap();
+    let tap = |k: &mut Keeper, at: f64, name: &str| {
+        k.key(at * 1e6, name, true).unwrap();
+        k.key(at * 1e6 + 9e4, name, false).unwrap();
+    };
+    tap(&mut keeper, 10.0, "A");
+    tap(&mut keeper, 60.0, "B");
+    keeper.passes(129e6);
+    assert_eq!(keeper.count(), 2);
+    // Nobody types any more.
+    keeper.passes(131e6);
+    assert_eq!(keeper.count(), 1);
+    assert!(!keeper.recording(false).unwrap().contains("\"A\""));
+    keeper.passes(181e6);
+    assert_eq!(keeper.count(), 0);
+    tap(&mut keeper, 200.0, "S");
+    assert!(!keeper.recording(true).unwrap().contains("\"S\""));
 }

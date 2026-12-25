@@ -147,6 +147,7 @@ fn only_an_earlier_key_is_a_release_that_waits() {
         behind: Key(9),
         on: DeviceId(0),
         since: 0,
+        nth: 0,
     };
     let earlier = Some(Cause::OnPurpose(Changed::ReleaseWaits));
     assert_eq!(
@@ -163,12 +164,21 @@ fn only_an_earlier_key_is_a_release_that_waits() {
 fn only_another_keyboard_makes_a_one_shot_end_differently() {
     let press = |device, key| {
         let key = Key(key);
-        (device, Decision::Input { key, press: true })
+        let (press, nth) = (true, 0);
+        (device, Decision::Input { key, press, nth })
     };
     let modifier = Key(0x100);
     let used = |device| {
         let ended = Ended::Used;
-        (device, Decision::Unlatched { modifier, ended })
+        let key = Key(8);
+        (
+            device,
+            Decision::Unlatched {
+                key,
+                modifier,
+                ended,
+            },
+        )
     };
     let elsewhere = Some(Cause::OnPurpose(Changed::OneShotOfAllKeyboards));
     assert_eq!(

@@ -1644,6 +1644,7 @@ version = "0.1.0"
 dependencies = [
  "keyrx-engine",
  "keyrx-host",
+ "keyrx-journal",
  "keyrx-os-windows",
  "keyrx-profile",
  "keyrx-web",

@@ -8,27 +8,37 @@
 import { fits } from '../backend/engine.ts';
 import { effective, emptyKeymap, ruleAt, sameBlock, sameKeymap, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import type { Setting } from '../typing/log.ts';
-import { docOf, draftOf, type State } from './state.ts';
+import { baseOf, docOf, draftOf, type State } from './state.ts';
 
 /** The rules a keyboard gets, as the engine chooses them. */
 export const blockFor = (keymap: Keymap, keyboard: string): Block | undefined => keymap.keyboards.find((b) => fits(keyboard, b.match));
 
+/** Without the rules that cannot work on this computer. */
+function live(s: State, keymap: Keymap): Keymap {
+  const off = s.status.rulesOff.map((r) => r.match);
+  return off.length ? { keyboards: keymap.keyboards.filter((b) => !off.includes(b.match)) } : keymap;
+}
+
 const connected = (s: State): string[] => s.status.keyboards.filter((k) => k.taken).map((k) => k.name);
 
 /** The connected keyboards that get the rules of the picture. */
-export const usersOf = (s: State, match = s.match): string[] => connected(s).filter((name) => blockFor(draftOf(s), name)?.match === match);
+export const usersOf = (s: State, match = s.match): string[] => connected(s).filter((name) => blockFor(live(s, draftOf(s)), name)?.match === match);
 
 /** Whether some keyboards have rules of their own: "all" is then not all. */
 export const isSplit = (s: State): boolean => draftOf(s).keyboards.length > 1;
 
-const sameFor = (a: Keymap, b: Keymap, keyboard: string): boolean =>
-  sameBlock(blockFor(effective(a), keyboard), blockFor(effective(b), keyboard));
+const sameFor = (s: State, a: Keymap, b: Keymap, keyboard: string): boolean =>
+  sameBlock(blockFor(effective(live(s, a)), keyboard), blockFor(effective(live(s, b)), keyboard));
 
 export type Standing =
   /** Not told yet. */
   | { is: 'unknown' }
   /** Nothing works on the keyboard now: every key is as printed. */
   | { is: 'nothing' }
+  /** Another program changes the keys instead. */
+  | { is: 'standingBy' }
+  /** The service does not answer, so nobody knows. */
+  | { is: 'offline' }
   | { is: 'other'; profile: string }
   /** No connected keyboard gets these rules. */
   | { is: 'unused' }
@@ -44,16 +54,46 @@ const forAnApp = (when: Term[]) => when.some((term) => term.is === 'app' && term
 
 export function standing(s: State): Standing {
   const { mode, running } = s.status;
+  if (mode === 'offline') return { is: 'offline' };
+  if (mode === 'unknown') return { is: 'unknown' };
+  if (mode === 'standing_by') return { is: 'standingBy' };
   if (mode !== 'remapping') return { is: 'nothing' };
   if (!running) return { is: 'unknown' };
   if (running.profile !== s.open) return { is: 'other', profile: running.profile };
   const users = usersOf(s);
   if (!users.length) return { is: 'unused' };
-  const wrong = users.filter((name) => !sameFor(running.keymap, draftOf(s), name));
+  const wrong = users.filter((name) => !sameFor(s, running.keymap, draftOf(s), name));
   if (!wrong.length) return forAnApp(s.when) ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
   if (running.trial) return { is: 'trialOther', who: wrong };
   const applied = docOf(s)?.applied ?? emptyKeymap();
-  return { is: wrong.some((name) => !sameFor(applied, draftOf(s), name)) ? 'changes' : 'file', who: wrong };
+  return { is: wrong.some((name) => !sameFor(s, applied, draftOf(s), name)) ? 'changes' : 'file', who: wrong };
+}
+
+/** What a keyboard gets now, and from the picture once it is applied. */
+export interface Gets {
+  /** `printed`: nothing works. `none`: it does, but no rules are for it. */
+  now: { is: 'unknown' | 'printed' | 'standingBy' } | { is: 'none' | 'rules'; profile: string; match: string; split: boolean };
+  /** The block of the picture, if that is another one; null: none is for it. */
+  then: { match: string | null } | null;
+  /** The rules it has now are those a block of its own would begin with. */
+  alike: boolean;
+}
+
+export function getsOf(s: State, keyboard: string): Gets {
+  const { mode, running } = s.status;
+  const draft = blockFor(live(s, draftOf(s)), keyboard);
+  const then = { match: draft?.match ?? null };
+  if (mode === 'offline' || mode === 'unknown') return { now: { is: 'unknown' }, then, alike: false };
+  if (mode === 'standing_by') return { now: { is: 'standingBy' }, then: null, alike: false };
+  if (mode !== 'remapping') return { now: { is: 'printed' }, then, alike: false };
+  if (!running) return { now: { is: 'unknown' }, then, alike: false };
+  const block = blockFor(live(s, running.keymap), keyboard);
+  const other = running.profile !== s.open || block?.match !== draft?.match;
+  return {
+    now: { is: block ? 'rules' : 'none', profile: running.profile, match: block?.match ?? '', split: running.keymap.keyboards.length > 1 },
+    then: other ? then : null,
+    alike: sameFor(s, running.keymap, draftOf(s), keyboard),
+  };
 }
 
 /** What the key does on the desk now, where the picture is wrong about it. */
@@ -61,7 +101,7 @@ export function runningAction(s: State, key: KeyName): { action: Action | null }
   const how = standing(s);
   const { running } = s.status;
   if (!running || !('who' in how) || how.is === 'same' || how.is === 'trial') return null;
-  const block = blockFor(effective(running.keymap), how.who[0] ?? s.match);
+  const block = blockFor(effective(live(s, running.keymap)), how.who[0] ?? s.match);
   const at = { match: block?.match ?? s.match, when: s.when, key, with: [] };
   return { action: (block && ruleAt({ keyboards: [block] }, at)?.action) ?? null };
 }
@@ -86,12 +126,12 @@ export function tryingOf(s: State): Trying {
   const { match } = s;
   const block = effective(draftOf(s)).keyboards.find((b) => b.match === match);
   const keyboard = usersOf(s)[0] ?? match;
-  const applied = blockAt(docOf(s)?.applied, match);
+  const applied = blockAt(baseOf(s), match);
   return {
     keymap: { keyboards: block ? [block] : [] },
     keyboard,
-    setting: { profile: s.open ?? '', match, split: isSplit(s), changed: !sameBlock(applied, block) },
+    setting: { profile: s.open ?? '', match, split: isSplit(s), changed: !sameBlock(applied ?? undefined, block) },
   };
 }
 
-const blockAt = (keymap: Keymap | undefined, match: string) => keymap && effective(keymap).keyboards.find((b) => b.match === match);
+const blockAt = (keymap: Keymap | null, match: string) => keymap && effective(keymap).keyboards.find((b) => b.match === match);

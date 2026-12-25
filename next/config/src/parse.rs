@@ -6,7 +6,7 @@ use toml_edit::{Document, InlineTable, Item, TableLike, Value};
 use crate::layers::Layers;
 use crate::limits::{MOST_KEYBOARDS, MOST_LAYERS, MOST_NAMES, MOST_RULES};
 use crate::suggest::closest;
-use crate::syntax::{mistake, Lines};
+use crate::syntax::{mistake, refused, Lines};
 use crate::{action, check, Problem};
 
 /// Reads a configuration file.
@@ -20,10 +20,8 @@ pub fn parse(source: &str) -> Result<Keymap, Vec<Problem>> {
         return Err(vec![problem]);
     }
     let doc = Document::parse(source).map_err(|e| {
-        vec![Problem {
-            line: e.span().map_or(0, |s| lines.at(s.start)),
-            message: e.message().to_owned(),
-        }]
+        let at = e.span().map(|s| s.start);
+        vec![refused(&lines, at, e.message())]
     })?;
     let mut reader = Reader {
         lines,

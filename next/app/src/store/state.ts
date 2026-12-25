@@ -1,12 +1,13 @@
 // The one state of the app, and what is worked out from it.
 import type { BadProfile, GoodProfile, Place, ProfileInfo, Status } from '../backend/types.ts';
 import {
-  addressId, blocksChanged, changesBetween, countRules, effective, emptyKeymap, numbered, ruleAt, sameAction, sameKeymap,
-  type Address, type Change, type Keymap, type KeyName, type Term,
+  addressId, countRules, effective, emptyKeymap, numbered, ruleAt, sameAction, sameKeymap,
+  type Address, type Keymap, type KeyName, type Term,
 } from '../model/keymap.ts';
 import type { Layout } from '../model/keys.ts';
 import type { Offer } from '../typing/advice.ts';
 import type { Entry } from '../typing/log.ts';
+import type { Before, Note } from './notes.ts';
 import type { Kind, SlotName, Values } from '../words/sentence.ts';
 import type { Language } from '../words/words.ts';
 
@@ -39,6 +40,14 @@ export interface Prefs {
   layout: Layout;
 }
 
+/** The trial that this window began. */
+export interface OnTrial {
+  profile: string;
+  keymap: Keymap;
+  /** What comes back if nobody keeps it. */
+  before: Before;
+}
+
 export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'save' | 'demo';
 
 export interface State {
@@ -66,17 +75,26 @@ export interface State {
   offer: Offer | null;
   readable: KeyName[];
   dialog: DialogName | null;
-  /** `about`: the profile whose changes are told beside it, as they are now. */
-  note: { text: string; bad: boolean; about?: string } | null;
+  /** What happened last; `notes.ts` says whether it is still true. */
+  note: Note | null;
+  trial: OnTrial | null;
+  /** Where the running recording was saved, if it was. */
+  saved: string | null;
+  /** This window asked for a recording: a refusal is news here. */
+  asked: boolean;
+  /** The field that gets the real keys now. */
+  listening: 'ear' | 'pad' | null;
+  /** The list of changes is open. */
+  listed: boolean;
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, confirming: null, refused: null };
+export const OFFLINE_STATUS: Status = { mode: 'offline', profile: null, running: null, trialLeft: null, keyboards: [], recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
   selected: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try',
-  openRow: null, offer: null, readable: [], dialog: null, note: null, busy: false,
+  openRow: null, offer: null, readable: [], dialog: null, note: null, trial: null, saved: null, asked: false, listening: null, listed: false, busy: false,
 });
 
 const NOTHING = emptyKeymap();
@@ -92,21 +110,18 @@ export const addressOf = (s: State, key: KeyName, when = s.when): Address => ({ 
 
 export const actionAt = (s: State, key: KeyName, when = s.when) => ruleAt(draftOf(s), addressOf(s, key, when))?.action ?? null;
 
-export interface Pending {
-  changes: Change[];
-  added: string[];
-  removed: string[];
-  count: number;
+/** The rules of a profile that are on trial, whoever began it. */
+export function triedOf(s: State, profile: string | null): Keymap | null {
+  if (s.status.trialLeft === null) return null;
+  const { running } = s.status;
+  // While it is paused the service names no rules, but the trial goes on.
+  const tried = running?.trial ? running : s.trial;
+  return tried?.profile === profile ? tried.keymap : null;
 }
 
-export function pendingIn(doc: Doc | null): Pending {
-  if (!doc) return { changes: [], added: [], removed: [], count: 0 };
-  const { added, removed } = blocksChanged(doc.applied, doc.draft);
-  // The rules of a keyboard that comes or goes are told in one line.
-  const whole = [...added, ...removed];
-  const changes = changesBetween(doc.applied, doc.draft).filter((c) => !whole.includes(c.match));
-  return { changes, added, removed, count: changes.length + whole.length };
-}
+/** What changes are counted from: the rules on trial, else the file. */
+export const baseOf = (s: State, profile = s.open): Keymap | null =>
+  triedOf(s, profile) ?? (profile === null ? null : s.docs[profile]?.applied ?? null);
 
 /** Rules that no key leads to any more, though they were not taken away. */
 export function orphansOf(doc: Doc | null): number {
@@ -125,6 +140,17 @@ export function placeOf(doc: Doc | null, at: Address): Place | null {
   if (!doc) return null;
   const index = numbered(doc.loaded.keymap).findIndex((a) => addressId(a) === addressId(at));
   return doc.loaded.places[index] ?? null;
+}
+
+/** A loop makes rules from a list: then the line that makes the rule does not
+ * name the key. The one line of the script that does, if there is one. */
+export function listLine(doc: Doc | null, place: Place | null, key: KeyName): number | null {
+  if (doc?.loaded.form !== 'script' || !place?.line || place.file !== doc.loaded.file) return null;
+  const names = (line: string | undefined) => line !== undefined && new RegExp(`["'](VK_)?${key}["']`, 'i').test(line);
+  const lines = doc.loaded.text.split('\n');
+  if (names(lines[place.line - 1])) return null;
+  const found = lines.flatMap((line, i) => (names(line) ? [i + 1] : []));
+  return found.length === 1 ? found[0] ?? null : null;
 }
 
 /** Whether a keymap can go on the keyboard without "keep this?": nobody can

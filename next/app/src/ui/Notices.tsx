@@ -1,0 +1,27 @@
+// What the system does not let keyrx do, and what helps. Only Windows says so.
+import type { RulesOff } from '../backend/types.ts';
+import { useApp, useWords } from './context.ts';
+import { Mistake } from './Mistake.tsx';
+
+/** `[from, to]` if all of them are in one file. */
+function linesOf({ places }: RulesOff): { file: string; from: number; to: number } | null {
+  const [first] = places;
+  if (!first || places.some((p) => p.file !== first.file)) return null;
+  const lines = places.map((p) => p.line);
+  return { file: first.file, from: Math.min(...lines), to: Math.max(...lines) };
+}
+
+export function Notices() {
+  const { stuck, rulesOff } = useApp().status;
+  const words = useWords();
+  const { notices } = words.t;
+  return (
+    <div className="notices" role="status">
+      {stuck.length > 0 && <p data-notice="stuck">{notices.stuck(stuck.map(words.key))}</p>}
+      {rulesOff.map((off) => {
+        const at = linesOf(off);
+        return <p key={off.match} data-notice="off">{notices.off(off.match, off.rules, at && notices.lines(at.file, at.from, at.to))} <Mistake message={off.because} /></p>;
+      })}
+    </div>
+  );
+}

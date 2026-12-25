@@ -6,6 +6,7 @@ import { isModifier, keyFromCode } from '../model/keys.ts';
 import { canEdit, draftOf, type State } from '../store/state.ts';
 import type { Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
+import { Either } from './Either.tsx';
 import { EAR, focusField, PAD } from './focus.ts';
 import { useKeys } from './useKeys.ts';
 
@@ -47,6 +48,7 @@ export function Ear() {
   }
 
   const field = useKeys(
+    'ear',
     (code, press) => {
       const key = keyFromCode(code, s.prefs.layout);
       if (!key) return;
@@ -68,11 +70,10 @@ export function Ear() {
   const deciding = s.selected !== null && s.editing?.slot != null;
   const asks = question(s, words);
   return (
-     
     <div id={EAR} className="field ear" role="application" aria-label={asks} aria-describedby="ear-hint" data-on={field.listening} {...field.props}>
       <strong>{deciding ? t.ear.decide : t.ear.pick}</strong>
-      <span className="ask">{field.listening ? asks : t.ear.idle}</span>
-      <small id="ear-hint">{field.listening ? t.ear.on : t.ear.off}</small>
+      <span className="ask"><Either one={field.listening} yes={asks} no={t.ear.idle} /></span>
+      <small id="ear-hint"><Either one={field.listening} yes={t.ear.on} no={t.ear.off} /></small>
     </div>
   );
 }

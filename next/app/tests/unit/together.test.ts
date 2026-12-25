@@ -2,7 +2,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLab } from '../../src/backend/lab.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
-import { lateChords, modifiersWith } from '../../src/typing/together.ts';
+import { modifiersWith } from '../../src/typing/together.ts';
 import { handClock } from './clock.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 
@@ -15,10 +15,8 @@ const play = (text: string) => text.split(' ').forEach((step) => {
   if (/^\d/.test(step)) pass(Number(step));
   else store.tryKey(step.slice(1), step.startsWith('+'));
 });
-const late = () => {
-  const { entries } = store.get();
-  return [...lateChords(entries)].map(([id, l]) => `${entries[id]?.card.key}: ${l.late} ${l.gap} after ${l.first}, ${l.within}`);
-};
+const late = () => store.get().entries.flatMap(({ card }) => card.because.flatMap(({ say, with: { late: last, first, after, short } }) =>
+  (say === 'too_late' ? [`${card.key}: ${JSON.stringify([last, first, after, short])}`] : [])));
 const under = () => {
   const { entries } = store.get();
   return entries.map((e) => [...modifiersWith(e), '>', ...e.card.sent].join(' '));
@@ -35,7 +33,8 @@ beforeEach(async () => {
 describe('a chord that came too late', () => {
   it('is known to both of its keys, with the time', () => {
     play('+J 120 +K 60 -J 60 -K 300');
-    expect(late()).toEqual(['J: K 120 after J, 60', 'K: K 120 after J, 60']);
+    const said = JSON.stringify([{ key: 'K' }, { key: 'J' }, { ms: 120_000 }, { ms: 60_000 }]);
+    expect(late()).toEqual([`J: ${said}`, `K: ${said}`]);
   });
 
   it.each([

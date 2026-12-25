@@ -15,7 +15,9 @@ const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
   emergency: (t) => t.top.emergency,
   pass_through: (t) => t.top.crashed,
   plain_keys: (t) => t.top.plainKeys,
+  standing_by: (t, s) => t.top.standingBy(s.others),
   offline: (t) => t.top.offline,
+  unknown: (t) => t.top.unknown,
 };
 
 function State() {
@@ -28,7 +30,8 @@ function State() {
     <div className="state">
       <p role="status" data-mode={status.mode}><i className={works ? 'lamp on' : 'lamp'} aria-hidden="true" />{MODE[status.mode](t, status)}{works && <span className="more">{t.top.keyboards(taken(status))}</span>}</p>
       {status.mode === 'remapping' && <button type="button" id="pause" onClick={() => void store.pause()}>{t.top.pause}</button>}
-      {canResume && <button type="button" id="resume" className="main" onClick={() => void store.resume()}>{t.top.resume}</button>}
+      {status.mode === 'standing_by' && <button type="button" id="anyway" onClick={() => void store.resume()}>{t.top.anyway}</button>}
+      {canResume && <button type="button" id="resume" className="main" onClick={() => void store.resume()}>{status.others.length ? t.top.resumeWith(status.others) : t.top.resume}</button>}
     </div>
   );
 }

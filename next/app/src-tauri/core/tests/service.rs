@@ -23,13 +23,13 @@ fn setup(answer: impl Fn(Value, &mut UnixStream) -> bool + Send + 'static) -> Se
     let dir = TempDir::new().unwrap();
     let at = |name: &str| dir.path().join(name);
     let folders = Folders {
-        socket: at("socket"),
+        sockets: vec![at("socket")],
         profiles: at("p"),
         state: at("s"),
     };
     fs::create_dir(&folders.profiles).unwrap();
     fs::write(at("p/work.toml"), "old").unwrap();
-    let listener = UnixListener::bind(&folders.socket).unwrap();
+    let listener = UnixListener::bind(&folders.sockets[0]).unwrap();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
@@ -129,7 +129,7 @@ fn a_refused_text_is_taken_back() {
 }
 
 #[test]
-fn a_window_that_closes_wakes_the_service_it_put_to_rest() {
+fn a_window_that_closes_ends_its_connection_and_with_it_all_it_wished_for() {
     let (tell, asked) = channel();
     let s = setup(move |request, stream| {
         tell.send(request["ask"].clone()).unwrap();
@@ -139,10 +139,11 @@ fn a_window_that_closes_wakes_the_service_it_put_to_rest() {
     s.shell.leave();
     s.shell.plain_keys(true).unwrap();
     s.shell.leave();
+    assert_eq!(s.end()["is"], "gone");
     s.shell.leave();
     s.shell.link.ask(&Ask::Status).unwrap();
     let asked: Vec<_> = asked.try_iter().collect();
-    assert_eq!(asked, ["plain_keys", "plain_keys", "status"]);
+    assert_eq!(asked, ["plain_keys", "status"]);
 }
 
 #[test]
@@ -175,7 +176,13 @@ fn news_and_late_answers_are_passed_on_and_a_lost_connection_is_told() {
     let first = s.shell.ask(&Ask::News).unwrap();
     assert_eq!(first["status"]["mode"], "remapping");
     assert_eq!(s.end()["status"]["mode"], "paused");
-    let asked = s.shell.ask(&Ask::Record { on: true }).unwrap();
+    let asked = s
+        .shell
+        .ask(&Ask::Record {
+            on: true,
+            japanese: false,
+        })
+        .unwrap();
     assert_eq!(asked["is"], "confirm_on_keyboard");
     assert_eq!(s.end()["because"], "time");
     s.shell.ask(&Ask::Rules).unwrap_err();
@@ -207,7 +214,7 @@ fn without_a_service_nothing_is_written() {
     fs::create_dir(at("p")).unwrap();
     fs::write(at("p/work.toml"), "old").unwrap();
     let folders = Folders {
-        socket: at("none"),
+        sockets: vec![at("absent"), at("none")],
         profiles: at("p"),
         state: at("s"),
     };

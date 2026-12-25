@@ -239,11 +239,7 @@ pub enum Answer {
 }
 
 /// A rule of the profile that is running: only good for one fingerprint.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct RuleRef {
-    pub block: usize,
-    pub rule: u32,
-}
+pub use keyrx_journal::RuleRef;
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct RunningBlock {

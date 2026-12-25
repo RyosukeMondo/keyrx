@@ -100,7 +100,7 @@ impl Watch {
         let block = keymap.blocks.get(self.block?)?;
         self.follow_one_shots(block, decision);
         match decision {
-            Decision::Input { key, press } => {
+            Decision::Input { key, press, .. } => {
                 self.pressing = press.then_some(key);
                 self.unlatched = None;
                 None

@@ -1,5 +1,6 @@
 //! The text of a file: whether it is TOML at all, and which line is where.
 
+use toml_parser::lexer::TokenKind;
 use toml_parser::parser::{parse_document, RecursionGuard};
 use toml_parser::{Expected, ParseError, Source};
 
@@ -65,6 +66,25 @@ pub fn mistake(lines: &Lines) -> Option<Problem> {
         }),
         message: message(&error),
     })
+}
+
+/// What `toml_edit` found wrong at byte `at`: a text that is not one.
+pub fn refused(lines: &Lines, at: Option<usize>, message: &str) -> Problem {
+    let kinds = [TokenKind::MlBasicString, TokenKind::MlLiteralString];
+    let mut texts = Source::new(lines.source).lex();
+    // Right at the end of a text only its end can be missing. Three quotation
+    // marks take in the rest of the file, so the mistake is where they are.
+    let open = texts.find(|t| kinds.contains(&t.kind()) && Some(t.span().end()) == at);
+    if let Some(open) = open {
+        return Problem {
+            line: lines.at(open.span().start()),
+            message: "the text that begins here with three quotation marks never ends".into(),
+        };
+    }
+    Problem {
+        line: at.map_or(0, |at| lines.at(at)),
+        message: message.to_owned(),
+    }
 }
 
 fn message(error: &ParseError) -> String {

@@ -23,6 +23,9 @@
   #rows { overflow: visible; flex: none; }
   .pad-line { position: sticky; top: 0; background: var(--sheet); z-index: 2; }
 }
+@media (max-width: 1480px) {
+  .state .more { display: none; }
+}
 @media (max-width: 1400px) {
   .top .more { display: none; }
 }
@@ -43,7 +46,7 @@
   .cells { grid-template-columns: 90px 90px minmax(0, 1fr) 64px; gap: 8px; }
   .steps { padding-left: 106px; }
   .foot { font-size: 12px; }
-  .offer { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .offer button { flex-basis: 11em; }
 }
 
 /* A small window, or a page zoomed to 200 %: one column that scrolls. */
@@ -72,6 +75,7 @@
   .cells { grid-template-columns: auto minmax(0, 1fr) auto; }
   .cells .why { grid-column: 1 / -1; grid-row: 2; }
   .steps { padding-left: 8px; }
-  .offer { flex-direction: column; align-items: stretch; }
+  .offer li { flex-direction: column; align-items: stretch; gap: 4px; }
+  .offer button { flex-basis: auto; }
   .problems li { grid-template-columns: minmax(0, 1fr); }
 }
