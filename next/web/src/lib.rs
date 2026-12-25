@@ -99,7 +99,7 @@ impl Lab {
     pub fn app(&mut self, at: f64, name: &str) -> String {
         let at = self.clock(at);
         let names = (!name.is_empty()).then(|| name.to_owned());
-        let what = What::App(names.into_iter().collect());
+        let what = What::App(names.map(|name| vec![name]));
         self.happens(Event { at, what })
     }
 

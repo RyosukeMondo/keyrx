@@ -74,7 +74,6 @@ pub fn rules_off(loaded: &Loaded, why: impl Fn(&str) -> Option<Reason>) -> Vec<R
 pub struct AppRules {
     rules: usize,
     places: Vec<Place>,
-    everywhere: usize,
 }
 
 impl AppRules {
@@ -83,7 +82,6 @@ impl AppRules {
         AppRulesOff {
             rules: self.rules,
             places: self.places.clone(),
-            everywhere: self.everywhere,
             because: reason.to_string(),
             reason,
         }
@@ -92,22 +90,16 @@ impl AppRules {
 
 /// `None` if there are none.
 pub fn app_rules(loaded: &Loaded) -> Option<AppRules> {
-    let asks = |rule: &Rule, wanted: bool| {
-        let mut terms = rule.when.iter();
-        terms.any(|term| matches!(term, Term::App(_, is) if *is == wanted))
-    };
+    let asks = |rule: &Rule| rule.when.iter().any(|term| matches!(term, Term::App(..)));
     let rules = || loaded.keymap.blocks.iter().flat_map(Block::rules);
-    if !rules().any(|rule| asks(rule, true) || asks(rule, false)) {
+    // The usual case, and counting lines takes a while.
+    if !rules().any(asks) {
         return None;
     }
     let mut found = AppRules::default();
-    for (rule, place) in rules().zip(loaded.numbered().1) {
-        if asks(rule, true) {
-            found.rules += 1;
-            found.places.extend(place);
-        } else if asks(rule, false) {
-            found.everywhere += 1;
-        }
+    for (_, place) in rules().zip(loaded.numbered().1).filter(|(r, _)| asks(r)) {
+        found.rules += 1;
+        found.places.extend(place);
     }
     Some(found)
 }
@@ -117,25 +109,14 @@ pub fn app_sentence(
     f: &mut Formatter<'_>,
     rules: usize,
     places: &[Place],
-    everywhere: usize,
     because: &Reason,
 ) -> fmt::Result {
     write!(f, "it is not known which program is in front: {because}")?;
     match rules {
-        0 => {}
-        1 => f.write_str("; the rule for single programs is off")?,
-        more => write!(f, "; the {more} rules for single programs are off")?,
+        1 => f.write_str("; the rule that asks for it is off")?,
+        more => write!(f, "; the {more} rules that ask for it are off")?,
     }
-    if rules > 0 {
-        f.write_str(&lines(places))?;
-    }
-    if everywhere > 0 {
-        write!(
-            f,
-            "; {everywhere} for all programs but some apply in every program"
-        )?;
-    }
-    Ok(())
+    f.write_str(&lines(places))
 }
 
 fn lines(places: &[Place]) -> String {

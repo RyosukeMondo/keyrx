@@ -17,15 +17,14 @@ pub struct RulesOff {
     pub reason: Reason,
 }
 
-/// The rules for single programs while it is not known which one is in front.
+/// The rules that ask which program is in front, for one or for all but some,
+/// while that is not known.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct AppRulesOff {
     /// This many are off.
     pub rules: usize,
     /// Where they are, in order.
     pub places: Vec<Place>,
-    /// This many are for all programs but some, and apply in those, too.
-    pub everywhere: usize,
     pub because: String,
     /// The same as a kind with facts.
     pub reason: Reason,

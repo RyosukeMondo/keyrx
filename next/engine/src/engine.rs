@@ -88,26 +88,27 @@ impl Engine {
     }
 
     /// Another application is in front since `at`, known by `names` (the name
-    /// of its program, say, and the title of its window); none if the host
-    /// cannot tell. Everything due before that happens first. A key that is
+    /// of its program, say, and the title of its window), by no name if there
+    /// is none. `None`: the host cannot tell, as before the first call; then no
+    /// rule that asks for an application applies, not even one for all but
+    /// some. Everything due before that happens first. A key that is
     /// down keeps doing what it does; one that still waits gets the rules of
     /// the application its output will arrive in.
     pub fn set_app<O: Observer>(
         &mut self,
         at: Micros,
-        names: &[String],
+        names: Option<&[String]>,
         out: &mut Vec<Emit>,
         observer: &mut O,
     ) {
         self.advance(at, out, observer);
-        self.computer.app.clear();
-        self.computer.app.extend_from_slice(names);
+        self.computer.app = names.map(<[String]>::to_vec);
     }
 
     /// What [`Engine::set_app`] said last.
     #[must_use]
-    pub fn app(&self) -> &[String] {
-        &self.computer.app
+    pub fn app(&self) -> Option<&[String]> {
+        self.computer.app.as_deref()
     }
 
     /// Switches a layer on as if a toggle key had been pressed before: where a

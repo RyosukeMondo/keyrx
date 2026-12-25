@@ -87,7 +87,6 @@ impl<O: Os, B: Beat> Service<O, B> {
         notes.extend(self.app_rules_off().map(|off| Reason::ProgramUnknown {
             rules: off.rules,
             places: off.places,
-            everywhere: off.everywhere,
             because: Box::new(off.reason),
         }));
         notes.extend(self.remap.os.notes());

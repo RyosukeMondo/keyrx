@@ -69,6 +69,7 @@ export const enWhy: typeof jaWhy = {
   ime: (on) => (on ? 'input method on' : 'input method off'),
   language: (tag, is) => (is ? `language ${tag}` : `language not ${tag}`),
   app: (names, is) => (is ? `application ${names}` : `application not ${names}`),
+  appUnknown: 'application not known',
   device: (name) => `keyboard not “${name}”`,
 
   set: (set) => `“${set}”`,

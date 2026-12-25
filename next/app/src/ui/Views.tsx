@@ -24,7 +24,7 @@ export function Views() {
         <button key={viewOf(when)} type="button" aria-pressed={viewOf(when) === now} data-view={viewOf(when) || 'usual'}
           onClick={(e) => { store.look(when); if (e.detail) focusField(EAR); }}>
           {when.length ? words.phrase(keymap, when) : words.t.view.usualTab}
-          {when.some((term) => term.is === 'app' && term.on) && <small>{`（${words.t.view.notYet}）`}</small>}
+          {when.some((term) => term.is === 'app') && <small>{`（${words.t.view.notYet}）`}</small>}
         </button>
       ))}
       {rest.length > 0 && (

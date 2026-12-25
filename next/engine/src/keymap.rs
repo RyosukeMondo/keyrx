@@ -25,7 +25,8 @@ pub enum Term {
     /// The keyboard matches this pattern.
     Device(String),
     /// One of these patterns matches the application in front (`true`), or
-    /// none does (`false`). An unknown application matches none.
+    /// none does (`false`). While the application is unknown neither holds:
+    /// a rule may not act where it is not known to be allowed.
     App(Vec<String>, bool),
 }
 

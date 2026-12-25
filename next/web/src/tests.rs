@@ -35,7 +35,7 @@ fn typing_goes_on_after_a_change_of_configuration() {
 
 #[test]
 fn a_recording_can_be_longer_than_the_page_is_open() {
-    let head = r#"{"keyrx_recording":2,"masked":true,"keyboards":[["k"]]}"#;
+    let head = r#"{"keyrx_recording":3,"masked":true,"keyboards":[["k"]]}"#;
     let old = format!("{head}\n[0,0,\"#0\",1]\n[60000000,0,\"#0\",0]\n");
     let mut lab = Lab::new(LAYOUT, "test", false).unwrap();
     lab.load(&old, 5_000_000.0).unwrap();
@@ -88,6 +88,23 @@ fn what_was_sent_is_told_in_order() {
     assert!(sent.contains(r#"["LShift",false]"#), "{sent}");
     let plain = r#"{"keyboards":[]}"#;
     assert!(lab.sent_of(plain).unwrap().starts_with(r#"[["A",true]"#));
+}
+
+#[test]
+fn while_no_application_is_named_no_rule_for_one_applies() {
+    let rules = "version = 1\n[[keyboard]]\n[[keyboard.when]]\napp = \"!game\"\n\
+                 [keyboard.when.keys]\nA = \"B\"\n";
+    let mut lab = Lab::of(&keymap_of(rules).unwrap(), "test", false).unwrap();
+    let steps = [("", "A"), ("mail", "B"), ("game", "A"), ("", "A")];
+    for (at, (name, typed)) in (1_u32..).zip(steps) {
+        let at = f64::from(at) * 100_000.0;
+        lab.app(at, name);
+        let sent = lab.key(at, "A", true).unwrap();
+        lab.key(at + 50_000.0, "A", false).unwrap();
+        assert_eq!(sent, format!("[[\"{typed}\",true]]"), "{name}");
+    }
+    let cards = lab.cards().unwrap();
+    assert_eq!(cards.matches("application not known").count(), 4, "{cards}");
 }
 
 const EVERYTHING: &str = "version = 1\n[[keyboard]]\nmatch = \"HHKB*\"\nchord_within = 70\n[keyboard.hands]\nleft = [\"Y\"]\neither = [\"B\"]\n[keyboard.keys]\n\

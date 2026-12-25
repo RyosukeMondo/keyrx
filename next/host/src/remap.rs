@@ -25,8 +25,8 @@ pub struct Remap<O> {
     sent: Sent,
     boards: Vec<Board>,
     input_method: InputMethod,
-    /// The application in front.
-    app: Vec<String>,
+    /// The names of the application in front, if it is known.
+    app: Option<Vec<String>>,
     retry_at: Option<Micros>,
 }
 
@@ -39,7 +39,7 @@ impl<O: Os> Remap<O> {
             sent: Sent::default(),
             boards: Vec::new(),
             input_method: InputMethod::default(),
-            app: Vec::new(),
+            app: None,
             retry_at: None,
         }
     }
@@ -55,7 +55,7 @@ impl<O: Os> Remap<O> {
         self.engine
             .set_ime(now, *on, language, &mut Vec::new(), &mut Silent);
         self.engine
-            .set_app(now, &self.app, &mut Vec::new(), &mut Silent);
+            .set_app(now, self.app.as_deref(), &mut Vec::new(), &mut Silent);
         for board in &mut self.boards {
             if let Hold::Held(device) = &mut board.hold {
                 *device = self.engine.attach(board.keyboard.names.clone());
@@ -273,10 +273,11 @@ impl<O: Os> Remap<O> {
         self.boards.iter().map(|b| b.device(choice)).collect()
     }
 
-    /// Another application is in front.
-    pub fn set_app(&mut self, at: Micros, names: Vec<String>) -> Result<(), OsError> {
+    /// Another application is in front; `None`: it is not known any more.
+    pub fn set_app(&mut self, at: Micros, names: Option<Vec<String>>) -> Result<(), OsError> {
         let mut out = Vec::new();
-        self.engine.set_app(at, &names, &mut out, &mut Silent);
+        self.engine
+            .set_app(at, names.as_deref(), &mut out, &mut Silent);
         self.app.clone_from(&names);
         let what = What::App(names);
         self.memory.see(Kept { at, what });

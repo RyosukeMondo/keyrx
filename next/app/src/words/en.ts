@@ -69,7 +69,7 @@ export const en: Texts = {
     app: (names, on) => `while you use ${on ? '' : 'any application but '}${names}`,
     quote: (name) => `“${name}”`,
     notYet: 'not working yet',
-    appNote: 'Rules for one application do not work yet. The keyrx service (Linux) cannot tell yet which application you use. So rules for “while you use …” never apply, and rules for “any application but …” always do. It is the same in “Try”.',
+    appNote: 'Rules for one application do not work yet. The keyrx service (Linux) cannot tell yet which application you use. So neither rules for “while you use …” nor rules for “any application but …” apply. It is the same in “Try”.',
     orNamed: ' or ',
     or: ' or ',
     and: ' and ',

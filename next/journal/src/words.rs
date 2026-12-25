@@ -1,6 +1,6 @@
 //! How keys, rules and conditions are called, in each language.
 
-use keyrx_engine::{Action, Hold, Key, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{Action, Hold, Key, Keymap, LayerId, Rule, Skipped, Term};
 
 /// The language explanations are written in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -168,9 +168,12 @@ impl Words<'_> {
         quoted.join(or)
     }
 
-    pub fn skipped(&self, rule: &Rule, term: usize) -> String {
-        let but = rule.when.get(term).map(|t| self.term(t, false));
-        let but = but.unwrap_or_default();
+    pub fn skipped(&self, rule: &Rule, skipped: Skipped) -> String {
+        let but = match rule.when.get(usize::from(skipped.term)) {
+            Some(_) if skipped.unknown => say!(self, "application not known", "前面のアプリが不明"),
+            Some(term) => self.term(term, false),
+            None => String::new(),
+        };
         let rule = self.line(rule);
         say!(
             self,

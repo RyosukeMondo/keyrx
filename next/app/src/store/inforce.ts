@@ -54,7 +54,7 @@ export type Standing =
    * the trial began, or a file that was saved elsewhere. */
   | { is: 'changes' | 'trialOther' | 'file'; who: string[] };
 
-const forAnApp = (when: Term[]) => when.some((term) => term.is === 'app' && term.on);
+const forAnApp = (when: Term[]) => when.some((term) => term.is === 'app');
 
 export function standing(s: State): Standing {
   const { mode, running } = s.status;

@@ -36,7 +36,8 @@ struct State {
     layers: Vec<LayerId>,
     held: Vec<Key>,
     ime: bool,
-    mail: bool,
+    /// `None`: nobody knew what was in front.
+    mail: Option<bool>,
 }
 
 pub struct World<'a> {
@@ -139,7 +140,7 @@ impl<'a> World<'a> {
             layers: engine.layers_on().collect(),
             held: engine.held().collect(),
             ime: engine.ime().0,
-            mail: !engine.app().is_empty(),
+            mail: engine.app().map(|names| !names.is_empty()),
         });
         self.sent.extend(sent.into_iter().map(|emit| (at, emit)));
     }
@@ -170,7 +171,7 @@ impl<'a> World<'a> {
     /// Whether `but`, such as `layer_off nav`, was so at `at` and is the
     /// opposite of a condition of `rule`.
     pub fn condition_failed(&self, rule: &Rule, but: &str, at: Option<u64>, board: u16) -> bool {
-        let (what, of) = but.split_once(' ').unwrap();
+        let (what, of) = but.split_once(' ').unwrap_or((but, ""));
         let then = |so: &dyn Fn(&State) -> bool| at.is_none_or(|at| self.was(at, so));
         let asked = |term: Term| rule.when.contains(&term);
         match what {
@@ -178,8 +179,14 @@ impl<'a> World<'a> {
             "layer_off" => asked(Term::Layer(self.layer(of), true)),
             "ime_on" => asked(Term::Ime(false)) && then(&|s| s.ime),
             "ime_off" => asked(Term::Ime(true)) && then(&|s| !s.ime),
-            "app_is" => asked(Term::App(vec![of.into()], false)) && then(&|s| s.mail),
-            "app_is_not" => asked(Term::App(vec![of.into()], true)) && then(&|s| !s.mail),
+            "app_is" => asked(Term::App(vec![of.into()], false)) && then(&|s| s.mail == Some(true)),
+            "app_is_not" => {
+                asked(Term::App(vec![of.into()], true)) && then(&|s| s.mail == Some(false))
+            }
+            "app_unknown" => {
+                let asks = rule.when.iter().any(|t| matches!(t, Term::App(..)));
+                asks && then(&|s| s.mail.is_none())
+            }
             "board_is_not" => asked(Term::Device(of.into())) && board == 1,
             _ => false,
         }

@@ -65,7 +65,7 @@ export function RuleList() {
                   <button type="button" data-rule={pressed(rule).join('+')} onClick={() => go(at)}>
                     <Sentence parts={sentence(t, rule, rule.action)} about={rule.key} />
                     {notYet.has(addressId(at)) && <span className="tag mark">{t.panel.notYet}</span>}
-                    {when.some((term) => term.is === 'app' && term.on) && <span className="tag">{t.view.notYet}</span>}
+                    {when.some((term) => term.is === 'app') && <span className="tag">{t.view.notYet}</span>}
                     {place && <small>{t.script.where(place.file === doc?.loaded.file ? '' : place.file, place.line)}{list !== null && t.script.inList(words.key(rule.key), list)}</small>}
                   </button>
                 </li>

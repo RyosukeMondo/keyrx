@@ -69,7 +69,6 @@ pub enum Reason {
     ProgramUnknown {
         rules: usize,
         places: Vec<Place>,
-        everywhere: usize,
         because: Box<Reason>,
     },
 
@@ -85,6 +84,7 @@ pub enum Reason {
     DesktopSilent,
     NoWindowManager,
     WindowManagerSilent,
+    ProgramWithoutName,
 
     // Why a request failed.
     ServiceEnds,
@@ -238,9 +238,8 @@ impl Reason {
             Self::ProgramUnknown {
                 rules,
                 places,
-                everywhere,
                 because,
-            } => off::app_sentence(f, *rules, places, *everywhere, because),
+            } => off::app_sentence(f, *rules, places, because),
             _ => self.of_program(f),
         }
     }
@@ -266,6 +265,7 @@ impl Reason {
             Self::DesktopSilent => "the desktop does not answer",
             Self::NoWindowManager => "no window manager runs that tells it (EWMH)",
             Self::WindowManagerSilent => "the window manager does not tell it (_NET_ACTIVE_WINDOW)",
+            Self::ProgramWithoutName => "the program of the window in front does not say its name",
             _ => return self.of_request(f),
         })
     }

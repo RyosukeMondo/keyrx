@@ -166,7 +166,7 @@ impl Running {
                     on: ime,
                     language: language.to_owned(),
                 },
-                app: self.before.app().to_vec(),
+                app: self.before.app().map(<[String]>::to_vec),
                 in_the_middle,
             },
             events: events.collect(),

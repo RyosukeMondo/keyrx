@@ -1,7 +1,7 @@
 //! The parts of an explanation that need more than one decision: waiting for
 //! another key, the end of the wait, chords, and why no rule applied.
 
-use keyrx_engine::{Decision, DeviceId, Key, Micros, NoChord, Outcome, Rule, RuleId};
+use keyrx_engine::{Decision, DeviceId, Key, Micros, NoChord, Outcome, Rule, RuleId, Skipped};
 
 use crate::explain::{Kind, Writer};
 use crate::follow::Whose;
@@ -118,23 +118,27 @@ impl Writer<'_> {
     /// decided when this one was pressed, and then became a tap, that is why.
     pub fn unchanged(&self, device: DeviceId, key: Key) -> String {
         let words = self.words;
-        let skipped = |rule, term| {
-            let rule = self.rule(device, rule)?;
-            Some(words.unchanged(&words.skipped(rule, usize::from(term))))
+        let skipped = |skipped: Skipped| {
+            let rule = self.rule(device, skipped.rule)?;
+            Some(words.unchanged(&words.skipped(rule, skipped)))
         };
         if let Some(tap) = self.current.and_then(|at| self.follow.was_tap(at)) {
-            let text = skipped(tap.rule, tap.term).unwrap_or_default();
+            let layer = Skipped {
+                rule: tap.rule,
+                term: tap.term,
+                unknown: false,
+            };
+            let text = skipped(layer).unwrap_or_default();
             return text + &words.was_tap(tap.key, tap.why);
         }
         let press = self.current.and_then(|at| self.follow.presses.get(at));
         let last = press.and_then(|p| p.skipped.last());
-        last.and_then(|&(rule, term)| skipped(rule, term))
-            .unwrap_or_else(|| {
-                let block = self.follow.block(device);
-                let block = block.and_then(|at| words.keymap.blocks.get(at));
-                let in_chord = |r: &Rule| r.is_chord() && r.keys().any(|k| k == key);
-                words.no_rule(block.is_some_and(|b| b.rules().iter().any(in_chord)))
-            })
+        last.and_then(|&last| skipped(last)).unwrap_or_else(|| {
+            let block = self.follow.block(device);
+            let block = block.and_then(|at| words.keymap.blocks.get(at));
+            let in_chord = |r: &Rule| r.is_chord() && r.keys().any(|k| k == key);
+            words.no_rule(block.is_some_and(|b| b.rules().iter().any(in_chord)))
+        })
     }
 
     pub fn decided(&mut self, at: Micros, decision: Decision) {

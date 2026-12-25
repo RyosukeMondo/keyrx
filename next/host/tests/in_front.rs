@@ -46,8 +46,12 @@ fn program(name: &str) -> Seen {
 }
 
 fn tap(b: &mut Bench, k: KeyboardId) -> String {
-    b.key(k, "A", true);
-    b.key(k, "A", false);
+    tap_key(b, k, "A")
+}
+
+fn tap_key(b: &mut Bench, k: KeyboardId, name: &str) -> String {
+    b.key(k, name, true);
+    b.key(k, name, false);
     b.typed()
 }
 
@@ -95,7 +99,7 @@ fn a_silent_source_counts_for_ten_seconds() {
 fn the_reason_of_the_source_is_in_the_status() {
     let mut b = Bench::with(Some(profile_text("x", RULES)), |_| {});
     b.plug("kbd");
-    assert!(because(&mut b).is_none(), "this bench gives no reason");
+    assert!(because(&mut b).unwrap().contains("does not run"));
     say(
         &mut b,
         1,
@@ -103,14 +107,48 @@ fn the_reason_of_the_source_is_in_the_status() {
     );
     let off = b.status().app_rules_off.unwrap();
     assert_eq!(off.because, "GNOME doesnot tell");
-    assert_eq!((off.rules, off.everywhere), (1, 1));
-    assert_eq!(off.places.iter().map(|p| p.line).collect::<Vec<_>>(), [9]);
+    // The one for all programs but some is off, too.
+    assert_eq!(off.rules, 2);
+    assert_eq!(
+        off.places.iter().map(|p| p.line).collect::<Vec<_>>(),
+        [9, 13]
+    );
     let notes = b.status().notes.join("\n");
     assert!(notes.contains("GNOME doesnot tell"), "{notes}");
-    assert!(notes.contains("line 9"), "{notes}");
+    assert!(
+        notes.contains("the 2 rules that ask for it are off (the kept copy, lines 9 to 13)"),
+        "{notes}"
+    );
     // No window in front is something that is known.
     say(&mut b, 1, Seen::Nothing);
     assert_eq!(because(&mut b), None);
+}
+
+/// It may not act where nobody knows that it is allowed.
+#[test]
+fn a_rule_for_all_programs_but_some_waits_until_it_is_known() {
+    let (mut b, k) = bench();
+    let d = |b: &mut Bench| tap_key(b, k, "D");
+    assert_eq!(d(&mut b), "+D -D", "nobody has told it yet");
+    for (seen, typed) in [
+        (program("game"), "+E -E"),
+        (program("editor"), "+D -D"),
+        (Seen::Nothing, "+E -E"),
+        (Seen::Unknown(Reason::DesktopSilent), "+D -D"),
+        (Seen::Nothing, "+E -E"),
+        // A window that does not say whose it is could be the editor.
+        (program(""), "+D -D"),
+    ] {
+        say(&mut b, 1, seen.clone());
+        assert_eq!(d(&mut b), typed, "{seen:?}");
+    }
+    let reason = b.status().app_rules_off.unwrap().reason;
+    assert_eq!(reason, Reason::ProgramWithoutName);
+    say(&mut b, 1, program("game"));
+    assert_eq!(d(&mut b), "+E -E");
+    // Other rules begin with what is known, too.
+    b.pass(10 * SECOND);
+    assert_eq!(d(&mut b), "+D -D", "its source is silent");
 }
 
 #[test]

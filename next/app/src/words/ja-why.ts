@@ -70,6 +70,7 @@ export const jaWhy = {
   ime: (on: boolean): string => (on ? '日本語入力がオンだった' : '日本語入力がオフだった'),
   language: (tag: string, is: boolean) => (is ? `入力の言語が ${tag} だった` : `入力の言語が ${tag} 以外だった`),
   app: (names: string, is: boolean) => (is ? `前面のアプリが${names}だった` : `前面のアプリが${names}以外だった`),
+  appUnknown: '前面のアプリが不明だった',
   device: (name: string) => `キーボードが「${name}」以外だった`,
 
   set: (set: string) => `「${set}」`,

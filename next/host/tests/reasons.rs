@@ -64,7 +64,6 @@ fn examples() -> Vec<Reason> {
         Reason::ProgramUnknown {
             rules: 1,
             places: vec![place(9)],
-            everywhere: 1,
             because: Box::new(Reason::AppsEnded),
         },
         Reason::AppsNotRunning,
@@ -78,6 +77,7 @@ fn examples() -> Vec<Reason> {
         Reason::DesktopSilent,
         Reason::NoWindowManager,
         Reason::WindowManagerSilent,
+        Reason::ProgramWithoutName,
         Reason::ServiceEnds,
         Reason::KeysDoNotAnswer,
         Reason::AppsTaken,

@@ -47,7 +47,8 @@ function fill(it: Filling, entry: Entry, words: Words): Piece[] {
   if ('layer' in it) return [{ text: words.t.why.set(layerSet(entry.keymap, it.layer, words)) }];
   if ('here' in it) return [{ text: hereText(entry, words) }];
   const term = ruleRef(entry.keymap, it.not)?.when[it.term];
-  return term ? [{ text: otherwise(term, entry.keymap, words) }] : [];
+  if (!term) return [];
+  return [{ text: it.unknown ? words.t.why.appUnknown : otherwise(term, entry.keymap, words) }];
 }
 
 const pieces = (said: Said, entry: Entry, words: Words): Piece[] =>

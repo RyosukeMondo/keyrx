@@ -108,9 +108,9 @@ pub type Owner = u64;
 /// What a source says about the program in front.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct InFront {
-    /// Empty: no window has the keyboard, or it is not known.
+    /// Empty: no window has the keyboard.
     pub names: Vec<String>,
-    /// Why it is not known.
+    /// Why it is not known. Then names do not count.
     pub because: Option<Reason>,
 }
 

@@ -25,8 +25,9 @@ pub enum What {
     },
     /// The computer's input method was switched.
     InputMethod(InputMethod),
-    /// Another application came to the front. Its names, none if unknown.
-    App(Vec<String>),
+    /// Another application came to the front: its names, or no name if there is
+    /// none. `None`: from now on it is unknown.
+    App(Option<Vec<String>>),
     /// The keyboard went away, with everything it held.
     Unplugged { keyboard: u16 },
 }
@@ -56,8 +57,8 @@ pub struct Start {
     /// Layers that were switched on.
     pub layers: Vec<String>,
     pub input_method: InputMethod,
-    /// The names of the application in front.
-    pub app: Vec<String>,
+    /// The names of the application in front; `None` if it is unknown.
+    pub app: Option<Vec<String>>,
     /// A key was down or waiting. What it did is unknown, so explanations can
     /// be wrong until it was released.
     pub in_the_middle: bool,
@@ -100,8 +101,8 @@ const INPUT_METHOD: &str = "input method";
 const UNPLUGGED: &str = "unplugged";
 const APP: &str = "app";
 
-/// 2: the application in front.
-const VERSION: u32 = 2;
+/// 2: the application in front. 3: whether it is known.
+const VERSION: u32 = 3;
 
 fn key_name(key: Key) -> String {
     match key.name() {
@@ -147,7 +148,7 @@ impl Event {
             What::InputMethod(InputMethod { on, language }) => {
                 engine.set_ime(self.at, *on, language, out, observer);
             }
-            What::App(names) => engine.set_app(self.at, names, out, observer),
+            What::App(names) => engine.set_app(self.at, names.as_deref(), out, observer),
             What::Unplugged { keyboard } => {
                 engine.detach(self.at, DeviceId(*keyboard), out, observer);
             }
@@ -163,7 +164,7 @@ impl Event {
 
     /// - `[microseconds, keyboard, "Key", 1 = down]`
     /// - `[microseconds, "input method", "language", 1 = on]`
-    /// - `[microseconds, "app", ["name", ...]]`
+    /// - `[microseconds, "app", ["name", ...]]`, or `null` for the names
     /// - `[microseconds, keyboard, "unplugged"]`
     fn to_line(&self) -> Value {
         let at = self.at;
@@ -227,7 +228,7 @@ impl Recording {
         let InputMethod { on, language } = &self.start.input_method;
         let silent = &mut keyrx_engine::Silent;
         engine.set_ime(0, *on, language, &mut Vec::new(), silent);
-        engine.set_app(0, &self.start.app, &mut Vec::new(), silent);
+        engine.set_app(0, self.start.app.as_deref(), &mut Vec::new(), silent);
         for (id, layer) in (0..).zip(&keymap.layers) {
             if self.start.layers.contains(layer) {
                 engine.begin_with(keyrx_engine::LayerId(id));
