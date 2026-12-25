@@ -169,13 +169,14 @@ impl Machine for Pc {
         Ok(())
     }
 
-    fn look_around(&mut self) {
+    fn look_around(&mut self) -> bool {
         let mut world = self.world();
         let on = world.elevated;
         if std::mem::replace(&mut world.told, on) != on {
             drop(world);
             self.front.out_of_sight(on);
         }
+        on
     }
 
     fn send(&mut self, presses: &[Press]) -> usize {

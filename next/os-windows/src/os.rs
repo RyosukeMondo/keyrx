@@ -35,13 +35,18 @@ pub struct Windows<M> {
 
 impl<M: Machine> Windows<M> {
     /// `seen`: what the drivers say at the start.
-    pub fn new(machine: M, front: Arc<Front>, board: &'static Board, seen: Seen) -> Self {
-        front.lock().roster.change(seen.marked.clone());
+    pub fn new(mut machine: M, front: Arc<Front>, board: &'static Board, seen: Seen) -> Self {
+        let blind = machine.look_around();
+        {
+            let mut inner = front.lock();
+            inner.change(&seen);
+            inner.blind = blind;
+        }
         Self {
             machine,
             front,
             seen,
-            output: Output::new(board),
+            output: Output::new(board, blind),
             hooked: false,
             check: Check::default(),
             look_at: 0,
@@ -86,14 +91,12 @@ impl<M: Machine> Windows<M> {
         let calm = !inner.gate.has_strokes();
         let slots = if inner.lost_sight || inner.gate.gave_up() {
             inner.lost_sight = false;
-            inner.gate.forget();
-            inner.roster.renew()
+            inner.renew()
         } else if let Some(seen) = calm.then(|| inner.seen.take()).flatten() {
             if seen == self.seen {
                 return false;
             }
-            let gone = inner.roster.change(seen.marked.clone());
-            gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
+            let gone = inner.change(&seen);
             self.seen = seen;
             gone
         } else {
@@ -115,10 +118,15 @@ impl<M: Machine> Windows<M> {
     /// it does not depend on news from Windows alone.
     fn look_around(&mut self) {
         let now = self.machine.now();
-        if self.hooked && now >= self.look_at {
+        if self.looks() && now >= self.look_at {
             self.look_at = now.saturating_add(LOOK);
             self.machine.look_around();
         }
+        self.output.blind = self.front.lock().blind;
+    }
+
+    fn looks(&self) -> bool {
+        self.hooked || self.output.has_owed()
     }
 
     /// Safety layer 7.
@@ -195,7 +203,7 @@ impl<M: Machine> Os for Windows<M> {
         if nothing {
             let soon = self.machine.now().saturating_add(AGAIN);
             let soon = self.output.is_owing().then_some(soon);
-            let look = self.hooked.then_some(self.look_at);
+            let look = self.looks().then_some(self.look_at);
             let due = until.into_iter().chain(soon).chain(look);
             let due = due.chain(self.check.next());
             self.machine.sleep(due.min());
@@ -260,7 +268,7 @@ impl<M: Machine> Os for Windows<M> {
         let stuck = stuck.collect::<Vec<_>>().join(" and the ");
         let stuck = (!stuck.is_empty()).then(|| {
             format!(
-                "Windows still holds the {stuck} for keyrx, because it takes no release here; \
+                "Windows may still hold the {stuck} for keyrx, because it takes no release here; \
                  press and release the real {stuck} once"
             )
         });

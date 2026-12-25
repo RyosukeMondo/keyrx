@@ -184,8 +184,8 @@ impl Machine for Real {
         self.hook.set(on)
     }
 
-    fn look_around(&mut self) {
-        super::eyes::look(&[]);
+    fn look_around(&mut self) -> bool {
+        super::eyes::look(&[])
     }
 
     fn send(&mut self, presses: &[Press]) -> usize {

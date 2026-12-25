@@ -49,8 +49,12 @@ pub enum Verdict {
 /// A key that is down, when it was seen last, and where its press went.
 #[derive(Clone, Copy, Debug)]
 struct Held {
-    /// `None`: pressed before keyrx looked, so nobody knows on which keyboard.
-    from: Option<Slot>,
+    /// Where its press was counted, and so its release, too.
+    to: Slot,
+    /// Whether only that keyboard can release it. A press is anybody's if it
+    /// came before keyrx looked, or if the list of keyboards changed since:
+    /// then the same hand can release it on a keyboard with another number.
+    only_there: bool,
     place: Place,
     at: Micros,
     went: Verdict,
@@ -69,6 +73,8 @@ pub struct Sending {
 pub struct Gate {
     /// The keyboards whose keys go to the loop.
     taken: Vec<Slot>,
+    /// The keyboard that stands for all without a mark.
+    rest: Option<Slot>,
     /// Keys that are down.
     down: Vec<Held>,
     /// The last key without a release.
@@ -88,9 +94,9 @@ impl Gate {
         for place in down {
             if self.down.iter().all(|held| held.place != place) {
                 let went = Verdict::Pass;
-                let from = None;
                 self.down.push(Held {
-                    from,
+                    to: slot,
+                    only_there: false,
                     place,
                     at,
                     went,
@@ -114,10 +120,18 @@ impl Gate {
         self.queue.clear();
     }
 
-    /// The keyboard is gone, with whatever was down on it.
-    pub fn unplugged(&mut self, slot: Slot) {
-        self.let_go(slot);
-        self.down.retain(|held| held.from != Some(slot));
+    /// The list of keyboards changed. `gone` are no more, or have another number
+    /// now; `rest` stands for all that no driver marks.
+    pub fn list_changed(&mut self, gone: &[Slot], rest: Slot) {
+        self.rest = Some(rest);
+        gone.iter().for_each(|slot| self.let_go(*slot));
+        // The host ends what they held. Of a press that passed, the other
+        // programs still have to see the release.
+        let lost = |held: &Held| held.went == Verdict::Stop && gone.contains(&held.to);
+        self.down.retain(|held| !lost(held));
+        for held in &mut self.down {
+            held.only_there = false;
+        }
     }
 
     /// Releases may have been missed: nothing is known any more.
@@ -230,30 +244,39 @@ impl Gate {
         }
     }
 
-    /// The same key can be down on two keyboards.
+    /// The open press that this key event belongs to. The same key can be down
+    /// on two keyboards, but only two that a driver marks are surely two.
     fn find(&self, from: Slot, place: Place) -> Option<usize> {
-        let of = |who| move |held: &Held| held.place == place && held.from == who;
-        let mut down = self.down.iter();
-        let known = down.position(of(Some(from)));
-        known.or_else(|| self.down.iter().position(of(None)))
+        let of = |fits: &dyn Fn(&Held) -> bool| {
+            let mut down = self.down.iter();
+            down.position(|held| held.place == place && fits(held))
+        };
+        let is_rest = |slot| Some(slot) == self.rest;
+        of(&|held| held.to == from)
+            .or_else(|| of(&|held| !held.only_there))
+            .or_else(|| of(&|held| is_rest(from) || is_rest(held.to)))
     }
 
     fn down(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
         let known = self.find(from, place);
         if let Some(held) = known.and_then(|known| self.down.get_mut(known)) {
             let before = std::mem::replace(&mut held.at, at);
-            let went = held.went;
+            let (went, to) = (held.went, held.to);
+            // The other programs hold it, so they need its release, however
+            // late it goes down again.
+            if went == Verdict::Pass {
+                return went;
+            }
             if at.saturating_sub(before) < REPEATS_WITHIN {
-                if went == Verdict::Stop {
-                    self.say(at, from, place, Kind::Again);
-                }
+                self.say(at, to, place, Kind::Again);
                 return went;
             }
             self.up(from, place, at);
         }
         let went = self.verdict(from);
         let new = Held {
-            from: Some(from),
+            to: from,
+            only_there: true,
             place,
             at,
             went,
@@ -263,11 +286,23 @@ impl Gate {
         went
     }
 
+    /// A release ends the press of its own keyboard. Where that is not sure, it
+    /// ends every press of this key: one that ends too early begins again with
+    /// its next repeat, but one that nobody ends stays for ever.
     fn up(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
-        let known = self.find(from, place);
-        let went = known.map(|known| self.down.swap_remove(known).went);
-        if went == Some(Verdict::Stop) {
-            self.say(at, from, place, Kind::Up);
+        let is_it = |held: &Held| held.place == place;
+        let own = |held: &Held| is_it(held) && held.to == from;
+        let is_sure = self.down.iter().any(own);
+        let ends = |held: &mut Held| if is_sure { own(held) } else { is_it(held) };
+        let ended: Vec<Held> = self.down.extract_if(.., ends).collect();
+        let mut went = None;
+        for held in ended {
+            if held.went == Verdict::Stop {
+                self.say(at, held.to, place, Kind::Up);
+                went = went.or(Some(Verdict::Stop));
+            } else {
+                went = Some(Verdict::Pass);
+            }
         }
         went.unwrap_or(Verdict::Pass)
     }

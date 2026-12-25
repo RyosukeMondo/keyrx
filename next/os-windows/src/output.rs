@@ -40,15 +40,16 @@ pub struct Output {
 }
 
 impl Output {
+    /// `blind`: asked at this moment. A guess would lose what is still down.
     #[must_use]
-    pub fn new(board: &'static Board) -> Self {
+    pub fn new(board: &'static Board, blind: bool) -> Self {
         Self {
             board,
             last: None,
             // Of a worker before this one that the watchdog could not release.
             owed: board.held(),
             lent: Vec::new(),
-            blind: false,
+            blind,
         }
     }
 
@@ -155,6 +156,12 @@ impl Output {
     #[must_use]
     pub fn is_owing(&self) -> bool {
         !self.blind && !self.owed.is_empty()
+    }
+
+    /// Whether anything waits for the ordinary desktop.
+    #[must_use]
+    pub fn has_owed(&self) -> bool {
+        !self.owed.is_empty()
     }
 
     /// Sends the releases that did not arrive.

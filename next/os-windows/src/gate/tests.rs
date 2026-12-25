@@ -157,7 +157,7 @@ fn each_keyboard_is_taken_for_itself() {
     gate.see(TWO, &raw(A, true), 7);
     let from: Vec<_> = gate.queue.iter().map(|s| s.from).collect();
     assert_eq!(from, [ONE, ONE, ONE, TWO]);
-    gate.unplugged(TWO);
+    gate.list_changed(&[TWO], Slot(9));
     assert!(gate.queue.iter().all(|s| s.from == ONE) && gate.is_taken());
     // B is still down on the first one.
     assert_eq!(gate.see(ONE, &raw(B, true), 8), Verdict::Stop);
@@ -165,6 +165,50 @@ fn each_keyboard_is_taken_for_itself() {
     assert!(!gate.is_idle(), "until B is released");
     gate.see(ONE, &raw(B, false), 9);
     assert!(gate.is_idle());
+}
+
+/// The same key may repeat before its release, now from another number.
+#[test]
+fn a_held_key_that_gets_another_keyboard_goes_on_where_it_was() {
+    const REST: Slot = Slot(9);
+    let mut gate = taken();
+    gate.list_changed(&[], REST);
+    gate.see(ONE, &raw(A, true), 1);
+    gate.list_changed(&[], REST);
+    gate.take(TWO, [], 2);
+    assert_eq!(gate.see(TWO, &raw(A, true), 3), Verdict::Stop);
+    assert_eq!(gate.see(TWO, &raw(A, false), 4), Verdict::Stop);
+    let all: Vec<_> = gate.queue.iter().map(|s| (s.from, s.kind)).collect();
+    assert_eq!(
+        all,
+        [(ONE, Kind::Down), (ONE, Kind::Again), (ONE, Kind::Up)]
+    );
+
+    // The other programs saw this press, so they get its repeat and its end.
+    let mut gate = Gate::default();
+    assert_eq!(gate.see(ONE, &raw(A, true), 1), Verdict::Pass);
+    gate.list_changed(&[ONE], REST);
+    gate.take(TWO, [], 2);
+    assert_eq!(gate.see(TWO, &raw(A, true), 3), Verdict::Pass);
+    // Long after, too.
+    assert_eq!(gate.see(TWO, &raw(A, true), 9_000_000), Verdict::Pass);
+    assert_eq!(gate.see(TWO, &raw(A, false), 9_000_001), Verdict::Pass);
+    assert!(!gate.has_strokes());
+}
+
+#[test]
+fn a_release_of_nobody_ends_every_press_of_that_key() {
+    let mut gate = taken();
+    gate.take(TWO, [], 0);
+    gate.list_changed(&[], Slot(9));
+    gate.see(ONE, &raw(A, true), 1);
+    gate.see(TWO, &raw(A, true), 2);
+    // The driver of the second stops marking.
+    assert_eq!(gate.see(Slot(9), &raw(A, false), 3), Verdict::Stop);
+    let ups = gate.queue.iter().filter(|s| s.kind == Kind::Up);
+    let ups: Vec<_> = ups.map(|s| s.from).collect();
+    assert_eq!(ups, [ONE, TWO]);
+    assert!(gate.down.is_empty());
 }
 
 #[derive(Clone, Copy, Debug)]

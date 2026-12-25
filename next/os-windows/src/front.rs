@@ -9,7 +9,7 @@ use crate::drivers::Seen;
 use crate::gate::{Gate, Sending, Verdict};
 use crate::keys::{Place, Raw};
 use crate::machine::Press;
-use crate::roster::Roster;
+use crate::roster::{Roster, Slot};
 
 #[derive(Debug, Default)]
 pub struct Inner {
@@ -24,6 +24,22 @@ pub struct Inner {
 }
 
 impl Inner {
+    /// The drivers have another list. Returns the keyboards that are gone.
+    pub fn change(&mut self, seen: &Seen) -> Vec<Slot> {
+        let gone = self.roster.change(seen.marked.clone());
+        self.gate.list_changed(&gone, self.roster.rest());
+        gone
+    }
+
+    /// Releases were missed: nothing is known any more, and every keyboard gets
+    /// a new number. Returns the old ones.
+    pub fn renew(&mut self) -> Vec<Slot> {
+        let gone = self.roster.renew();
+        self.gate.forget();
+        self.gate.list_changed(&gone, self.roster.rest());
+        gone
+    }
+
     fn see(&mut self, raw: &Raw, at: Micros) -> Verdict {
         let from = self.roster.slot_of(raw);
         self.gate.see(from, raw, at)

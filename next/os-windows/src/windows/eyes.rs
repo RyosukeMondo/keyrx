@@ -182,12 +182,14 @@ unsafe fn window() -> std::io::Result<HWND> {
 }
 
 /// What can be asked at any time comes with every message.
-pub fn look(news: &[News]) {
+/// Says whether the window in front takes no keys.
+pub fn look(news: &[News]) -> bool {
+    let elevated = front_is_elevated();
     if let Some(eyes) = EYES.get() {
         let desktop = News::Desktop(desktop_is_there());
-        let elevated = News::Elevated(front_is_elevated());
-        eyes.hear(&[news, &[desktop, elevated]].concat());
+        eyes.hear(&[news, &[desktop, News::Elevated(elevated)]].concat());
     }
+    elevated
 }
 
 unsafe extern "system" fn on_message(
