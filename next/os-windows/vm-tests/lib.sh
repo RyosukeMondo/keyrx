@@ -84,8 +84,12 @@ clear() { admin "Clear-Content $got"; }
 lines() { sleep .5; admin "Get-Content $got" | tr -d '\0'; }
 typed() { lines | cut -d' ' -f1 | paste -sd' '; }
 held() { desk "& $there\\desk.exe --held" | sort | paste -sd' '; }
+# A test that ends early leaves its key down, and then the next press of it is
+# no news for the keyboard.
+hands_off() { keys up kbd1 caps_lock shift alt ctrl; }
 # 0: all was tried and is right. 1: a fault. 3: something was not tried.
 test_ends() {
+  hands_off
   stop; no_window; no_trial
   [ "$fails" = 0 ] || exit 1
   [ "$skipped" = 0 ] || exit 3
@@ -149,3 +153,4 @@ crashes() { admin 'Get-Content $env:LOCALAPPDATA\keyrx-next\crashes -ErrorAction
 admin "New-Item -Force -ItemType Directory $there\\profiles, \$env:APPDATA\\keyrx-next\\profiles
   # A test before this one can have ended workers on purpose.
   Remove-Item \$env:LOCALAPPDATA\\keyrx-next\\crashes -ErrorAction SilentlyContinue" > /dev/null
+hands_off

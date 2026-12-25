@@ -15,7 +15,7 @@ printf '#!/bin/sh\n' > "$box/bin/sleep"; chmod +x "$box/bin/sleep"
 one() { # KIND TEST
   local folder="$box/$1-$2" code
   mkdir -p "$folder/tests"
-  STUB=$folder KIND=$1 WORK=$folder KEYRX_VM=$here/vm.py KEYRX_VM_PASSWORD=abc123 KEYRX_LOAD_MINUTES=0 \
+  STUB=$folder KIND=$1 WORK=$folder KEYRX_VM=$here/vm.py KEYRX_VM_PASSWORD=abc123 KEYRX_LOAD_MINUTES=0 KEYRX_STARTS=2 \
     PATH="$box/bin:$PATH" timeout 120 bash "$here/../$2" > "$folder/log" 2>&1
   code=$?
   # 1: a fault was found. 3: not tried. Anything else is no honest answer.

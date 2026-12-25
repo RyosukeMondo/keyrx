@@ -2,7 +2,8 @@
 //! of keyrx: it writes down every key.
 //!
 //! ```text
-//! desk FILE      a window that writes the keys it gets to FILE, one per line
+//! desk FILE      a window that writes the keys it gets to FILE, one per line:
+//!                scan code, code in Windows, ms since its start, ms of the clock
 //! desk --held    prints the keys that Windows believes to be down
 //! desk --end PID ends this process and prints the milliseconds until no key is
 //!                down
@@ -26,7 +27,7 @@ mod windows {
     use std::io::Write;
     use std::ptr::{null, null_mut};
     use std::sync::{Mutex, OnceLock};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use keyrx_os_windows::windows::{down, now, wide};
     use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
@@ -166,7 +167,13 @@ mod windows {
             let extended = if more >> 24 & 1 == 1 { "e0" } else { "" };
             let mut file = FILE.get().unwrap().lock().unwrap();
             let now = now() / 1000;
-            writeln!(file, "{word}{extended}{scan:02x} vk{what:02x} {now}").unwrap();
+            let clock = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+            let clock = clock.as_millis();
+            writeln!(
+                file,
+                "{word}{extended}{scan:02x} vk{what:02x} {now} {clock}"
+            )
+            .unwrap();
         }
         // SAFETY: hands on exactly what was received.
         unsafe { DefWindowProcW(window, message, what, more) }
