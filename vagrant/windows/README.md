@@ -20,10 +20,13 @@ keyboards at once. QEMU and Vagrant run in one container; the machine that holds
 2. Put it on the VM host as `~/.local/share/keyrx-vm/windows.iso`.
 3. ```bash
    export KEYRX_VM_HOST=...        # the name of the VM host for ssh; leave it out on that machine itself
-   scripts/windows-vm.sh install .local/share/keyrx-vm/windows.iso
+   # The password of the Windows user, 16 to 64 letters and digits, comes on standard input. Keep it in a vault.
+   (secret get login/keyrx-winvm --field password; echo) |
+     scripts/windows-vm.sh install .local/share/keyrx-vm/windows.iso
    ```
 
-It ends with two snapshots: `clean`, and `test-signing` with test signing on. The answer file accepts Microsoft's terms for the evaluation edition.
+It took 22 minutes and ends with the snapshot `clean`, taken when Windows is activated and really shut down. The answer file
+accepts Microsoft's licence terms of the evaluation edition, and makes one local user, `tester`; no Microsoft account.
 
 ## Every day
 
@@ -46,7 +49,11 @@ scripts/windows-vm.sh restore clean
   `ssh -L 5901:$HOME/.local/share/keyrx-vm/run/vnc.sock HOST`, then a VNC viewer on `localhost:5901` (use the home folder
   of the VM host). The keys of the viewer arrive as the PS/2 keyboard.
 - Remote desktop (test 7): switch it on in Windows, then add `-L 13389:127.0.0.1:3389` to an ssh connection to the VM.
-- Stop the VM when you do not use it. `up` refuses to start when less than 17 GB are available.
+- Stop the VM when you do not use it. It gives way to everything else on the machine: CPU weight 4 against 100, 9 GB at most, and
+  `up` refuses when less than 13 GB are available. When less than 4 GB are available later, Windows is shut down. If another job
+  there will still grow, say by how much: `KEYRX_VM_RESERVE_MB=13000`.
+- The tests in `next/os-windows/vm-tests` that lock the screen need the password, without showing it:
+  `KEYRX_VM_PASSWORD=$(secret get login/keyrx-winvm --field password) next/os-windows/vm-tests/run.sh`
 
 ## Keyboards
 
@@ -62,39 +69,74 @@ pause after each event. So 1,000,000 presses (test 4) take at least 4.4 hours on
 
 ## What is different from a real PC
 
-- Secure Boot off, test signing on, memory integrity impossible (no nested virtualisation), TPM in software. **Only here.**
+- Secure Boot off, memory integrity impossible (no nested virtualisation), TPM in software. **Only here.** Test signing is off;
+  `test-signing` switches it on (not tried yet). Take a snapshot first.
 - The guest reaches the internet, but no private network (`fence.nft`).
 - `C:\keyrx-test-vm` marks the machine. A script that installs the driver must refuse to run without it.
 - Automatic updates stay on, as the licence says (section 6). So Windows can change between two runs: `up` and `status` show the
   build number and add it with the time to `builds.log` in the state folder. Write it into every test record, and compare two
   runs only with the same number; `restore` brings the older build back until the next update.
-- The user `tester` is signed in at the start. Its password is random and stays on the VM host.
-- Bluetooth is not there, and whether sleep (test 6) works was not tried.
+- The user `tester` is signed in at the start. Its password is in the vault and inside the VM, nowhere else.
+- Fast startup is off, so that a shutdown really ends the kernel. Script files are allowed (`RemoteSigned`).
+- No Bluetooth. Of the sleep states Windows offers only hibernation (`powercfg /a`); not tried (test 6).
 
 ## The evaluation
 
-90 days from the installation; after that Windows shuts down every hour (Evaluation Center, read 2026-12-25). Going back to
-a snapshot does not give more time. Then: `destroy --yes`, and `install` again. `run 'cscript //nologo C:\Windows\System32\slmgr.vbs /dlv'`
-shows the time left and how often it may be extended. `status` shows the last day and the days left.
+**Last day: 2027-03-25** (until about 16:38; installed 2026-12-25). `status` shows the days left; after that day `up` refuses.
+The owner's conditions, given on 2026-12-25 after reading 14.d, 2.b and 2.c (v): only for tests of keyrx, shown to nobody,
+and the time is never made longer: no `slmgr /rearm`, no new installation to get new days, no snapshot for that
+purpose. (A restore gives none: measured 129,581 minutes left before one and 129,578 after it, three minutes later.)
+
+**On 2027-03-25, or earlier when the tests are done, delete the VM and the ISO:**
+
+```bash
+KEYRX_VM_HOST=... scripts/windows-vm.sh destroy --yes
+ssh ... 'rm -r .local/share/keyrx-vm; docker image rm keyrx-winvm; docker network rm keyrx-winvm'
+secret rm login/keyrx-winvm
+```
 
 Not used, and why: the box `peru/windows-10-enterprise-x64-eval` of the old Vagrantfile is a Windows 10 of February
 2024, built by a private person in a repository that is archived and calls itself outdated. A checksum from the same place
 shows only that the download is whole, not what is in the box.
 
+## What Windows sends
+
+`privacy.ps1` answers every optional choice with "do not send", as Microsoft's policies, before anybody signs in: diagnostic
+data (0, possible only in Enterprise), feedback, advertising id, location, find my device, inking and typing, online speech,
+activity history, suggested apps, tailored experiences, error reports, Recall, web search, Defender's cloud and samples.
+
+Still sent, because Windows needs it: activation, Windows Update (with the data of the device that it needs), Defender's
+definitions, the time, certificate lists, the check for a network connection. The network was not recorded, so other
+traffic of apps (Store, Edge, widgets) is not excluded.
+
+## The ISO
+
+Checked before use, 2026-12-25. HTTPS from `go.microsoft.com`, one redirect to `software-static.download.prss.microsoft.com`.
+
+- Signature, chain to "Microsoft Root Certificate Authority 2010", time stamp and revocation are good (osslsigncode 2.9): `setup.exe`,
+  `sources/setup.exe`, `sources/setuphost.exe`, `bootx64.efi`, `bootmgr.efi`; inside `install.wim`: `ntoskrnl.exe`,
+  `winload.efi`, `ci.dll`, `lsass.exe`, `explorer.exe`, `kbdclass.sys`, and by catalogue `kbdhid.sys`, `notepad.exe`. A copy of
+  `ntoskrnl.exe` with one changed byte is refused.
+- `install.wim` has no signature and no integrity table; its own SHA-1 sums fit its content (`wimverify`).
+- So these files are Microsoft's and unchanged. It does not prove that for every other file in the ISO.
+
 ## State of the work (2026-12-25)
 
-**Windows is not installed: the licence text has passages that need a decision first (next section).**
+Seen in Windows 11 Enterprise Evaluation 26300.9457:
 
-Seen with a small Linux (Alpine 3.25.1) in the same container and the same virtual hardware:
+- Installation without a question; no Microsoft account and no other agreement appeared (a screenshot every 10 seconds).
+- `up` (about 1 minute), `stop`, `run`, `run --desktop`, `run --admin-desktop`, exit codes, `copy` both ways, `screenshot`.
+- `restore clean`: a file made before it is gone, disk, firmware variables and TPM are those of the snapshot, the TPM is ready.
+- `whichkey.ps1`: a key sent to `ps2`, `kbd1`, `kbd2`, `kbd3` comes from that keyboard only; 変換, 無変換, ¥, ろ, カタカナ too.
+- Japanese layout (Shift+2 is `"`), and the IME turns `nihongo` into 日本語.
+- From inside, the internet answers; the router and the VM host do not. From the home network, port 52222 is closed.
+- With a made-up value of 3 GB available, Windows was shut down properly within 21 seconds.
 
-- A key sent to `ps2`, `kbd1`, `kbd2`, `kbd3` arrives from that keyboard only, also with `kbd1` and `kbd2` at the same time.
-  変換, 無変換, ¥ and ろ arrive on USB and PS/2. `kbd1` works again after `unplug` and `plug kbd1 8`.
-- The small displays of the keyboards are not visible in the guest.
-- TPM 2.0 is there; the firmware can do Secure Boot, and it is off (SecureBoot 0, SetupMode 1).
-- The guest network reaches the internet and not the router of the home network; the only port is 127.0.0.1:52222.
-- `screenshot`, `stop`. Snapshot and restore: with an empty disk only.
+`clean` was made in two steps: after the installation we switched fast startup off and allowed script files by hand, and took it
+again. `guest-setup.ps1` does both now, but a new installation with it was not tried.
 
-Not seen: everything that needs Windows (answer file, ssh, `run`, `copy`, Raw Input, IME, test signing).
+Seen only with a small Linux in the same virtual hardware: `unplug` and `plug kbd1 8`; keys at the same time. Not seen: test
+signing, the driver, remote desktop, `up --offline`, hibernation.
 
 ## The licence text
 
@@ -125,6 +167,6 @@ It says nothing about benchmarks or publishing results, and names no number of d
 | `Dockerfile`, `entry.sh` | the container; it lives as long as Windows runs |
 | `Vagrantfile`, `fence.nft` | the machine; what it may reach |
 | `keyboards.py` | keyboards and screenshots; test: `python3 vagrant/windows/test_keyboards.py` |
-| `autounattend.xml`, `guest-setup.ps1` | the unattended installation |
+| `autounattend.xml`, `guest-setup.ps1`, `privacy.ps1` | the unattended installation |
 | `desktop.ps1`, `whichkey.ps1` | run a command on the desktop; say from which keyboard a key came |
 | `~/.local/share/keyrx-vm` (VM host) | ISO, disk, snapshots, ssh key; never in git |

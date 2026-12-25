@@ -40,7 +40,7 @@ check_name() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]] || die "a snapshot name has only le
 remote() {
   local host=$1 there=.local/share/keyrx-vm/src
   shift
-  ssh "$host" "mkdir -p $there/scripts $there/vagrant"
+  ssh -n "$host" "mkdir -p $there/scripts $there/vagrant"
   rsync -a --delete "$SOURCE" "$host:$there/vagrant/"
   rsync -a "${BASH_SOURCE[0]}" "$host:$there/scripts/"
   case ${1:-} in
@@ -71,7 +71,7 @@ remote_copy() {
     ssh "$host" "$there/scripts/windows-vm.sh copy $box/* $(printf '%q' "$to")"
   else
     on_host "$host" "$there" copy "${from[@]}" "$box/"
-    rsync -a "$host:$box/" "$to"
+    rsync -a "$host:$box/*" "$to"
   fi
   ssh "$host" "rm -r $box"
 }
@@ -87,7 +87,8 @@ build_image() {
 container_options() {
   printf '%s\n' --init --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 \
     --memory "${CONTAINER_MB}m" --memory-swap "${CONTAINER_MB}m" --cpus 4 \
-    --cpu-shares 10 --cgroup-parent "user-$(id -u).slice" -v "$STATE:/state"
+    --cpu-shares 10 --cgroup-parent "user-$(id -u).slice" -v "$STATE:/state" \
+    -e TZ=Asia/Tokyo  # Windows takes the clock of the machine for local time
 }
 
 # A tool in the image, beside a VM that is off.
@@ -212,6 +213,20 @@ make_seed() {
     xorriso -as mkisofs -quiet -J -r -V KEYRXSEED -o /state/seed.iso /state/seed'
 }
 
+# The day on which the evaluation ends, from the minutes that the activated Windows has left (its EvaluationEndDate stays
+# empty, 1601).
+evaluation_end() {
+  local minutes
+  # shellcheck disable=SC2016  # PowerShell's variables
+  minutes=$(guest 'foreach ($i in 1..60) {
+      $w = Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL" | Where-Object Name -like "Windows*"
+      if ($w.LicenseStatus -eq 1 -and $w.GracePeriodRemaining -gt 0) { return $w.GracePeriodRemaining }
+      Start-Sleep 5
+    }' | tr -d '\r\n')
+  [[ $minutes =~ ^[0-9]+$ ]] || die "Windows did not activate its evaluation, so its last day is not known"
+  date -d "+$minutes minutes" +%F
+}
+
 install_windows() {
   local iso=${1:-} sum=$ISO_SHA256 password=
   [ -f "$iso" ] || die "install ISO [--sha256 SUM]; where to get it: vagrant/windows/README.md"
@@ -232,9 +247,8 @@ install_windows() {
   start -e KEYRX_VM_INSTALL=1
   echo "installing Windows; to look: windows-vm.sh screenshot FILE.png"
   wait_ready 120
-  # The day that Windows itself names.
-  guest '(Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL" |
-    Where-Object Name -like "Windows*").EvaluationEndDate.ToString("yyyy-MM-dd")' | tr -d '\r' >"$STATE/last-day"
+  # Before the snapshot, so that no restore can begin the 90 days again.
+  evaluation_end >"$STATE/last-day"
   stop
   rm -rf "$STATE/seed" "$STATE/seed.iso"
   touch "$STATE/installed"
@@ -264,7 +278,7 @@ destroy() {
 on_disk() { tool sh -c 'qemu-img snapshot "$@" /state/vagrant/machines/keyrx-test/qemu/vq_*/linked-box.img' - "$@"; }
 has_snapshot() {
   local list
-  list=$(on_disk -l) || die "cannot read the snapshots"
+  list=$(on_disk -U -l) || die "cannot read the snapshots"
   grep -qxF -- "$1" <<<"$(awk 'NR > 2 {print $2}' <<<"$list")"
 }
 
@@ -316,7 +330,7 @@ main() {
   case $command in
     install) install_windows "$@" ;;
     up | stop | status | snapshot | restore | copy | keys | screenshot | destroy) "$command" "$@" ;;
-    snapshots) on_disk -l ;;
+    snapshots) on_disk -U -l ;;
     test-signing) test_signing ;;
     run) run_in_guest "$@" ;;
     *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//p}' "${BASH_SOURCE[0]}" ;;

@@ -41,12 +41,15 @@ function Set-AutoLogon {
 function Set-QuietMachine {
     powercfg /change monitor-timeout-ac 0
     powercfg /change standby-timeout-ac 0
+    # No fast startup: a shutdown would only put the kernel to sleep, and drivers would live on through it.
+    Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled 0
     # The power button of QEMU (windows-vm.sh stop) shuts down.
     powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS PBUTTONACTION 3
     powercfg /setactive SCHEME_CURRENT
 }
 
 Assert-TestVm
+Set-ExecutionPolicy -Scope LocalMachine RemoteSigned -Force   # Windows runs no script file at all by default
 Copy-Item "$seed\desktop.ps1", "$seed\whichkey.ps1" $tools
 & "$seed\privacy.ps1"
 Set-AutoLogon
