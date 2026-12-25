@@ -112,11 +112,11 @@ impl Output {
         all
     }
 
-    /// Keys that change others and that Windows did not let go, for people.
-    #[must_use]
-    pub fn stuck(&self) -> Vec<&'static str> {
-        let owed = |(place, _): &&(Place, _)| self.owed.contains(place);
-        CHANGE_OTHERS.iter().filter(owed).map(|key| key.1).collect()
+    /// Keys that change others and that Windows did not let go, with their names
+    /// for people.
+    pub fn stuck(&self) -> impl Iterator<Item = (Place, &'static str)> + '_ {
+        let owed = |(place, _): &(Place, _)| self.owed.contains(place);
+        CHANGE_OTHERS.into_iter().filter(owed)
     }
 
     fn send_all(&mut self, machine: &mut impl Machine, presses: &[Press]) {

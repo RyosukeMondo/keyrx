@@ -264,7 +264,9 @@ fn a_modifier_stuck_in_a_window_of_an_administrator_is_said_and_the_real_key_hel
     b.key("CapsLock", false);
     b.pass(20_000_000);
     assert_eq!(b.pc.held(), [place("LCtrl")], "Windows holds it");
-    let notes = b.status().notes.join("\n");
+    let status = b.status();
+    assert_eq!(status.stuck_keys, ["LCtrl"]);
+    let notes = status.notes.join("\n");
     let help = "press and release the real left Ctrl once";
     assert!(notes.contains(help), "{notes}");
     b.key("LCtrl", true);
@@ -272,7 +274,8 @@ fn a_modifier_stuck_in_a_window_of_an_administrator_is_said_and_the_real_key_hel
     assert!(b.pc.held().is_empty(), "the real key ends it");
     b.pc.elevated(false);
     b.turn();
-    assert!(!b.status().notes.join("\n").contains("left Ctrl"));
+    let status = b.status();
+    assert!(status.stuck_keys.is_empty() && !status.notes.join("\n").contains("left Ctrl"));
 }
 
 #[test]

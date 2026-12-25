@@ -288,3 +288,25 @@ fn a_condition_for_one_keyboard_is_off_without_a_driver() {
     stroke(&mut b, mark(DESK), "A");
     assert_eq!(b.typed(), "+C -C +A -A");
 }
+
+/// The number is only 16 bits long, so another keyboard can have the same.
+#[test]
+fn a_keyboard_gets_its_name_only_if_model_and_number_lead_to_one() {
+    let twin_of_pad = |model: &str| {
+        let paths = (0u32..).map(|n| format!(r"HID\{model}\7&{n:X}&0&0000"));
+        let mut same = paths.filter(|path| number_of(path) == number_of(PAD));
+        same.next().unwrap()
+    };
+    let first_name = |other: &str| {
+        let drivers = Drivers {
+            theirs: hashed(&[PAD]),
+            plugged: vec![plugged(other, "Other"), plugged(PAD, "Tiny Keypad")],
+            ..Drivers::default()
+        };
+        look(&drivers).marked[0].names[0].clone()
+    };
+    let another_model = twin_of_pad("VID_046D&PID_C31C");
+    assert_eq!(first_name(&another_model), "Tiny Keypad");
+    let same_model = twin_of_pad("VID_04D9&PID_A02A");
+    assert_eq!(first_name(&same_model), model(PAD), "it could be either");
+}

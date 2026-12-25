@@ -153,6 +153,16 @@ keyrx-os-windows  keyrx-background  keyrx-background  windows  service
 
 Both have to be in one folder. `next/os-windows/tools/build.sh people` renames in this way already, and holds the linker options that a release needs.
 
+## Two wishes to the app helper
+
+The service tells both as facts; the app shows neither yet (looked at in `rebuild/2026-12` at 8cf6bea3).
+
+- **`mode: "standing_by"`** is not in `Mode` of `next/app/src/backend/types.ts`, so `MODE[status.mode]` in `Top.tsx` fails on Windows while another remapper runs.
+  Text: "NAME is running and changes keys, too, so keyrx stands by" / 「NAME もキーを変えているので、keyrx は待機中: どのキーも刻印どおり」, with the button
+  that sends `resume` ("Use it anyway" / 「それでも使う」). The names are in `other_remappers`.
+- **`stuck_keys`** (names such as `LCtrl`): "Press and release the real left Ctrl once: Windows still holds it" /
+  「キーボードの本物の左Ctrlを一度押して離してください。Windowsの中で押されたままです」.
+
 ## Keyboard numbers
 
 Supported source: `kbdaddid`; our driver only in the test Windows (`17-decisions.md`, table in `24-windows-keyboards.md`). Nothing of kbdaddid was downloaded,

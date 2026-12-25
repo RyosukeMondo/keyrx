@@ -246,12 +246,18 @@ impl<M: Machine> Os for Windows<M> {
         })
     }
 
+    fn stuck(&self) -> Vec<Key> {
+        let stuck = self.output.stuck();
+        stuck.filter_map(|(place, _)| place.key()).collect()
+    }
+
     fn notes(&self) -> Vec<String> {
         let blind = "a window of an administrator is in front: Windows hides its keys from \
                      keyrx, so they type as they are printed";
         let again = "Windows had taken the keyboard hook away, and it was set again";
         let blind = self.output.blind.then(|| blind.to_owned());
-        let stuck = self.output.stuck().join(" and the ");
+        let stuck = self.output.stuck().map(|(_, name)| name);
+        let stuck = stuck.collect::<Vec<_>>().join(" and the ");
         let stuck = (!stuck.is_empty()).then(|| {
             format!(
                 "Windows still holds the {stuck} for keyrx, because it takes no release here; \
