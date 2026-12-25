@@ -64,8 +64,9 @@ When it has worked for a while: `sudo systemctl enable keyrx@$USER`.
 
 ## Who can read your keys
 
-Only the service reads keyboards. Do not add yourself to the groups `input` or
-`keyrx`: then every program of yours could read or type keys.
+Only the service reads keyboards. Do not add yourself to the groups
+`uinput`, `input` or `keyrx`: with `uinput` every program you run can type for
+you, with `input` or `keyrx` it can read or type every key.
 
 A recording (for `keyrx why`) does not begin by itself: somebody has to hold
 Enter and Space on the keyboard for a second. keyrx then shows a notice on the
