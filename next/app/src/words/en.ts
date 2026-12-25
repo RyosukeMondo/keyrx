@@ -198,18 +198,26 @@ export const en: Texts = {
   },
 
   advice: {
-    tapped: (key, held) => `You let go of ${key} after ${held} ms, so it was a tap. If you meant a hold, the limit can go down.`,
-    held: (key, held) => `${key} was down for ${held} ms, so it was a hold. If you meant a tap, the limit can go up.`,
+    tapped: (key, held, ways) => `You let go of ${key} after ${held} ms, and it was a tap. If you meant a hold, ${ways > 1 ? 'one of these helps' : 'this helps'}.`,
+    held: (key, held, ways) => `${key} was down for ${held} ms, and it was a hold. If you meant a tap, ${ways > 1 ? 'one of these helps' : 'this helps'}.`,
     thisTry: 'The same typing',
     price: 'In return',
     priceLower: (key, to, tap) => `${key} alone is a hold, too, when it is down longer than ${to} ms${tap === null ? '' : ` (${tap} is not typed)`}`,
-    priceHigher: (to) => `a hold takes ${to} ms`,
+    priceHigher: (to) => `a hold by time alone takes ${to} ms`,
+    pricePause: (key, ms) => `${key} is a tap within ${ms} ms after another key, even if you hold it on purpose`,
+    priceTyping: {
+      decides: (key) => `${key} is a hold as soon as another key is typed before you let go: more likely in quick text`,
+      ignored: (key, after) => `other keys do not make ${key} a hold until it is down for ${after} ms`,
+      other_hand: (key, after) => `${key} is a tap if a key of the same hand is typed before ${after} ms`,
+    },
     others: 'Other tries change, too',
     now: 'now',
     then: 'then',
-    noneFits: 'No limit suits all of them.',
     otherHeld: (key, ms) => `${key} for ${ms} ms`,
-    set: (to, anyway) => `Set the limit to ${to} ms${anyway ? ' all the same' : ''}`,
+    set: (to) => `Set the limit to ${to} ms`,
+    setPause: (ms) => `Tap in the middle of text (${ms} ms)`,
+    setTyping: { decides: 'Hold when another key is typed', ignored: 'Let only the time decide', other_hand: 'Only the other hand makes it a hold early' },
+    anyway: (does) => `${does} all the same`,
   },
 
   chords: {

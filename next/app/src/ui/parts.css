@@ -132,17 +132,21 @@
 .steps li { display: grid; grid-template-columns: 52px minmax(0, 1fr); }
 .steps time { font-variant-numeric: tabular-nums; color: var(--soft); }
 .judged { font-size: 11.5px; color: var(--soft); padding: 3px 8px 0; }
-.offer { display: flex; align-items: center; gap: var(--s3); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
-.offer > div { flex: 1; min-width: 0; }
+
+.offer { border: 1px solid var(--accent); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
 .offer p { font-weight: 700; text-wrap: pretty; }
-.offer dl { margin: 2px 0 0; }
+.offer ul { list-style: none; margin: 0; padding: 0; }
+.offer li { display: flex; flex-direction: row-reverse; align-items: center; gap: var(--s3); padding: 3px 0; }
+.offer li + li { border-top: 1px solid var(--line); }
+.offer dl { margin: 0; min-width: 0; }
+.offer li dl { flex: 1; }
 .offer dl > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 0 var(--s2); }
 .offer dt { color: var(--soft); }
 .offer dd { margin: 0; }
 .offer .worse dt { color: var(--accent); font-weight: 700; }
 .offer .other { display: block; }
 .offer kbd { border-bottom-width: 2px; padding: 0 5px; }
-.offer button { white-space: nowrap; font-weight: 700; border-color: var(--accent); }
+.offer button { font-weight: 700; border-color: var(--accent); flex: 0 0 15em; }
 
 /* Beside the keyboard. */
 .panel { overflow: auto; padding: 14px 18px 20px; background: var(--sheet); border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }

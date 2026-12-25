@@ -81,7 +81,7 @@ test('4. why was that a tap, and how to mend it', async ({ user }) => {
   await expect(page.locator('.cap[data-key="H"]')).toHaveAttribute('aria-pressed', 'true');
   // What it gives and what it costs is said before the button.
   await expect(page.locator('.offer')).toContainText('（Space は打たれません）');
-  await user.click('[data-offer]');
+  await user.click('.offer li:first-child [data-offer]');
   await expect(h).toContainText('絵の「はじめて」のルールなら ←');
   expect(user.actions() - steps).toBe(3);
 });

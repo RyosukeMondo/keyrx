@@ -293,7 +293,7 @@ export const LABELS = [
  * file with the test that holds each of them to the truth. */
 export const ELSEWHERE: Record<string, string> = {
   'why.': 'unit/reason.test.ts',
-  'advice.': 'unit/store.test.ts',
+  'advice.': 'unit/advice.test.ts',
   'tryIt.judged': 'unit/inforce.test.ts',
   'tryIt.now': 'unit/reason.test.ts',
   'tryIt.kind.': 'unit/inforce.test.ts',

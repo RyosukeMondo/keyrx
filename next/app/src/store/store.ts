@@ -1,7 +1,7 @@
 // The one store: the state, and everything that can be done to it.
 import { BackendError, type Backend, type Card, type LoadedProfile, type Place, type Status, type Trial } from '../backend/types.ts';
 import { addressAt, effective, emptyKeymap, numbered, addressId, ruleAt, sameKeymap, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
-import { adviceFor, type Offer } from '../typing/advice.ts';
+import { adviceFor, withSetting, type Offer, type Setting, type TapHold } from '../typing/advice.ts';
 import { createLog, startsOf, type Entry } from '../typing/log.ts';
 import { startSession, type Clock, type Session, realClock } from '../typing/session.ts';
 import { createWords, type Words } from '../words/words.ts';
@@ -73,9 +73,9 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     const rule = at && ruleAt(keymap, at);
     if (!last || !at || rule?.action.do !== 'tap_hold') return null;
     const { action } = rule;
-    const judge = (after: number) => session?.compare(withRule(keymap, at, { ...action, after })) ?? [];
+    const judge = (other: TapHold) => session?.compare(withRule(keymap, at, other)) ?? [];
     const presses = mine.map((e) => ({ id: e.id, card: e.now, start: e.start }));
-    const offer = adviceFor(presses, { key: at.key, tap: action.tap, after: action.after, judge });
+    const offer = adviceFor(presses, { key: at.key, action, judge });
     const about = mine.find((e) => e.id === offer?.id);
     return about?.card.kind === about?.now.kind ? offer : null;
   }
@@ -278,13 +278,13 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     ownKeyboard: (name: string) => change((s) => ({ ...edit.ownKeyboard(s, name), dialog: null })),
     dropKeyboard: (match: string) => change((s) => edit.dropKeyboard(s, match)),
     restoreKeyboard: (match: string) => change((s) => edit.restoreKeyboard(s, match)),
-    acceptOffer: (offer: Offer) => {
+    acceptOffer: (offer: Offer, set: Setting) => {
       const at = trying && offerAddress(offer);
       const rule = at && ruleAt(draftOf(state), at);
       if (!at || rule?.action.do !== 'tap_hold') return;
       const { action } = rule;
       change((s) => {
-        const step = edit.withDraft(s, withRule(draftOf(s), at, { ...action, after: offer.to }));
+        const step = edit.withDraft(s, withRule(draftOf(s), at, withSetting(action, set)));
         return { ...step, ...edit.settled({ ...s, ...step }) };
       });
     },

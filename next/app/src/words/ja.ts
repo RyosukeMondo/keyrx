@@ -206,18 +206,26 @@ export const ja = {
   },
 
   advice: {
-    tapped: (key: string, held: number) => `${key} を ${held} ミリ秒で離したので「軽く」になりました。「押し続けた」つもりなら、境目を下げられます。`,
-    held: (key: string, held: number) => `${key} を ${held} ミリ秒押したので「押し続け」になりました。「軽く」のつもりなら、境目を上げられます。`,
+    tapped: (key: string, held: number, ways: number) => `${key} を ${held} ミリ秒で離し、「軽く」になりました。「押し続けた」つもりなら、${ways > 1 ? 'どれか1つを変えられます' : 'こう変えられます'}。`,
+    held: (key: string, held: number, ways: number) => `${key} を ${held} ミリ秒押し、「押し続け」になりました。「軽く」のつもりなら、${ways > 1 ? 'どれか1つを変えられます' : 'こう変えられます'}。`,
     thisTry: '同じ打ち方で',
     price: 'その代わり',
     priceLower: (key: string, to: number, tap: string | null) => `${key} だけを ${to} ミリ秒より長く押しても「押し続け」になります${tap === null ? '' : `（${tap} は打たれません）`}`,
-    priceHigher: (to: number) => `「押し続け」になるまで ${to} ミリ秒かかります`,
+    priceHigher: (to: number) => `押しているだけで「押し続け」になるまで ${to} ミリ秒かかります`,
+    pricePause: (key: string, ms: number) => `前のキーから ${ms} ミリ秒以内に押した ${key} は、わざと押し続けても「軽く」です`,
+    priceTyping: {
+      decides: (key) => `${key} を離す前に次のキーを打ち終えると、すぐでも「押し続け」です。速く打つ文章で起きやすくなります`,
+      ignored: (key, after) => `${key} を押して ${after} ミリ秒たつまでは、別のキーを打っても「押し続け」になりません`,
+      other_hand: (key, after) => `${key} を押して ${after} ミリ秒たつ前に同じ手のキーを打つと、「軽く」です`,
+    } as Record<Typing, (key: string, after: number) => string>,
     others: 'ほかの入力も変わる',
     now: '今は',
     then: '変えると',
-    noneFits: '全部に合う境目はありません。',
     otherHeld: (key: string, ms: number) => `${key} を ${ms} ミリ秒`,
-    set: (to: number, anyway: boolean) => `${anyway ? 'それでも' : ''}境目を ${to} ミリ秒にする`,
+    set: (to: number) => `境目を ${to} ミリ秒にする`,
+    setPause: (ms: number) => `文章の途中は「軽く」にする（${ms} ミリ秒）`,
+    setTyping: { decides: '別のキーを打ち終えたら「押し続け」にする', ignored: '時間だけで決める', other_hand: '反対の手のキーだけで早める' } as Record<Typing, string>,
+    anyway: (does: string) => `それでも、${does}`,
   },
 
   chords: {

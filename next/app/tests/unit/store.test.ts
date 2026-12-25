@@ -323,41 +323,6 @@ describe('trying and why', () => {
     expect(store.get().entries.map((e) => e.card.sent)).toEqual([['Escape']]);
   });
 
-  it('offers a limit that turns a quick roll into a hold, and keeps what happened', () => {
-    spaceAndH();
-    roll(155);
-    expect(store.get().entries.map((e) => e.card.sent)).toEqual([['Space'], ['H']]);
-    const { offer } = store.get();
-    expect(offer).toMatchObject({ key: 'Space', held: 155, to: 130, want: 'hold', tap: 'Space', effect: { was: ['Space', 'H'], then: ['Left'] }, others: [] });
-    if (offer) store.acceptOffer(offer);
-    expect(actionAt(store.get(), 'Space', [])).toMatchObject({ after: 130 });
-    expect(store.get().entries.map((e) => e.card.sent)).toEqual([['Space'], ['H']]);
-    expect(store.get().entries.map((e) => e.now.sent)).toEqual([[], ['Left']]);
-  });
-
-  it('says which other tries an offer would change, and to what', () => {
-    spaceAndH();
-    roll(155);
-    const first = store.get().offer;
-    if (first) store.acceptOffer(first);
-    store.tryKey('Space', true); pass(150);
-    store.tryKey('Space', false); pass(300);
-    expect(store.get().offer).toMatchObject({
-      want: 'tap', held: 150,
-      effect: { was: [], then: ['Space'] },
-      others: [{ held: 155, was: ['Left'], then: ['Space', 'H'] }],
-    });
-  });
-
-  it('would rather leave little room than change another try', () => {
-    spaceAndH();
-    store.tryKey('Space', true); pass(142);
-    store.tryKey('Space', false); pass(300);
-    roll(155);
-    // 130 would take away the space that was typed with 142 ms.
-    expect(store.get().offer).toMatchObject({ want: 'hold', to: 150, others: [] });
-  });
-
   it('names the setting of each verdict, and offers nothing for the typing of another', async () => {
     spaceAndH();
     roll(155);
@@ -368,7 +333,7 @@ describe('trying and why', () => {
     expect(store.get().offer).toBeNull();
     roll(155);
     expect(store.get().entries.map((e) => e.setting.profile)).toEqual(['はじめて', 'はじめて', 'vim-copy', 'vim-copy']);
-    expect(store.get().offer).toMatchObject({ id: 2, others: [] });
+    expect(store.get().offer).toMatchObject({ id: 2, ways: [{ others: [] }] });
   });
 
   it('leads from a reason to its rule', () => {

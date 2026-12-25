@@ -55,7 +55,7 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/ta
 | "All keyboards" | is called 個別設定のないキーボード as soon as one keyboard has rules of its own, and names those that have | it is then not about all |
 | Rules of its own for a keyboard | begin as a copy of what this keyboard uses now, never of what is on view | |
 | Going back without "これで使う" | rules are kept at once, without a trial to confirm, **only if they are known to be livable: no rules at all, or rules somebody kept earlier in this session**. Everything else is on trial | the trial protects from rules one cannot type with; these were typed with, or are the bare keyboard |
-| Mending a limit | the whole recording is judged again for each limit that helps; the one that changes the fewest other tries is offered, with a table of every try that changes and what is typed then | a longer or shorter limit always has a price |
+| Mending a slip | up to three settings that would have read the same press the other way: the limit, what another key does, a pause in the middle of text. The engine judges the whole field again for each; each says its price and every other try that changes, before its button. A tap less than 300 ms after another key is taken as text and nothing is offered (`src/typing/advice.ts`, `tests/unit/advice.test.ts`) | each of them has a price, and only the user knows what was meant |
 | Chords, `chord_within`, `hands`, `app` | shown (list, picture, "why?"), not editable; the panel says in which file and line they are written. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
 | Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until somebody tells the service with `set_app`; it is said on the tab, above the picture and in the list |
 | What a recording keeps | the latest two minutes; not what is typed into the two fields. The demo has the recorder of the service itself (`Keeper` in `next/web`), and a test compares the limits | |
@@ -213,7 +213,7 @@ an assumption.
 | 1 | typing without a field that listens | nothing; both fields say "まだ受付していません" |
 | 2 | forgetting to apply; not keeping in time | "まだ反映していません"; old settings back, the change stays |
 | 3 | pressing H before choosing "while held" | H becomes the key for holding; one undo |
-| 4 | taking the offered limit without reading its price | the offer names it; one undo |
+| 4 | taking an offered setting without reading its price | the offer names it; one undo |
 | 5 | going back to the start by mistake | a list first, then undo; the old rules were kept before, so they work again at once |
 
 ## Measured

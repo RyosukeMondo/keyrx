@@ -91,7 +91,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   worse: async (page) => {
     await MOMENTS['set']?.(page);
     await roll(page);
-    await page.click('[data-offer]');
+    await page.click('.offer li:first-child [data-offer]');
     await page.click('#pad');
     await page.keyboard.press('Space', { delay: 160 });
     await sleep(100);
