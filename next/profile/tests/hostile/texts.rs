@@ -186,18 +186,18 @@ pub const SCRIPTS: &[(&str, &str, &str)] = &[
     (
         "pads lists with lists",
         "let a = []; a.pad(5000, 1); let b = []; b.pad(9999, a);",
-        "a list grows",
+        "pad() would copy a large value",
     ),
     (
         "pads with a function that keeps a list",
         "let l = []; l.pad(9999, 1); let f = Fn(\"abs\").curry(l); let a = []; a.pad(9999, f);",
-        "pad() would copy a function",
+        "pad() would copy a large value",
     ),
     (
         "pads with a map of such functions",
         "let l = []; l.pad(9999, 1); let f = #{ a: Fn(\"abs\").curry(l) }; let a = []; \
          a.pad(3000, f);",
-        "pad() would copy a function",
+        "pad() would copy a large value",
     ),
     (
         "writes such a function many times",
@@ -206,9 +206,9 @@ pub const SCRIPTS: &[(&str, &str, &str)] = &[
     ),
     (
         "copies a list for every entry",
-        "let l = []; l.pad(9999, 1); let e = []; for n in 0..9999 { e.push([]); } \
-         let a = e.map(Fn(\"+\").curry(l));",
-        "",
+        "let l = []; l.pad(9999, 1); let e = []; e.pad(9999, 0); \
+         let a = e.map(Fn(\"extract\").curry(l));",
+        "MB of memory",
     ),
     (
         "sort that contradicts itself",

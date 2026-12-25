@@ -144,8 +144,8 @@ impl Generator<'_> {
                 7 => format!("let run = || {{\n{odd}\n{rule};\n}};\nrun.call();\n"),
                 // Rhai forgets `a` and takes `turn`, see `dropped.rs`.
                 8 => format!(
-                    "for turn in {first}..5 {{\nlet go = {{ let a = 1; switch a {{ 1 => true, _ => \
-                     false }} }};\nif go {{\n{rule};\n}}\nbreak;\n}}\n"
+                    "for turn in {first}..5 {{\nlet on = {{ let a = 1; switch a {{ 1 => true, _ => \
+                     false }} }};\nif on {{\n{rule};\n}}\nbreak;\n}}\n"
                 ),
                 _ => format!("if {test} {{ {odd} }}\n{rule};\n"),
             });

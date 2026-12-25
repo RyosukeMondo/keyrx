@@ -47,23 +47,14 @@ struct Constant {
 }
 
 impl Cost {
-    /// Ends the constants with at least `deep` brackets around them. Each is
-    /// also a part of the one around it.
+    /// Ends the constants with at least `deep` brackets around them.
     fn end_constants(&mut self, deep: usize) {
         while self.open.last().is_some_and(|last| last.deep >= deep) {
             let Some(Constant { name, size, .. }) = self.open.pop() else {
-                return;
+                break;
             };
-            self.add(size);
             let known = self.constants.entry(name).or_default();
             *known = size.max(*known);
-        }
-    }
-
-    /// Something of `size` stands in the innermost constant.
-    fn add(&mut self, size: u64) {
-        if let Some(around) = self.open.last_mut() {
-            around.size = around.size.saturating_add(size);
         }
     }
 
@@ -111,7 +102,9 @@ impl Cost {
             }
             _ => {}
         }
-        self.add(size);
+        if let Some(around) = self.open.last_mut() {
+            around.size = around.size.saturating_add(size);
+        }
     }
 
     /// How long leaving out takes: Rhai moves all statements for every block
