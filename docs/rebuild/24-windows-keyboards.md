@@ -297,6 +297,31 @@ If Raw Input told about stopped keys, no driver were needed. Two reports and our
 measured here fits that, but no measurement of ours shows it. It costs one short test, so it is done **before any money is
 spent on signing**, together with the next program that has to run on that PC anyway.
 
+## Two marks, one way in
+
+Read in the public source and README of kbdaddid (commit `9faedbc0`, 2026-09-27; MIT). Nothing of it was built, run or bought, and
+no code was taken.
+
+| | ours (`keyrx_mark.h`) | kbdaddid |
+|---|---|---|
+| Bits 31 to 16 of `dwExtraInfo` | `0x4B58`, always | the number of the keyboard |
+| Bits 15 to 0 | the number, 1 to 65535 | left as they were |
+| No number | tag missing | upper half 0: not decided yet, or `License` is 0 |
+| Where the number comes from | counted since the driver was loaded | 16-bit hash of the instance path (`DeviceIdMode` 0) or of the hardware id (1); the last resort is `0xFFF2` |
+| After replugging | a new number | the same, in mode 0 as long as the instance path is the same |
+| Two keyboards with one number | never | possible; always for two of one model in mode 1 |
+| From number to keyboard | our interface with its property | `IOCTL_KBDADDID_LIST_DEVICES` on `\\.\KbdAddIdControl`: number, hardware id |
+| Highest bit | 0 | may be 1: read the lower 32 bits only, whatever Windows puts above |
+| Sent keys | no mark; the injected flag decides | the same |
+
+What follows for the one place in keyrx that reads a number:
+
+- **The value does not say whose mark it is**: kbdaddid's number can by chance be `0x4B58`. The driver that is present decides
+  (our interface, or their control device), and with both present ours counts for the keyboards that have our interface.
+- The reader gives: this keyboard, no mark, or **not sure** (two keyboards share the number). "Not sure" counts as no mark: only
+  the rules of single keyboards are off, and keyrx names both. Never a guess.
+- kbdaddid has key maps of its own in the kernel. If one is on, keyrx says so, because the hook then sees changed keys.
+
 ## Progress (package H)
 
 - Done: comparison; both runs of the probe; answer: a driver.
