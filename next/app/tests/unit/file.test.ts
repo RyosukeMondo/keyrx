@@ -131,6 +131,29 @@ describe.each(['demo', 'service'] as const)('a file that is written by hand, too
     expect(file()).toContain('S = "Delete"   # odd   spaces');
   });
 
+  it('a change that others made as well is still wanted when they take it back', async () => {
+    const { world, store, pick } = await windowOn(name);
+    pick('A', 'Delete');
+    for (const text of [`${FILE}A = "Delete"\n`, FILE]) {
+      world.editOutside('はじめて', text);
+      await pass(60);
+      expect(ruleOf(store, 'A')).toEqual({ do: 'keys', keys: ['Delete'] });
+    }
+    await applied(store);
+    expect(world.file('はじめて')?.text).toContain('A = "Delete"');
+  });
+
+  it('what others change in a trial is told against the trial, not against the file before', async () => {
+    const { world, store, file, html, pick } = await windowOn(name);
+    pick('A', 'Delete');
+    void store.apply();
+    await pass(60);
+    world.editOutside('はじめて', `${file()}D = "End"\n`);
+    await pass(60);
+    const news = /id="news".*?<\/ul>/s.exec(html())?.[0] ?? '';
+    expect(news.split('<li').length).toBe(2);
+  });
+
   it('a change goes on over a file that was broken for a while', async () => {
     const { store, world, file, pick } = await windowOn(name);
     pick('A', 'Escape');
