@@ -34,7 +34,8 @@ pub use glob::matches as matches_pattern;
 pub use hands::Hand;
 pub use key::{Key, KEY_NAMES};
 pub use keymap::{
-    Action, Block, Hold, Keymap, LayerId, Rule, RuleId, Term, Typing, USUAL_CHORD_TIME, USUAL_LIMIT,
+    more_general, Action, Block, Hold, Keymap, LayerId, Rule, RuleId, Term, Typing,
+    USUAL_CHORD_TIME, USUAL_LIMIT,
 };
 pub use observe::{Decision, Ended, NoChord, Observer, Ordinary, Outcome, Silent, Why};
 

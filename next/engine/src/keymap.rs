@@ -305,7 +305,10 @@ fn insert(tried: &mut Vec<RuleId>, id: RuleId, rules: &[Rule]) {
     tried.insert(at, id);
 }
 
-/// `general` holds whenever `specific` does, and not the other way round.
-fn more_general(general: &[Term], specific: &[Term]) -> bool {
+/// `general` holds whenever `specific` does, and not the other way round. Of two
+/// rules for the same keys the one with the more general conditions is tried
+/// later; otherwise the order written is kept.
+#[must_use]
+pub fn more_general(general: &[Term], specific: &[Term]) -> bool {
     general.iter().all(|t| specific.contains(t)) && !specific.iter().all(|t| general.contains(t))
 }

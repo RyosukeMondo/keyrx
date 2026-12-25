@@ -138,30 +138,37 @@ pub fn from_keymap(keymap: &Keymap) -> KeymapShape {
     }
 }
 
-fn name(key: Key) -> String {
+pub fn name(key: Key) -> String {
     key.name().unwrap_or("?").to_owned()
 }
 
-fn hand(&(key, hand): &(Key, Hand)) -> HandShape {
+fn hand((key, hand): &(Key, Hand)) -> HandShape {
     HandShape {
-        key: name(key),
-        hand: match hand {
-            Hand::Left => SideShape::Left,
-            Hand::Right => SideShape::Right,
-            Hand::Either => SideShape::Either,
-        },
+        key: name(*key),
+        hand: side_of(*hand),
     }
 }
 
-fn names(keys: &[Key]) -> Vec<String> {
+pub fn side_of(hand: Hand) -> SideShape {
+    match hand {
+        Hand::Left => SideShape::Left,
+        Hand::Right => SideShape::Right,
+        Hand::Either => SideShape::Either,
+    }
+}
+
+pub fn names(keys: &[Key]) -> Vec<String> {
     keys.iter().map(|&k| name(k)).collect()
 }
 
-fn rule(keymap: &Keymap, rule: &Rule) -> RuleShape {
-    let layer = |id: LayerId| {
-        let name = keymap.layers.get(usize::from(id.0));
-        name.cloned().unwrap_or_else(|| "?".into())
-    };
+fn layer(layers: &[String], id: LayerId) -> String {
+    let name = layers.get(usize::from(id.0));
+    name.cloned().unwrap_or_else(|| "?".into())
+}
+
+/// Conditions, with the layers of this table.
+pub fn terms(layers: &[String], terms: &[Term]) -> Vec<TermShape> {
+    let layer = |id: LayerId| layer(layers, id);
     let term = |term: &Term| match term {
         Term::Layer(id, on) => TermShape::Layer {
             layer: layer(*id),
@@ -180,7 +187,13 @@ fn rule(keymap: &Keymap, rule: &Rule) -> RuleShape {
             on: *on,
         },
     };
-    let action = match &rule.action {
+    terms.iter().map(term).collect()
+}
+
+/// What a rule does, with the layers of this table.
+pub fn action(layers: &[String], action: &Action) -> ActionShape {
+    let layer = |id: LayerId| layer(layers, id);
+    match action {
         Action::Keys(keys) => ActionShape::Keys { keys: names(keys) },
         Action::Type(keys) => ActionShape::Type { keys: names(keys) },
         Action::Layer(id) => ActionShape::Layer { layer: layer(*id) },
@@ -214,12 +227,15 @@ fn rule(keymap: &Keymap, rule: &Rule) -> RuleShape {
             within: timeout / 1000,
             after: limit / 1000,
         },
-    };
+    }
+}
+
+fn rule(keymap: &Keymap, rule: &Rule) -> RuleShape {
     RuleShape {
         key: name(rule.key),
         with: names(&rule.with),
-        when: rule.when.iter().map(term).collect(),
-        action,
+        when: terms(&keymap.layers, &rule.when),
+        action: action(&keymap.layers, &rule.action),
         line: rule.line,
     }
 }
@@ -232,10 +248,7 @@ fn rule(keymap: &Keymap, rule: &Rule) -> RuleShape {
 ///
 /// When there is no key with a name that is used.
 pub fn to_keymap(shape: &KeymapShape) -> Result<Keymap, String> {
-    let mut maker = Maker {
-        layers: Vec::new(),
-        line: 0,
-    };
+    let mut maker = Maker::default();
     let blocks = shape.keyboards.iter().map(|b| {
         let rules = b.rules.iter().map(|r| maker.rule(r));
         let hands = b.hands.iter().map(|h| Ok((key(&h.key)?, side(h.hand))));
@@ -251,20 +264,22 @@ pub fn to_keymap(shape: &KeymapShape) -> Result<Keymap, String> {
     })
 }
 
-struct Maker {
-    layers: Vec<String>,
+/// Turns shapes into what the engine reads, and collects the layers.
+#[derive(Default)]
+pub struct Maker {
+    pub layers: Vec<String>,
     line: u32,
 }
 
-fn key(name: &str) -> Result<Key, String> {
+pub fn key(name: &str) -> Result<Key, String> {
     Key::from_name(name).ok_or_else(|| format!("there is no key \"{name}\""))
 }
 
-fn keys(names: &[String]) -> Result<Vec<Key>, String> {
+pub fn keys(names: &[String]) -> Result<Vec<Key>, String> {
     names.iter().map(|n| key(n)).collect()
 }
 
-fn side(hand: SideShape) -> Hand {
+pub fn side(hand: SideShape) -> Hand {
     match hand {
         SideShape::Left => Hand::Left,
         SideShape::Right => Hand::Right,
@@ -272,7 +287,7 @@ fn side(hand: SideShape) -> Hand {
     }
 }
 
-fn micros(ms: u64) -> Micros {
+pub fn micros(ms: u64) -> Micros {
     ms.saturating_mul(1000)
 }
 
@@ -286,7 +301,7 @@ impl Maker {
         LayerId(u16::try_from(at).unwrap_or(u16::MAX))
     }
 
-    fn term(&mut self, term: &TermShape) -> Term {
+    pub fn term(&mut self, term: &TermShape) -> Term {
         match term {
             TermShape::Layer { layer, on } => Term::Layer(self.layer(layer), *on),
             TermShape::Ime { on } => Term::Ime(*on),
@@ -307,7 +322,7 @@ impl Maker {
         })
     }
 
-    fn action(&mut self, action: &ActionShape) -> Result<Action, String> {
+    pub fn action(&mut self, action: &ActionShape) -> Result<Action, String> {
         Ok(match action {
             ActionShape::Keys { keys: list } => Action::Keys(keys(list)?),
             ActionShape::Type { keys: list } => Action::Type(keys(list)?),

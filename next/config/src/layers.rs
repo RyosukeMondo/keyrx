@@ -8,7 +8,7 @@ use crate::suggest::closest;
 use crate::syntax::Lines;
 use crate::Problem;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Layer {
     pub name: String,
     /// Line of the first `when` that asks for it to be on.
@@ -16,7 +16,7 @@ pub struct Layer {
     pub switched: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Layers {
     all: Vec<Layer>,
     known: HashMap<String, u16>,
