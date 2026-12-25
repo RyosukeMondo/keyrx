@@ -10,6 +10,8 @@ mod memory;
 pub mod pipe;
 mod prepare;
 mod process;
+mod programs;
+mod sign_in;
 pub mod user;
 
 pub use eyes::{watch as watch_session, watch_keys};

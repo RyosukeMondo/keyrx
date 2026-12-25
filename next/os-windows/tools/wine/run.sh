@@ -12,7 +12,7 @@ mkdir -p "$WORK/shots" "$WORK/in/tests"
 if [ $# = 0 ]; then
   OUT="$WORK/in" "$here/../build.sh" faults
   "$here/../build.sh" tests "$WORK/in/tests"
-  set -- unit.sh whole.sh safety.sh
+  set -- unit.sh whole.sh safety.sh others.sh
 fi
 for script; do
   docker run --rm --init --network none --memory 2g \

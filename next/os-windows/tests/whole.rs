@@ -8,6 +8,8 @@ use keyrx_host::beat::Unwatched;
 use keyrx_host::choice::Choice;
 use keyrx_host::load::{Loader, ProfileFiles};
 use keyrx_host::orders::{Desk, Order, Profile};
+use keyrx_host::others::Others;
+use keyrx_host::protocol::{Mode, Status};
 use keyrx_host::{Os, Service, Setup};
 use keyrx_os_windows::board::Board;
 use keyrx_os_windows::fake::Pc;
@@ -49,6 +51,7 @@ impl Bench {
             notes: Vec::new(),
             why_blocked: Vec::new(),
             record_without_session: false,
+            others: Others::default(),
         };
         let service = Service::new(os, Unwatched, orders, setup).unwrap();
         let mut bench = Self {
@@ -84,6 +87,12 @@ impl Bench {
     fn order(&mut self, order: Order) {
         self.desk.give(order);
         self.turn();
+    }
+
+    fn status(&mut self) -> Status {
+        let (reply, answer) = std::sync::mpsc::channel();
+        self.order(Order::Status(reply));
+        answer.recv().unwrap()
     }
 
     fn typed(&self) -> String {
@@ -243,6 +252,13 @@ fn rules_for_one_keyboard_are_off_and_the_others_work() {
         b.key(name, false);
     }
     assert_eq!(b.typed(), "+A -A +D -D");
+    let status = b.status();
+    let off = &status.rules_off[0];
+    assert_eq!((off.pattern.as_str(), off.rules), ("Keypad*", 1));
+    assert_eq!(off.places[0].line, 5);
+    assert!(off.because.contains("driver"), "{}", off.because);
+    let said = status.notes.iter().any(|n| n.contains("line 5"));
+    assert!(said, "{:?}", status.notes);
     let mut b = Bench::with_text(&format!("version = 1\n{one}"));
     assert!(!b.pc.is_hooked(), "nothing to do, so nothing is taken");
     b.key("A", true);
@@ -274,4 +290,44 @@ fn a_hook_that_windows_removed_is_set_again() {
     b.key("A", true);
     b.key("A", false);
     assert_eq!(b.typed(), "+B -B");
+}
+
+#[test]
+fn it_says_that_it_does_not_see_the_keys_of_an_administrator() {
+    let mut b = Bench::new(r#"A = "B""#);
+    let says = |b: &mut Bench| b.status().notes.iter().any(|n| n.contains("administrator"));
+    assert!(!says(&mut b));
+    b.pc.elevated(true);
+    b.turn();
+    assert!(says(&mut b));
+    b.pc.elevated(false);
+    b.turn();
+    assert!(!says(&mut b));
+}
+
+#[test]
+fn it_stands_by_while_another_remapper_runs() {
+    let mut b = Bench::new(r#"A = "B""#);
+    b.key("A", true);
+    b.order(Order::OtherRemappers(vec!["yamy".into()]));
+    assert_eq!(b.typed(), "+B -B", "nothing stays down");
+    b.key("A", false);
+    assert!(!b.pc.is_hooked());
+    let status = b.status();
+    assert_eq!(status.mode, Mode::StandingBy);
+    assert_eq!(status.other_remappers, ["yamy"]);
+    assert!(status.notes.iter().any(|n| n.contains("yamy")));
+    b.key("A", true);
+    b.key("A", false);
+    assert_eq!(b.typed(), "+A -A");
+    // "Use it anyway" counts for this one, not for the next.
+    b.order(Order::Resume);
+    assert_eq!(b.status().mode, Mode::Remapping);
+    b.key("A", true);
+    b.key("A", false);
+    assert_eq!(b.typed(), "+B -B");
+    b.order(Order::OtherRemappers(vec!["kanata".into(), "yamy".into()]));
+    assert_eq!(b.status().mode, Mode::StandingBy);
+    b.order(Order::OtherRemappers(Vec::new()));
+    assert_eq!(b.status().mode, Mode::Remapping);
 }

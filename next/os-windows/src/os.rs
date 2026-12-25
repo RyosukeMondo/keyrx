@@ -199,6 +199,19 @@ impl<M: Machine> Os for Windows<M> {
         self.output.send(&mut self.machine, &presses);
         Ok(())
     }
+
+    fn one_for_all(&self) -> Option<&'static str> {
+        self.marks.why_not()
+    }
+
+    fn notes(&self) -> Vec<String> {
+        let blind = "a window of an administrator is in front: Windows hides its keys from \
+                     keyrx, so they type as they are printed";
+        let again = "Windows had taken the keyboard hook away, and it was set again";
+        let blind = self.output.blind.then(|| blind.to_owned());
+        let again = (self.set_again > 0).then(|| format!("{again} ({} times)", self.set_again));
+        blind.into_iter().chain(again).collect()
+    }
 }
 
 /// The keyboard that stands for all. It has no name that a pattern could fit,

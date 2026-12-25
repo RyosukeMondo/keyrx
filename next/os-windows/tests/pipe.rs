@@ -1,6 +1,6 @@
 //! The pipe, on Windows or in Wine: who gets in, and what a closed one does.
 #![cfg(windows)]
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::io::ErrorKind;
 use std::path::PathBuf;

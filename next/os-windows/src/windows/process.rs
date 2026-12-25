@@ -199,6 +199,14 @@ impl Platform for Pc {
         }
     }
 
+    fn other_remappers(&self) -> Option<Vec<String>> {
+        Some(super::programs::remappers())
+    }
+
+    fn at_sign_in(&self, on: Option<bool>) -> std::result::Result<bool, String> {
+        super::sign_in::at_sign_in(on)
+    }
+
     fn end_at_once(&self) -> ! {
         // SAFETY: ends this very process, without waiting for its threads.
         unsafe { TerminateProcess(GetCurrentProcess(), FAILED) };
