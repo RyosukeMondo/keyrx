@@ -177,8 +177,12 @@ emergency keys are in it, and ends the process. It never reads while the loop
 lives. Starting plain after *every* hang was the other way: simpler, but a
 keyboard without its rules for a reason the user does not see. Its limits:
 
-- The kernel keeps about 64 events, some ten taps, or a second of a key that repeats.
-  If there were more, nobody knows what was pressed, and the plain keyboard stays.
+- The kernel keeps about 64 events (more for a keyboard with a wheel), some ten taps, or a second
+  of a key that repeats. If there were more, nobody knows what was pressed, and the plain keyboard stays; `status` and
+  the journal say this reason (`keys_lost`), not that the emergency keys were pressed.
+- Keys of all keyboards are put in the order of their time, so a chord across the halves of a split
+  keyboard counts. What was told last stays: a loop that wakes up just before the end cannot
+  take it back.
 - A process that is stopped or gets no time from the computer cannot look. Then
   the watchdog ends it after 2 s and keys pressed meanwhile are forgotten.
 - What is pressed when the keyboard is plain already and the next process
@@ -228,6 +232,30 @@ at the give-back (`no_key_is_doubled_when_the_witness_is_far_behind`, with 700
 open files in between), no question which keys are down (`a_release_that_is_lost_without_a_mark_is_found`), keys of a
 keyboard that is gone, and a limit of 128 MB for messages. These and twelve more, put back: 16
 of 16 seen.
+
+### Found by the fourth outside review (2026-12-26)
+
+Of `3ebe18df`; nothing blocking.
+
+| Finding | Now | Test |
+|---|---|---|
+| in a hang, emergency keys on two keyboards were forgotten: they were looked at one after the other | in the order of time | `the_emergency_keys_count_across_two_keyboards_in_a_hang` |
+| nobody saw which program tells the program in front | `in_front_from` in `status`, and in the error of the others | `the_source_is_named_...` |
+| a held key that repeats fills the queue, and "emergency keys" was said | its own reason, `keys_lost` | `if_the_kernel_could_not_keep_...` |
+| the loop could wake up and take back what the last look told | the last look keeps the line to the watchdog | `what_the_last_look_tells_is_not_taken_back` |
+| four mistakes that no test noticed | seen now | `a_stop_that_takes_long_is_no_hang`, `a_key_that_is_kept_gets_...`, `a_mark_as_old_as_the_open_file_...`, `a_keyboard_that_was_given_back_...` |
+
+**What stays: a key can stay down for the other programs** if this process stalls while it takes a
+keyboard, and a key that went down just before the grab comes up within the stall. The
+others saw it go down and never see the release. Measured with delays of up to 20 ms put into
+the hand-over (one place in three), 720 pauses and resumes: 42 such keys in 1,807 taps; without the
+delays none in 1,275 taps and as many hand-overs. **Nothing ends it by itself**: the five that were left at the end were
+still down after 20 s. `compare_when_idle` cannot help, because it compares what the service
+sent, and the service sent nothing wrong. A tap of the same key while keyrx has the
+keyboard does not end it either. **One tap of that key on the plain keyboard does**
+(`keyrx pause`, the key, `keyrx resume`): 5 of 5. It can be a modifier.
+A possible repair, not built: write a press and a release of that key into the keyboard's own
+device after giving it back. All programs would see them, and some could type the key twice.
 
 ### Escape on a computer with too much to do (2026-12-25)
 
@@ -385,6 +413,8 @@ off (anything else is the error `busy`), until the next one comes, 0.1 s at leas
 - `recording_for`: the program that records, `recording_seconds_left` until it ends;
   `recording_notice`: whether keyrx itself shows on the screen that somebody
   records or asks to.
+- `in_front_from` (missing while nobody does): the program that says which one is in front,
+  its file and process id, as in `recording_for`.
 - `session`: `present`, `away` (locked, or another user is in front), `unknown`
   (there is no logind to ask).
 - `rules_off` (missing when there are none): the blocks of the profile, and the rules with a condition, that name a
@@ -553,7 +583,8 @@ that ask for it, never a title. `keyrx apps` says it; the app does not have to.
   for this reason, and names do not count.
 - It counts for **10 s**. Say it again every 3 s, also when nothing changed.
 - The first connection that says it is the only one until it closes or is silent
-  for 10 s; another gets the error `busy`.
+  for 10 s; another gets the error `busy` with the reason `apps_taken`, which names the first.
+  A second desktop session of the same user is such another one.
 - `status` has `app_rules_off` while the profile has such rules and the program is
   not known: `{"rules","places","because","reason"}`. `rules` are off: all that ask for
   the program, those for all programs but some (`app = "!x"`), too.
@@ -589,6 +620,7 @@ can come at any time.
 | `cannot_lock` | `detail` | the lock against a second keyrx cannot be made |
 | **what the user should know** | | |
 | `emergency_keys` | | no keyboard is used until `resume` |
+| `keys_lost` | | the same: it hung, and nobody can say whether they were pressed meanwhile |
 | `crashed` | `times` | it touches no keyboard until `resume` |
 | `crashes_not_counted` | `detail` | the same |
 | `stands_by` | `programs` | they change keys, too, so keyrx does not |
@@ -615,7 +647,7 @@ can come at any time.
 | **a request failed** | | |
 | `service_ends` | | the service is ending |
 | `keys_do_not_answer` | | the part that handles keys does not answer |
-| `apps_taken` | | another program says already what is in front |
+| `apps_taken` | `program` | that one says already what is in front |
 | `ask_again_later` | `seconds` | nobody confirmed the last question to record |
 | `record_taken` | | another program records |
 | `record_asked` | | another program waits for the two keys |
@@ -672,7 +704,12 @@ the accessibility bus (it would have to be switched on and shows far more).
 - **Only the class leaves it.** Titles are never asked for on X11; the Wayland
   protocols send them unasked, and they are skipped unread. Nothing is written to a
   file. So a rule that hopes for a title (`!*private*`) never matches one.
-- **One source at a time**, the first connection; the others are told `busy`.
+- **One source at a time**, the first connection; the others are told `busy`. Any program of the user
+  can be the first, and keeps the place while it repeats itself. So `status` names it
+  (`in_front_from`), and the error names it to the others.
+- **On KDE it opens something**: KWin tells its windows only to programs with such a desktop
+  file. `keyrx apps --show` prints the class to whoever starts it, so with keyrx any program of the user
+  can learn it. Without the file (or with it removed) that is closed, and these rules are off.
 - **Never the last program for ever.** What it says counts for 10 s; it looks
   again and repeats it every 3 s, each time after an answer of the desktop. If the
   process dies, hangs, or the desktop does not answer, the program is not known.
