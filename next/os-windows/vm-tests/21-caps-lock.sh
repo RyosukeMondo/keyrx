@@ -5,7 +5,7 @@ profile vm 'A = "B"
 CapsLock = "LCtrl"'
 FAULT="\$env:KEYRX_FAULT = 'hang-hook'; \$env:KEYRX_FAULT_WHEN = '$there\\now';"
 admin "Remove-Item $there\\now -ErrorAction SilentlyContinue" > /dev/null
-start vm; watch; window
+lamp_off; start vm; watch; window
 ctrl() { check "$1: Ctrl is down: $(down_now)" '[ "$(down_now)" = LCtrl ]'; }
 free() { check "$1: nothing is down: $(down_now)" '[ -z "$(down_now)" ]'; }
 
@@ -23,11 +23,12 @@ keys down kbd1 caps_lock; keys down ps2 caps_lock; sleep .3; ctrl 'on two keyboa
 keys up kbd1 caps_lock; sleep .5; echo "one of two is up, Windows holds: $(down_now)"
 keys up ps2 caps_lock; sleep .3; free 'both are up'
 
+check "the lamp did not change" '[ "$(lamp)" = False ]'
 keys down kbd1 caps_lock; sleep .3; ctrl 'before a window of an administrator'
 desk_admin "Start-Process -WindowStyle Hidden $there\\desk.exe -ArgumentList $there\\high.txt"; sleep 1; in_front
 need "it is in front: $(state)" 'is trust=3000'
 keys up kbd1 caps_lock; sleep 5; echo "released there, 5 s later Windows holds: $(down_now)"
-no_window; window; sleep 1; free 'back from the administrator'
+no_window; window; sleep 1; free 'back from the administrator'; echo "lamp on: $(lamp)"
 
 keys down kbd1 caps_lock; sleep .3; ctrl 'before the hang'; before=$(worker)
 admin "New-Item $there\\now" > /dev/null; keys press kbd1 a; keys up kbd1 caps_lock; began=$SECONDS

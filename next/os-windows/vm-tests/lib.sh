@@ -87,10 +87,16 @@ held() { desk "& $there\\desk.exe --held" | sort | paste -sd' '; }
 # A test that ends early leaves its key down, and then the next press of it is
 # no news for the keyboard.
 hands_off() { keys up kbd1 caps_lock shift alt ctrl; }
+lamp() { desk '[Console]::CapsLock'; }
+# A lamp that is on would spoil the password of the next test.
+lamp_off() {
+  [ "$(lamp)" = True ] || return 0
+  echo "note: CapsLock is on at the end of $(basename "$0")"; keys press ps2 shift+caps_lock
+}
 # 0: all was tried and is right. 1: a fault. 3: something was not tried.
 test_ends() {
   hands_off
-  stop; no_window; no_trial
+  stop; lamp_off; no_window; no_trial
   [ "$fails" = 0 ] || exit 1
   [ "$skipped" = 0 ] || exit 3
   exit 0

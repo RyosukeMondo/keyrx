@@ -25,7 +25,9 @@ else echo "this Windows did not take the slow hook away ($got_now)"; fi
 no_window; stop
 # So it is taken away here, and keyrx is not told either.
 FAULT="\$env:KEYRX_FAULT = 'lose-hook'; \$env:KEYRX_FAULT_WHEN = '$there\\now';" start vm
-window; admin "New-Item $there\\now" > /dev/null; sleep 1; clear; keys press kbd1 a; got_now=$(typed)
+window; admin "New-Item $there\\now" > /dev/null
+# Somebody at the mouse is enough for keyrx to look, so this can be short.
+for _ in 1 2 3 4 5 6 7 8 9 10; do clear; keys press kbd1 a; got_now=$(typed); [ "$got_now" = "+30 -30" ] || break; done
 need "the hook is gone: $got_now" '[ "$got_now" = "+1e -1e" ]'
 began=$SECONDS
 back() { clear; keys press kbd1 a; got_now=$(typed); [ "$got_now" = "+30 -30" ]; }

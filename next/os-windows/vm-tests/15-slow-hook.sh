@@ -5,7 +5,7 @@ desk "Start-Process -WindowStyle Hidden $there\\trial.exe -ArgumentList '--slow-
 sleep 2; need "the other hook is there" 'admin "Get-Content $there\\slow.txt" | grep -q ready'
 window
 start vm; 
-for _ in 1 2 3 4 5; do keys press kbd1 a c a c; sleep 2; done; sleep 5
+for _ in $(seq 12); do keys press kbd1 a c a c; sleep 2; [ "$(ends)" -lt 2 ] || break; done; sleep 5
 check "crashes counted: $(crashes)" '[ "$(crashes)" -le 1 ]'
 check "the keyboard is still used: $(mode)" '[ "$(mode)" = remapping ]'
 calls=$(admin "Get-Content $there\\slow.txt" | grep -c slow)
