@@ -34,7 +34,9 @@ check "keyrx runs in the session of its user only: $workers" '[ "$workers" = "$s
 log=$(admin "Get-Content $there\\run.log" | grep 'crashed\|frozen')
 check "it is no crash: $log" '[ -z "$log" ]'
 admin "Get-Process explorer | Where-Object SessionId -ne $session | ForEach-Object { logoff \$_.SessionId }"; within 60 sign_in_screen
-admin "Remove-Item '$list' -Force"; type_password; within 60 'is active=true'
+# The screen would go on asking for the second one: Windows starts it anew.
+undo; admin 'Stop-Process -Force -Name LogonUI'; sleep 5; within 30 sign_in_screen
+type_password; within 60 'is active=true'
 need "back: $(state)" 'is active=true && is locked=no'
 check "nothing stays down: $(down_now)" '[ -z "$(down_now)" ]'
 window; clear; keys press kbd1 a; got_now=$(typed)

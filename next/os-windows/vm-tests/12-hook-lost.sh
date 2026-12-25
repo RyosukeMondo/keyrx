@@ -10,7 +10,9 @@ admin "Remove-Item $there\\now -ErrorAction SilentlyContinue" > /dev/null
 FAULT="\$env:KEYRX_FAULT = 'slow-hook'; \$env:KEYRX_FAULT_WHEN = '$there\\now';" start vm
 window; clear; keys press kbd1 a; need "the rules work: $(typed)" '[ "$(typed)" = "+30 -30" ]'
 admin "New-Item $there\\now" > /dev/null
-KEYRX_KEY_MS=900 keys press kbd1 x x x x x x x x
+# Short, for a key that repeats would keep the hook busy without a pause, and
+# keyrx would take that for a hook that hangs.
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do keys press kbd1 x; sleep 1; done
 admin "Remove-Item $there\\now" > /dev/null; clear
 keys press kbd1 a; got_now=$(typed)
 if [ "$got_now" = "+1e -1e" ]; then

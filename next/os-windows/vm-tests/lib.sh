@@ -144,8 +144,8 @@ type_password() { # [another one than that of the test user]
 }
 signed_out() { [ "$(admin '@(Get-Process explorer -ErrorAction SilentlyContinue).Count')" = 0 ]; }
 is_up() { [ "$(admin 'echo up' 2> /dev/null)" = up ]; }
-restart() { # Windows signs the test user in by itself
-  admin 'Restart-Computer -Force' > /dev/null || true
+restart() { # [COMMAND]; Windows signs the test user in by itself
+  admin "${1:-Restart-Computer -Force}" > /dev/null || true
   sleep 20; within 300 is_up; within 120 '! signed_out'; sleep 10
 }
 crashes() { admin 'Get-Content $env:LOCALAPPDATA\keyrx-next\crashes -ErrorAction SilentlyContinue'; }

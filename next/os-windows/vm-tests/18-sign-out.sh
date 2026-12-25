@@ -2,8 +2,11 @@
 . "$(dirname "$0")/lib.sh"
 profile vm 'A = "B"'
 start vm; k autostart on; stop
+# As a script, as the start menu, and as an update that waits for nobody.
+ways=('Restart-Computer -Force' 'shutdown /r /t 0' 'shutdown /r /f /t 0')
 for round in 1 2 3; do
-  restart; need "round $round: it runs after the start: $(mode)" 'within 30 "[ -n \"\$(mode)\" ]"'
+  restart "${ways[round - 1]}"; echo "after ${ways[round - 1]}, crashes counted: $(k --json status | grep -o 'crashes_in_a_row":[0-9]*')"
+  need "round $round: it runs after the start: $(mode)" 'within 30 "[ -n \"\$(mode)\" ]"'
   works "round $round"
 done
 restart; check "three times switched off: $(mode)" 'within 30 "[ \"\$(mode)\" = remapping ]"'
