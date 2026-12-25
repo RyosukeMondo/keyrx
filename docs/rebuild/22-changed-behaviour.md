@@ -190,6 +190,23 @@ Everything above is built, in settings files and in scripts (`25-scripts.md`).
 | Speed, owner's profile | `keyrx-migrate speed`, the engine before and after in turn, 5 times | median 60 to 101 ns before, 70 ns after, on a busy machine: not slower |
 | The three pages | `next/ui-lab/*/walk.test.mjs` | pass. The walk of page b holds a key for 230 ms of real time and failed twice while the machine was overloaded |
 
+After an outside review (25 December 2026) the same was run again, since the review changed rule 1, table A
+and the reader of settings files:
+
+| Finding | Now | Test |
+|---|---|---|
+| A typo in `{ ... }` ended the program (and the page) | the grammar is checked first; a problem with its line | `next/config/tests/broken.rs`: files cut anywhere, tokens removed, doubled, swapped |
+| `F1 = "LCtrl+C"` rolled into a tap-hold key made a shortcut of it | rule 1 is for pure modifiers and layers | `a_combination_that_types_does_not_color_the_next_key` |
+| A, J, S with the other hand first was `ajs` | the first key says which hand | `the_first_key_that_follows_says_which_hand_it_is` |
+| 70,000 layers took over 100 s | refused with a line in 0.6 s; limits in `next/config/src/limits.rs` | `broken.rs` |
+| A press that a chord used up could stay in the queue unnoticed by tests | the code was right; the mistake only shows as a false "repeats" in the explanation | `only_a_repeated_key_is_said_to_repeat` |
+| Another configuration while typing was only read | 4,000 random changes with undecided, layer, one-shot and chord keys down: nothing stuck or doubled, then like a fresh start | `next/host/tests/changes.rs` |
+
+Old against new: 294,100,992 events (seeds 101 and 202), **0 differences**, 800,000 of 800,000 streams to their
+end. 30,000 random scripts: 0 differences. Nine deliberate mistakes in what the review touched: all caught.
+The walks of pages a and explain pass; that of page b holds keys in real time and is **not settled**: at a
+load of 26 to 41 it passed 2 of 6 times, and with the engine before the review 1 of 6. Speed was not measured again.
+
 - **What the comparison does not cover.** A stream is led around the changed rules (309,396 steps,
   0.1% of the events), so the rules themselves, and all of A to D, rest on the
   models and property tests in `next/engine/tests` and on the examples in `next/config/tests`.
