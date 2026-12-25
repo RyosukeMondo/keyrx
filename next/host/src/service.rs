@@ -285,7 +285,11 @@ impl<O: Os, B: Beat> Service<O, B> {
                 state: State::Repeat | State::Up,
                 ..
             } => {}
-            Signal::Unnamed { .. } | Signal::Motion { .. } => self.emergency.see_other(),
+            Signal::Unnamed { .. } | Signal::Motion { .. } => {
+                if self.emergency.see_other(at) {
+                    return self.emergency();
+                }
+            }
         }
         self.remap.input(at, id, signal)
     }

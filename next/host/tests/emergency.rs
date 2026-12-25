@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{profile, Bench};
+use common::{key, profile, Bench};
 use keyrx_host::orders::Order;
 use keyrx_host::os::{Signal, State};
 use keyrx_host::protocol::Mode;
@@ -50,6 +50,22 @@ fn escape_held_alone_works_too() {
     assert!(notes[0].contains("emergency"), "{notes:?}");
     b.give(Order::Resume);
     assert_eq!(b.status().notes, Vec::<String>::new());
+}
+
+/// The computer is so busy that the release is there before the service runs.
+#[test]
+fn escape_counts_by_how_long_it_was_held_not_by_when_it_is_read() {
+    for (held, expected) in [(4_999, Mode::Remapping), (5_001, Mode::Emergency)] {
+        let mut b = ab();
+        let k = b.plug("kbd");
+        b.key(k, "Escape", true);
+        b.computer.pass(held * 1000);
+        b.computer.key(k, key("Escape"), false);
+        b.computer.pass(700_000);
+        b.turn();
+        assert_eq!(b.status().mode, expected, "{held} ms");
+        assert_eq!(b.typed(), "+Escape -Escape", "{held} ms");
+    }
 }
 
 /// Something lies on another keyboard, on a key that has no name in keyrx.
