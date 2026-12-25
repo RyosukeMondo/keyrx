@@ -1,0 +1,18 @@
+# The mark of kbdaddid, from the table in docs/rebuild/24-windows-keyboards.md.
+#   read EXTRA NUMBER       the number in the hook's dwExtraInfo; 0 = no mark
+read 0 0
+read 0x00010000 1
+read 0x90010000 0x9001
+read 0xFFFF0000 0xFFFF
+# the last resort of the driver is a number like any other
+read 0xFFF20000 0xFFF2
+# the highest bit, widened with a sign, and whatever stands above
+read 0xFFFFFFFF90010000 0x9001
+read 0x1234567890010000 0x9001
+# the lower half is left as it was
+read 0x90010001 0x9001
+read 0x9001FFFF 0x9001
+# not decided yet, or no licence
+read 0x0000FFFF 0
+read 1 0
+read 0xFFFFFFFF00000000 0

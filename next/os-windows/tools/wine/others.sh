@@ -1,16 +1,16 @@
 # Another program that changes keys, the start at sign-in, and what is left.
 . /tools/lib.sh
 profile work 'A = "B"
-CapsLock = "LCtrl"'
+RShift = "LCtrl"'
 run='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
-entry() { wine reg query "$run" /v keyrx 2> /dev/null | tr -d '\r' | grep keyrx-background; }
+entry() { said reg query "$run" /v keyrx | grep keyrx-background; }
 # Only the name counts: it is the window that writes down keys.
 cp $home/desk.exe $home/kanata.exe
 other() { (cd $home && exec wine $home/kanata.exe "$home/other.txt" > /dev/null 2>&1) & }
 start; desk; use work; check "it remaps alone" '[ "$(mode)" = remapping ]'
-xdotool keydown Caps_Lock; sleep .3; other
+xdotool keydown Shift_R; sleep .3; other
 check "another one starts: keyrx stands by" 'within 6 "[ \"\$(mode)\" = standing_by ]"'
-check "nothing stays down: $(held)" '[ -z "$(held)" ]'; xdotool keyup Caps_Lock
+check "nothing stays down: $(held)" '! held | grep -qw LCtrl'; xdotool keyup Shift_R
 check "it says the name" 'k status | grep -q "kanata is running"'; k status
 front; clear; xdotool key a; sleep .3; check "plain keys: $(typed)" '[ "$(typed)" = "+1e -1e" ]'
 k resume > /dev/null; front; clear; xdotool key a; sleep .3

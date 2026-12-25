@@ -32,7 +32,7 @@ use crate::times::Times;
 const PATIENCE: Duration = Duration::from_secs(1);
 
 /// With this variable it says how long the hook took, whenever it is taken away.
-const SAY_TIMES: &str = "KEYRX_TIMES";
+pub const SAY_TIMES: &str = "KEYRX_TIMES";
 
 struct Shared {
     front: Arc<Front>,

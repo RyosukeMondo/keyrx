@@ -68,15 +68,10 @@ impl<M: Machine> Windows<M> {
         };
         Event::Input {
             at: stroke.at,
-            keyboard: self.keyboard_of(stroke.extra),
+            // There is one for all until a driver marks them.
+            keyboard: self.id,
             signal,
         }
-    }
-
-    /// Without a mark it is the one for all. Never a guess.
-    fn keyboard_of(&self, extra: usize) -> KeyboardId {
-        let _marked: Option<u16> = self.marks.keyboard(extra);
-        self.id
     }
 
     fn start_again(&mut self, now: Micros, events: &mut Vec<Event>) {

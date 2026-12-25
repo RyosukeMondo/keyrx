@@ -17,7 +17,10 @@ within() { # SECONDS CONDITION
   end=$(($(date +%s%N) + $1 * 1000000000))
   while ! eval "$2"; do [ "$(date +%s%N)" -lt $end ] || return 1; sleep .02; done
 }
-k() { timeout 40 wine $exe "$@" 2>&1 | tr -d '\r'; }
+# What a program says, by a file: the first program starts others of Wine that
+# stay, and those would keep a pipe open for ever.
+said() { out=$(mktemp); timeout 40 wine "$@" > $out 2>&1; tr -d '\r' < $out; rm $out; }
+k() { said $exe "$@"; }
 worker() { pgrep -f 'keyrx.exe worker' | tail -1; }
 watchdog() { pgrep -f 'keyrx.exe run' | grep -v "^$$\$" | tail -1; }
 status() { k --json status; }
@@ -25,14 +28,15 @@ mode() { status | grep -o '"mode":"[a-z_]*"' | cut -d'"' -f4; }
 # `run` with options, in the background; its messages are in run.log.
 start() { (cd $home && exec env $FAULT wine $exe run --all-keyboards "$@" > $home/run.log 2>&1) & within 15 '[ -n "$(mode)" ]'; }
 profile() { printf 'version = 1\n[[keyboard]]\nmatch = "*"\n[keyboard.keys]\n%s\n' "$2" > "$home/profiles/$1.toml"; }
-use() { (k profiles use "$1" > $home/use.log) & within 10 'grep -q "in use for" $home/use.log'; k profiles keep > /dev/null; sleep .3; }
+use() { timeout 40 wine $exe profiles use "$1" > $home/use.log 2>&1 & within 10 'grep -q "in use for" $home/use.log'; k profiles keep > /dev/null; sleep .3; }
 # The window that writes down what programs get.
 desk() { (cd $home && exec wine $home/desk.exe "$got" > /dev/null 2>&1) & within 10 '[ -n "$(xdotool search --name keyrx-desk)" ]'; sleep 1; front; }
-# It waits for ever if the window is in front already.
-front() { timeout 3 xdotool windowactivate --sync "$(xdotool search --name keyrx-desk | tail -1)"; sleep .5; }
+# It waits for ever if the window is in front already. Windows made later may
+# have the same name.
+front() { timeout 3 xdotool windowactivate --sync "$(xdotool search --name keyrx-desk | sort -n | head -1)"; sleep .5; }
 clear() { : > $got; }
 typed() { tr -d '\r\0' < $got | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//'; }
-held() { wine $home/desk.exe --held 2> /dev/null | tr -d '\r' | sort | tr '\n' ' ' | sed 's/ $//'; }
+held() { said $home/desk.exe --held | sort | tr '\n' ' ' | sed 's/ $//'; }
 # Asked while a worker starts, nobody would hear it.
 halt() { within 10 '[ -n "$(mode)" ]'; k stop > /dev/null; within 6 '[ -z "$(watchdog)" ]' || say "WRONG it does not stop"; }
 mkdir -p $home/profiles $home/state

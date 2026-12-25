@@ -100,12 +100,27 @@ impl Pulse for Real {
         out.write_all(&bytes).and_then(|()| out.flush()).is_ok()
     }
 
-    fn hook_thread(&mut self) -> Micros {
-        let Some(id) = HOOK_THREAD.get() else {
-            return now();
-        };
-        hook::nudge(*id);
-        hook::sign()
+    fn ask_hook_thread(&mut self) {
+        if let Some(id) = HOOK_THREAD.get() {
+            hook::nudge(*id);
+        }
+    }
+
+    fn hook_thread(&self) -> Micros {
+        HOOK_THREAD.get().map_or_else(now, |_| hook::sign())
+    }
+
+    fn give_up(&mut self) {
+        eprintln!("keyrx: the keyboard hook hangs");
+        // The watchdog releases the keys: from here every one would have to
+        // wait for that hook.
+        Pc.end_at_once()
+    }
+
+    fn late(&self, by: Micros) {
+        if std::env::var_os(hook::SAY_TIMES).is_some() {
+            eprintln!("keyrx: the loop was late: {} ms", by / 1000);
+        }
     }
 
     fn watchdog(&self) -> u32 {

@@ -177,6 +177,9 @@ impl Machine for Real {
     }
 
     fn hook(&mut self, on: bool) -> Result<(), OsError> {
+        if on {
+            super::fault::at("take");
+        }
         self.hook.set(on)
     }
 

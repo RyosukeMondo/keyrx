@@ -171,6 +171,7 @@ fn a_key_pressed_before_the_start_gets_its_release() {
 fn a_pause_releases_everything_and_the_hook_goes() {
     let mut b = Bench::new(r#"CapsLock = "LCtrl""#);
     b.key("CapsLock", true);
+    assert_eq!(b.board.held(), [place("LCtrl")], "the watchdog can see it");
     b.order(Order::Pause);
     assert_eq!(b.typed(), "+LCtrl -LCtrl");
     assert!(b.pc.is_hooked(), "the release of CapsLock is still ours");
