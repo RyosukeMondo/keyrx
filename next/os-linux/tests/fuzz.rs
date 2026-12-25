@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::process::{Child, Stdio};
 
 use nix::sys::signal::Signal;
+use nix::unistd::Pid;
 use pretend::service::{rules, Service, KEYRX};
 use pretend::typing::Random;
 use pretend::{pause, wait_until, Eyes, Pretend};
@@ -105,6 +106,19 @@ fn happen(random: &mut Random, service: &Service, running: &mut Vec<Child>) -> &
     "a command"
 }
 
+/// Another worker has another output.
+fn follow(service: &Service, worker: &mut Pid, outputs: &mut Vec<Down>) {
+    let now = service.worker();
+    if now == *worker {
+        return;
+    }
+    *worker = now;
+    wait_until("the next output", || {
+        service.ask(&["status"]).status.success()
+    });
+    outputs.push(Down::of(service.output()));
+}
+
 fn round(seed: u64) -> (usize, usize) {
     let mut random = Random(seed);
     let mut k = Pretend::new("fuzz");
@@ -130,13 +144,7 @@ fn round(seed: u64) -> (usize, usize) {
         }
         // Mostly fast, sometimes long enough for a hold.
         pause([1, 5, 20, 90][usize::try_from(random.below(4)).unwrap()]);
-        if service.worker() != worker {
-            worker = service.worker();
-            wait_until("the next output", || {
-                service.ask(&["status"]).status.success()
-            });
-            outputs.push(Down::of(service.output()));
-        }
+        follow(&service, &mut worker, &mut outputs);
         outputs.iter_mut().for_each(Down::look);
         plain.look();
     }
@@ -147,21 +155,22 @@ fn round(seed: u64) -> (usize, usize) {
         let _ = client.kill();
         let _ = client.wait();
     }
+    follow(&service, &mut worker, &mut outputs);
     outputs.iter_mut().for_each(Down::look);
     plain.look();
     let story = story.join(", ");
     assert_eq!(plain.keys, BTreeSet::new(), "seed {seed}: {story}");
-    let live = outputs.last().unwrap();
+    let live = outputs.last_mut().unwrap();
     assert_eq!(live.keys, BTreeSet::new(), "seed {seed}: {story}");
-    let seen = plain.seen + outputs.iter().map(|o| o.seen).sum::<usize>();
 
     // And it still does what it should.
     wait_until("an answer", || service.ask(&["resume"]).status.success());
     service.wait_until_held();
-    let mut out = service.output();
+    live.eyes.typed();
     k.tap("F20");
-    out.expect("+F20 -F20");
+    live.eyes.expect("+F20 -F20");
     service.stop();
+    let seen = plain.seen + outputs.iter().map(|o| o.seen).sum::<usize>();
     (outputs.len() - 1, seen)
 }
 

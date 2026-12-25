@@ -159,6 +159,8 @@ impl<O: Os, B: Beat> Service<O, B> {
             self.emergency.forget_unless(|id| self.remap.is_held(id));
             self.swallow.retain(|(id, _)| self.remap.is_held(*id));
         }
+        // Before it sleeps, however long that is.
+        self.tell_news();
         let mut events = std::mem::take(&mut self.events);
         let until = self.next_wake();
         let now = self.remap.os.wait(Some(until), &mut events)?;
@@ -167,7 +169,6 @@ impl<O: Os, B: Beat> Service<O, B> {
         }
         self.events = events;
         self.time(now)?;
-        self.tell_news();
         Ok(None)
     }
 

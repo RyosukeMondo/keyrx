@@ -106,7 +106,9 @@ fn if_crashes_cannot_be_counted_no_keyboard_is_touched() {
     let mut plain = Eyes::on(&k.name, false);
     let mut service = Service::start(&k, &rules("A = \"B\""));
     service.stop();
-    std::fs::create_dir(service.folder.path().join("state/crashes.new")).unwrap();
+    let count = service.folder.path().join("state/crashes");
+    std::fs::remove_file(&count).unwrap();
+    std::fs::create_dir(&count).unwrap();
     service.again(&k, &[]);
     let status = service.ok(&["status"]);
     assert_eq!(status["mode"], "pass_through");

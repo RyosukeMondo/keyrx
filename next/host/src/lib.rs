@@ -23,6 +23,7 @@ pub mod control;
 mod emergency;
 pub mod facts;
 pub mod fake;
+mod files;
 pub mod load;
 #[cfg(unix)]
 mod notify;

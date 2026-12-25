@@ -9,6 +9,7 @@ use std::time::Duration;
 use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::client::Client;
+use crate::files::lock;
 use crate::load::{read_for_another, Loader, ProfileFiles, READER};
 use crate::options::{Folders, RunOptions};
 use crate::os::{Keyboard, Os, OsError};
@@ -221,16 +222,6 @@ fn supervise(folders: &Folders, options: &RunOptions) -> Result<ExitCode, String
     let good = Duration::from_millis(options.good_ms);
     let mut supervisor = Supervisor::new(command, options.freeze(), good, &state)?;
     supervisor.run().map(ExitCode::from)
-}
-
-/// Two services would count each other's crashes and take each other's keys.
-fn lock(state: &Path) -> Result<std::fs::File, String> {
-    let file = state.join("lock");
-    let said = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
-    let lock = std::fs::File::create(&file).map_err(|e| said(&e))?;
-    lock.try_lock()
-        .map_err(|_| said(&"another service runs with this state folder"))?;
-    Ok(lock)
 }
 
 /// A command that talks to the service.

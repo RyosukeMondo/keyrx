@@ -31,8 +31,8 @@ use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
 
+use crate::files::replace;
 use crate::notify::Notify;
-use crate::profiles::replace;
 use crate::say::say;
 use crate::trial::Block;
 

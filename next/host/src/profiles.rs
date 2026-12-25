@@ -1,7 +1,6 @@
 //! The profiles of a user, and the one that was kept.
 
 use std::ffi::OsStr;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -10,6 +9,7 @@ use std::time::Duration;
 use keyrx_engine::Keymap;
 use serde::{Deserialize, Serialize};
 
+use crate::files::replace;
 use crate::load::{Loader, Problem};
 use crate::orders::Profile;
 use crate::protocol::{Fault, FaultKind};
@@ -218,15 +218,4 @@ impl Kept {
         };
         (Some(old), vec![note])
     }
-}
-
-/// Writes a file so that a crash leaves either the old one or the new one.
-pub(crate) fn replace(file: &Path, text: &str) -> std::io::Result<()> {
-    let folder = file.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(folder)?;
-    let new = file.with_extension("new");
-    let mut out = std::fs::File::create(&new)?;
-    out.write_all(text.as_bytes())?;
-    out.sync_all()?;
-    std::fs::rename(&new, file)
 }

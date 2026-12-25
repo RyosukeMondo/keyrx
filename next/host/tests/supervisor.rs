@@ -100,8 +100,8 @@ fn what_cannot_start_is_not_started_again() {
 #[test]
 fn crashes_that_cannot_be_written_down_are_still_counted() {
     let folder = tempfile::tempdir().unwrap();
-    // Where the new file would be written first.
-    std::fs::create_dir(folder.path().join("crashes.new")).unwrap();
+    // No file can take the place of a folder.
+    std::fs::create_dir(folder.path().join("crashes")).unwrap();
     let told = supervise_in(folder.path(), &["exit 1", "exit 1", "exit 1", "exit 0"], 50);
     assert_eq!(told.counts(), [0, 1, 2, 3]);
     let why = |s: &Start| s.uncounted.clone().unwrap();
