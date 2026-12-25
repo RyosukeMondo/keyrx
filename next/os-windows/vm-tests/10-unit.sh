@@ -6,4 +6,5 @@ for test in "$work"/tests/*.exe; do
   name=$(basename "$test"); said=$(desk "& $there\\$name"); echo "$said" | grep -E 'FAILED|panicked|^test result'
   check "${name%-*}" 'echo "$said" | grep -q "^test result: ok"'
 done
-exit "$fails"
+need "there were tests" '[ -e "$test" ]'
+test_ends

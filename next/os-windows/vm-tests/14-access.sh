@@ -1,6 +1,6 @@
 # Sticky Keys and Filter Keys of Windows, with and without keyrx.
 . "$(dirname "$0")/lib.sh"
-profile vm 'F13 = "F14"'
+profile vm 'X = "C"'
 access() { got_now=$(desk "& $there\\trial.exe --access $1"); need "$1: $got_now" 'echo "$got_now" | grep -q "$2"'; }
 sticky() { clear; keys press kbd1 shift; keys press kbd1 a; lines | cut -d' ' -f1,2 | paste -sd' '; }
 slow() { clear; KEYRX_KEY_MS=1500 keys press kbd1 a; lines | cut -d' ' -f1,2 | paste -sd' '; }
@@ -10,6 +10,7 @@ access sticky 'sticky=1'; plain=$(sticky); stuck=$(down_now); echo "sticky witho
 access filter 'filter=1'; plain_slow=$(slow); plain_quick=$(quick)
 echo "filter without keyrx: $plain_slow; a quick press: $plain_quick events"
 start vm
+clear; keys press kbd1 x; need "the rules work: $(typed)" '[ "$(typed)" = "+2e -2e" ]'
 access sticky 'sticky=1'; got_now=$(sticky)
 check "Sticky Keys as without keyrx: $got_now" '[ "$got_now" = "$plain" ] && [ "$(down_now)" = "$stuck" ]'
 access filter 'filter=1'; got_now=$(slow)

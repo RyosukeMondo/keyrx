@@ -2,11 +2,13 @@
 //! part of keyrx: it writes down keys.
 //!
 //! ```text
-//! trial --watch FILE        one line whenever it changes: locked, desktop, active (this
+//! trial --watch FILE        keeps one line in FILE: when, locked, desktop, active (this
 //!                           session has the screen), trust and class of the window in
-//!                           front, numlock, keys that are down
+//!                           front, numlock, and which Ctrl, Shift, Alt and Win are down.
+//!                           Never another key: it runs while a password is typed
+//! trial --sign-in-screen    yes or no
 //! trial --raw FILE          every key as a hook gets it: scan, vk, flags
-//! trial --slow-hook MS      a hook that takes so long for every key
+//! trial --slow-hook MS      a hook that takes so long for every key; a line for each
 //! trial --window CLASS      a hidden window of this class
 //! trial --pipe NAME         takes the name of a pipe, with the trust it has
 //! trial --access WHAT       sticky, filter or off; prints what Windows says then
@@ -27,7 +29,7 @@ mod windows {
     use std::io::Write;
     use std::ptr::{null, null_mut};
     use std::sync::{Mutex, OnceLock};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use keyrx_os_windows::keys::Place;
     use keyrx_os_windows::windows::look::{desktop_is_there, is_locked, trust_in_front};
@@ -35,6 +37,10 @@ mod windows {
     use keyrx_os_windows::windows::{down, wide, Handle};
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::Storage::FileSystem::PIPE_ACCESS_DUPLEX;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW};
     use windows_sys::Win32::System::RemoteDesktop::{
@@ -50,6 +56,9 @@ mod windows {
         SPI_SETSTICKYKEYS, WH_KEYBOARD_LL, WNDCLASSW,
     };
 
+    const CHANGE_OTHERS: [&str; 8] = [
+        "LCtrl", "RCtrl", "LShift", "RShift", "LAlt", "RAlt", "LMeta", "RMeta",
+    ];
     static FILE: OnceLock<Mutex<File>> = OnceLock::new();
     static SLOW: OnceLock<Duration> = OnceLock::new();
 
@@ -58,6 +67,7 @@ mod windows {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         match words[..] {
             ["--watch", file] => watch(file),
+            ["--sign-in-screen"] => println!("{}", if sign_in_screen() { "yes" } else { "no" }),
             ["--raw", file] => {
                 FILE.set(Mutex::new(File::create(file).unwrap())).unwrap();
                 hook();
@@ -74,17 +84,43 @@ mod windows {
         }
     }
 
+    /// The file holds the state of now, and when that was. A new thread each
+    /// time: Windows keeps `NumLock` of an old one that reads no messages.
     fn watch(file: &str) {
-        let mut file = File::create(file).unwrap();
-        let mut before = String::new();
+        let new = format!("{file}.new");
         loop {
-            let now = state();
-            if now != before {
-                writeln!(file, "{now}").unwrap();
-                before = now;
-            }
+            let state = std::thread::spawn(state).join().unwrap();
+            let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+            let line = format!("at={} {state}\n", at.as_millis());
+            // Whoever reads it at this moment may be in the way; soon again.
+            let _ = std::fs::write(&new, line).and_then(|()| std::fs::rename(&new, file));
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+
+    /// `yes` if the screen shows where one signs in or unlocks: the program of
+    /// Windows for that runs in the session that has the screen.
+    fn sign_in_screen() -> bool {
+        // SAFETY: the structure says its size; the handle is closed by `Handle`.
+        unsafe {
+            let screen = WTSGetActiveConsoleSessionId();
+            let all = Handle::new(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)).unwrap();
+            let mut one: PROCESSENTRY32W = std::mem::zeroed();
+            one.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(all.raw(), &mut one);
+            while more != 0 {
+                let name = one.szExeFile.split(|c| *c == 0).next().unwrap();
+                let mut session = u32::MAX;
+                if String::from_utf16_lossy(name).eq_ignore_ascii_case("LogonUI.exe")
+                    && ProcessIdToSessionId(one.th32ProcessID, &mut session) != 0
+                    && session == screen
+                {
+                    return true;
+                }
+                more = Process32NextW(all.raw(), &mut one);
+            }
+        }
+        false
     }
 
     fn state() -> String {
@@ -109,8 +145,9 @@ mod windows {
             WTSGetActiveConsoleSessionId() == session
         };
         let trust = trust_in_front().and_then(Result::ok).unwrap_or(0);
-        let name = |place: &Place| place.key().and_then(keyrx_engine::Key::name).unwrap_or("?");
-        let mut held: Vec<_> = down().iter().map(name).collect();
+        let name = |place: &Place| place.key().and_then(keyrx_engine::Key::name);
+        let mut held: Vec<_> = down().iter().filter_map(name).collect();
+        held.retain(|name| CHANGE_OTHERS.contains(name));
         held.sort_unstable();
         let held = held.join("+");
         format!(
@@ -151,6 +188,7 @@ mod windows {
                 .unwrap();
             }
             if let Some(time) = SLOW.get() {
+                println!("slow");
                 std::thread::sleep(*time);
             }
         }

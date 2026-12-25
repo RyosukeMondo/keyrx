@@ -3,6 +3,8 @@
 . "$(dirname "$0")/lib.sh"
 profile vm 'A = "B"'
 limit() { admin "Set-ItemProperty 'HKCU:\\Control Panel\\Desktop' LowLevelHooksTimeout $1 -Type DWord"; restart; }
+# Also when the test ends early: the next restart has the usual time again.
+trap 'admin "Remove-ItemProperty '"'HKCU:\\Control Panel\\Desktop'"' LowLevelHooksTimeout" > /dev/null' EXIT
 limit 100
 admin "Remove-Item $there\\now -ErrorAction SilentlyContinue" > /dev/null
 FAULT="\$env:KEYRX_FAULT = 'slow-hook'; \$env:KEYRX_FAULT_WHEN = '$there\\now';" start vm
@@ -17,6 +19,5 @@ if [ "$got_now" = "+1e -1e" ]; then
   check "the hook is set again by itself: $got_now" '[ "$got_now" = "+30 -30" ]'
   check "status says so" 'k status | grep -q "set again"'
 elif k status | grep -q "set again"; then echo "ok    Windows took the hook away, and it was back before the first key"
-else limit 1000; skip "Windows did not take the hook away ($got_now)"; fi
-admin "Remove-ItemProperty 'HKCU:\\Control Panel\\Desktop' LowLevelHooksTimeout"
+else skip "Windows did not take the hook away ($got_now)"; fi
 test_ends

@@ -10,13 +10,26 @@ vm=${KEYRX_VM:-$(git -C "$here" rev-parse --show-toplevel)/scripts/windows-vm.sh
 [ "$("$vm" run 'Test-Path C:\keyrx-test-vm' | tr -d '\r')" = True ] || { echo "this is not the test VM"; exit 2; }
 "$vm" copy "$WORK"/keyrx.exe "$WORK"/keyrx-background.exe "$WORK"/desk.exe "$WORK"/trial.exe vm:C:/keyrx-tools/ || exit
 cd "$here" || exit
-[ $# -gt 0 ] || set -- [0-9]*.sh
-wrong=0
+# The quickest and most basic first, then those that need KEYRX_VM_PASSWORD,
+# those that restart Windows, and the hour of load at the end.
+order='10 01 06 04 13 11 02 05 14 15 07 09 17  03 20 19  12 08 18  16'
+[ $# -gt 0 ] || set -- $(for n in $order; do echo "$n"-*.sh; done)
+rm -f "$WORK"/*.sh.log
+wrong=0 passed=0 skipped=0 table=
 for test; do
   echo "== $test"
+  began=$SECONDS
   KEYRX_VM=$vm bash "./$test" 2>&1 | tee "$WORK/$test.log"
-  [ "${PIPESTATUS[0]}" = 0 ] || wrong=$((wrong + 1))
+  case ${PIPESTATUS[0]} in
+    0) result=passed passed=$((passed + 1)) ;;
+    3) result='NOT ALL TRIED' skipped=$((skipped + 1)) ;;
+    *) result=WRONG wrong=$((wrong + 1)) ;;
+  esac
+  table+=$(printf '%-22s %-14s %4d s' "$test" "$result" $((SECONDS - began)))$'\n'
 done
-echo "$(cat "$WORK"/*.sh.log | grep -c '^ok') checks ok, $wrong of $# tests with a fault"
-grep -h '^SKIP' "$WORK"/*.sh.log && echo "what was skipped is NOT tested"
-exit "$wrong"
+echo "== $(cat "$WORK"/*.sh.log | grep -c '^ok') checks ok"
+printf %s "$table"
+grep -h '^SKIP' "$WORK"/*.sh.log
+echo "$passed of $# passed, $wrong with a fault, $skipped not or only partly tried"
+[ "$wrong" = 0 ] || exit 1
+[ "$skipped" = 0 ] || exit 3
