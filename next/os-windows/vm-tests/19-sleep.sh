@@ -7,7 +7,7 @@ slept() { admin "@(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderNam
 before=$(slept)
 # Without this Windows would write the memory to the disk and switch off.
 admin 'powercfg /hibernate off'
-keys down kbd1 caps_lock; sleep .5; need "Ctrl is held" '[ "$(down_now)" = LCtrl ]'
+keys down kbd1 caps_lock; keys press kbd1 c; sleep .5; need "Ctrl is held" '[ "$(down_now)" = LCtrl ]'
 stay "powershell -ArgumentList '-Command','Start-Sleep 3; Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Application]::SetSuspendState(0, 1, 0)'"
 sleep 15; keys up kbd1 caps_lock; sleep 5
 keys press ps2 shift; within 120 is_up; sleep 5

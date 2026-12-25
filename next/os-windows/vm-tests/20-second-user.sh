@@ -22,7 +22,7 @@ PS
 admin "powershell -ExecutionPolicy Bypass -File $there\\second.ps1; Remove-Item $there\\second.ps1" > /dev/null 2>&1
 start vm; watch; window
 session=$(admin '(Get-Process explorer | Select-Object -First 1).SessionId')
-keys down kbd1 caps_lock; sleep .5; need "Ctrl is held" '[ "$(down_now)" = LCtrl ]'
+keys down kbd1 caps_lock; keys press kbd1 c; sleep .5; need "Ctrl is held" '[ "$(down_now)" = LCtrl ]'
 no_window; desk 'tsdiscon'; sleep 5; need "the screen is not ours" 'is active=false'
 keys up kbd1 caps_lock; keys press ps2 ctrl
 type_password "$their"

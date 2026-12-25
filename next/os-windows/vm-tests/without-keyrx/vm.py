@@ -82,7 +82,7 @@ def of_keyrx(text):
     if " worker" in text:
         return "4711" if KIND == "idle" else ""
     if "--json status" in text:
-        return '{"mode":"remapping"}'
+        return json.dumps({"mode": "remapping", "profile": state.get("profile")}, separators=(",", ":"))
     if "crashes" in text:
         return "0"
     if "autostart" in text and " on" not in text and " off" not in text:
@@ -93,6 +93,8 @@ def of_keyrx(text):
 
 
 def powershell(where, text):
+    if used := re.search(r"profiles use (\w+)", text):
+        state["profile"] = used.group(1)
     if "Test-Path" in text and "test-vm" in text:
         return "True"
     if "echo up" in text:
@@ -126,9 +128,9 @@ def powershell(where, text):
     elif "--access" in text:
         what = re.search(r"--access (\w+)", text).group(1)
         return f"sticky={int(what == 'sticky')} filter={int(what == 'filter')}"
-    elif "--held" in text and "Stopwatch" not in text:
+    elif "--held" in text:
         return "\n".join(state["held"])
-    elif "Stopwatch" in text:
+    elif "desk.exe --end" in text:
         return "12"
     elif "Win32_Processor" in text:
         return "99"

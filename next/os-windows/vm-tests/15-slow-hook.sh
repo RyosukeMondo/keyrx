@@ -12,6 +12,9 @@ calls=$(admin "Get-Content $there\\slow.txt" | grep -c slow)
 need "the slow hook got keys: $calls" '[ "$calls" -gt 0 ]'
 check "every end of a worker was put down to it: $(excused) of $(ends)" '[ "$(excused)" = "$(ends)" ]'
 [ "$(ends)" -gt 0 ] || skip_part 'Windows did not wait long enough for the slow hook, so no worker was ended'
-no_trial; sleep 5; clear; keys press kbd1 a; got_now=$(typed)
-check "without it: $got_now" '[ "$got_now" = "+30 -30" ]'
+no_trial; sleep 5; began=$SECONDS first=
+# Windows can have taken the hook away and tells nobody; the next key shows it.
+back() { clear; keys press kbd1 a; got_now=$(typed); first=${first:-$got_now}; [ "$got_now" = "+30 -30" ]; }
+check "without it: first key $first, then $got_now" 'within 10 back'
+echo "the first key: $first; the rules were back after $((SECONDS - began)) s; $(k status | grep -o 'note.*')"
 test_ends

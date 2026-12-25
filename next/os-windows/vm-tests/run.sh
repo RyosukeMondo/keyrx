@@ -10,7 +10,15 @@ export KEYRX_VM_SCRIPT=${KEYRX_VM:-$(git -C "$here" rev-parse --show-toplevel)/s
 # One lasting connection for all commands: 0.15 s for each instead of 17.
 export WORK; vm=$here/quick-vm.py; trap '"$vm" --end' EXIT
 [ "$("$vm" run 'Test-Path C:\keyrx-test-vm' | tr -d '\r')" = True ] || { echo "this is not the test VM"; exit 2; }
-"$vm" copy "$WORK"/keyrx.exe "$WORK"/keyrx-background.exe "$WORK"/desk.exe "$WORK"/trial.exe vm:C:/keyrx-tools/ || exit
+# What a run before left behind keeps its files from being written.
+"$vm" run 'Get-Process keyrx*, desk, trial* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1'
+programs=("$WORK"/keyrx.exe "$WORK"/keyrx-background.exe "$WORK"/desk.exe "$WORK"/trial.exe)
+# For a moment nobody can write a program that was just stopped (probably
+# Defender looks at it).
+tries=0
+until "$vm" copy "${programs[@]}" vm:C:/keyrx-tools/; do
+  tries=$((tries + 1)); [ $tries -lt 10 ] || exit; sleep 3
+done
 cd "$here" || exit
 # The quickest and most basic first, then those that need KEYRX_VM_PASSWORD,
 # those that restart Windows, and the hour of load at the end.

@@ -7,9 +7,11 @@ exe="$there\\keyrx.exe"
 got="$there\\got.txt"
 fails=0 skipped=0
 
-admin() { "$vm" run "$@" 2>&1 | tr -d '\r'; }
-desk() { "$vm" run --desktop "$@" 2>&1 | tr -d '\r'; }
-desk_admin() { "$vm" run --admin-desktop "$@" 2>&1 | tr -d '\r'; }
+# PowerShell puts empty lines around what it prints.
+plain() { tr -d '\r' | sed '/^$/d'; }
+admin() { "$vm" run "$@" 2>&1 | plain; }
+desk() { "$vm" run --desktop "$@" 2>&1 | plain; }
+desk_admin() { "$vm" run --admin-desktop "$@" 2>&1 | plain; }
 keys() { "$vm" keys "$@"; }
 k() { desk "& $exe $*"; }
 check() { # WHAT CONDITION
@@ -48,7 +50,7 @@ excused() { log | grep -c 'not counted as a crash'; }
 # NAME: `run`, and this profile is tried and kept. It proves that keyrx runs.
 start() {
   launch "$1"
-  need "keyrx runs: process $(worker), $(mode)" '[[ "$(worker)" =~ ^[0-9]+$ ]] && [ "$(mode)" = remapping ]'
+  need "keyrx runs with '$wanted': process $(worker), $(mode)" '[[ "$(worker)" =~ ^[0-9]+$ ]] && [ "$(mode)" = remapping ] && in_use'
 }
 # The rules work, seen from a program. Every profile here has A = B.
 works() { # WHEN
@@ -62,9 +64,11 @@ launch() {
   sleep 3
   use "$1"
 }
+in_use() { k --json status | grep -q "\"profile\":\"$wanted\""; }
 use() {
+  wanted=$1
   stay "$exe -ArgumentList 'profiles use $1'"
-  sleep 1
+  within 10 in_use
   k profiles keep > /dev/null
 }
 stop() { k stop > /dev/null; sleep 1; }
@@ -140,6 +144,8 @@ restart() { # Windows signs the test user in by itself
   admin 'Restart-Computer -Force' > /dev/null || true
   sleep 20; within 300 is_up; within 120 '! signed_out'; sleep 10
 }
-crashes() { admin 'Get-Content $env:LOCALAPPDATA\keyrx-next\crashes'; }
+crashes() { admin 'Get-Content $env:LOCALAPPDATA\keyrx-next\crashes -ErrorAction SilentlyContinue'; }
 
-admin "New-Item -Force -ItemType Directory $there\\profiles, \$env:APPDATA\\keyrx-next\\profiles" > /dev/null
+admin "New-Item -Force -ItemType Directory $there\\profiles, \$env:APPDATA\\keyrx-next\\profiles
+  # A test before this one can have ended workers on purpose.
+  Remove-Item \$env:LOCALAPPDATA\\keyrx-next\\crashes -ErrorAction SilentlyContinue" > /dev/null

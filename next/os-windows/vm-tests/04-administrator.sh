@@ -23,7 +23,8 @@ check "the administrator gets plain keys: $got_now" '[ "$got_now" = "+1e -1e" ]'
 no_window; window; need "back: $(state)" 'is trust=2000'
 check "nothing stays down: $(down_now)" '[ -z "$(down_now)" ]'
 keys down kbd1 caps_lock; sleep .5
-stay 'cmd.exe -Verb RunAs'; sleep 3; "$vm" screenshot "$work/uac.png"
+# A process of its own waits for the answer.
+stay "powershell -ArgumentList '-Command','Start-Process cmd.exe -Verb RunAs'"; sleep 5; "$vm" screenshot "$work/uac.png"
 need "the question of Windows has its own desktop: $(state)" 'is desktop=false'
 keys up kbd1 caps_lock; keys press ps2 esc; sleep 2
 check "UAC: nothing stays down: $(down_now)" '[ -z "$(down_now)" ]'
