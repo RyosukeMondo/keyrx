@@ -35,7 +35,10 @@ used: all tests make pretend keyboards.
 - **What was kept is a copy** (`state/kept.json`). A start uses the file only if
   it still means the same; else the copy, with a note in `status`.
 - **A keyboard is taken only when no key is down and nothing was typed for
-  2 ms**; a key pressed in the moment of taking gives it back. Not taken:
+  2 ms**; a key pressed in the moment of taking gives it back. A second open
+  file, the witness, gets what all other programs get, so it is known who saw
+  which key (`next/os-linux/src/handover.rs`). Keys that were typed before a
+  keyboard is given back and not read yet are still typed by keyrx. Not taken:
   what no rule is for, what is not a keyboard, and outputs of keyrx.
 
 - **The service is two processes that nothing in a terminal can stop.** Both
@@ -46,13 +49,19 @@ used: all tests make pretend keyboards.
   then what blocks it: `P` pause, `E` emergency keys, `R` nothing, `C` crashes.
   So the next worker, or the next watchdog (`state/block`), begins as this one
   ended.
-- **One keyrx for each keyboard of the computer**: a lock (`flock`) on the device
-  file, held also while the keyboard is given back. The other one says "failed"
-  and asks again only at `keyrx resume`. Not one for the whole computer: two
-  people with two keyboards are fine, and so are tests side by side.
+- **One keyrx for each keyboard name of the computer**: a lock on one byte of
+  `/dev/uinput`, chosen by the name (`next/os-linux/src/claim.rs`), held as long as
+  the process lives, also while the keyboard is given back or pulled out. The
+  other one says "failed" and asks again only at `keyrx resume`. Not one for the
+  whole computer: two people with two keyboards are fine, and so are tests side
+  by side. Two keyboards with the same name go to the same keyrx.
 - **The session** comes from logind over D-Bus (`next/os-linux/src/dbus.rs` and
-  `dbus/wire.rs`, no dependency). Present: a session of this user is in front of its
-  seat, not remote, class `user`, `LockedHint` false.
+  `dbus/wire.rs`, no dependency). Present: a session of this user is in front of `seat0`,
+  not remote, class `user`, `LockedHint` false. Only messages of the bus itself and
+  of the connection that owns logind's name are read, longer ones than 64 kB are
+  thrown away, and no signal is kept, only that there was one.
+- **The notice on the screen** for a recording goes to the notification service of
+  the desktop (`next/os-linux/src/notice.rs`), from a thread of its own.
 - **Files of its own are never written through a link** (`next/host/src/files.rs`).
 
 ## The six layers and what happens without them
@@ -189,15 +198,16 @@ can come at any time and has to be ignored.
 | `keep`, `back`, `pause`, `resume`, `lock`, `stop` | | `done` |
 | `plain_keys` | on | `done` |
 | `set_app` | names | `done` |
-| `record` | on | `done` for off; for on `confirm_on_keyboard` now, `record_began` or `record_refused` later |
-| `why` | all_keys, japanese | `why` |
-| `save` | all_keys, confirmed | `saved`, or `confirm`: ask the user first |
+| `record` | on, japanese | `done` for off; for on `confirm_on_keyboard` now, `record_began` or `record_refused` later, then `record_ended` |
+| `why` | all_keys, japanese | `why`, only where `record` was asked |
+| `save` | all_keys, confirmed | the same: `saved`, or `confirm`: ask the user first |
 | `input_method` | on, language | `done` |
 
-**What ends with its connection**: a trial, `plain_keys`, `set_app`, `news`, and a
-`record` that nobody confirmed yet. Keep one connection open for as long as the
-window lives. At most 8 programs can be connected; one that asks nothing in its
-first 10 s is cut off.
+**What ends with its connection**: a trial, `plain_keys`, `set_app`, `news`, and
+`record`. Keep one connection open for as long as the window lives. At most 8
+programs can be connected; one that asks nothing in its first 10 s is cut off.
+One more gets in for `status`, `pause`, `resume`, `back`, `lock`, `stop` and `record`
+off (anything else is the error `busy`), until the next one comes, 0.1 s at least.
 
 ### news and status
 
@@ -207,19 +217,28 @@ first 10 s is cut off.
      "version":"1.1.0","mode":"remapping","profile":"work",
      "running":{"profile":"work","form":"toml","on_trial":true,"rules":12,
                 "fingerprint":"9c1185a5c5e9fc54"},
-     "trial_seconds_left":15.0,"keyboards_held":1,"layers_on":[],
-     "recording":false,"record_seconds_left":null,"session":"present",
+     "returns":null,"trial_seconds_left":15.0,"keyboards_held":1,
+     "keyboards":[{"name":"USB Keyboard","state":"held","problem":null}],"layers_on":[],
+     "recording":false,"recording_for":null,"recording_seconds_left":null,
+     "recording_notice":null,"record_seconds_left":null,"session":"present",
      "crashes_in_a_row":0,"notes":[]}}}
 ```
 
 - The same id again after every change of anything but `layers_on` and the
   seconds, which only count down. `status` answers the same object with
   `"is":"status"` beside its fields.
+- `keyboards` is what `devices` answers: every keyboard that is plugged in, used or
+  not. So news also come when one is plugged in, pulled out, or not used any more.
+- `returns` has the shape of `running`: during `plain_keys` the rules that come back
+  afterwards, also when a trial begins or ends meanwhile; `null` in every other mode.
 - `running` is what the keys go through now: `null` in every mode but `remapping`.
   `profile` is also said while paused. Two equal `fingerprint`s mean the same
   rules, whatever the file says meanwhile.
 - `mode`: `remapping`, `no_profile`, `paused`, `emergency`, `pass_through`
   (crashed too often, or crashes cannot be counted), and new: `plain_keys`.
+- `recording_for`: the program that records, `recording_seconds_left` until it ends;
+  `recording_notice`: whether keyrx itself shows on the screen that somebody
+  records or asks to.
 - `session`: `present`, `away` (locked, or another user is in front), `unknown`
   (there is no logind to ask).
 
@@ -231,27 +250,47 @@ when the program crashes. A recording goes on, without those keys. It is not the
 `emergency` win over it, and `resume` does not end it. Several programs can ask;
 the last one that ends it brings the rules back. A trial goes on meanwhile.
 
-### record: confirmed on the keyboard
+### record: confirmed on the keyboard, for one connection
 
 ```
--> {"v":1,"id":3,"ask":"record","on":true}
+-> {"v":1,"id":3,"ask":"record","on":true,"japanese":false}
 <- {"v":1,"id":3,"ok":{"is":"confirm_on_keyboard","keys":["Enter","Space"],
-     "hold_seconds":1.0,"seconds":15.0,
-     "text":"To start recording, hold Enter and Space together for one second."}}
-<- {"v":1,"id":3,"ok":{"is":"record_began"}}
+     "hold_seconds":1.0,"seconds":15.0,"notice":true,
+     "text":"To allow a recording, hold Enter and Space together for one second."}}
+<- {"v":1,"id":3,"ok":{"is":"record_began","seconds":600.0}}
 <- {"v":1,"id":3,"ok":{"is":"record_refused","because":"time"}}        (instead)
+<- {"v":1,"id":3,"ok":{"is":"record_ended","because":"time"}}          (at the end)
 ```
 
-If it records already, `record_began` comes at once. `because`: `time`, `asked` (record off), `away`, `stopped` (pause, emergency, a
-new profile, ...). Errors at once: `not_recording` (no keyboard is held, the
-session is away, or it cannot be known), `busy` (another program waits for it).
+- **It belongs to the connection that asked.** Only there `why` and `save` are
+  answered (elsewhere: `not_recording`), and it ends when that connection closes.
+- **It ends after 10 minutes.** To go on, send `record` on again while it runs:
+  the same question, and when it is confirmed the 10 minutes begin anew and
+  nothing is forgotten. If nobody confirms, it runs to its end. (Before,
+  `record_began` came at once.)
+- `because`: `time`, `asked` (record off, or the connection closed), `away`,
+  `stopped` (pause, emergency, a new profile, ...). Everybody can end it:
+  `record` off, `lock`, `pause`, the emergency keys, the key Pause.
+- **keyrx shows a notice of its own**, in English or with `japanese` in Japanese:
+  the file and process id of the program that asks, that the two keys allow it to
+  read what is typed, and later that it records. So a false reason in a window of
+  that program ("hold these keys to go on") stands beside the true one.
+  `notice` false: it could not be shown (no notification service, or no answer
+  within 1 s). Then that program is the only one who says anything; `text` and
+  `keyrx status` say so.
+- Errors at once: `not_recording` (no keyboard is held, the session is away, or it
+  cannot be known), `busy`: another program waits for the keys or records, or the
+  last question was not confirmed. After such a refusal nobody can ask for 2 s,
+  then 4 s, up to 5 minutes; a confirmation, or 15 minutes without a question,
+  forgets that. `message` says how long.
+
 Other programs cannot fake these keys: only the service reads the keyboard. Not
 Enter alone, because a program could ask again and again until somebody holds
-Enter for another reason. The two keys are not typed.
+Enter for another reason. The two keys are not typed. A key that was kept
+because it could be one of them counts from its real press afterwards.
 
-Once it records, every program of the user can ask `why` and `save`: show
-`recording` where it cannot be missed. It ends with `record` off, `lock`, `pause`,
-the emergency keys, the key Pause, and when `session` is no longer `present`.
+On the command line `keyrx record` stays and takes `why`, `save FILE`, `more` and
+`stop`, one per line; the commands `keyrx why` and `keyrx save` are gone.
 
 ### rules and why: ids instead of text
 
@@ -303,6 +342,7 @@ microseconds, like `pressed` of a card. The words of `what` and their fields:
 | `unlatched` | modifier, why: `used`, `cancelled`, `pressed_again`, `time_up` |
 | `sent`, `shared` | key, press |
 | `again` | key |
+| `unplugged` | none: the keyboard was pulled out while the key still waited, so it is never decided; the last fact of such a key |
 
 Without `all_keys` a key that decides nothing is `"•"` here as in the cards.
 
@@ -318,8 +358,8 @@ program is in front.
 - The recorder is off after every start. It forgets when it is switched off, on
   `lock`, on `pause`, at the emergency keys and at the key Pause.
 - It starts only when somebody holds two keys on the keyboard, and ends when the
-  session is locked or not in front (above). Until it ends, every program of the
-  user can ask for what it has.
+  session is locked or not in front, when the program that asked is gone, or after
+  10 minutes. Only that program can ask for what it has.
 - What it keeps is in memory only: no swap (if the unit allows it), no memory
   image, no other program of the user can look into the two processes.
 - Tests: no file, no answer and no message contains what was typed until
@@ -352,12 +392,21 @@ the watchdog of keyrx freezes.
   noticed; `loginctl lock-session` or `keyrx lock` is. Tried with a pretend
   logind, and read once from the real one of um690-01, which has only remote
   sessions. **Not checked** with a real desktop.
-- **While it records, every program of the user can read it** by asking `why` or
-  `save`. Only the start is protected. A program with the right to make devices
-  (`/dev/uinput`) could press the keys itself if every keyboard is chosen or it
-  uses the same name.
-- A program of the user can keep all 8 connections busy: then `keyrx status` does
-  not answer. The keys, the emergency keys and `systemctl stop` do.
+- **What the notice cannot do.** It names the program by its file: a script is
+  only seen as its interpreter, and a program can start a harmless one that keeps
+  the connection. Another program of the user can take the notice away or cover
+  it, as with every notice of the desktop. Without a notification service there is
+  none. **Not checked** with a real desktop, only with a pretend one.
+- A program with the right to make devices (`/dev/uinput`) could press the two keys
+  itself if every keyboard is chosen or it uses the same name.
+- **A key in the moment of taking**: if the process is stopped by a busy computer
+  between two calls to the kernel for longer than a whole keystroke that began in
+  the microseconds before, other programs see its press but not its release, until
+  the key is pressed again. Putting it right would need the right to write to
+  keyboards, which the unit does not give.
+- Several seats: a recording is only possible for who sits at `seat0`.
+- With `--all-keyboards` in two services at once, a keyboard that neither has seen
+  goes to the faster one, and stays there.
 - **LEDs**: nothing is done with them, like in the old daemon. CapsLock on a
   taken keyboard does not light up.
 - **Input method**: only by the message `input_method`.
