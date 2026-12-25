@@ -51,6 +51,18 @@ The keyboard picture is where one starts; the chosen key and the list of rules r
 - The process that holds the hook and Raw Input never owns a visible window (finding of the first measurement, document 24).
 
 
+Decided 2026-12-25, after the measurement:
+
+- **A version without the driver, good for every day, comes first.** Until the driver has a real signature, rules for one keyboard
+  do not work on an ordinary PC, and keyrx says so.
+- **Signature:** a private person cannot get one. A company of the owner will apply when the driver is distributed. Until then the
+  driver has a test signature, which works only where test signing is on and Secure Boot is off. No questions are sent to
+  Microsoft or to a CA.
+- **Test Windows:** a virtual machine made with Vagrant on another computer of the owner (8 GB, 4 CPUs at most, off when unused,
+  ports on localhost only). Test signing is switched on only there, never on a PC in use.
+- **Licence of `next/windows-driver`:** MIT as well as AGPL, after a check that nobody else's code is in it.
+- Before the driver goes into the VM, somebody who did not write it reviews the code.
+
 ## Proposed, not decided by the owner: yamy (2026-12-25)
 
 Reasons and numbers: `28-yamy.md`. Nothing here is built, and nothing was tried on Windows.

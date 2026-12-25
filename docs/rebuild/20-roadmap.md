@@ -11,7 +11,7 @@
 | Release line | builds deb, tar, exe installer and zip; service and app not yet in the list of products; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so the driver is needed |
 | Windows driver | written and checked by its tests, never signed, loaded or run |
-| Windows host | not begun; can start now: all keyboards alike first, the mark of the driver is read where it exists |
+| Windows host | begun: a version for every day without the driver comes first; the mark of the driver is read where it exists |
 | macOS | not begun |
 
 Before a release: the old workflows `release.yml` and `build-installer.yml`
@@ -63,5 +63,4 @@ Added after the decisions in `17-decisions.md`:
 
 ## Decisions of the owner
 
-See `17-decisions.md`. Open: the steps to a signed driver (questions to
-Microsoft and a CA, a test VM, licence), and the three questions at the end of `28-yamy.md`.
+See `17-decisions.md`. Open: the three questions at the end of `28-yamy.md`.
