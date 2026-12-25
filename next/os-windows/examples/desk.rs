@@ -4,9 +4,10 @@
 //! ```text
 //! desk FILE      a window that writes the keys it gets to FILE, one per line
 //! desk --held    prints the keys that Windows believes to be down
+//! desk --front   prints the class of the window in front
 //! desk --send CODE...   sends scan codes, `-CODE` for a release, like any program
 //! ```
-#![allow(unsafe_code, clippy::unwrap_used)]
+#![allow(unsafe_code, clippy::unwrap_used, clippy::indexing_slicing)]
 
 #[cfg(windows)]
 fn main() {
@@ -31,9 +32,10 @@ mod windows {
         KEYEVENTF_SCANCODE,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, PostQuitMessage,
-        RegisterClassW, SetForegroundWindow, MSG, WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-        WM_SYSKEYUP, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW, GetForegroundWindow,
+        GetMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow, MSG, WM_DESTROY,
+        WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WNDCLASSW, WS_EX_TOPMOST,
+        WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };
 
     static FILE: OnceLock<Mutex<File>> = OnceLock::new();
@@ -47,10 +49,18 @@ mod windows {
                     println!("{}", name.unwrap_or("?"));
                 }
             }
+            Some("--front") => println!("{}", front()),
             Some("--send") => words.iter().skip(1).for_each(|word| send(word)),
             Some(file) => window(file),
-            None => eprintln!("desk FILE | --held | --send CODE..."),
+            None => eprintln!("desk FILE | --held | --front | --send CODE..."),
         }
+    }
+
+    fn front() -> String {
+        let mut name = [0u16; 64];
+        // SAFETY: `name` has the size that is told.
+        let length = unsafe { GetClassNameW(GetForegroundWindow(), name.as_mut_ptr(), 64) };
+        String::from_utf16_lossy(&name[..length.max(0) as usize])
     }
 
     fn send(word: &str) {
@@ -84,8 +94,9 @@ mod windows {
             RegisterClassW(&class);
             let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
             let (left, top, width, height) = (60, 60, 500, 300);
+            // Above all others, so that a click surely meets it.
             let window = CreateWindowExW(
-                0,
+                WS_EX_TOPMOST,
                 name.as_ptr(),
                 name.as_ptr(),
                 style,

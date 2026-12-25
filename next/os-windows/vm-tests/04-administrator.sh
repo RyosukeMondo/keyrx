@@ -7,7 +7,7 @@ need "an ordinary window is in front: $(state)" 'is front=keyrx-desk && is trust
 keys down kbd1 caps_lock; sleep .5; need "Shift is held" '[ "$(down_now)" = LShift ]'
 # Over the first one; it writes to a file of its own.
 high="$there\\high.txt"
-desk_admin "Start-Process -WindowStyle Hidden $there\\desk.exe -ArgumentList $high"; sleep 2
+desk_admin "Start-Process -WindowStyle Hidden $there\\desk.exe -ArgumentList $high"; sleep 1; in_front
 need "a window of an administrator is in front: $(state)" 'is front=keyrx-desk && is trust=3000'
 keys up kbd1 caps_lock; sleep 1; stuck=$(down_now)
 echo "after the release, Windows holds: ${stuck:-nothing}"

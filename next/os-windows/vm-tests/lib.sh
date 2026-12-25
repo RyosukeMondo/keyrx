@@ -68,7 +68,13 @@ use() {
   k profiles keep > /dev/null
 }
 stop() { k stop > /dev/null; sleep 1; }
-window() { stay "$there\\desk.exe -ArgumentList $got"; sleep 2; }
+window() { stay "$there\\desk.exe -ArgumentList $got"; sleep 1; in_front; }
+# Windows lets no program take the front by itself, so somebody clicks on it.
+in_front() {
+  keys click 300 200; sleep .5
+  local front; front=$(desk "& $there\\desk.exe --front")
+  need "the window that writes the keys down is in front: $front" '[ "$front" = keyrx-desk ]'
+}
 no_window() { admin 'Get-Process desk -ErrorAction SilentlyContinue | Stop-Process'; }
 clear() { admin "Clear-Content $got"; }
 lines() { sleep .5; admin "Get-Content $got" | tr -d '\0'; }

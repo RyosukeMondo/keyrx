@@ -97,6 +97,8 @@ def powershell(where, text):
         return "True"
     if "echo up" in text:
         return "up"
+    if "--front" in text:
+        return "keyrx-desk"
     if "Clear-Content" in text:
         state["typed"] = state["raw"] = ""
         return ""
@@ -147,7 +149,7 @@ def powershell(where, text):
 
 def main(arguments):
     command, *rest = arguments
-    if command == "keys":
+    if command == "keys" and rest[0] != "click":
         keys(*rest)
     elif command == "run":
         where = rest.pop(0) if rest[0].startswith("--") else ""

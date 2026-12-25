@@ -8,6 +8,7 @@
 #   windows-vm.sh snapshot NAME | snapshots | restore NAME      shut Windows down first
 #   windows-vm.sh copy FROM... TO              one side is in the VM: copy a.sys b.inf vm:C:/drv/   copy vm:C:/x.log .
 #   windows-vm.sh run [--desktop|--admin-desktop] COMMAND       PowerShell; over ssh, or on the visible desktop
+#   windows-vm.sh session ssh|desktop|admin-desktop             one connection for many commands: vagrant/windows/session.ps1
 #   windows-vm.sh keys press kbd1 shift+a      emulated USB and PS/2 keyboards: windows-vm.sh keys list
 #   windows-vm.sh keys type ps2 - <FILE        the text from standard input, so a password is in no list of processes
 #   windows-vm.sh screenshot FILE.png
@@ -41,9 +42,12 @@ check_name() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]] || die "a snapshot name has only le
 remote() {
   local host=$1 there=.local/share/keyrx-vm/src
   shift
-  ssh -n "$host" "mkdir -p $there/scripts $there/vagrant"
-  rsync -a --delete "$SOURCE" "$host:$there/vagrant/"
-  rsync -a "${BASH_SOURCE[0]}" "$host:$there/scripts/"
+  # For the quick ones, which come often and need `up` before, the script is there already.
+  case ${1:-} in keys | run | screenshot) ;; *)
+    ssh -n "$host" "mkdir -p $there/scripts $there/vagrant"
+    rsync -a --delete --exclude=__pycache__ "$SOURCE" "$host:$there/vagrant/"
+    rsync -a "${BASH_SOURCE[0]}" "$host:$there/scripts/" ;;
+  esac
   case ${1:-} in
     copy) shift; remote_copy "$host" "$there" "$@" ;;
     screenshot)
@@ -179,6 +183,15 @@ run_in_guest() {
     --admin-desktop) guest "& C:\\keyrx-tools\\desktop.ps1 -Elevated -Encoded $(encoded "$*")" ;;
     *) guest "$*" ;;
   esac
+}
+
+session() {
+  local port
+  case ${1:-} in ssh) port=52301 ;; desktop) port=52302 ;; admin-desktop) port=52303 ;; *) die "session ssh|desktop|admin-desktop" ;; esac
+  need_running
+  copy "$SOURCE/session.ps1" vm:C:/keyrx-tools/ </dev/null
+  guest "& C:\\keyrx-tools\\session.ps1 -At $1" </dev/null >&2
+  ssh -p "$PORT" "${SSH_OPTIONS[@]}" -o ServerAliveInterval=5 -W "127.0.0.1:$port" tester@127.0.0.1
 }
 
 copy() {
@@ -332,7 +345,7 @@ main() {
   [ $# = 0 ] || shift
   case $command in
     install) install_windows "$@" ;;
-    up | stop | status | snapshot | restore | copy | keys | screenshot | destroy) "$command" "$@" ;;
+    up | stop | status | snapshot | restore | copy | keys | screenshot | session | destroy) "$command" "$@" ;;
     snapshots) on_disk -U -l ;;
     test-signing) test_signing ;;
     run) run_in_guest "$@" ;;

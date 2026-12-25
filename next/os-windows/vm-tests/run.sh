@@ -6,7 +6,9 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 : "${WORK:?folder with keyrx.exe, keyrx-background.exe, desk.exe and trial.exe}"
-vm=${KEYRX_VM:-$(git -C "$here" rev-parse --show-toplevel)/scripts/windows-vm.sh}
+export KEYRX_VM_SCRIPT=${KEYRX_VM:-$(git -C "$here" rev-parse --show-toplevel)/scripts/windows-vm.sh}
+# One lasting connection for all commands: 0.15 s for each instead of 17.
+export WORK; vm=$here/quick-vm.py; trap '"$vm" --end' EXIT
 [ "$("$vm" run 'Test-Path C:\keyrx-test-vm' | tr -d '\r')" = True ] || { echo "this is not the test VM"; exit 2; }
 "$vm" copy "$WORK"/keyrx.exe "$WORK"/keyrx-background.exe "$WORK"/desk.exe "$WORK"/trial.exe vm:C:/keyrx-tools/ || exit
 cd "$here" || exit

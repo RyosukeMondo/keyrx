@@ -7,6 +7,7 @@
   keyboards.py type KBD TEXT               letters, digits, space and newline only (the rest depends on the layout)
   keyboards.py type KBD -                  the same, TEXT from standard input: a password is then in no list of processes
   keyboards.py unplug KBD | plug KBD [PORT]
+  keyboards.py click X Y                   the mouse, in pixels of the screen: only that brings a window to the front surely
   keyboards.py shot FILE.png               the screen
   keyboards.py boot-cd                     answer "Press any key to boot from CD"
   keyboards.py qemu-args                   for the Vagrantfile
@@ -118,6 +119,16 @@ def send(qemu, keyboard, steps, pause):
         time.sleep(pause)
 
 
+def click(qemu, x, y, size=(1280, 800)):
+    """The tablet counts 0 to 32767 over the whole screen, whose size Windows keeps at 1280 x 800."""
+    places = [{"type": "abs", "data": {"axis": axis, "value": at * 32767 // whole}}
+              for axis, at, whole in zip("xy", (x, y), size)]
+    qemu.call("input-send-event", events=places)
+    for down in (True, False):
+        time.sleep(0.05)
+        qemu.call("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
+
+
 def boot_cd(seconds=60):
     """The disk is empty, so the firmware tries the CD, whose loader waits a few seconds for any key."""
     end = time.monotonic() + seconds
@@ -163,6 +174,8 @@ def main(arguments):
             print(f"{name}  USB port {device['port']}, serial {device.get('serial', 'made by QEMU from the port')}")
     elif command == "boot-cd":
         boot_cd()
+    elif command == "click" and len(rest) == 2:
+        click(Qemu(), int(rest[0]), int(rest[1]))
     elif command == "shot" and len(rest) == 1:
         Qemu().call("screendump", filename=rest[0], device="screen", format="png")
     elif command in ("press", "down", "up", "type", "plug", "unplug") and rest:
