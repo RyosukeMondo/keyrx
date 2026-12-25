@@ -1,8 +1,12 @@
 //! Fits changes to a configuration that changed meanwhile.
+//!
+//! Of the order in which rules are tried nothing is known but what follows what,
+//! so if both sides changed an order, this side's is made and that is no
+//! conflict.
 
 use keyrx_engine::{Action, Keymap};
 
-use super::draft::{Draft, Renamed};
+use super::draft::{keys_of, usual_keyboard, usual_rule, when_of, Draft, Renamed, When};
 use super::{Change, Changes, RuleIs, There};
 use crate::layers::Layers;
 
@@ -39,10 +43,10 @@ pub fn rebase(changes: &Changes, base: &Keymap) -> Rebased {
     let mut draft = Draft::new(base, Layers::default());
     let renamed = Renamed::new(&changes.layers, &mut draft.layers);
     let (mut applies, mut already, mut conflicts) = (Vec::new(), Vec::new(), Vec::new());
-    for change in &changes.list {
-        let mut change = change.clone();
-        renamed.change(&mut change);
-        match judge(&draft, change) {
+    let mut list = changes.list.clone();
+    list.iter_mut().for_each(|change| renamed.change(change));
+    for change in &list {
+        match judge(&draft, change.clone(), &list) {
             Judged::Applies(change) => {
                 draft.make(&change);
                 applies.push(change);
@@ -69,11 +73,41 @@ enum Judged {
     Conflict(Conflict),
 }
 
-fn judge(draft: &Draft, change: Change) -> Judged {
+fn judge(draft: &Draft, change: Change, all: &[Change]) -> Judged {
     let Some(there) = draft.there(&change) else {
+        // A rule that does the same and is where it should be, or a keyboard.
+        let only_place = !matches!(&change, Change::Rule { was: Some(w), now: Some(n), .. } if w.action != n.action);
+        if only_place && is_in_place(draft, &change, all) {
+            return Judged::Already(change);
+        }
         return Judged::Applies(change);
     };
+    if let (
+        Change::Rule {
+            was: Some(was),
+            now: Some(now),
+            ..
+        },
+        There::Rule(Some(there)),
+    ) = (&change, &there)
+    {
+        let moves = was.before != now.before && !is_in_place(draft, &change, all);
+        if now.action == *there && moves {
+            return Judged::Applies(on_top(&change, there, Some(there.clone())));
+        }
+    }
+    let only_moves = match &change {
+        Change::Rule {
+            was: Some(was),
+            now: Some(now),
+            ..
+        } => was.action == now.action,
+        Change::Keyboard { was, now, .. } => was.is_some() && now.is_some(),
+        _ => false,
+    };
     let is_done = match (&change, &there) {
+        // What is gone needs no place.
+        (_, There::Rule(None) | There::Keyboard(false)) if only_moves => true,
         (Change::Rule { now, .. }, There::Rule(there)) => {
             now.as_ref().map(|n| &n.action) == there.as_ref()
         }
@@ -118,6 +152,63 @@ fn judge(draft: &Draft, change: Change) -> Judged {
         options,
         mine,
     })
+}
+
+/// Whether a rule or a keyboard is already where `change` wants it: nothing is
+/// in between but what `all` puts there, too.
+fn is_in_place(draft: &Draft, change: &Change, all: &[Change]) -> bool {
+    match change {
+        Change::Keyboard {
+            keyboard,
+            was: Some(_),
+            now: Some(now),
+        } => {
+            let mut others: Vec<&str> = draft.blocks.iter().map(|b| b.pattern.as_str()).collect();
+            let Some(at) = others.iter().position(|p| p == keyboard) else {
+                return false;
+            };
+            others.remove(at);
+            let next = now.before.as_ref();
+            let said = next.and_then(|n| others.iter().position(|p| p == n));
+            let wanted = said.unwrap_or_else(|| usual_keyboard(others.iter().copied(), keyboard));
+            let placed = |name: &&str| {
+                let one =
+                    |c: &Change| matches!(c, Change::Keyboard { keyboard, .. } if keyboard == name);
+                all.iter().any(one)
+            };
+            others.get(at..wanted).is_some_and(|o| o.iter().all(placed))
+        }
+        Change::Rule {
+            at: place,
+            was: Some(_),
+            now: Some(now),
+        } => {
+            let keys = keys_of(place.keys.iter().copied());
+            let block = draft.block(&place.keyboard);
+            let tried = block.and_then(|b| b.rules.get(&keys));
+            let mut others: Vec<_> = tried.into_iter().flatten().collect();
+            let when = when_of(&place.when);
+            let Some(at) = others.iter().position(|r| r.when == when) else {
+                return false;
+            };
+            others.remove(at);
+            let next = now.before.as_deref().map(when_of);
+            let said = next.and_then(|n| others.iter().position(|r| r.when == n));
+            let terms = others.iter().map(|r| r.rule.when.as_slice());
+            let wanted = said.unwrap_or_else(|| usual_rule(terms, &place.when));
+            let placed = |when: &When| {
+                let one = |c: &Change| {
+                    matches!(c, Change::Rule { at, .. } if at.keyboard == place.keyboard
+                        && keys_of(at.keys.iter().copied()) == keys
+                        && when_of(&at.when) == *when)
+                };
+                all.iter().any(one)
+            };
+            let between = others.get(at..wanted);
+            between.is_some_and(|o| o.iter().all(|r| placed(&r.when)))
+        }
+        _ => false,
+    }
 }
 
 fn with_was(change: &Change, there: &There) -> Option<Change> {

@@ -112,7 +112,7 @@ pub fn edit(text: &str, wanted: &Changes) -> Result<Edited, EditError> {
     if changes(&again, &goal).list.is_empty() {
         return Ok(edited);
     }
-    let text = format!("DBG {:#?}\n{}\n====", changes(&again, &goal), edited.text);
+    let text = "the file would say something else than was asked for".to_owned();
     Err(EditError::NotInPlace(text))
 }
 

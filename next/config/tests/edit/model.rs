@@ -86,19 +86,29 @@ pub fn starts(keymap: &Keymap) -> Vec<usize> {
     lines
 }
 
-/// The lines of the rules that `change` is about.
+/// The lines of the rules that `change` is about: if a rule comes or goes, all
+/// for its keys that have conditions can get another place.
 pub fn lines_of(keymap: &Keymap, layers: &[String], change: &Change) -> Vec<usize> {
-    let Change::Rule { at, .. } = change else {
+    let Change::Rule { at, was, now } = change else {
         return Vec::new();
     };
     let wanted: BTreeSet<Key> = at.keys.iter().copied().collect();
     let rules = keymap.blocks.iter().filter(|b| b.pattern == at.keyboard);
     let rules = rules.flat_map(|b| b.rules());
+    let more = was.is_none() || now.is_none();
     let same = |r: &&Rule| {
         r.keys().collect::<BTreeSet<_>>() == wanted
-            && when(&keymap.layers, &r.when) == when(layers, &at.when)
+            && (more && !r.when.is_empty()
+                || when(&keymap.layers, &r.when) == when(layers, &at.when))
     };
     rules.filter(same).map(|r| r.line as usize).collect()
+}
+
+/// Whether there is a rule for just these keys.
+pub fn has_keys(block: &Block, keys: &[Key]) -> bool {
+    let wanted: BTreeSet<Key> = keys.iter().copied().collect();
+    let mut rules = block.rules().iter();
+    rules.any(|r| r.keys().collect::<BTreeSet<_>>() == wanted)
 }
 
 fn key(noise: &mut Noise) -> Key {

@@ -111,12 +111,18 @@ pub fn place(editor: &Editor) -> Result<(Vec<Section>, Vec<Stays>), EditError> {
         if new
             .iter()
             .all(|rule| put_in(editor, &mut sections, keys, rule))
+            && in_order(editor, &sections, keys, None)
         {
             continue;
         }
-        // Not between the ones that are there: then all for these keys anew.
+        // Not between the ones that are there, or these change places when
+        // another goes: then all for these keys anew.
         take_all(editor, &mut sections, keys);
-        let mut all = tried.iter().map(|r| &r.rule);
+        let base = sections.first().is_some_and(|s| s.keys.contains(keys));
+        let mut all = tried
+            .iter()
+            .map(|r| &r.rule)
+            .filter(|r| !(base && r.when.is_empty()));
         if !all.all(|rule| put_in(editor, &mut sections, keys, rule)) {
             let text = "the order in which the rules for a key are tried".to_owned();
             return Err(EditError::NotInPlace(text));
@@ -125,10 +131,12 @@ pub fn place(editor: &Editor) -> Result<(Vec<Section>, Vec<Stays>), EditError> {
     Ok((sections, stay))
 }
 
-/// All rules for `keys` go.
+/// All rules for `keys` go but the one without conditions: that is the last one
+/// tried wherever it is.
 fn take_all(editor: &Editor, sections: &mut [Section], keys: &[Key]) {
     let read = editor.sides.read.rules();
-    for section in sections.iter_mut().filter(|s| s.keys.contains(keys)) {
+    let asks = |s: &&mut Section| !s.when.is_empty() && s.keys.contains(keys);
+    for section in sections.iter_mut().filter(asks) {
         section.keys.remove(keys);
         section.new.retain(|r| id_of(r).0 != keys);
         let count = section.entries(editor).map_or(0, |e| e.list.len());
@@ -149,7 +157,9 @@ fn put_in(editor: &Editor, sections: &mut Vec<Section>, keys: &[Key], rule: &Rul
     let free = |s: &Section| s.when == when && !s.keys.contains(keys);
     let old = (0..sections.len()).rev().find(|&n| {
         let section = sections.get(n);
-        section.is_some_and(|s| free(s) && fits(editor, sections, keys, (s.order, n), rule))
+        section.is_some_and(|s| {
+            free(s) && in_order(editor, sections, keys, Some(((s.order, n), rule)))
+        })
     });
     if let Some(section) = old.and_then(|n| sections.get_mut(n)) {
         section.keys.insert(keys.to_vec());
@@ -165,7 +175,7 @@ fn put_in(editor: &Editor, sections: &mut Vec<Section>, keys: &[Key], rule: &Rul
     let before = others.filter_map(|s| s.order.checked_sub(1).filter(|o| o % 2 == 1));
     let mut places = std::iter::once(last).chain(before);
     let next = sections.len();
-    let place = places.find(|&order| fits(editor, sections, keys, (order, next), rule));
+    let place = places.find(|&order| in_order(editor, sections, keys, Some(((order, next), rule))));
     let Some(order) = place else { return false };
     let mut section = Section::new(&rule.when, None, order);
     section.keys.insert(keys.to_vec());
@@ -174,26 +184,26 @@ fn put_in(editor: &Editor, sections: &mut Vec<Section>, keys: &[Key], rule: &Rul
     true
 }
 
-/// Whether the rules for `keys` are tried in the right order if `rule` is put
-/// at `place`.
-fn fits(
+/// Whether the rules for `keys` are tried in the right order, with `new` put at
+/// its place.
+fn in_order(
     editor: &Editor,
     sections: &[Section],
     keys: &[Key],
-    place: (usize, usize),
-    rule: &Rule,
+    new: Option<((usize, usize), &Rule)>,
 ) -> bool {
-    let when = when_of(&rule.when);
-    let mut here: Vec<((usize, usize), &When, &[Term])> = Vec::new();
+    let mut here: Vec<((usize, usize), When, &[Term])> = Vec::new();
     for (n, s) in sections.iter().enumerate() {
         if s.keys.contains(keys) {
-            here.push(((s.order, n), &s.when, &s.terms));
+            here.push(((s.order, n), s.when.clone(), &s.terms));
         }
     }
-    here.push((place, &when, &rule.when));
+    if let Some((place, rule)) = new {
+        here.push((place, when_of(&rule.when), &rule.when));
+    }
     here.sort_by_key(|(place, ..)| *place);
     let mut tried: Vec<(&When, &[Term])> = Vec::new();
-    for (_, when, terms) in here {
+    for (_, when, terms) in &here {
         let at = usual_rule(tried.iter().map(|t| t.1), terms);
         tried.insert(at, (when, terms));
     }

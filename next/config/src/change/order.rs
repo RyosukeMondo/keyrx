@@ -34,20 +34,40 @@ pub fn steps<T: Copy + Eq>(
             now: None,
         });
     }
-    let stays = in_order(from, to);
-    let mut next: Option<T> = None;
-    for &item in to.iter().rev() {
-        if !stays.contains(&item) {
-            let was = take(&mut seq, item);
-            let at = next.and_then(|n| seq.iter().position(|x| *x == n));
-            let at = at.unwrap_or(seq.len());
-            let now = Some(named(&seq, item, at, &usual));
-            seq.insert(at, item);
+    let mut settled = in_order(from, to);
+    let mut left: Vec<T> = to.iter().rev().copied().collect();
+    left.retain(|x| !settled.contains(x));
+    while !left.is_empty() {
+        // One that does not come behind something more general meanwhile: such
+        // a place has no name.
+        let good = |item: &T| {
+            let (others, at) = goes_to(&seq, to, &settled, *item);
+            let behind = others.get(at..).unwrap_or_default();
+            usual(&others, *item) >= at && behind.iter().all(|y| usual(&[*item], *y) > 0)
+        };
+        let item = left.remove(left.iter().position(good).unwrap_or(0));
+        let was = take(&mut seq, item);
+        let (_, at) = goes_to(&seq, to, &settled, item);
+        let now = Some(named(&seq, item, at, &usual));
+        seq.insert(at, item);
+        settled.push(item);
+        // The steps before can have put it in its place.
+        if was != now {
             steps.push(Moved { item, was, now });
         }
-        next = Some(item);
     }
     steps
+}
+
+/// What is there besides `item`, and its place: before the first one that has
+/// its place already and follows it in `to`.
+fn goes_to<T: Copy + Eq>(seq: &[T], to: &[T], settled: &[T], item: T) -> (Vec<T>, usize) {
+    let others: Vec<T> = seq.iter().copied().filter(|x| *x != item).collect();
+    let mut behind = to.iter().skip_while(|x| **x != item).skip(1);
+    let next = behind.find(|x| settled.contains(x));
+    let at = next.and_then(|n| others.iter().position(|x| x == n));
+    let at = at.unwrap_or(others.len());
+    (others, at)
 }
 
 /// How the place `at` is told: by what follows, if it is not the usual one.

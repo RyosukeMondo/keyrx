@@ -13,7 +13,7 @@ mod model;
 mod ugly;
 
 use keyrx_config::{apply, changes, edit, parse, write, Change, Changes, EditError};
-use keyrx_engine::Keymap;
+use keyrx_engine::{Action, Keymap};
 use model::{says, wished};
 use proptest::prelude::*;
 use ugly::Noise;
@@ -75,13 +75,66 @@ fn others_stay(old: &str, new: &str, read: &Keymap, list: &Changes) -> Result<()
     for (n, line) in lines.iter().enumerate() {
         let text = line.trim();
         // In braces something can come behind an entry in its line.
-        let braces = line.starts_with("    ") || text.starts_with('}') || text.contains("keys");
+        let braces =
+            line.starts_with("    ") || text.starts_with(['}', ']']) || text.contains("keys");
         let entry = text.contains('=') && !braces;
         if !concerned[n + 1] && entry && starts.contains(&(n + 1)) {
             // Only at the end of the file a line end can come.
             let same = |l: &str| l == *line || l.trim_end_matches(['\r', '\n']) == *line;
             prop_assert!(left.any(same), "line {} is gone: {line}", n + 1);
         }
+    }
+    Ok(())
+}
+
+fn switches(action: &Action) -> bool {
+    use keyrx_engine::Hold;
+    matches!(action, Action::Layer(_) | Action::Toggle(_))
+        || matches!(
+            action,
+            Action::TapHold {
+                hold: Hold::Layer(_),
+                ..
+            }
+        )
+}
+
+/// Of one change only the bytes of its entry are others: what is in front of
+/// it and what is behind it is the same.
+fn one_place(old: &str, new: &str, read: &Keymap, list: &Changes) -> Result<(), TestCaseError> {
+    let [change @ Change::Rule { at, was, now }] = &list.list[..] else {
+        return Ok(());
+    };
+    let front = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b);
+    let front = front.count();
+    let most = old.len().min(new.len()) - front;
+    let behind = old.bytes().rev().zip(new.bytes().rev());
+    let behind = behind.take(most).take_while(|(a, b)| a == b).count();
+    let gone = &old.as_bytes()[front..old.len() - behind];
+    match (was, now) {
+        (None, Some(_)) => {
+            let mut rules = read.blocks.iter().filter(|b| b.pattern == at.keyboard);
+            let more = rules.any(|b| model::has_keys(b, &at.keys));
+            prop_assert!(more || gone.is_empty(), "more than a new rule");
+        }
+        // Without its last switch a layer's section goes, too.
+        (Some(was), Some(now)) if was.before == now.before && !switches(&was.action) => {
+            let line = model::lines_of(read, &list.layers, change)[0];
+            let next = model::starts(read).into_iter().find(|&s| s > line);
+            let first: usize = old.split_inclusive('\n').take(line - 1).map(str::len).sum();
+            // The next one can begin in the line where this one ends.
+            let shared = |n: usize| {
+                let line = old.lines().nth(n - 1).unwrap();
+                line.trim_start().starts_with(['}', ']', '"', '\''])
+            };
+            let last = next.map_or(old.len(), |n| {
+                let n = if shared(n) { n + 1 } else { n };
+                old.split_inclusive('\n').take(n - 1).map(str::len).sum()
+            });
+            prop_assert!(front >= first, "changed in front of the rule");
+            prop_assert!(old.len() - behind <= last, "changed behind the rule");
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -121,6 +174,7 @@ fn edited(text: &str, list: &Changes) -> Result<Option<String>, TestCaseError> {
     let bom = |t: &str| t.starts_with('\u{feff}');
     prop_assert_eq!(bom(text), bom(&done.text));
     others_stay(text, &done.text, &read, list)
+        .and_then(|()| one_place(text, &done.text, &read, list))
         .map_err(|e| TestCaseError::fail(format!("{e}\n{text}\n---\n{}", done.text)))?;
     Ok(Some(done.text))
 }
@@ -137,11 +191,18 @@ proptest! {
         let nothing = edit(&text, &Changes::default()).unwrap();
         prop_assert_eq!(&nothing.text, &text);
         prop_assert!(nothing.removed.is_empty());
+        for change in &list.list {
+            let one = Changes { list: vec![change.clone()], layers: list.layers.clone() };
+            if apply(&one, &read).is_ok() {
+                edited(&text, &one)?;
+            }
+        }
         let Some(new) = edited(&text, &list)? else { return Ok(()) };
         let Some(back) = edited(&new, &list.inverse())? else {
             return Err(TestCaseError::fail("no way back"));
         };
-        prop_assert_eq!(says(&parse(&back).unwrap()), says(&read));
+        let same = says(&parse(&back).unwrap()) == says(&read);
+        prop_assert!(same, "undone is something else {list:#?}\n{text}\n---\n{back}");
     }
 
     /// To a file that has nothing to do with it.
