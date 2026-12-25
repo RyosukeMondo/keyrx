@@ -57,12 +57,12 @@ pub fn write(keymap: &Keymap) -> Written<String> {
     Ok(out)
 }
 
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     Value::from(text).to_string()
 }
 
 /// Left of the `=`.
-fn title(rule: &Rule) -> Written<String> {
+pub fn title(rule: &Rule) -> Written<String> {
     let names: Vec<_> = rule.keys().map(name).collect::<Written<_>>()?;
     let title = names.join("+");
     Ok(if rule.is_chord() {
@@ -72,7 +72,7 @@ fn title(rule: &Rule) -> Written<String> {
     })
 }
 
-fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<()> {
+pub fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<()> {
     let _ = writeln!(out, "\n[[keyboard]]\nmatch = {}", quoted(&block.pattern));
     if block.chord_time() != USUAL_CHORD_TIME {
         let _ = writeln!(out, "chord_within = {}", millis(block.chord_time())?);
@@ -128,7 +128,7 @@ fn write_hands(out: &mut String, hands: &[(Key, Hand)]) -> Written<()> {
     Ok(())
 }
 
-fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> {
+pub fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> {
     let bang = |is: bool| if is { "" } else { "!" };
     let (mut layers, mut languages) = (Vec::new(), Vec::new());
     let (mut devices, mut apps) = (Vec::new(), Vec::new());
@@ -176,11 +176,11 @@ fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> 
     Ok(())
 }
 
-fn name(key: Key) -> Written<&'static str> {
+pub fn name(key: Key) -> Written<&'static str> {
     key.name().ok_or(WriteError::NoName(key))
 }
 
-fn millis(time: Micros) -> Written<u64> {
+pub fn millis(time: Micros) -> Written<u64> {
     if time.is_multiple_of(1000) {
         Ok(time / 1000)
     } else {
@@ -193,32 +193,62 @@ fn layer(keymap: &Keymap, id: LayerId) -> Written<&str> {
     name.map(String::as_str).ok_or(WriteError::NoLayer(id))
 }
 
-fn action(keymap: &Keymap, action: &Action) -> Written<String> {
-    let names = |keys: &[Key]| keys.iter().map(|&k| name(k)).collect::<Written<Vec<_>>>();
+/// Right of the `=`.
+pub fn action(keymap: &Keymap, action: &Action) -> Written<String> {
+    if let Action::Keys(keys) = action {
+        return Ok(quoted(&names(keys)?.join("+")));
+    }
+    let said = settings(keymap, action)?.into_iter().filter(|s| !s.usual);
+    let parts: Vec<_> = said.map(|s| format!("{} = {}", s.name, s.value)).collect();
+    Ok(format!("{{ {} }}", parts.join(", ")))
+}
+
+fn names(keys: &[Key]) -> Written<Vec<&'static str>> {
+    keys.iter().map(|&k| name(k)).collect()
+}
+
+/// One setting between the braces of an action.
+pub struct Setting {
+    pub name: &'static str,
+    pub value: String,
+    /// It means the same if nothing is said.
+    pub usual: bool,
+}
+
+/// What can stand between the braces of `action`; nothing for a combination,
+/// which has none.
+pub fn settings(keymap: &Keymap, action: &Action) -> Written<Vec<Setting>> {
+    let said = |name, value| Setting {
+        name,
+        value,
+        usual: false,
+    };
+    let time = |name, time: Micros, usual: u64| {
+        let ms = millis(time)?;
+        Ok(Setting {
+            name,
+            value: ms.to_string(),
+            usual: ms == usual,
+        })
+    };
+    let layer = |id: LayerId| Ok(quoted(layer(keymap, id)?));
     Ok(match action {
-        Action::Keys(keys) => quoted(&names(keys)?.join("+")),
+        Action::Keys(_) => Vec::new(),
         Action::Type(keys) => {
             let keys: Vec<_> = names(keys)?.into_iter().map(quoted).collect();
-            format!("{{ type = [{}] }}", keys.join(", "))
+            vec![said("type", format!("[{}]", keys.join(", ")))]
         }
-        Action::Layer(id) => format!("{{ layer = {} }}", quoted(layer(keymap, *id)?)),
-        Action::Toggle(id) => format!("{{ toggle = {} }}", quoted(layer(keymap, *id)?)),
+        Action::Layer(id) => vec![said("layer", layer(*id)?)],
+        Action::Toggle(id) => vec![said("toggle", layer(*id)?)],
         Action::Once {
             modifier,
             timeout,
             limit,
-        } => {
-            let mut parts = vec![format!("once = {}", quoted(name(*modifier)?))];
-            for (setting, time, usual) in
-                [("within", timeout, 0), ("after", limit, DEFAULT_AFTER_MS)]
-            {
-                let ms = millis(*time)?;
-                if ms != usual {
-                    parts.push(format!("{setting} = {ms}"));
-                }
-            }
-            format!("{{ {} }}", parts.join(", "))
-        }
+        } => vec![
+            said("once", quoted(name(*modifier)?)),
+            time("within", *timeout, 0)?,
+            time("after", *limit, DEFAULT_AFTER_MS)?,
+        ],
         Action::TapHold {
             tap,
             hold,
@@ -226,27 +256,27 @@ fn action(keymap: &Keymap, action: &Action) -> Written<String> {
             typing,
             pause,
         } => {
-            let mut parts = Vec::new();
+            let mut all = Vec::new();
             if let Some(tap) = tap {
-                parts.push(format!("tap = {}", quoted(name(*tap)?)));
+                all.push(said("tap", quoted(name(*tap)?)));
             }
-            parts.push(match hold {
-                Hold::Key(key) => format!("hold = {}", quoted(name(*key)?)),
-                Hold::Layer(id) => format!("hold_layer = {}", quoted(layer(keymap, *id)?)),
+            all.push(match hold {
+                Hold::Key(key) => said("hold", quoted(name(*key)?)),
+                Hold::Layer(id) => said("hold_layer", layer(*id)?),
             });
-            let limit = millis(*limit)?;
-            if limit != DEFAULT_AFTER_MS {
-                parts.push(format!("after = {limit}"));
-            }
-            match typing {
-                Typing::Decides => {}
-                Typing::Ignored => parts.push("typing = \"ignored\"".into()),
-                Typing::OtherHand => parts.push("typing = \"other_hand\"".into()),
-            }
-            if *pause > 0 {
-                parts.push(format!("pause = {}", millis(*pause)?));
-            }
-            format!("{{ {} }}", parts.join(", "))
+            all.push(time("after", *limit, DEFAULT_AFTER_MS)?);
+            let word = match typing {
+                Typing::Decides => "decides",
+                Typing::Ignored => "ignored",
+                Typing::OtherHand => "other_hand",
+            };
+            all.push(Setting {
+                name: "typing",
+                value: quoted(word),
+                usual: *typing == Typing::Decides,
+            });
+            all.push(time("pause", *pause, 0)?);
+            all
         }
     })
 }

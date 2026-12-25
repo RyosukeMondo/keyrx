@@ -14,7 +14,7 @@ pub use diff::changes;
 pub use draft::apply;
 pub use rebase::{rebase, Conflict, Rebased};
 
-pub(crate) use draft::{keys_of, when_of, Draft, DraftBlock};
+pub(crate) use draft::{keys_of, usual_rule, when_of, Draft, DraftBlock, When};
 
 use keyrx_engine::{Action, Hand, Key, Micros, Term};
 

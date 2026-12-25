@@ -23,6 +23,14 @@ pub struct Layers {
 }
 
 impl Layers {
+    pub fn known(names: &[String]) -> Self {
+        let mut layers = Self::default();
+        for name in names {
+            layers.named(name);
+        }
+        layers
+    }
+
     /// The layer called `name`, new or known.
     pub fn named(&mut self, name: &str) -> (LayerId, Option<&mut Layer>) {
         let next = u16::try_from(self.all.len()).unwrap_or(u16::MAX);
