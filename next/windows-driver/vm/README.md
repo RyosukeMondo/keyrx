@@ -36,6 +36,8 @@ powershell -ExecutionPolicy Bypass -File keyrx-vm.ps1 prepare      then restart
 
 - Each command may be run again at any time, also after one that stopped in the middle.
 - `install` refuses the built-in keyboard and the last keyboard without the driver.
+- `status`: `Silent` lists marked keyboards whose driver tells no number: they type, but their rules cannot work. Plug them in again first.
+  `Doubled` lists keyboards with the name twice; `install` repairs them.
 - `remove` takes the name off every keyboard first, unplugged ones too. If one name stays, the driver stays as well: a name
   without a driver is a dead keyboard.
 - If no keyboard works: the snapshot, or "The way back" in `docs/rebuild/27-windows-driver.md`.

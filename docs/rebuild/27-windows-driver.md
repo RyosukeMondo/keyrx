@@ -6,7 +6,7 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
 ## Answer
 
 - **Needed:** measured on the owner's PC, Raw Input never came in time (document 24, second run). **Possible:** `next/windows-driver/`
-  (driver 264 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **It was never installed, loaded or run.**
+  (driver 347 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **It was never installed, loaded or run.**
 - **Only on external keyboards the user chose.** The built-in one is never marked. This makes a lock-out unlikely, not impossible.
 - **Windows can take the driver off a keyboard again** (driver update, another USB port). The keyboard then types, its own rules stop,
   keyrx says so and offers one click to repair.
@@ -32,7 +32,7 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
 | Microsoft allows filters "as an upper filter to kbdhid", but: "Avoid using filter drivers unless critical" | C [HID clients][hidc] |
 | `kbdclass` sends `IOCTL_INTERNAL_KEYBOARD_CONNECT` down; a filter saves the `CONNECT_DATA` and "substitutes its own" | C [connect][conn] |
 | Its callback may "delete, transform, or insert data" and is called from the "ISR dispatch completion routine", so at `DISPATCH_LEVEL` (*I*) | C [callback][cb] |
-| A failing filter: "the framework converts the return value to STATUS_SUCCESS, and the I/O manager builds the device stack without the filter driver" | C [DeviceAdd][add] |
+| A failing filter: "the framework converts the return value to STATUS_SUCCESS, and the I/O manager builds the device stack without the filter driver". **Only for an error in DeviceAdd:** a driver that cannot be loaded, or whose `DriverEntry` fails, leaves the keyboard dead | C [DeviceAdd][add]; dead: R, below |
 
 | How to attach | For | Against |
 |---|---|---|
@@ -77,10 +77,10 @@ fails, no keyboard types. A loss that is visible and repaired by one click is th
 | Reaches the hook unchanged? | R (document 24); at Microsoft **NF**. First thing to test |
 | 32 to 64 bits with a sign? | NF; the top bit is 0, so both give the same value |
 | Taken values | pen and touch `0xFF5157xx` for **mouse** messages ([C][pen]). Other tools use the field too; a tag can meet theirs, therefore the three checks below |
-| Somebody already wrote a value | it stays. keyrx sees no mark |
+| Somebody already wrote a value | a foreign one stays, keyrx sees no mark. One with our tag is replaced: the name stands twice in `UpperFilters`, and the upper copy of the driver writes last, in the event and in the interface |
 | Ours? | not `LLKHF_INJECTED`, **and** the tag, **and** the number is in the table |
 | Number or hash? | a number counted up: no collisions. The last one is in a volatile registry key, so none returns when the driver is only unloaded. **After an uninstall it starts at 1 again** (the key of the service is deleted, *I*), so keyrx forgets a number when its interface goes: `Marked` in `mark.rs`; two keyboards with one number are none. After 65535 the next keyboard stays unmarked |
-| Table | an enabled device interface plus the number on it. The framework enables it "when the device starts" and disables it "when the device stops" ([C][iface]). A second connection is refused, as [Microsoft describes][conn], so nothing passes unmarked while a number is shown. A plain device property would survive a restart ([C][persist]) and lie |
+| Table | an enabled device interface plus the number on it. The framework enables it "when the device starts" and disables it "when the device stops" ([C][iface]). It is made when the keyboard starts, and only if `kbdclass` was connected and the driver below agreed. A short or second connection is refused, as [Microsoft describes][conn]; a failed one is forgotten, so it may be tried again. So: a number is shown, then every event carries it. That `kbdclass` connects before the start is *I* (its page says only "before it opens the keyboard"); if not, `status` in the VM shows the keyboard as "silent" A plain device property would survive a restart ([C][persist]) and lie |
 
 From number to keyboard: list the interfaces, read the number and `DEVPKEY_Device_InstanceId`, then the parents (VID, PID, serial, port,
 container ID), then `keyboard.match`. Same model twice: two paths, two numbers.
@@ -128,7 +128,15 @@ New for others: a program that already sees keys can also see from which keyboar
    That environment has its own registry, so keyboards work there (*I*; test 9). BitLocker asks for the recovery key: have it ready.
 
 - **Install:** check the signature; restore point; package; service exists; then `UpperFilters`; plug in again. "The system prevents
-  disable/enabling a keyboard" ([C][hidc]). **Uninstall:** our name out of every keyboard, unplugged ones too, then the package.
+  disable/enabling a keyboard" ([C][hidc]). **Uninstall:** as below.
+
+**What the product must do, not only the VM scripts.** The driver protects only against errors in its own `DeviceAdd`; all else is the installer's:
+1. The name last when installing: only after the package is in, the service and its file exist and the signature is one this PC accepts now.
+2. The name first when removing: out of **every** device in the registry, unplugged ones too, read back; only then the package. If one stays, the
+   package stays. The uninstaller of keyrx does this too, and stops with a message instead of leaving names behind.
+3. The name once at each keyboard, never in the class. If it stands twice: repair it.
+4. At each start: a name without a service, or a signature Windows no longer accepts, is offered for removal **before** the next restart.
+5. The way back above works without any keyboard and is shown before the installation.
 
 ### In keyrx, for `next/os-windows`
 
@@ -205,12 +213,12 @@ reports and cannot write `ExtraInformation` (*I*). It could announce "keyboard 2
 
 | Check | Result (M, 2026-12-25) |
 |---|---|
-| `next/windows-driver/check.sh` | 31 mark vectors in C, the same file in Rust, `driver.c` on a pretend Windows with 11 forced failures: pass. It checks queue, power, routing, send flags, IRQL and open handles. 21 deliberate mistakes: 0 missed; the first version of the test missed 10 of 20. `test/mistakes.sh` repeats this each time |
+| `next/windows-driver/check.sh` | 36 mark vectors in C, the same file in Rust; `driver.c` on a pretend Windows with 11 forced failures: pass. It checks setup, order of calls, kinds of objects and contexts, IRQL, open handles and pageable code. 36 deliberate mistakes: 0 missed. Two reviews found 8 and 6 that earlier versions missed; all are in `test/mistakes.sh` |
 | `build.sh` in a container, no network: clang-cl 19, WDK and SDK 10.0.28000.3231 from NuGet, `/W4 /WX /kernel /guard:cf` | no warning; `keyrxmark.sys` 22,016 bytes, unsigned. Container: `debian:stable-slim` with clang, clang-tools, lld, llvm; `LLVM=-19` |
 | Microsoft's `infverif.exe` in Wine, `/w` and `/h` | valid; three broken or class-wide variants refused by `/w` |
 | `clang-cl --analyze` | nothing reported; a planted null pointer is found. It knows no Windows rules such as IRQL. (The clang-tidy run named here before had checked nothing) |
 | `build.sh`, then `vm/sign.sh` twice, in the container of `Dockerfile`, no network | no warning; `keyrxmark.sys` 23,960 bytes with the test signature; `osslsigncode` accepts the signature and finds the `.sys` in the catalog. It cannot check the INF against the catalog. A key folder inside a repository is refused |
-| `test/test_vm.ps1`, PowerShell 7.4 on a pretend Windows | the commands, each twice; 37 refusals change nothing; 12 mistakes put into `lib.ps1` by hand all caught; the analyzer finds nothing PowerShell 5.1 lacks |
+| `test/test_vm.ps1`, PowerShell 7.4 on a pretend Windows | the commands, each twice; 38 refusals change nothing; 12 mistakes put into `lib.ps1` by hand all caught; the analyzer finds nothing PowerShell 5.1 lacks |
 | **Loaded, run; `/analyze`, CodeQL, Driver Verifier, HLK** | **not done**; need Windows |
 
 - **Licence of the WDK:** "install and use any number of copies … to design, develop and test your programs" for Windows; not "publish the
@@ -220,7 +228,7 @@ reports and cannot write `ExtraInformation` (*I*). It could announce "keyboard 2
 - The Linux linker leaves odd extra sections. Use its result for checks and the VM; build a release with Microsoft's tools.
 
 **Whose code is it?** Checked 2026-12-25. All files were written here, for this folder. Read before writing: Microsoft's documentation, the
-README and decision pages of OpenInputBridge and kbdaddid, posts in the OSR forum, AutoHotkey's list of scan codes and a few lines of its hook (for document text only). Not opened before or while
+README and decision pages of OpenInputBridge and kbdaddid, posts in the OSR forum, AutoHotkey's list of scan codes and a few lines of its hook (for document text only), a page of the source of Microsoft's framework (MIT). Not opened before or while
 writing: any source of `kbfiltr`, kbdaddid or OpenInputBridge. Then a program compared every file with 145 source files (Microsoft's keyboard,
 mouse, toaster filter and echo samples; both projects of Applet LLC) and with 1,021 headers of the WDK, for equal runs of 12 words or signs.
 
@@ -238,12 +246,14 @@ CI job for later: `next/windows-driver/ci-job.yaml`, **not enabled and not tried
 
 ## Test plan for the VM
 
-`next/windows-driver/vm-tests.md`, 16 tests, **none run yet**. New after the review: driver installed again (4a), other port (4b), upgrade in
-place (4c), AltGr, number pad, Japanese keys and Filter Keys (2), way back without any keyboard (8, 9), number 1 again (10), false spare (10a).
+`next/windows-driver/vm-tests.md`, 20 tests, **none run yet**. Driver Verifier, KMDF's verifier and Memory Integrity are on before the first load (0).
+New after the first review: driver installed again (4a), other port (4b), upgrade in
+place (4c), AltGr, number pad, Japanese keys and Filter Keys (2), way back without any keyboard (8, 9), number 1 again (10), false spare (10a);
+after the second: the name twice (5a), low resources (5b), removal while typing (5c).
 
 ## Progress
 
-- Done: facts, design, driver, tests on Linux, first review, licence, test signature and scripts for the VM (tried on Linux only).
+- Done: facts, design, driver, tests on Linux, two reviews (the second: "a throw-away VM: yes; a real PC: no", repaired since), licence, test signature and scripts for the VM (tried on Linux only).
 - Next: the VM; its tests; then the helper and the comparison in `next/os-windows`.
 - Weakest points: the way of the mark to the hook is only reported; no line of the driver and of `vm/windows.ps1` ever ran on Windows;
   whether WHCP accepts a filter that a program attaches.

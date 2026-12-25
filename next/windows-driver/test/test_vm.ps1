@@ -12,7 +12,7 @@ function New-World {
     $script:W = @{
         Maker = 'QEMU'; Model = 'Standard PC'; Marker = 'U-1'; Elevated = $true; SecureBoot = $false
         TestSigningNow = $true; TestSigningNext = $true; Certificates = 1; Signed = $true
-        Packages = @(); Service = $false; ServiceBreaks = $false; WriteFails = $false; Class = @('kbdclass'); Log = @()
+        Packages = @(); Service = $false; ServiceBreaks = $false; WriteFails = $false; Told = @(); Class = @('kbdclass'); Log = @()
         Filters = [ordered]@{ 'HID\OLD\1' = @('other') }
         Keyboards = @(
             [pscustomobject]@{ Id = 'ACPI\PNP0303\0'; Name = 'ps2'; Container = 'PC'; BuiltIn = $true; Problem = 0 }
@@ -34,6 +34,12 @@ function Test-SecureBoot { $W.SecureBoot }
 function Test-TestSigning { $W.TestSigningNow }
 function Get-FilteredDevices { foreach ($id in @($W.Filters.Keys)) { if ($W.Filters[$id].Count) { [pscustomobject]@{ Id = $id; Filters = [string[]]$W.Filters[$id] } } } }
 function Get-ClassFilters { $W.Class }
+function Import-NativeCode { throw 'the pretend Windows has no native code' }
+function Get-ToldNumbers { $W.Told }
+function Enable-FrameworkVerifier {
+    Check ($W.Service) 'the service is there before its settings'
+    Check (-not $W.Log -or $W.Log[-1] -like 'pnputil.exe*') 'the verifier is on before a name is written'
+}
 function Get-Keyboards { $W.Keyboards }
 function Get-FileSignature($Path) { [pscustomobject]@{ Valid = $W.Signed; Signer = 'T' } }
 function Get-FileThumbprint($Path) { 'T' }
@@ -128,6 +134,22 @@ try {
     $W.Service = $true; $W.Filters['HID\K2\1'] = @('keyrxmark')
     Refuses $all.install 'No keyboard would be left' # marked earlier is not a spare
 
+    # The name twice, here and at a keyboard nobody asked about.
+    New-World; $W.Service = $true
+    $W.Filters['HID\K1\1'] = @('keyrxmark', 'foreign', 'KEYRXMARK'); $W.Filters['HID\GONE\9'] = @('keyrxmark', 'keyrxmark')
+    Check (((Get-Status).Doubled -join ' ') -eq 'HID\K1\1 HID\GONE\9') 'status names both'
+    Install-Mark $folder @('HID\K1\1') | Out-Null
+    Check (($W.Filters['HID\K1\1'] -join ' ') -eq 'foreign keyrxmark' -and $W.Filters['HID\GONE\9'].Count -eq 1) 'once at each'
+    Check (@((Get-Status).Doubled).Count -eq 0) 'status is quiet'
+    $W.Filters['HID\GONE\9'] = @('keyrxmark', 'keyrxmark'); Remove-Mark | Out-Null
+    Check ($W.Filters['HID\GONE\9'].Count -eq 0) 'both are removed'
+    New-World; $W.Class = @('keyrxmark', 'kbdclass'); Refuses $all.install 'for all keyboards at once'
+
+    # Marked, plugged in, but the driver tells no number.
+    New-World; $W.Service = $true; $W.Filters['HID\K1\1'] = @('keyrxmark'); $W.Filters['HID\K2\1'] = @('keyrxmark')
+    $W.Told = @([pscustomobject]@{ Id = 'HID\K1\1'; Number = 3 }, [pscustomobject]@{ Id = 'HID\K2\1'; Number = 0 })
+    Check (((Get-Status).Silent -join ' ') -eq 'HID\K2\1') 'a number 0 is none'
+
     # What can go wrong in Windows.
     New-World; $W.SecureBoot = $true; Refuses $all.prepare 'Secure Boot'
     New-World; $W.Signed = $false; Refuses $all.install 'no valid test signature'
@@ -142,12 +164,16 @@ try {
     # Results.
     New-World; $out = Join-Path $folder 'results'
     Save-Result $folder $out '4a' 'fail' "a|b`nc" | Out-Null
+    $W.Filters['HID\K1\1'] = @('keyrxmark'); $W.Service = $true
     Save-Result $folder $out '1' 'pass' '' | Out-Null
+    $W.Filters.Remove('HID\K1\1')
     Save-Result $folder $out '4a' 'pass' 'x|y' | Out-Null
     $report = @(Get-Content (Join-Path $out 'results.md'))
-    Check ($report.Count -eq 18) "16 tests and two lines of head, not $($report.Count)"
+    $count = (Get-TestNumbers $folder).Count
+    Check ($count -ge 16 -and $report.Count -eq $count + 2) "a line for each of $count tests, not $($report.Count - 2)"
+    Check (@($report | Where-Object { $_ -match '^\| 1 \| pass \|.*\|  \| 1 \| 0 \|' }).Count -eq 1) 'a silent keyboard shows in the result'
     Check (@($report | Where-Object { $_ -match '^\| 4a \| pass \|.*\| x y \|$' }).Count -eq 1) 'the last word counts, once'
-    Check (@($report | Where-Object { $_ -match 'not run' }).Count -eq 14) 'what nobody ran is said'
+    Check (@($report | Where-Object { $_ -match 'not run' }).Count -eq $count - 2) 'what nobody ran is said'
     try { Save-Result $folder $out '99' 'pass' ''; throw 'FAILED: test 99' } catch { Check ("$_" -match "no test '99'") "$_" }
 
     # The C# of windows.ps1 compiles.

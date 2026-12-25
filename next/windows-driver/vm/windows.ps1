@@ -5,6 +5,7 @@
 $NativeCode = @'
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class KeyrxSetup {
     [StructLayout(LayoutKind.Sequential)]
@@ -17,6 +18,37 @@ public static class KeyrxSetup {
     static extern bool SetupDiOpenDeviceInfoW(IntPtr set, string id, IntPtr parent, int flags, ref DeviceInfo info);
     [DllImport("setupapi.dll", SetLastError = true)]
     static extern bool SetupDiSetDeviceRegistryPropertyW(IntPtr set, ref DeviceInfo info, int property, byte[] data, int size);
+    [StructLayout(LayoutKind.Sequential)]
+    struct PropertyKey { public Guid Set; public uint Id; public PropertyKey(string set, uint id) { Set = new Guid(set); Id = id; } }
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_List_SizeW(out uint size, ref Guid kind, string device, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_ListW(ref Guid kind, string device, char[] list, uint size, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+    static extern int CM_Get_Device_Interface_PropertyW(string path, ref PropertyKey key, out uint type, byte[] data, ref uint size, uint flags);
+    static byte[] Read(string path, string set, uint id) {
+        PropertyKey key = new PropertyKey(set, id);
+        byte[] data = new byte[1024]; uint size = 1024, type;
+        if (CM_Get_Device_Interface_PropertyW(path, ref key, out type, data, ref size, 0) != 0) return new byte[0];
+        Array.Resize(ref data, (int)size);
+        return data;
+    }
+    // What the driver tells programs now: "number device", 0 for an interface without a number.
+    // The GUIDs: keyrx_public.h; the last one is DEVPKEY_Device_InstanceId.
+    public static string[] Interfaces() {
+        Guid kind = new Guid("5d1c6a3e-0c0f-4d0c-9b0e-5f3f7f6b2a41");
+        List<string> found = new List<string>();
+        uint size;
+        if (CM_Get_Device_Interface_List_SizeW(out size, ref kind, null, 0) != 0) throw new Exception("no list of interfaces");
+        char[] list = new char[size];
+        if (CM_Get_Device_Interface_ListW(ref kind, null, list, size, 0) != 0) throw new Exception("no list of interfaces");
+        foreach (string path in new string(list).Split(new char[] { '\0' }, StringSplitOptions.RemoveEmptyEntries)) {
+            byte[] number = Read(path, "b2f0e6a7-3c58-4f7e-8a55-1d9f0c7e6b13", 2);
+            string id = System.Text.Encoding.Unicode.GetString(Read(path, "78c34fc8-104a-4aca-9ea4-524d52996e57", 256));
+            found.Add((number.Length == 4 ? BitConverter.ToUInt32(number, 0) : 0) + " " + id.TrimEnd('\0'));
+        }
+        return found.ToArray();
+    }
     const int UpperFilters = 0x11;
     // data: the names as REG_MULTI_SZ, or null to delete the value.
     public static void SetUpperFilters(string id, byte[] data) {
@@ -86,8 +118,20 @@ function Get-ClassFilters {
     [string[]](Get-Item $class).GetValue('UpperFilters')
 }
 
-function Set-DeviceFilters([string] $Id, [byte[]] $Data) {
+function Import-NativeCode {
     if (-not ('KeyrxSetup' -as [type])) { Add-Type -TypeDefinition $NativeCode }
+}
+
+function Get-ToldNumbers {
+    Import-NativeCode
+    foreach ($line in [KeyrxSetup]::Interfaces()) {
+        $number, $id = $line -split ' ', 2
+        [pscustomobject]@{ Id = $id; Number = [int]$number }
+    }
+}
+
+function Set-DeviceFilters([string] $Id, [byte[]] $Data) {
+    Import-NativeCode
     if ($Data.Length -eq 0) { $Data = $null }
     [KeyrxSetup]::SetUpperFilters($Id, $Data)
 }
@@ -143,6 +187,13 @@ function Test-Service {
     $path = $service.ImagePath -replace '^\\SystemRoot', $env:SystemRoot
     if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $env:SystemRoot $path }
     Test-Path -LiteralPath $path
+}
+
+# KMDF's own checks, read when the driver is loaded. Only a test machine wants this.
+function Enable-FrameworkVerifier {
+    $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\keyrxmark\Parameters\Wdf'
+    if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
+    Set-ItemProperty $key -Name VerifierOn -Value 1 -Type DWord
 }
 
 function Get-WindowsFacts {

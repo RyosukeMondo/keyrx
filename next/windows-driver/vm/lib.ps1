@@ -51,6 +51,11 @@ function Get-MarkedDevices {
     @(Get-FilteredDevices | Where-Object { $_.Filters -contains $DriverName })
 }
 
+# Our name twice at one keyboard: two copies of the driver in one stack.
+function Get-DoubledDevices {
+    @(Get-FilteredDevices | Where-Object { @($_.Filters | Where-Object { $_ -eq $DriverName }).Count -gt 1 })
+}
+
 function Write-Names([string] $Id, [string[]] $Names) {
     Set-DeviceFilters $Id (ConvertTo-MultiString $Names)
     $now = @(Get-FilteredDevices | Where-Object { $_.Id -eq $Id } | ForEach-Object { $_.Filters })
@@ -89,6 +94,9 @@ function Assert-Chosen([string[]] $Ids) {
 function Install-Mark([string] $Folder, [string[]] $Ids) {
     Assert-TestMachine
     if (-not (Test-TestSigning)) { throw 'Windows was not started with test signing. Run: prepare, then restart.' }
+    if (@(Get-ClassFilters) -contains $DriverName) {
+        throw 'The driver is named for all keyboards at once. Take it out of the UpperFilters of the class first. Nothing was changed.'
+    }
     if (@($Ids).Count -eq 0) { throw 'Name at least one keyboard with -Keyboard. See: status' }
     Assert-Chosen $Ids
     $signer = Get-FileThumbprint (Join-Path $Folder 'keyrx-test.cer')
@@ -101,6 +109,11 @@ function Install-Mark([string] $Folder, [string[]] $Ids) {
     # 259: this version is there already. 3010: done, wants a restart.
     Invoke-Tool 'pnputil.exe' @('/add-driver', (Join-Path $Folder "$DriverName.inf"), '/install') @(0, 259, 3010) | Out-Null
     if (-not (Test-Service)) { throw 'Windows has no working service for the driver. No keyboard was changed.' }
+    Enable-FrameworkVerifier # before the first name, so before the driver is ever loaded
+    foreach ($device in Get-DoubledDevices) {
+        Write-Names $device.Id (Add-Name $device.Filters)
+        "name stood twice, now once: $($device.Id)"
+    }
     foreach ($id in $Ids) {
         $present = @(Get-FilteredDevices | Where-Object { $_.Id -eq $id } | ForEach-Object { $_.Filters })
         Write-Names $id (Add-Name $present)
@@ -137,9 +150,14 @@ function Disable-TestMachine {
     'Test signing is off after a restart.'
 }
 
+# Silent: the name is there and the keyboard is plugged in, but the driver tells
+# no number. Not plugged in again since install, or the driver could not do it.
 function Get-Status {
     $facts = Get-WindowsFacts
     $marked = @(Get-MarkedDevices | ForEach-Object { $_.Id })
+    $told = @(Get-ToldNumbers)
+    $numbered = @($told | Where-Object { $_.Number -gt 0 } | ForEach-Object { $_.Id })
+    $keyboards = @(Get-Keyboards)
     [pscustomobject]@{
         Windows         = $facts.Windows
         CrashesIn14Days = $facts.CrashesIn14Days
@@ -147,7 +165,10 @@ function Get-Status {
         Service         = Test-Service
         Packages        = @(Get-InstalledPackages)
         Marked          = $marked
-        Keyboards       = @(Get-Keyboards | Select-Object Id, Name, BuiltIn, Problem,
+        Doubled         = @(Get-DoubledDevices | ForEach-Object { $_.Id })
+        Silent          = @($keyboards | Where-Object { $marked -contains $_.Id -and $numbered -notcontains $_.Id } | ForEach-Object { $_.Id })
+        Numbers         = $told
+        Keyboards       = @($keyboards | Select-Object Id, Name, BuiltIn, Problem,
             @{ Name = 'Marked'; Expression = { $marked -contains $_.Id } })
     }
 }
@@ -182,6 +203,7 @@ function Save-Result([string] $Folder, [string] $Out, [string] $Test, [string] $
     $results[$Test] = [pscustomobject]@{
         Test = $Test; Result = $Result; Note = $Note
         When = (Get-Date).ToString('yyyy-MM-dd HH:mm'); Windows = $status.Windows; Crashes = $status.CrashesIn14Days
+        Silent = @($status.Silent).Count; Doubled = @($status.Doubled).Count; Numbers = @($status.Numbers | ForEach-Object { $_.Number }) -join ' '
         Driver = (Get-FileHash -LiteralPath (Join-Path $Folder "$DriverName.sys") -Algorithm SHA256).Hash
     }
     ConvertTo-Json @($numbers | Where-Object { $results[$_] } | ForEach-Object { $results[$_] }) |
@@ -192,14 +214,15 @@ function Save-Result([string] $Folder, [string] $Out, [string] $Test, [string] $
 # Every test of the plan has a line, also those nobody ran.
 function Write-Report([string] $Folder, [string] $Out) {
     $results = Read-Results (Join-Path $Out 'results.json')
-    $lines = @('| # | Result | When | Windows | Crashes in 14 days | Driver (SHA-256) | Note |', '|---|---|---|---|---|---|---|')
+    $lines = @('| # | Result | When | Windows | Crashes in 14 days | Numbers | Silent | Name twice | Driver (SHA-256) | Note |',
+        '|---|---|---|---|---|---|---|---|---|---|')
     foreach ($number in Get-TestNumbers $Folder) {
         $row = $results[$number]
         if ($row) {
             $note = "$($row.Note)" -replace '[\r\n|]+', ' '
-            $lines += "| $number | $($row.Result) | $($row.When) | $($row.Windows) | $($row.Crashes) | $($row.Driver.Substring(0, 12)) | $note |"
+            $lines += "| $number | $($row.Result) | $($row.When) | $($row.Windows) | $($row.Crashes) | $($row.Numbers) | $($row.Silent) | $($row.Doubled) | $($row.Driver.Substring(0, 12)) | $note |"
         } else {
-            $lines += "| $number | not run | | | | | |"
+            $lines += "| $number | not run | | | | | | | | |"
         }
     }
     $file = Join-Path $Out 'results.md'
