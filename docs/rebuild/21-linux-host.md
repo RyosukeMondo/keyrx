@@ -103,10 +103,10 @@ a key (0 of 1,871 times wrong; before, 4 of 1,455).
 
 `tests/fuzz.rs`: random typing with crashes, frozen workers, pauses, trials and
 killed clients. 30 rounds
-(`ROUNDS=30 SHOW=1 scripts/uinput-tests.sh fuzz`): no key stayed down; 115 ends of
-a worker, 6,144 key events of the service and 3,617 of the plain keyboard seen.
+(`ROUNDS=30 SHOW=1 scripts/uinput-tests.sh fuzz`): no key stayed down; 114 ends of
+a worker, 6,126 key events of the service and 3,619 of the plain keyboard seen.
 
-Each of these was seen failing with its mistake put back (24 changes, one each;
+All tests of the table but the last were seen failing with the mistake put back (24 changes;
 2026-12-25), also: memory images on, no `mlockall`, a pipe that blocks, messages
 that nobody reads, no lock on the folder, files written through a link, idle
 connections that stay, nothing released at a change. Three tests were too weak
@@ -120,7 +120,7 @@ scripts/uinput-tests.sh`. The computer was **not idle**: other builds ran.
 
 | From | To | Time |
 |---|---|---|
-| both Ctrl and Esc | plain keyboard | 0.3 to 0.7 ms |
+| both Ctrl and Esc | plain keyboard | 0.3 to 2.3 ms |
 | `kill -9` of the worker | plain keyboard | 0.8 to 3.3 ms |
 | `kill -9` of the worker | rules work again | 0.9 s (0.5 s of it on purpose) |
 | `kill -9` of the watchdog | plain keyboard | 0.6 to 1.6 ms; worker frozen too: 0.8 to 1.4 ms |
@@ -142,7 +142,8 @@ so an idle computer is **not measured**.
 | difference | 45.2 | 493.9 | 647.5 | 876.7 |
 | difference, recording | 49.9 | 620.3 | 205.9 | 1653.3 |
 
-An earlier run, just as busy: p50 52.0, p99 978.5; recording 46.5 and 941.5.
+After the repairs of the review (2026-12-25, load about 12): p50 43.1, p99 77.7;
+recording 44.1 and 773.3. An earlier run, busy like the one in the table: p50 52.0, p99 978.5; recording 46.5 and 941.5.
 The goal, p99 below 1 ms, was met each time, but only just in that run.
 
 **Hostile scripts** (`tests/scripts.rs`): four scripts (an endless loop, endless
