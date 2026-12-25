@@ -36,10 +36,11 @@ export interface HostStatus {
   /** The program that records, and the seconds until that ends. */
   recording_for: string | null;
   recording_seconds_left: number | null;
-  /** These three are left out when there is nothing to tell. */
+  /** These are left out when there is nothing to tell. */
   other_remappers?: string[];
   stuck_keys?: string[];
   rules_off?: RulesOff[];
+  keys_hidden_by?: string;
 }
 
 export interface HostDevice {

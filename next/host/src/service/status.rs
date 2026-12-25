@@ -47,6 +47,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             stuck_keys: self.stuck_keys(),
             rules_off: self.rules_off.clone(),
             app_rules_off: self.app_rules_off(),
+            keys_hidden_by: self.remap.os.hidden_by(),
             notes: self.notes(),
         }
     }

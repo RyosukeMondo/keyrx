@@ -152,6 +152,7 @@ export const enMore: typeof jaMore = {
     failed: (name) => `keyrx cannot use the keyboard “${name}”.`,
     full: 'The keyrx service is running, but too many programs are connected to it, so it tells this window nothing. Close keyrx windows or keyrx commands that you do not need: this window then connects by itself.',
     stuck: (keys) => `Press and release the real ${keys.join(' and the real ')} once: Windows still holds ${keys.length === 1 ? 'it' : 'them'}.`,
+    hidden: (by) => `${by || 'A program'} protects what is typed, such as a password, so macOS gives keyrx no keys. Every key now types as printed. If this goes on while you type nothing secret, quit and reopen ${by || 'that program'}.`,
     off: (match, rules, at) => `The ${rules === 1 ? 'rule' : `${rules} rules`} for “${match}” only${at === null ? '' : ` (${at})`} ${rules === 1 ? 'does' : 'do'} not work now:`,
     lines: (file, from, to) => (from === to ? `${file} line ${from}` : `${file} lines ${from} to ${to}`),
   },
@@ -172,7 +173,7 @@ export const enMore: typeof jaMore = {
 
   demoEditor: (file) => `${file} (demo: only to look at)`,
 
-  look: { title: 'Display', language: 'Language', theme: 'Brightness', auto: 'Like the computer', light: 'Light', dark: 'Dark', layout: 'Picture of the keyboard', jis: 'Japanese (JIS)', us: 'English (US)' },
+  look: { title: 'Display', language: 'Language', theme: 'Brightness', auto: 'Like the computer', light: 'Light', dark: 'Dark', layout: 'Picture of the keyboard', jis: 'Japanese (JIS)', us: 'English (US)', mac: 'Mac, Japanese (JIS)', macus: 'Mac, English (US)' },
 
   foot: {
     trouble: 'In trouble',

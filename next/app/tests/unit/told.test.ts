@@ -41,6 +41,8 @@ describe('what the window tells', () => {
     ['no profile yet', { ...off, mode: 'no_profile', profile: null }, 'まだ使う設定がありません: どのキーも刻印どおり'],
     ['a word that this page does not know', { ...off, mode: 'unknown' }, 'いまの状態が分かりません'],
     ['a key that Windows holds', { stuck: ['LCtrl'] }, '本物の 左Ctrl を一度押して離してください'],
+    ['macOS hides keys, and nobody knows for whom', { hiddenBy: '' }, 'あるプログラムがパスワードなどの入力を守っているので'],
+    ['macOS hides keys', { hiddenBy: 'Login' }, 'Loginを終了して開き直してください'],
     ['no keyboard', { keyboards: [] }, 'つながっているキーボードがありません'],
   ])('%s', async (_, step, text) => {
     expect(await told(step)).toContain(text);

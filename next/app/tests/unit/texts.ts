@@ -50,6 +50,7 @@ export const ELSEWHERE: Record<string, string> = {
   'running.blind': 'walk/found.spec.ts',
   'top.unknown': 'unit/told.test.ts',
   'notices.lines': 'unit/told.test.ts',
+  'notices.hidden': 'unit/told.test.ts',
   'record.facts.': 'unit/told.test.ts',
   'record.whatOf.': 'unit/told.test.ts',
   'record.middle': 'unit/told.test.ts',

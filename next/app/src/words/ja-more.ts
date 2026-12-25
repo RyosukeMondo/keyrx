@@ -158,6 +158,8 @@ export const jaMore = {
     failed: (name: string) => `keyrx は、キーボード「${name}」を使えません。`,
     full: 'keyrx 本体は動いていますが、つながっているプログラムの数がいっぱいで、この画面には何も知らせてくれません。使っていない keyrx の画面や keyrx コマンドを閉じると、この画面はひとりでにつながります。',
     stuck: (keys: string[]) => `キーボードの本物の ${keys.join('、')} を一度押して離してください。Windows の中で押されたままです。`,
+    /** Empty: nobody knows which program. */
+    hidden: (by: string) => `${by || 'あるプログラム'}がパスワードなどの入力を守っているので、macOS は keyrx にキーを渡しません。いまは、どのキーも刻印どおりです。何も入力していないのに続く時は、${by || 'そのプログラム'}を終了して開き直してください。`,
     off: (match: string, rules: number, at: string | null) => `「${match}」だけのルール ${rules}個${at === null ? '' : `（${at}）`}は、いま働きません:`,
     lines: (file: string, from: number, to: number) => (from === to ? `${file} ${from}行目` : `${file} ${from}〜${to}行目`),
   },
@@ -178,7 +180,7 @@ export const jaMore = {
 
   demoEditor: (file: string) => `${file}（お試し版: ここでは見るだけ）`,
 
-  look: { title: '表示', language: '言葉', theme: '明るさ', auto: 'パソコンに合わせる', light: '明るい', dark: '暗い', layout: 'キーボードの絵', jis: '日本語（JIS）', us: '英語（US）' },
+  look: { title: '表示', language: '言葉', theme: '明るさ', auto: 'パソコンに合わせる', light: '明るい', dark: '暗い', layout: 'キーボードの絵', jis: '日本語（JIS）', us: '英語（US）', mac: 'Mac の日本語（JIS）', macus: 'Mac の英語（US）' },
 
   foot: {
     trouble: '困った時',

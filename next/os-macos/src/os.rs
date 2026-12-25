@@ -252,6 +252,11 @@ impl<M: Machine> Os for MacOs<M> {
         })
     }
 
+    fn hidden_by(&self) -> Option<String> {
+        let hidden = self.tapped && self.view.secure_input;
+        hidden.then(|| self.view.secure_by.clone().unwrap_or_default())
+    }
+
     fn notes(&self) -> Vec<String> {
         let mut notes = Vec::new();
         let view = &self.view;

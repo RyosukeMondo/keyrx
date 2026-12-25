@@ -1,5 +1,5 @@
-// What stands in the way of keyrx or of this window, and what helps. Only
-// Windows holds keys or turns rules off.
+// What stands in the way of keyrx or of this window, and what helps. Windows
+// holds keys, Windows and macOS turn rules off, macOS hides keys.
 import type { RulesOff } from '../backend/types.ts';
 import { useApp, useWords } from './context.ts';
 import { Mistake } from './Mistake.tsx';
@@ -13,7 +13,7 @@ function linesOf({ places }: RulesOff): { file: string; from: number; to: number
 }
 
 export function Notices() {
-  const { full, keyboards, stuck, rulesOff } = useApp().status;
+  const { full, keyboards, stuck, rulesOff, hiddenBy } = useApp().status;
   const words = useWords();
   const { notices } = words.t;
   return (
@@ -21,6 +21,7 @@ export function Notices() {
       {full && <p data-notice="full">{notices.full}</p>}
       {keyboards?.map((k) => k.is === 'failed' && <p key={k.name} data-notice="failed" data-failed={k.name}>{notices.failed(k.name)}{k.problem !== null && <> <Mistake message={k.problem} /></>}</p>)}
       {stuck.length > 0 && <p data-notice="stuck">{notices.stuck(stuck.map(words.key))}</p>}
+      {hiddenBy !== null && <p data-notice="hidden">{notices.hidden(hiddenBy)}</p>}
       {rulesOff.map((off) => {
         const at = linesOf(off);
         return <p key={off.match} data-notice="off">{notices.off(off.match, off.rules, at && notices.lines(at.file, at.from, at.to))} <Mistake message={off.because} /></p>;
