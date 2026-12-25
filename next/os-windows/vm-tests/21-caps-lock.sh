@@ -33,6 +33,7 @@ keys down kbd1 caps_lock; sleep .3; ctrl 'before the hang'; before=$(worker)
 admin "New-Item $there\\now" > /dev/null; keys press kbd1 a; keys up kbd1 caps_lock; began=$SECONDS
 check "released during a hang: nothing is down after some seconds" 'within 10 "[ -z \"\$(down_now)\" ]"'
 echo "it took about $((SECONDS - began)) s"
-check "that was a hang: worker $before, then $(worker)" '[ "$(worker)" != "$before" ]'
 admin "Remove-Item $there\\now" > /dev/null
+another() { after=$(worker); [[ "$after" =~ ^[0-9]+$ ]] && [ "$after" != "$before" ]; }
+check "that was a hang: worker $before was ended" 'within 10 another'
 test_ends

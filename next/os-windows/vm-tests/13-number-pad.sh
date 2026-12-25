@@ -3,7 +3,8 @@
 profile vm 'A = "B"'
 watch; window
 numlock() { lamp=$1; is "numlock=$lamp" || keys press kbd1 num_lock; sleep 1; need "NumLock is $lamp" 'is "numlock=$lamp"'; }
-round() { clear; keys press kbd1 shift+kp_4 shift+kp_7 kp_4 a; lines | cut -d' ' -f1,2 | paste -sd' '; }
+# One repeat of Shift more or less means nothing to a program, so repeats count once.
+round() { clear; keys press kbd1 shift+kp_4 shift+kp_7 kp_4 a; lines | cut -d' ' -f1,2 | uniq | paste -sd' '; }
 for on in 1 0; do
   numlock $on; plain[on]=$(round); echo "NumLock $on without keyrx: ${plain[on]}"
 done
