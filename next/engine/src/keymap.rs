@@ -51,9 +51,9 @@ pub enum Typing {
     /// Only the time decides.
     Ignored,
     /// A key of the other hand decides like [`Typing::Decides`]. One of the same
-    /// hand that types something makes it a tap: at once, unless it could be
-    /// held together with this one (a modifier, layer or tap-hold key), then
-    /// when it is released.
+    /// hand that types something makes it a tap, if no key of the other hand
+    /// was pressed before: at once, unless it could be held together with this
+    /// one (a modifier, layer or tap-hold key), then when it is released.
     OtherHand,
 }
 

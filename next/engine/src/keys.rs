@@ -63,10 +63,12 @@ impl Did {
         }
     }
 
-    /// Whether undoing it changes what other keys mean.
+    /// Whether it is there for other keys: undoing it changes what they mean. A
+    /// combination such as `LCtrl+C` is not: its modifier belongs to its own
+    /// key alone.
     fn colours_others(&self) -> bool {
         match self {
-            Self::Keys(keys) => keys.iter().any(|k| k.is_modifier()),
+            Self::Keys(keys) => keys.iter().all(|k| k.is_modifier()),
             Self::Layer(_) | Self::Once { .. } => true,
             Self::Nothing
             | Self::Undecided { .. }

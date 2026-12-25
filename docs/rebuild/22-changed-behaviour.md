@@ -18,8 +18,13 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
   undecided key. If that key becomes a hold, both are down for a moment in the
   order they were pressed (Shift, Ctrl, then Shift up).
 - **In the file:** nothing.
-- A combination such as `LCtrl+C` counts as a modifier key, since undoing it changes Ctrl.
-  Unplugging the keyboard ends such a release at once.
+- Only actions made purely of modifiers (`LShift`, `LCtrl+LAlt`) and layers wait. A combination
+  that types a key (`F1 = "LCtrl+C"`) is released at once as before: its modifier belongs to its own
+  key, and waiting made Ctrl+F of an F rolled after it.
+- Unplugging the keyboard ends such a release at once.
+- **A possible later improvement, not built:** the modifiers of a combination could end with the next
+  key press. Today a key pressed while `F1 = "LCtrl+C"` is down gets the Ctrl, if it is
+  a plain key or is decided before F1 goes up. The old engine does the same.
 
 ## 2. A one-shot modifier counts for a key pressed in time (`OneShotOutlasts`)
 
@@ -99,6 +104,7 @@ rule acts. Old *defects* are another list (`next/migrate/src/known.rs`).
 |---|---|
 | of the other hand, pressed and released | hold, as with `"decides"` |
 | of the same hand, and it only types something | A is a **tap at once**, so slow rolls stay letters |
+| of the same hand, after a key of the other hand that is still down | waits: the **first** key pressed says which hand it is. A down, J down, S down, J up gives Shift+J, Shift+S; A let go before J is a rolled word and types `ajs` |
 | of the same hand, but a modifier, layer, one-shot or tap-hold key | waits: both may be held together; typed on its own it makes A a tap |
 | thumb key (Space, Alt, Meta, Muhenkan, Henkan, Katakana/Hiragana), media or unknown key | goes with both hands: decides like the other hand |
 | none before the limit | hold: Shift and a mouse click still work |
