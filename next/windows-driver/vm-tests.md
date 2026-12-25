@@ -18,13 +18,13 @@ Everything is installed and removed with `vm/keyrx-vm.ps1`. After each test look
 | 4c | upgrade of Windows in place, 25H2 to 26H2 | every keyboard types at sign-in; name kept or repair offered; no name on others |
 | 5 | unplug and plug in 200 times while typing, under Verifier | no crash; new number each time; table right within 1 s |
 | 5a | `UpperFilters` of K1 with `keyrxmark` twice, plug in again; then `install` once more | `Doubled` names it; events and `Numbers` carry the same number; after `install` once |
-| 5b | low resources: `verifier /flags 0x4 /driver keyrxmark.sys wdf01000.sys`, restart, plug K1 in 50 times; then test 0 again | no crash, K1 always types; marked or `Silent`, never another number |
+| 5b | low resources: `verifier /flags 0x4 /driver keyrxmark.sys wdf01000.sys`, restart, plug K1 in 50 times; then test 0 again | no crash; K2 always types. K1: marked, or `Silent`, or without a mark. If the driver cannot be loaded or the connection fails, K1 is dead: `Problem` in `status`, and it types again after test 0 and plugging in. Never another number |
 | 5c | `remove`, then unplug K1, both while a key is held and events come | no crash, K1 types after plugging in |
 | 6 | sleep, hibernate, fast start, 20 times | marks after waking |
 | 7 | remote desktop, on-screen keyboard, `SendInput` with a forged mark | keyrx reports no mark |
 | 8 | delete the `.sys`; remove the test signature; Safe Mode; each also with K2 unplugged | K2 types, also at sign-in; without K2 the on-screen keyboard signs in |
 | 9 | delete the package by hand; repair by mouse only; again by the offline registry | K1 types again, each way |
-| 10 | uninstall; reinstall without a restart; update | no name left, no restart loop; number 1 again and keyrx names the right keyboard |
+| 10 | `remove`; `install` without a restart; restart; `install`; update | no name left, no empty `UpperFilters` value; `install` refuses while `ServiceLeaving`, and works after the restart; no restart loop; number 1 again and keyrx names the right keyboard |
 | 10a | make the spare a mouse with a keyboard collection; unplug the spare, start keyrx | refused as a spare; warning |
 | 11 | open the interface of the driver as a normal user | same refusal as for Windows' own keyboard interface |
 | 12 | real laptop, not the daily one: Bluetooth, PS/2 built-in, sleep | as 1, 5, 6 |

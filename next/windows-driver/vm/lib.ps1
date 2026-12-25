@@ -41,10 +41,12 @@ function Remove-Name([string[]] $Names) {
     @(@($Names) | Where-Object { $_ -and $_ -ne $DriverName })
 }
 
-# REG_MULTI_SZ: each name ends with a zero, the list with one more. No names, no bytes.
+# REG_MULTI_SZ: each name ends with a zero, the list with one more. No names, no
+# bytes: an empty list that arrives here as $null must not become one empty name.
 function ConvertTo-MultiString([string[]] $Names) {
-    if (@($Names).Count -eq 0) { return , [byte[]]@() }
-    , [Text.Encoding]::Unicode.GetBytes((@($Names) -join "`0") + "`0`0")
+    $real = @($Names | Where-Object { $_ })
+    if ($real.Count -eq 0) { return , [byte[]]@() }
+    , [Text.Encoding]::Unicode.GetBytes(($real -join "`0") + "`0`0")
 }
 
 function Get-MarkedDevices {
@@ -97,6 +99,9 @@ function Install-Mark([string] $Folder, [string[]] $Ids) {
     if (@(Get-ClassFilters) -contains $DriverName) {
         throw 'The driver is named for all keyboards at once. Take it out of the UpperFilters of the class first. Nothing was changed.'
     }
+    if (Test-ServiceLeaving) {
+        throw 'The driver was removed and Windows deletes it at the next start. Restart the VM, then install. Nothing was changed.'
+    }
     if (@($Ids).Count -eq 0) { throw 'Name at least one keyboard with -Keyboard. See: status' }
     Assert-Chosen $Ids
     $signer = Get-FileThumbprint (Join-Path $Folder 'keyrx-test.cer')
@@ -108,7 +113,9 @@ function Install-Mark([string] $Folder, [string[]] $Ids) {
     }
     # 259: this version is there already. 3010: done, wants a restart.
     Invoke-Tool 'pnputil.exe' @('/add-driver', (Join-Path $Folder "$DriverName.inf"), '/install') @(0, 259, 3010) | Out-Null
-    if (-not (Test-Service)) { throw 'Windows has no working service for the driver. No keyboard was changed.' }
+    if (-not (Test-Service) -or (Test-ServiceLeaving)) {
+        throw 'Windows has no working service for the driver. Restart the VM and try again. No keyboard was changed.'
+    }
     Enable-FrameworkVerifier # before the first name, so before the driver is ever loaded
     foreach ($device in Get-DoubledDevices) {
         Write-Names $device.Id (Add-Name $device.Filters)
@@ -137,6 +144,7 @@ function Remove-Mark {
         "package removed: $package"
     }
     'Removed. Keyboards that are plugged in now keep the old driver in memory until a restart; they work.'
+    if (Test-ServiceLeaving) { 'Restart the VM before the next install.' }
 }
 
 function Disable-TestMachine {
@@ -144,8 +152,8 @@ function Disable-TestMachine {
     if (@(Get-MarkedDevices).Count -gt 0 -or @(Get-ClassFilters) -contains $DriverName -or @(Get-InstalledPackages).Count -gt 0) {
         throw 'The driver is still installed. Run: remove. Without test signing its keyboards would be dead.'
     }
-    # Fails when the value is not there, which is what we want.
-    Invoke-Tool 'bcdedit.exe' @('/deletevalue', 'testsigning') @(0, 1) | Out-Null
+    if (Test-TestSigningValue) { Invoke-Tool 'bcdedit.exe' @('/deletevalue', 'testsigning') | Out-Null }
+    if (Test-TestSigningValue) { throw 'Test signing is still set for the next start.' }
     Remove-TestCertificates $TestSubject
     'Test signing is off after a restart.'
 }
@@ -163,6 +171,7 @@ function Get-Status {
         CrashesIn14Days = $facts.CrashesIn14Days
         TestSigning     = Test-TestSigning
         Service         = Test-Service
+        ServiceLeaving  = Test-ServiceLeaving
         Packages        = @(Get-InstalledPackages)
         Marked          = $marked
         Doubled         = @(Get-DoubledDevices | ForEach-Object { $_.Id })
