@@ -11,9 +11,16 @@ use proptest::prelude::*;
 
 pub const LAYERS: u16 = 3;
 
+/// Letters, Shift and Ctrl. Two letters and one Shift come up mostly, so that
+/// rules and typing meet, and a key often goes down again soon: with all keys
+/// alike, a fault that needs that did not show in 200,000 cases.
 pub fn key() -> impl Strategy<Value = Key> {
-    // Letters, Shift and Ctrl.
-    prop_oneof![(0u16..6).prop_map(Key), (0x100u16..0x103).prop_map(Key)]
+    prop_oneof![
+        3 => (0u16..2).prop_map(Key),
+        3 => Just(Key(0x100)),
+        1 => (0u16..6).prop_map(Key),
+        1 => (0x100u16..0x103).prop_map(Key),
+    ]
 }
 
 pub fn layer() -> impl Strategy<Value = LayerId> {
@@ -61,9 +68,9 @@ pub fn keymap() -> impl Strategy<Value = Arc<Keymap>> {
         3 => (layer(), any::<bool>()).prop_map(|(id, on)| Term::Layer(id, on)),
         1 => (app, any::<bool>()).prop_map(|(names, is)| Term::App(names, is)),
     ];
-    // Mostly single keys; the chords can overlap.
+    // Single keys and chords, which can overlap.
     let with = prop_oneof![
-        3 => Just(Vec::new()),
+        1 => Just(Vec::new()),
         1 => prop::collection::vec(key(), 1..3),
     ];
     let when = prop::collection::vec(term, 0..2);
@@ -111,7 +118,9 @@ pub fn typed() -> impl Strategy<Value = Typed> {
     let odd = prop_oneof![
         12 => Just(Odd::No), 2 => Just(Odd::Repeat), 1 => Just(Odd::Orphan), 1 => Just(Odd::Late)
     ];
-    prop::collection::vec((0u64..200, 0usize..2, key(), odd), 0..60)
+    let wait = prop_oneof![0u64..200, 0u64..20];
+    let keyboard = prop_oneof![4 => Just(0usize), 1 => Just(1)];
+    prop::collection::vec((wait, keyboard, key(), odd), 0..60)
 }
 
 /// Every key event of `typed`, and the releases that are still due.

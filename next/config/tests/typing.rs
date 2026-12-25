@@ -320,3 +320,23 @@ fn a_tap_types_its_letter_although_another_key_holds_it() {
         "+LShift -LShift"
     );
 }
+
+#[test]
+fn a_combination_that_types_does_not_color_the_next_key() {
+    let mut k = keyboard(
+        "F1 = \"LCtrl+C\"\nQuote = \"LShift+Quote\"\nF2 = \"LCtrl+LShift\"\n\
+         F = { tap = \"F\", hold = \"LAlt\" }",
+    );
+    // Rolling on to F is not Ctrl+F, and not a capital.
+    let sent = k.types("0 +F1, 60 +F, 80 -F1, 140 -F");
+    assert_eq!(sent, "+LCtrl +C -C -LCtrl +F -F");
+    let sent = k.types("1000 +Quote, 1060 +F, 1080 -Quote, 1140 -F");
+    assert_eq!(sent, "+LShift +Quote -Quote -LShift +F -F");
+    // The release does not wait for a hold either.
+    let sent = k.types("2000 +F1, 2060 +F, 2080 -F1");
+    assert_eq!(sent, "+LCtrl +C -C -LCtrl");
+    assert_eq!(k.types("2300 -F"), "+LAlt -LAlt");
+    // Modifiers and nothing else are there for the next key.
+    let sent = k.types("3000 +F2, 3060 +F, 3080 -F2, 3140 -F");
+    assert_eq!(sent, "+LCtrl +LShift +F -F -LShift -LCtrl");
+}

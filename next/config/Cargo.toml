@@ -9,7 +9,11 @@ repository.workspace = true
 
 [dependencies]
 keyrx-engine = { path = "../engine" }
-toml_edit = "0.23"
+toml_edit = "0.25.22"
+toml_parser = "1.1"
+
+[dev-dependencies]
+proptest = { workspace = true }
 
 [lints]
 workspace = true

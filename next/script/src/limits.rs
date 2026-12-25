@@ -23,7 +23,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             steps: 2_500_000,
-            rules: 10_000,
+            rules: keyrx_config::MOST_RULES,
             file_bytes: 256 * 1024,
             time: Duration::from_secs(10),
             memory: 32 * 1024 * 1024,
@@ -61,7 +61,7 @@ pub const BLOCK_WORK: u64 = 200_000_000;
 /// The part of it that costs as much as a step.
 pub const STEP_WORK: u64 = 200;
 /// Blocks for keyboards.
-pub const DEVICES: usize = 500;
+pub const DEVICES: usize = keyrx_config::MOST_KEYBOARDS;
 /// Conditions of one block, without repetitions.
 pub const CONDITIONS: usize = 16;
 /// Notes kept from `print` and `debug`, and bytes of each.
