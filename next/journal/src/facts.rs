@@ -71,7 +71,7 @@ impl Sorter<'_> {
         }
         let mut fact = self.words(on, decision);
         for (name, value) in self.more(on, decision, whose) {
-            fact[name] = value;
+            set(&mut fact, name, value);
         }
         // Both keys of a chord that came too late are told.
         let late = matches!(decision, Decision::TooLate { .. });
@@ -96,7 +96,8 @@ impl Sorter<'_> {
     /// Adds one fact to these presses.
     fn add(&mut self, at: Micros, fact: &Value, to: &[Option<usize>]) {
         let mut fact = fact.clone();
-        (fact["at"], fact["n"]) = (json!(at), json!(self.n));
+        set(&mut fact, "at", json!(at));
+        set(&mut fact, "n", json!(self.n));
         self.n += 1;
         for press in to.iter().flatten() {
             if let Some(facts) = self.facts.get_mut(*press) {
@@ -239,6 +240,12 @@ impl Sorter<'_> {
                 json!({"what": "unlatched", "modifier": name(modifier), "why": why})
             }
         }
+    }
+}
+
+fn set(fact: &mut Value, field: &str, value: Value) {
+    if let Value::Object(fields) = fact {
+        fields.insert(field.to_owned(), value);
     }
 }
 

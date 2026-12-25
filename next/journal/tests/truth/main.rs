@@ -1,7 +1,7 @@
 //! Every sentence of every explanation, in both languages, against what
 //! really happened: the bare list of key events, the rules, and what the
 //! engine sent. Nothing here knows the engine's reasons.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 mod checks;
 mod chords;
