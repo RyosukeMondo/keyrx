@@ -120,10 +120,15 @@ describe.each(['demo', 'service'] as const)('a file that is written by hand, too
     await pass(60);
     expect(html()).toContain('data-conflict=');
     expect(html()).toMatch(/id="conflicts".*Delete.*Home/s);
+    expect(html()).toContain('どちらにするか選ぶ所が 1か所');
+    store.dialog('profiles');
+    expect(html()).toContain('変更あり');
+    store.dialog(null);
     // Nothing goes to the file before somebody chose.
     void store.apply();
-    await pass(60);
+    await pass(600);
     expect(file()).toContain('S = "Home"');
+    expect(store.get().note).toBeNull();
     const [conflict] = store.get().docs['はじめて']?.conflicts ?? [];
     if (!conflict) throw new Error('no conflict');
     store.settle(conflict, true);
@@ -141,6 +146,29 @@ describe.each(['demo', 'service'] as const)('a file that is written by hand, too
     }
     await applied(store);
     expect(world.file('はじめて')?.text).toContain('A = "Delete"');
+  });
+
+  it('one step back keeps what others wrote meanwhile, and so does the way forth', async () => {
+    const { world, store, pick } = await windowOn(name);
+    pick('A', 'Delete');
+    pick('Q', 'Home');
+    void store.undo();
+    world.editOutside('はじめて', `${FILE}D = "End"\n`);
+    await pass(60);
+    for (const step of [store.undo, store.redo, store.redo] as (() => void)[]) {
+      step();
+      expect(ruleOf(store, 'D')).toEqual({ do: 'keys', keys: ['End'] });
+    }
+    expect(ruleOf(store, 'Q')).toEqual({ do: 'keys', keys: ['Home'] });
+  });
+
+  it('rules that no key leads to any more go with their key', async () => {
+    const { store, file, pick } = await windowOn(name, `${FILE}Space = { tap = "Space", hold_layer = "nav" }\n\n[[keyboard.when]]\nlayer = "nav"\n[keyboard.when.keys]\nH = "Left"\n`);
+    expect(Object.keys(store.get().docs)).toContain('はじめて');
+    pick('Space', 'Enter');
+    await applied(store);
+    expect(file()).toContain('Space = "Enter"');
+    expect(file()).not.toContain('H = "Left"');
   });
 
   it('what others change in a trial is told against the trial, not against the file before', async () => {

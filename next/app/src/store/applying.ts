@@ -89,14 +89,14 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
     const doc = docOf(get());
     const name = get().open;
     if (!doc || name === null) return;
+    // First somebody says which side counts.
+    if (doc.conflicts.length) return;
     // While it is on trial, the file on disk says what is on trial.
     const asInFile = !pendingOf(get()).count && !triedOf(get(), name);
     if (doc.loaded.form !== 'toml' || asInFile) {
       if (!fileRuns(get())) await runTrial(() => backend.use(name), name, effective(doc.applied), null);
       return;
     }
-    // First somebody says which side counts.
-    if (doc.conflicts.length) return;
     put({ busy: true });
     try {
       for (let i = 0; i < TRIES; i += 1) if (await writeOver(name)) return;

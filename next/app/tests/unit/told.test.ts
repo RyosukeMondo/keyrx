@@ -37,6 +37,7 @@ describe('what the window tells', () => {
 
   it.each<[string, Partial<Status>, string]>([
     ['the emergency keys', { ...off, mode: 'emergency' }, '非常キーで止まっています: どのキーも刻印どおり'],
+    ['a pause beside another remapper', { ...off, mode: 'paused', others: ['PowerToys'] }, 'keyrx は何も変えません（PowerToys は動いています）'],
     ['too many crashes', { ...off, mode: 'pass_through' }, '何度も異常終了したので止めています: どのキーも刻印どおり'],
     ['no profile yet', { ...off, mode: 'no_profile', profile: null }, 'まだ使う設定がありません: どのキーも刻印どおり'],
     ['a word that this page does not know', { ...off, mode: 'unknown' }, 'いまの状態が分かりません'],
