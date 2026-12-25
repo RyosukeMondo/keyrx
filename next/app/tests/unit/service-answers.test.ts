@@ -1,0 +1,74 @@
+// The answers of the real service, written down by the tests of the shell
+// (`src-tauri/core/tests/real_service.rs`): the page reads them as they are.
+import { readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { createHost } from '../../src/backend/host.ts';
+import type { Refused, Status } from '../../src/backend/types.ts';
+import type { Answer, Ask, Heard } from '../../src/backend/wire.ts';
+import { startsOf } from '../../src/typing/log.ts';
+import { reasonText } from '../../src/ui/Reason.tsx';
+import { createWords } from '../../src/words/words.ts';
+import { engineFromDisk } from './engine.ts';
+import { fakeHost } from './fake-host.ts';
+
+beforeAll(engineFromDisk);
+
+type Name = 'news' | 'trial' | 'news_on_trial' | 'rules' | 'trial_ended' | 'news_plain_keys' | 'confirm' | 'news_recording' | 'why' | 'not_recording' | 'record_refused';
+const TOLD = JSON.parse(readFileSync(new URL('./service-answers.json', import.meta.url), 'utf8')) as Record<Name, unknown>;
+
+/** The page with a service that gives the written answers. */
+function page() {
+  const wire = fakeHost();
+  const listeners = new Set<(heard: Heard) => void>();
+  const answers: Partial<Record<Ask['ask'], Name>> = { news: 'news', rules: 'rules', record: 'confirm', why: 'why' };
+  const ask = wire.ask;
+  wire.onHeard = (tell) => { listeners.add(tell); return () => listeners.delete(tell); };
+  wire.ask = (request) => {
+    const name = answers[request.ask];
+    return name ? Promise.resolve(TOLD[name] as Answer) : ask(request);
+  };
+  const backend = createHost(wire, { every: 20 });
+  const seen: Status[] = [];
+  backend.watch((s) => seen.push(s));
+  const now = () => seen.at(-1);
+  const news = (name: Name) => listeners.forEach((tell) => tell({ is: 'news', status: TOLD[name] } as Heard));
+  const say = (name: Name) => listeners.forEach((tell) => tell(TOLD[name] as Heard));
+  return { backend, now, news, say, wire, answers, until: (so: (s: Status | undefined) => boolean) => vi.waitFor(() => expect(so(now())).toBe(true)) };
+}
+
+describe('what the real service answers', () => {
+  it('is understood: nothing in use, then rules on trial', async () => {
+    const p = page();
+    await p.until((s) => s?.mode === 'no_profile');
+    p.news('news_on_trial');
+    await p.until((s) => s?.running?.trial === true);
+    expect(p.now()).toMatchObject({ mode: 'remapping', profile: 'work', recording: null });
+    expect(p.now()?.trialLeft).toBeGreaterThan(0);
+    expect(p.now()?.running?.keymap.keyboards[0]?.rules.map((r) => r.key).sort()).toEqual(['CapsLock', 'F']);
+  });
+
+  it('is understood: a recording with its reasons', async () => {
+    const p = page();
+    await p.until((s) => s?.mode === 'no_profile');
+    p.news('news_recording');
+    await p.until((s) => s?.recording === 1);
+    const { cards, keymap } = await p.backend.recorded();
+    const starts = startsOf(cards);
+    const words = createWords('ja', 'jis');
+    const said = cards.map((card, id) => reasonText(card.because, { id, card, now: card, keymap, start: starts[id] ?? 0, setting: { profile: 'work', match: null, split: false, changed: false } }, words));
+    expect(said).toEqual(['ルールどおり: 「Caps を押すと Esc になる」。']);
+  });
+
+  it('is understood: whom a wish for a recording waits for, and why it was refused', async () => {
+    const p = page();
+    await p.until((s) => s?.mode === 'no_profile');
+    await p.backend.record(true);
+    expect(p.now()?.refused).toBeNull();
+    p.say('record_refused');
+    // This one was asked for: nothing to tell.
+    expect(p.now()?.refused).toBeNull();
+    p.wire.ask = () => Promise.reject(TOLD.not_recording as Error);
+    await p.backend.record(true);
+    expect(['no_keyboard', 'unknown'] satisfies Refused[]).toContain(p.now()?.refused);
+  });
+});

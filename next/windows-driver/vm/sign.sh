@@ -15,7 +15,10 @@ subject='keyrx test signature' # lib.ps1 finds the certificate by it
 umask 077
 mkdir -p "$keys" "$out"
 
-dir=$(cd "$keys" && pwd -P)
+dir=$(cd "$keys" && pwd -P) target=$(cd "$out" && pwd -P)
+case $target/ in "$dir"/*) nested=1 ;; *) nested= ;; esac
+case $dir/ in "$target"/*) nested=1 ;; esac
+[ -z "$nested" ] || { echo "sign.sh: KEYS and OUT must be apart; OUT goes into the VM, the key must not" >&2; exit 1; }
 while :; do
     [ ! -e "$dir/.git" ] || { echo "sign.sh: $keys is inside a repository; the key must not be" >&2; exit 1; }
     [ "$dir" != / ] || break

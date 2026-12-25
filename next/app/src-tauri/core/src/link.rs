@@ -1,5 +1,5 @@
 //! One connection to the service. It stays open: the service ends a trial when
-//! the program that began it is gone.
+//! the program that began it is gone, and tells its news there.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
@@ -24,23 +24,41 @@ const PATIENCE: Duration = Duration::from_secs(10);
 #[serde(tag = "ask", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Ask {
     Status,
+    /// The status now, and later whenever it changes.
+    News,
+    /// The rules that are running.
+    Rules,
     Devices,
     Profiles,
-    Use { profile: String },
+    Use {
+        profile: String,
+    },
     Keep,
     Back,
     Pause,
     Resume,
-    PlainKeys { on: bool },
-    Record { on: bool },
-    Why { all_keys: bool, japanese: bool },
-    Save { all_keys: bool, confirmed: bool },
+    PlainKeys {
+        on: bool,
+    },
+    Record {
+        on: bool,
+    },
+    Why {
+        all_keys: bool,
+        japanese: bool,
+    },
+    Save {
+        all_keys: bool,
+        confirmed: bool,
+    },
 }
 
 type Answer = Result<Value, Refusal>;
 
-/// Called with the id of the request that began a trial, and its end.
-pub type Ended = Arc<dyn Fn(u64, Value) + Send + Sync>;
+/// Called with what comes later than an answer, and the id of its request: news,
+/// how a wish for a recording went on, the end of a trial. `gone`: the
+/// connection is closed, and what depended on it is over.
+pub type Heard = Arc<dyn Fn(u64, Value) + Send + Sync>;
 
 #[derive(Default)]
 struct Waiting {
@@ -64,7 +82,7 @@ impl Drop for Open {
 
 pub struct Link {
     socket: PathBuf,
-    ended: Ended,
+    heard: Heard,
     open: Mutex<Option<Open>>,
     next: AtomicU64,
 }
@@ -80,10 +98,10 @@ fn offline(e: &dyn std::fmt::Display) -> Refusal {
 
 impl Link {
     #[must_use]
-    pub fn new(socket: PathBuf, ended: Ended) -> Self {
+    pub fn new(socket: PathBuf, heard: Heard) -> Self {
         Self {
             socket,
-            ended,
+            heard,
             open: Mutex::default(),
             next: AtomicU64::new(1),
         }
@@ -133,20 +151,19 @@ impl Link {
     fn connect(&self) -> std::io::Result<Open> {
         let wire = Wire::connect(&self.socket, PATIENCE)?;
         let waiting = Arc::new(Mutex::new(Waiting::default()));
-        let (reader, shared) = (wire.clone(), Arc::clone(&waiting));
-        let ended = Arc::clone(&self.ended);
-        std::thread::spawn(move || read(reader, &shared, &ended));
+        let (reader, shared, heard) = (wire.clone(), Arc::clone(&waiting), Arc::clone(&self.heard));
+        std::thread::spawn(move || read(reader, &shared, &heard));
         Ok(Open { wire, waiting })
     }
 }
 
-fn read(wire: Wire, waiting: &Mutex<Waiting>, ended: &Ended) {
+fn read(wire: Wire, waiting: &Mutex<Waiting>, heard: &Heard) {
     for line in BufReader::new(wire).lines() {
         let Ok(line) = line else { break };
         let Ok(reply) = serde_json::from_str::<Value>(&line) else {
             break;
         };
-        heard(reply, waiting, ended);
+        take(reply, waiting, heard);
     }
     let trial = {
         let mut waiting = lock(waiting);
@@ -158,34 +175,34 @@ fn read(wire: Wire, waiting: &Mutex<Waiting>, ended: &Ended) {
     if let Some(id) = trial {
         let end =
             json!({"is": "trial_ended", "profile": "", "kept": false, "because": "no_service"});
-        ended(id, end);
+        heard(id, end);
     }
+    heard(0, json!({"is": "gone"}));
 }
 
-fn heard(mut reply: Value, waiting: &Mutex<Waiting>, ended: &Ended) {
+fn take(mut reply: Value, waiting: &Mutex<Waiting>, heard: &Heard) {
     let id = reply["id"].as_u64().unwrap_or(0);
     let body = reply["ok"].take();
-    if body["is"] == "trial_ended" {
-        {
-            let mut waiting = lock(waiting);
-            if waiting.trial == Some(id) {
-                waiting.trial = None;
-            }
-        }
-        ended(id, body);
-        return;
+    let mut now = lock(waiting);
+    if body["is"] == "trial" {
+        now.trial = Some(id);
     }
-    let mut waiting = lock(waiting);
-    let Some(tell) = waiting.answers.remove(&id) else {
+    if body["is"] == "trial_ended" && now.trial == Some(id) {
+        now.trial = None;
+    }
+    let tell = now.answers.remove(&id);
+    // `heard` may ask something, which needs the lock.
+    drop(now);
+    let Some(tell) = tell else {
+        if !body.is_null() {
+            heard(id, body);
+        }
         return;
     };
     let answer = if body.is_null() {
         let refusal = serde_json::from_value(reply["error"].take());
         Err(refusal.unwrap_or_else(|e| offline(&e)))
     } else {
-        if body["is"] == "trial" {
-            waiting.trial = Some(id);
-        }
         Ok(body)
     };
     // Whoever asked may have stopped waiting.

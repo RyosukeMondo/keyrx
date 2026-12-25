@@ -4,7 +4,8 @@
 //! - it is released before its limit: a **tap**;
 //! - a key pressed after it is released while it is still down: a **hold**
 //!   (not for keys with [`Typing::Ignored`](crate::Typing));
-//! - with [`Typing::OtherHand`](crate::Typing), a key of the same hand is typed: a **tap**;
+//! - with [`Typing::OtherHand`](crate::Typing), a key of the same hand is typed
+//!   before any key of the other hand is pressed: a **tap**;
 //! - its limit passes: a **hold**.
 //!
 //! With a `pause` it is a tap from the start if something was typed just before.
@@ -14,9 +15,9 @@
 //! among them is judged by when it was pressed. Keys of every keyboard wait,
 //! since modifiers and layers are for the whole computer.
 //!
-//! The release of a key that was down before waits as well if it would change
-//! modifiers or layers: they were on when the undecided key was pressed, so
-//! they still count for it. Any other key is released at once. In the same way
+//! The release of a modifier or layer key that was down before waits as well:
+//! it was down when the undecided key was pressed, so it still counts for it.
+//! Any other key, a combination that types included, is released at once. In the same way
 //! a one-shot modifier that runs out meanwhile stays for the keys that were
 //! pressed in time.
 
@@ -60,7 +61,9 @@ impl<O: Observer> Step<'_, O> {
     }
 
     fn take(&mut self, event: KeyEvent, todo: &mut VecDeque<KeyEvent>) {
-        let KeyEvent { at, switch, press } = event;
+        let KeyEvent {
+            at, switch, press, ..
+        } = event;
         let Some(behind) = self.keys().undecided().map(|d| d.switch) else {
             return self.run(event);
         };
@@ -68,7 +71,7 @@ impl<O: Observer> Step<'_, O> {
         let waits = keys.waiting.iter().rev().find(|w| w.switch == switch);
         let waits = waits.map(|w| w.press);
 
-        if press && waits.unwrap_or_else(|| keys.place(switch).is_some()) {
+        if press && keys.is_down(event) {
             self.device = switch.device;
             self.note(Decision::Repeat { key: switch.key });
         } else if press && keys.gathering() {
@@ -87,7 +90,7 @@ impl<O: Observer> Step<'_, O> {
         } else if switch == behind {
             self.run(event);
             self.resume(todo, None);
-        } else if waits != Some(true) && keys.colours_others(switch) {
+        } else if waits != Some(true) && keys.colours_others(event) {
             self.wait_or_decide(event, behind, todo);
         } else if waits != Some(true) {
             self.run(event);
@@ -95,6 +98,9 @@ impl<O: Observer> Step<'_, O> {
             match keys.typing() {
                 Some(Typing::Decides) => self.hold_undecided(Why::OtherKeyTyped(switch.key), at),
                 Some(Typing::OtherHand) if self.same_hand(switch, behind) => {
+                    if self.other_hand_waits(behind, switch) {
+                        return self.wait(event, behind);
+                    }
                     self.tap_undecided(Why::SameHand(switch.key), at);
                 }
                 Some(Typing::OtherHand) => {
@@ -106,12 +112,22 @@ impl<O: Observer> Step<'_, O> {
         }
     }
 
+    /// Whether a key of the other hand than `undecided` was pressed before
+    /// `switch` and waits. That one decides: somebody rolling a word lets go of
+    /// the undecided key first, which is a tap anyway.
+    fn other_hand_waits(&self, undecided: Switch, switch: Switch) -> bool {
+        let presses = self.engine.keys.waiting.iter().filter(|w| w.press);
+        let mut before = presses.take_while(|w| w.switch != switch);
+        before.any(|w| !self.same_hand(w.switch, undecided))
+    }
+
     /// Whether pressing `switch` makes the undecided key a tap: it is of the
     /// same hand and only types, so nobody holds the two together.
     fn ends_as_tap(&mut self, switch: Switch, undecided: Switch) -> bool {
         self.keys().typing() == Some(Typing::OtherHand)
             && self.same_hand(switch, undecided)
             && self.only_types(switch)
+            && !self.other_hand_waits(undecided, switch)
     }
 
     fn wait_or_decide(&mut self, event: KeyEvent, behind: Switch, todo: &mut VecDeque<KeyEvent>) {
@@ -190,7 +206,10 @@ impl<O: Observer> Step<'_, O> {
         let Some(place) = self.keys().undecided_at() else {
             return;
         };
-        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+        let Some(Down {
+            switch, rule, did, ..
+        }) = self.keys().down.get(place).cloned()
+        else {
             return;
         };
         self.device = switch.device;
@@ -232,7 +251,10 @@ impl<O: Observer> Step<'_, O> {
         let Some(place) = self.keys().undecided_at() else {
             return;
         };
-        let Some(Down { switch, rule, did }) = self.keys().down.get(place).cloned() else {
+        let Some(Down {
+            switch, rule, did, ..
+        }) = self.keys().down.get(place).cloned()
+        else {
             return;
         };
         self.device = switch.device;

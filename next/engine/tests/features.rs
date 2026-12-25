@@ -62,4 +62,27 @@ proptest! {
             prop_assert_eq!(arrived, expected);
         }
     }
+
+    /// A key is said to repeat exactly when it went down again while it was
+    /// down: whoever reads the explanation sees every press once. A press that
+    /// a chord used up and that still waits would be told twice.
+    #[test]
+    fn only_a_repeated_key_is_said_to_repeat(keymap in keymap(), typed in typed()) {
+        let mut notes = Notes::default();
+        play(&keymap, &typed, &[], &mut notes);
+        let (mut down, mut repeated) = (Vec::new(), Vec::new());
+        for (_, keyboard, key, press) in events(&typed) {
+            let this = (keyboard, key);
+            match (press, down.contains(&this)) {
+                (true, true) => repeated.push(key),
+                (true, false) => down.push(this),
+                (false, _) => down.retain(|k| *k != this),
+            }
+        }
+        let said = notes.0.iter().filter_map(|(_, d)| match d {
+            Decision::Repeat { key } => Some(*key),
+            _ => None,
+        });
+        prop_assert_eq!(said.collect::<Vec<_>>(), repeated);
+    }
 }

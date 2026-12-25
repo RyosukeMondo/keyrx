@@ -1,11 +1,17 @@
+// Two judges that did not write the sentences of this app: the engine's own
+// texts (`next/journal`) for the reasons, and the order in which it sent keys.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { allKeyNames, typeWith } from '../../src/backend/engine.ts';
-import type { Keymap } from '../../src/model/keymap.ts';
-import { rulesByNumber, startsOf } from '../../src/typing/log.ts';
+import { allKeyNames, typeWith, type Typed } from '../../src/backend/engine.ts';
+import type { Card } from '../../src/backend/types.ts';
+import { Lab } from '../../src/engine/keyrx_web.js';
+import { numbered, ruleAt, type Block, type Keymap } from '../../src/model/keymap.ts';
+import { startsOf, type Entry } from '../../src/typing/log.ts';
+import { withUnder } from '../../src/typing/under.ts';
 import { reasonText } from '../../src/ui/Reason.tsx';
-import { reasonParts } from '../../src/words/reason.ts';
-import { createWords, type Language } from '../../src/words/words.ts';
+import { createWords, type Language, type Words } from '../../src/words/words.ts';
 import { engineFromDisk } from './engine.ts';
+import { reasonParts } from './journal-text.ts';
+import { random } from './random.ts';
 
 beforeAll(engineFromDisk);
 
@@ -22,21 +28,31 @@ const KEYMAP: Keymap = {
   ], chord_within: 50, hands: [] }],
 };
 
-/** Types and gives all reasons and steps, as the screen would say them. */
-function typed(language: Language, keys: [number, string, boolean][]): string[] {
-  const words = createWords(language, 'jis');
-  const engine = typeWith(KEYMAP, 'k', language);
+type Typing = [number, string, boolean][];
+
+/** Some stop while keys still wait. */
+const endOf = (keys: Typing) => (keys.at(-1)?.[0] ?? 0) * 1000 + (keys.length % 2 ? 1000 : 9_000_000);
+
+function play(keymap: Keymap, keys: Typing): Typed {
+  const engine = typeWith(keymap, 'k');
   for (const [at, key, press] of keys) engine.key(at * 1000, key, press);
-  engine.advance(9_000_000);
-  const cards = engine.cards();
-  const starts = startsOf(cards);
-  return cards.flatMap((card, id) => {
-    const entry = { id, card, now: card, keymap: KEYMAP, rules: rulesByNumber(KEYMAP), start: starts[id] ?? 0, setting: { profile: 'p', changed: false } };
-    return [card.because, ...card.steps.map((s) => s.text)].map((text) => reasonText(text, entry, words));
-  });
+  engine.advance(endOf(keys));
+  return engine;
 }
 
-const EVERYTHING: [number, string, boolean][] = [
+const entriesOf = (cards: Card[], keymap: Keymap): Entry[] => {
+  const starts = startsOf(cards);
+  return cards.map((card, id) => ({ id, card, now: card, keymap, start: starts[id] ?? 0, setting: { profile: 'p', match: '*', split: false, changed: false } }));
+};
+
+/** Types and gives all reasons and steps, as the screen would say them. */
+function typed(language: Language, keys: Typing): string[] {
+  const words = createWords(language, 'jis');
+  return entriesOf(play(KEYMAP, keys).cards(), KEYMAP).flatMap((entry) =>
+    [entry.card.because, ...entry.card.steps.map((s) => [s.said])].map((said) => reasonText(said, entry, words)));
+}
+
+const EVERYTHING: Typing = [
   [0, 'Space', true], [50, 'H', true], [150, 'Space', false], [160, 'H', false],
   [1000, 'Space', true], [1300, 'H', true], [1350, 'H', false], [1400, 'Space', false],
   [2000, 'F12', true], [2050, 'F12', false], [2100, 'U', true], [2150, 'U', false], [2200, 'F12', true], [2250, 'F12', false], [2300, 'U', true], [2350, 'U', false],
@@ -66,10 +82,96 @@ describe('reasons of the engine in the words of the screen', () => {
     expect(said).toContain('ルールどおり: 「J + K を一緒に押すと Esc になる」。');
     expect(typed('en', EVERYTHING)).toContain('Part of a chord with J, which did the work: “Pressing J + K together gives Esc”.');
   });
+});
 
-  it('keeps every other word of the engine', () => {
-    const names = new Set(allKeyNames());
-    const text = '軽く押した扱い: 155 ミリ秒で離しました。あと 45 ミリ秒長ければ「押し続けた」扱いでした（境目は 200 ミリ秒）。';
-    expect(reasonParts(text, (n) => names.has(n))).toEqual([{ text }]);
+/** The text of `next/journal`, with keys, layers and rules said as here. */
+function journalText(text: string, entry: Entry, words: Words): string {
+  const { why } = words.t;
+  const lines = numbered(entry.keymap);
+  return reasonParts(text, (name) => names.has(name)).map((part) => {
+    if ('text' in part) return part.text;
+    if ('key' in part) return words.spokenKey(part.key);
+    if ('here' in part) return why.here(null);
+    if ('rule' in part) {
+      const at = lines[part.rule - 1];
+      const rule = at && ruleAt(entry.keymap, at);
+      return at && rule ? words.t.view.quote(words.rule(entry.keymap, at, rule.action)) : '?';
+    }
+    const set = words.set(entry.keymap, [{ is: 'layer', layer: part.layer, on: true }]);
+    if (part.state === 'wasSwitched' || part.state === 'notSwitched') return why.layer(set, part.state === 'wasSwitched');
+    const said = { switchedOn: why.said.layerOn, switchedOff: why.said.layerOff, staysOn: words.language === 'ja' ? '{set}のまま' : '{set} stays on: something else keeps it on' }[part.state];
+    return said.replace('{set}', why.set(set)).replace(/[。.]$/, '');
+    // It has other quotation marks, and a space between two sentences.
+  }).join('').replace(/"(.+?)"/g, '“$1”').replaceAll('。 ', '。');
+}
+
+let names: Set<string>;
+beforeAll(() => { names = new Set(allKeyNames()); });
+
+/** Random typing with every kind of rule, close to every limit. */
+function randomTyping(seed: number): Typing {
+  const next = random(seed);
+  const down = new Set<string>();
+  const all = ['Space', 'H', 'F12', 'U', 'RShift', 'J', 'K', 'D', 'F', 'S', 'A', 'G', 'F11', 'LShift'];
+  // Few keys, so that the same ones meet again and again.
+  const keys = Array.from({ length: 4 + Math.floor(next() * 5) }, () => all[Math.floor(next() * all.length)] ?? 'A');
+  let at = 1;
+  return Array.from({ length: 24 + (seed % 2) }, (): Typing[number] => {
+    at += [3, 20, 45, 70, 150, 260, 600][Math.floor(next() * 7)] ?? 0;
+    const key = keys[Math.floor(next() * keys.length)] ?? 'A';
+    const press = !down.has(key);
+    if (press) down.add(key);
+    else down.delete(key);
+    return [at, key, press];
   });
+}
+
+const SEEDS = 400;
+
+const MIXED: Keymap = { keyboards: [{ ...(KEYMAP.keyboards[0] as Block), rules: [
+  ...(KEYMAP.keyboards[0]?.rules ?? []),
+  { key: 'F', with: [], when: [], action: { do: 'tap_hold', tap: 'F', hold: { key: 'LCtrl' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
+  { key: 'S', with: [], when: [], action: { do: 'tap_hold', tap: null, hold: { key: 'LShift' }, after: 150, typing: 'ignored', pause: 0 }, line: 0 },
+  { key: 'G', with: [], when: [], action: { do: 'tap_hold', tap: null, hold: { key: 'LAlt' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
+  { key: 'F11', with: [], when: [], action: { do: 'layer', layer: 'md_00' }, line: 0 },
+] }] };
+
+describe('what is made of the decisions of the engine', () => {
+  it.each(['ja', 'en'] as Language[])('says the same as the engine in its own words, in %s', (language) => {
+    const words = createWords(language, 'jis');
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      const typing = randomTyping(seed);
+      const engine = play(MIXED, typing);
+      const raw = Lab.of(JSON.stringify(MIXED), 'k', language === 'ja');
+      for (const [at, key, press] of typing) raw.key(at * 1000, key, press);
+      raw.advance(endOf(typing));
+      const own = JSON.parse(raw.cards()) as { because: string; line: number | null; steps: { at: number; text: string }[] }[];
+      raw.free();
+      entriesOf(engine.cards(), MIXED).forEach((entry, i) => {
+        const here = { because: reasonText(entry.card.because, entry, words), steps: entry.card.steps.map((s) => `${s.at} ${reasonText([s.said], entry, words)}`) };
+        const there = { because: journalText(own[i]?.because ?? '', entry, words), steps: own[i]?.steps.map((s) => `${s.at} ${journalText(s.text, entry, words)}`) };
+        expect(here, `seed ${seed}, key ${i}: ${typing.map(([at, k, p]) => `${at}${p ? '+' : '-'}${k}`).join(' ')}`).toEqual(there);
+        expect(entry.card.rule && entry.card.rule.rule + 1).toBe(own[i]?.line);
+        [...entry.card.because, ...entry.card.steps.map((s) => s.said)].forEach((s) => seen.add(s.say));
+      });
+      engine.free();
+    }
+    // What one keyboard with keys that it knows can lead to.
+    const never = ['hidden', 'waitsForOther', 'onceUsedElsewhere', 'repeat', 'holdTooMany', 'latchCancelled'];
+    expect(Object.keys(words.t.why.said).filter((s) => !seen.has(s)).sort()).toEqual(never.sort());
+  }, 60_000);
+
+  it('knows the modifiers that were down as the engine sent them', () => {
+    let some = 0;
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      const engine = play(MIXED, randomTyping(seed));
+      const cards = engine.cards();
+      engine.free();
+      const sorted = (all: { under: string[] }[]) => all.map((c) => [...c.under].sort());
+      expect(sorted(withUnder(cards)), `seed ${seed}`).toEqual(sorted(cards));
+      some += cards.filter((c) => c.under.length).length;
+    }
+    expect(some).toBeGreaterThan(500);
+  }, 60_000);
 });

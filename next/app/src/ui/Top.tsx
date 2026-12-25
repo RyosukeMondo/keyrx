@@ -3,6 +3,7 @@ import type { Mode, Status } from '../backend/types.ts';
 import { LAYOUTS, type Layout } from '../model/keys.ts';
 import { EVERY_KEYBOARD } from '../model/keymap.ts';
 import type { Texts } from '../words/ja.ts';
+import { isSplit } from '../store/inforce.ts';
 import { useApp, useStore, useWords } from './context.ts';
 
 const taken = (status: Status) => status.keyboards.filter((k) => k.taken).length;
@@ -13,6 +14,7 @@ const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
   no_profile: (t) => t.top.unused,
   emergency: (t) => t.top.emergency,
   pass_through: (t) => t.top.crashed,
+  plain_keys: (t) => t.top.plainKeys,
   offline: (t) => t.top.offline,
 };
 
@@ -34,7 +36,8 @@ function State() {
 export function Top() {
   const s = useApp();
   const store = useStore();
-  const { t } = useWords();
+  const words = useWords();
+  const { t } = words;
   const layouts = Object.keys(LAYOUTS) as Layout[];
   return (
     <header className="top">
@@ -44,11 +47,11 @@ export function Top() {
         <b>{s.open ?? '—'}</b>
         {s.open !== null && s.open === s.status.profile && <span className="tag">{t.profiles.inUse}</span>}
       </button>
-      <button type="button" id="keyboard" className="pick" onClick={() => store.dialog('keyboards')}>
+      <button type="button" id="keyboard" className="pick" title={s.match === EVERY_KEYBOARD ? undefined : s.match} onClick={() => store.dialog('keyboards')}>
         <small>{t.top.keyboard}</small>
-        <b>{s.match === EVERY_KEYBOARD ? t.keyboards.every : t.keyboards.only(s.match)}</b>
+        <b>{words.keyboards(s.match, isSplit(s))}</b>
       </button>
-      {store.backend.kind === 'lab' && <p className="demo">{t.top.demo}<span className="more">{t.top.demoMore}</span></p>}
+      {store.backend.kind === 'lab' && <button type="button" id="demo" className="demo" onClick={() => store.dialog('demo')}>{t.top.demo}<span className="more">{t.top.demoMore}</span></button>}
       <span className="space" />
       {s.status.recording !== null && <p className="recording" role="status"><i aria-hidden="true" />{t.record.on}</p>}
       <State />

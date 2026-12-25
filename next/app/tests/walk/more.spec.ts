@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
-import { expect, test } from './page.ts';
+import { expect, pace, test } from './page.ts';
 import { startRecording } from './recording.ts';
 
 const open = async (page: Page, name: string) => {
@@ -95,7 +95,7 @@ test('a keyboard gets rules of its own', async ({ user: { page } }) => {
   await page.keyboard.press('Escape');
   await page.click('#keyboard');
   await page.click('[data-own="Travel Keyboard"]');
-  await expect(page.locator('#keyboard')).toContainText('「Travel Keyboard」だけ');
+  await expect(page.locator('#keyboard')).toContainText('「Travel Keyboard」');
   await page.click('[data-key="A"]');
   await page.keyboard.press('KeyB');
   await page.click('#list');
@@ -140,10 +140,7 @@ test('chords, hands, pauses and applications are read, and what can be changed c
   await expect(page.locator('#chords')).toContainText('60 ミリ秒以内');
   await expect(page.locator('.cap.lit')).toHaveCount(2);
   await page.click('#pad');
-  await page.keyboard.down('KeyJ');
-  await page.keyboard.down('KeyK');
-  await page.keyboard.up('KeyJ');
-  await page.keyboard.up('KeyK');
+  await pace(page, [['+J', 0], ['+K', 10], ['-J', 60], ['-K', 10]]);
   await expect(page.locator('#rows > li[data-key="K"] .why')).toContainText('J との同時押し。働いたルール: 「J + K を一緒に押すと Esc になる」');
   await page.click('.cap[data-key="A"]');
   await page.click('[data-slot="typing"]');
@@ -166,7 +163,7 @@ test('chords, hands, pauses and applications are read, and what can be changed c
 test('the line at the top never wraps or cuts a name', async ({ user: { page } }) => {
   const wrong = () => page.evaluate(() => [...document.querySelectorAll('.top p, .top b, .top button, .top h1')].filter((at) => {
     const box = at.getBoundingClientRect();
-    return box.height > 40 || at.scrollWidth > at.clientWidth + 1 && getComputedStyle(at).display !== 'inline' || box.right > innerWidth;
+    return box.height > 40 || at.scrollWidth > at.clientWidth + 1 && getComputedStyle(at).overflow === 'hidden' || box.right > innerWidth;
   }).map((at) => at.textContent));
   const check = async (moment: string) => {
     for (const width of [900, 1024, 1100, 1241, 1280, 1366, 1401, 1440, 1920]) {
@@ -175,6 +172,12 @@ test('the line at the top never wraps or cuts a name', async ({ user: { page } }
     }
   };
   await check('at first');
+  await page.click('#keyboard');
+  await page.click('[data-own="Travel Keyboard"]');
+  await check('one keyboard of its own');
+  await page.click('#keyboard');
+  await page.click('[data-match="*"]');
+  await check('the other keyboards');
   await page.click('#record');
   await startRecording(page);
   await check('recording, changed');

@@ -4,14 +4,14 @@
 
 | Part | State |
 |---|---|
-| Engine, TOML, recordings | features done and merged; fresh adversarial review running |
-| Scripts (Rhai) | merged; fresh adversarial review still to do |
-| Linux service | merged, tested on pretend keyboards only; adversarial review running |
-| App | merged; being repaired after a fresh first-time walk, and taught the new engine features |
+| Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; three explanations that can be false are being repaired |
+| Scripts (Rhai) | merged; two outside reviews, 0 blocking left. Move to Rhai 1.27 when the old crates go |
+| Linux service | merged; two outside reviews, 0 blocking left; memory limit for bus signals, end of a recording with its program and a possible lost key at the take-over are being repaired. Only pretend keyboards so far |
+| App | merged and connected to the service; third fresh walk: every job done, but six false statements about state, being repaired as one class |
 | Release line | builds deb, tar, exe installer and zip; service and app not yet in the list of products; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
 | Windows driver | our own only for the test Windows: reviewed, test-signed, never loaded; not to grow |
-| Windows host | begun: a version for every day without the driver comes first; the mark of the driver is read where it exists |
+| Windows host | merged: the version for every day without a driver works in Wine (60 checks); never on real Windows; outside review: 2 blocking findings under repair, not yet for daily use |
 | macOS | not begun |
 
 Before a release: the old workflows `release.yml` and `build-installer.yml`

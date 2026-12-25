@@ -1,9 +1,12 @@
 //! Text to keymap.
 
-use keyrx_engine::{matches_pattern, Block, Hand, Key, Keymap, LayerId, Rule, Term};
+use keyrx_engine::{matches_pattern, Block, Hand, Key, Keymap, Rule, Term};
 use toml_edit::{Document, InlineTable, Item, TableLike, Value};
 
+use crate::layers::Layers;
+use crate::limits::{MOST_KEYBOARDS, MOST_LAYERS, MOST_NAMES, MOST_RULES};
 use crate::suggest::closest;
+use crate::syntax::{mistake, Lines};
 use crate::{action, check, Problem};
 
 /// Reads a configuration file.
@@ -12,22 +15,32 @@ use crate::{action, check, Problem};
 ///
 /// Every problem found, in the order of the file.
 pub fn parse(source: &str) -> Result<Keymap, Vec<Problem>> {
+    let lines = Lines::new(source);
+    if let Some(problem) = mistake(&lines) {
+        return Err(vec![problem]);
+    }
     let doc = Document::parse(source).map_err(|e| {
         vec![Problem {
-            line: e.span().map_or(0, |s| line_at(source, s.start)),
+            line: e.span().map_or(0, |s| lines.at(s.start)),
             message: e.message().to_owned(),
         }]
     })?;
     let mut reader = Reader {
-        source,
-        layers: Vec::new(),
+        lines,
+        layers: Layers::default(),
         problems: Vec::new(),
+        rules: 0,
+        full: false,
     };
     let blocks = reader.file(doc.as_table());
-    let layers = reader.layers.iter().map(|l| l.name.clone()).collect();
+    let layers = reader.layers.names();
     let keymap = Keymap { blocks, layers };
-    reader.problems.append(&mut check(&keymap));
-    reader.check_layers();
+    if !reader.full {
+        // What is not read would be missed everywhere.
+        reader.problems.append(&mut check(&keymap));
+        let never_on = reader.layers.never_on(&reader.lines, &reader.problems);
+        reader.problems.extend(never_on);
+    }
     if reader.problems.is_empty() {
         return Ok(keymap);
     }
@@ -35,42 +48,14 @@ pub fn parse(source: &str) -> Result<Keymap, Vec<Problem>> {
     Err(reader.problems)
 }
 
-struct Layer {
-    name: String,
-    /// Line of the first `when` that asks for it to be on.
-    wanted: Option<u32>,
-    switched: bool,
-}
-
 struct Reader<'s> {
-    source: &'s str,
-    layers: Vec<Layer>,
+    lines: Lines<'s>,
+    layers: Layers,
     problems: Vec<Problem>,
-}
-
-fn line_at(source: &str, at: usize) -> u32 {
-    let before = source.as_bytes().get(..at).unwrap_or_default();
-    let newlines = before.iter().filter(|&&b| b == b'\n').count();
-    u32::try_from(newlines + 1).unwrap_or(u32::MAX)
-}
-
-/// The layer called `name`, new or known.
-fn intern(layers: &mut Vec<Layer>, name: &str) -> usize {
-    layers
-        .iter()
-        .position(|l| l.name == name)
-        .unwrap_or_else(|| {
-            layers.push(Layer {
-                name: name.to_owned(),
-                wanted: None,
-                switched: false,
-            });
-            layers.len() - 1
-        })
-}
-
-fn layer_id(index: usize) -> LayerId {
-    LayerId(u16::try_from(index).unwrap_or(u16::MAX))
+    /// Rules and blocks of conditions so far.
+    rules: usize,
+    /// A limit was reached; the rest of the file is not read.
+    full: bool,
 }
 
 /// The settings of `[keyboard.hands]`.
@@ -104,11 +89,22 @@ impl Reader<'_> {
         self.problems.push(Problem { line, message });
     }
 
+    /// Whether `count` is within `most`. If not, that is said once, and the
+    /// rest of the file is not read.
+    fn room(&mut self, count: usize, most: usize, line: u32, what: &str) -> bool {
+        if count > most && !self.full {
+            self.full = true;
+            let text = format!("a file has at most {most} {what}; the rest is not read");
+            self.problem(line, text);
+        }
+        !self.full
+    }
+
     fn line_of(&self, table: &dyn TableLike, name: &str) -> u32 {
         table
             .get_key_value(name)
             .and_then(|(key, item)| key.span().or_else(|| item.span()))
-            .map_or(0, |span| line_at(self.source, span.start))
+            .map_or(0, |span| self.lines.at(span.start))
     }
 
     fn only(&mut self, table: &dyn TableLike, allowed: &[&str]) {
@@ -143,7 +139,10 @@ impl Reader<'_> {
         };
         let mut blocks: Vec<(u32, Block)> = Vec::new();
         for table in keyboards {
-            let line = table.span().map_or(0, |s| line_at(self.source, s.start));
+            let line = table.span().map_or(0, |s| self.lines.at(s.start));
+            if !self.room(blocks.len() + 1, MOST_KEYBOARDS, line, "[[keyboard]]") {
+                break;
+            }
             let block = self.keyboard(table);
             let takes = |(_, b): &&(u32, Block)| matches_pattern(&block.pattern, &b.pattern);
             if let Some((first, _)) = blocks.iter().find(takes) {
@@ -174,10 +173,13 @@ impl Reader<'_> {
         if let Some(when) = table.get("when") {
             if let Some(blocks) = when.as_array_of_tables() {
                 for block in blocks {
+                    let line = block.span().map_or(0, |s| self.lines.at(s.start));
+                    if !self.count_rule(line) {
+                        break;
+                    }
                     self.only(block, &[&ASKS[..], &["keys"]].concat());
                     let terms = self.terms(block);
                     if !block.contains_key("keys") {
-                        let line = block.span().map_or(0, |s| line_at(self.source, s.start));
                         let text = "this [[keyboard.when]] has no [keyboard.when.keys]";
                         self.problem(line, text);
                     }
@@ -241,13 +243,16 @@ impl Reader<'_> {
         };
         for (name, item) in keys.iter() {
             let line = self.line_of(keys, name);
+            if !self.count_rule(line) {
+                return;
+            }
             let layers = &mut self.layers;
             let mut switch = |name: &str| {
-                let at = intern(layers, name);
-                if let Some(layer) = layers.get_mut(at) {
+                let (id, layer) = layers.named(name);
+                if let Some(layer) = layer {
                     layer.switched = true;
                 }
-                layer_id(at)
+                id
             };
             let rule = action::keys(name).and_then(|(key, with)| {
                 let form = || format!("write it in one line: {name} = {{ ... }}");
@@ -264,12 +269,22 @@ impl Reader<'_> {
                 Ok(rule) => rules.push(rule),
                 Err(message) => self.problem(line, message),
             }
+            self.count_layers(line);
         }
+    }
+
+    fn count_rule(&mut self, line: u32) -> bool {
+        self.rules += 1;
+        self.room(self.rules, MOST_RULES, line, "rules and conditions")
+    }
+
+    fn count_layers(&mut self, line: u32) {
+        self.room(self.layers.count(), MOST_LAYERS, line, "layers");
     }
 
     fn terms(&mut self, block: &dyn TableLike) -> Vec<Term> {
         let mut terms = Vec::new();
-        for name in self.names(block, "layer") {
+        for name in self.asked(block, "layer") {
             let line = self.line_of(block, "layer");
             let (name, on) = match name.strip_prefix('!') {
                 Some(name) => (name, false),
@@ -279,11 +294,12 @@ impl Reader<'_> {
                 self.problem(line, message);
                 continue;
             }
-            let at = intern(&mut self.layers, name);
-            if let Some(layer) = self.layers.get_mut(at).filter(|_| on) {
+            let (id, layer) = self.layers.named(name);
+            if let Some(layer) = layer.filter(|_| on) {
                 layer.wanted.get_or_insert(line);
             }
-            terms.push(Term::Layer(layer_id(at), on));
+            terms.push(Term::Layer(id, on));
+            self.count_layers(line);
         }
         if let Some(ime) = block.get("ime") {
             match ime.as_bool() {
@@ -294,7 +310,7 @@ impl Reader<'_> {
                 }
             }
         }
-        for tag in self.names(block, "language") {
+        for tag in self.asked(block, "language") {
             if !is_language(tag.strip_prefix('!').unwrap_or(&tag)) {
                 let line = self.line_of(block, "language");
                 let text = format!("\"{tag}\" is not a language tag such as \"ja\" or \"en-US\"");
@@ -305,7 +321,7 @@ impl Reader<'_> {
                 None => Term::Language(tag, true),
             });
         }
-        let devices = self.names(block, "device");
+        let devices = self.asked(block, "device");
         if devices.len() > 1 {
             let line = self.line_of(block, "device");
             let text = "\"device\" takes one name; write one [[keyboard.when]] for each keyboard";
@@ -327,7 +343,7 @@ impl Reader<'_> {
     /// those with it.
     fn apps(&mut self, block: &dyn TableLike, terms: &mut Vec<Term>) {
         let (mut wanted, mut others) = (Vec::new(), Vec::new());
-        for name in self.names(block, "app") {
+        for name in self.asked(block, "app") {
             match name.strip_prefix('!') {
                 None => wanted.push(name),
                 Some("") => {
@@ -342,6 +358,20 @@ impl Reader<'_> {
                 terms.push(Term::App(names, is));
             }
         }
+    }
+
+    /// The names of a condition.
+    fn asked(&mut self, block: &dyn TableLike, setting: &str) -> Vec<String> {
+        let names = self.names(block, setting);
+        if names.len() <= MOST_NAMES {
+            return names;
+        }
+        let line = self.line_of(block, setting);
+        self.problem(
+            line,
+            format!("\"{setting}\" takes at most {MOST_NAMES} names"),
+        );
+        Vec::new()
     }
 
     /// A name or a list of names.
@@ -364,32 +394,5 @@ impl Reader<'_> {
             );
             Vec::new()
         })
-    }
-
-    /// Whether the layer is named where something else is wrong already: then
-    /// that is the mistake to mend, not the layer.
-    fn wrong_line_names(&self, layer: &str) -> bool {
-        let quoted = format!("\"{layer}\"");
-        let line = |p: &Problem| self.source.lines().nth((p.line as usize).checked_sub(1)?);
-        let mut wrong = self.problems.iter().filter_map(line);
-        wrong.any(|text| text.contains(&quoted))
-    }
-
-    /// A layer no key switches on is almost always a misspelt name.
-    fn check_layers(&mut self) {
-        let switched = |l: &&Layer| l.switched;
-        let mut problems = Vec::new();
-        for layer in self.layers.iter().filter(|l| !l.switched) {
-            let Some(line) = layer.wanted else { continue };
-            if self.wrong_line_names(&layer.name) {
-                continue;
-            }
-            let others = self.layers.iter().filter(switched);
-            let near = closest(&layer.name, others.map(|l| l.name.as_str()));
-            let hint = near.map_or_else(String::new, |n| format!("; did you mean \"{n}\"?"));
-            let message = format!("no key switches on layer \"{}\"{hint}", layer.name);
-            problems.push(Problem { line, message });
-        }
-        self.problems.append(&mut problems);
     }
 }

@@ -1,10 +1,6 @@
-// The reasons come from `next/journal` as text. This file cuts that text into
-// parts, so that keys look like keys, layers have their plain name and a rule
-// is a link. It adds no reason and no sentence of its own.
-//
-// To be deleted when the journal gives parts: see "Reasons as parts" in
-// docs/rebuild/26-app.md.
-import type { KeyName } from '../model/keymap.ts';
+// Cuts the texts of `next/journal` into parts, to compare them with what the
+// app makes of the decisions (`reason.test.ts`).
+import type { KeyName } from '../../src/model/keymap.ts';
 
 export type LayerState = 'notSwitched' | 'wasSwitched' | 'switchedOn' | 'switchedOff' | 'staysOn';
 
@@ -13,12 +9,16 @@ export type ReasonPart =
   | { key: KeyName }
   /** The number the engine knows the rule by: its line. */
   | { rule: number }
-  | { layer: string; state: LayerState };
+  | { layer: string; state: LayerState }
+  /** "on this keyboard": whose rules were asked. */
+  | { here: true };
 
 const RULE = /(使わなかった規則: |使った規則: |規則どおり: |働いた規則: |Not used: |Used: |Did what the rule says: |which did the work: )(.+?) \[(?:line )?(\d+)(?:行目)?\]/;
 
 const LAYER_JA = /レイヤー (.+?) (が|は)(オンになった|オフになった|オンのまま|オンだった|オフだった)/;
 const LAYER_EN = /[Ll]ayer (.+?) (stays on: something else keeps it on|on|off)(?=[.,]|$)/;
+
+const HERE = /このキーボード(?=では)|on this keyboard/;
 
 const PLAIN: [RegExp, string][] = [
   [/規則/g, 'ルール'],
@@ -59,7 +59,8 @@ export function reasonParts(text: string, isKey: (name: string) => boolean): Rea
       return isKey(word) ? [{ key: word }] : [{ text: word }];
     });
   };
-  const layersEn = (piece: string) => cut(piece, LAYER_EN, (m) => [{ layer: m[1] ?? '', state: stateEn(m[0], m[2] ?? '') }], words);
+  const here = (piece: string) => cut(piece, HERE, () => [{ here: true }], words);
+  const layersEn = (piece: string) => cut(piece, LAYER_EN, (m) => [{ layer: m[1] ?? '', state: stateEn(m[0], m[2] ?? '') }], here);
   const layers = (piece: string) => cut(piece, LAYER_JA, (m) => [{ layer: m[1] ?? '', state: stateJa(m[3] ?? '') }], layersEn);
   const all = cut(text, RULE, (m) => [...words(m[1] ?? ''), { rule: Number(m[3]) }], layers);
   // Neighbouring texts become one again.

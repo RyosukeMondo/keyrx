@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { goodName } from '../backend/types.ts';
 import { blockOf, EVERY_KEYBOARD, numbered, ruleAt } from '../model/keymap.ts';
+import { blockFor } from '../store/inforce.ts';
 import { canEdit, draftOf, pendingIn, type Theme } from '../store/state.ts';
 import type { Language } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
@@ -55,9 +56,10 @@ function Profiles() {
 function Keyboards() {
   const s = useApp();
   const store = useStore();
-  const { t } = useWords();
+  const words = useWords();
+  const { t } = words;
   const keymap = draftOf(s);
-  const say = (match: string) => (match === EVERY_KEYBOARD ? t.keyboards.every : t.keyboards.only(match));
+  const say = (match: string) => words.keyboards(match, keymap.keyboards.length > 1);
   const connected = s.status.keyboards;
   return (
     <Dialog title={t.keyboards.title}>
@@ -75,17 +77,18 @@ function Keyboards() {
       {!connected.length && <p className="hint">{t.keyboards.none}</p>}
       <ul className="connected">
         {connected.map((k) => {
-          const own = blockOf(keymap, k.name);
+          const uses = blockFor(keymap, k.name);
+          const canSplit = canEdit(s) && k.taken && !blockOf(keymap, k.name);
           return (
             <li key={k.name}>
               <b>{k.name}</b>
-              <span className="hint">{k.problem ?? (k.taken ? t.keyboards.uses(say(own?.match ?? EVERY_KEYBOARD)) : t.keyboards.notTaken)}</span>
-              {canEdit(s) && !own && <button type="button" data-own={k.name} onClick={() => store.ownKeyboard(k.name)}>{t.keyboards.own}</button>}
+              <span className="hint">{k.problem ?? (k.taken ? (uses ? t.keyboards.uses(say(uses.match)) : t.keyboards.noneFits) : t.keyboards.notTaken)}</span>
+              {canSplit && <button type="button" data-own={k.name} onClick={() => store.ownKeyboard(k.name)}>{t.keyboards.own}</button>}
+              {canSplit && uses && <small className="hint">{t.keyboards.copies(say(uses.match))}</small>}
             </li>
           );
         })}
       </ul>
-      {canEdit(s) && <p className="hint">{t.keyboards.ownNote}</p>}
     </Dialog>
   );
 }
@@ -134,6 +137,15 @@ function BackToStart() {
   );
 }
 
+function AboutDemo() {
+  const { t } = useWords();
+  return (
+    <Dialog title={t.demo.title}>
+      <ul>{t.demo.points.map((p) => <li key={p}>{p}</li>)}</ul>
+    </Dialog>
+  );
+}
+
 export function Dialogs() {
   switch (useApp().dialog) {
     case 'profiles': return <Profiles />;
@@ -143,6 +155,7 @@ export function Dialogs() {
     case 'copy': return <CopyScript />;
     case 'record': return <StartRecording />;
     case 'save': return <SaveRecording />;
+    case 'demo': return <AboutDemo />;
     case null: return null;
   }
 }

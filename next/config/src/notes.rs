@@ -96,7 +96,7 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
         for (_, short) in block.chords() {
             let inside = |long: &Rule| short.keys().all(|k| long.keys().any(|l| l == k));
             let mut others = block.chords().map(|(_, r)| r);
-            let longer = others.find(|r| r.keys().count() > short.keys().count() && inside(r));
+            let longer = others.find(|r| r.with.len() > short.with.len() && inside(r));
             if let Some(longer) = longer {
                 let (short_keys, long_keys) = (names(short), names(longer));
                 let ms = block.chord_time() / 1000;

@@ -1,7 +1,9 @@
 // The one place for changes: what they are, one button to apply all, and back.
 import { useEffect, useRef, useState } from 'react';
-import { canEdit, docOf, draftOf, inUse, pendingIn, runningNow } from '../store/state.ts';
+import { fileRuns } from '../store/inforce.ts';
+import { canEdit, docOf, draftOf, inUse, pendingIn, type State } from '../store/state.ts';
 import { addressId, countRules } from '../model/keymap.ts';
+import type { Texts } from '../words/ja.ts';
 import { useApp, useStore, useWords } from './context.ts';
 
 function Changes({ close }: { close: () => void }) {
@@ -39,6 +41,14 @@ function Changes({ close }: { close: () => void }) {
   );
 }
 
+/** What was said last, with what is true of the changes now. */
+function noteOf({ note, docs }: State, { trial }: Texts): string | null {
+  if (note?.about === undefined) return note?.text ?? null;
+  const doc = docs[note.about] ?? null;
+  const { count } = pendingIn(doc);
+  return `${note.text}${count ? trial.stays(count) : doc?.future.length ? trial.takenBack : ''}`;
+}
+
 export function Bar() {
   const s = useApp();
   const store = useStore();
@@ -47,7 +57,7 @@ export function Bar() {
   const doc = docOf(s);
   const { count } = pendingIn(doc);
   // A file that was saved elsewhere can be applied, too.
-  const using = inUse(s) && runningNow(s) !== 'file';
+  const using = inUse(s) && (fileRuns(s) || !s.status.running);
   const listed = open && count > 0;
   const onTrial = s.status.trialLeft !== null;
   const offline = s.status.mode === 'offline';
@@ -63,10 +73,11 @@ export function Bar() {
       {canEdit(s) && (
         <>
           <button type="button" id="undo" disabled={!doc?.past.length} onClick={store.undo}>{t.bar.undoOne}</button>
+          {doc && doc.future.length > 0 && <button type="button" id="redo" onClick={store.redo}>{t.bar.redoOne}</button>}
           <button type="button" id="start" disabled={!countRules(draftOf(s)) || onTrial} onClick={() => store.dialog('start')}>{t.bar.toStart}</button>
         </>
       )}
-      <span className={s.note?.bad ? 'note bad' : 'note'} role="status">{s.note?.text ?? (count && !onTrial ? <span className="more">{t.bar.canTry}</span> : '')}</span>
+      <span className={s.note?.bad ? 'note bad' : 'note'} role="status">{noteOf(s, t) ?? (count && !onTrial ? <span className="more">{t.bar.canTry}</span> : '')}</span>
       {listed && <Changes close={() => setOpen(false)} />}
     </div>
   );

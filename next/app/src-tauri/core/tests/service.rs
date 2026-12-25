@@ -43,7 +43,7 @@ fn setup(answer: impl Fn(Value, &mut UnixStream) -> bool + Send + 'static) -> Se
         }
     });
     let (tell, ended) = channel();
-    let shell = Shell::new(&folders, move |end| tell.send(end).unwrap());
+    let shell = Shell::new(&folders, move |heard| drop(tell.send(heard)));
     Setup { dir, shell, ended }
 }
 
@@ -143,6 +143,61 @@ fn a_window_that_closes_wakes_the_service_it_put_to_rest() {
     s.shell.link.ask(&Ask::Status).unwrap();
     let asked: Vec<_> = asked.try_iter().collect();
     assert_eq!(asked, ["plain_keys", "plain_keys", "status"]);
+}
+
+#[test]
+fn news_and_late_answers_are_passed_on_and_a_lost_connection_is_told() {
+    let s = setup(|request, stream| {
+        let id = &request["id"];
+        let ok = |body: Value| json!({ "ok": body });
+        match request["ask"].as_str().unwrap() {
+            "news" => {
+                for mode in ["remapping", "paused"] {
+                    say(
+                        stream,
+                        id,
+                        ok(json!({"is": "news", "status": {"mode": mode}})),
+                    );
+                }
+            }
+            "record" => {
+                say(stream, id, ok(json!({"is": "confirm_on_keyboard"})));
+                say(
+                    stream,
+                    id,
+                    ok(json!({"is": "record_refused", "because": "time"})),
+                );
+            }
+            _ => return false,
+        }
+        true
+    });
+    let first = s.shell.ask(&Ask::News).unwrap();
+    assert_eq!(first["status"]["mode"], "remapping");
+    assert_eq!(s.end()["status"]["mode"], "paused");
+    let asked = s.shell.ask(&Ask::Record { on: true }).unwrap();
+    assert_eq!(asked["is"], "confirm_on_keyboard");
+    assert_eq!(s.end()["because"], "time");
+    s.shell.ask(&Ask::Rules).unwrap_err();
+    assert_eq!(s.end()["is"], "gone");
+}
+
+#[test]
+fn a_field_that_still_listens_gets_plain_keys_from_the_next_service_too() {
+    let (tell, asked) = channel();
+    let s = setup(move |request, stream| {
+        let ask = request["ask"].as_str().unwrap().to_owned();
+        tell.send(ask.clone()).unwrap();
+        say(stream, &request["id"], json!({"ok": {"is": "done"}}));
+        ask != "resume"
+    });
+    s.shell.plain_keys(true).unwrap();
+    s.shell.plain_keys(true).unwrap();
+    s.shell.ask(&Ask::Resume).unwrap();
+    assert_eq!(s.end()["is"], "gone");
+    s.shell.plain_keys(true).unwrap();
+    let asked: Vec<_> = asked.try_iter().collect();
+    assert_eq!(asked, ["plain_keys", "resume", "plain_keys"]);
 }
 
 #[test]

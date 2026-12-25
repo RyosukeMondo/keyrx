@@ -135,3 +135,85 @@ fn json_is_written_as_before() {
         ",7],\"g\":\"g\",\"m\":{},\"r\":0..3}"
     );
 }
+
+/// Rhai's mistake stays as it is, because a script may depend on it.
+#[test]
+fn a_variable_that_rhai_forgets_gives_a_warning() {
+    let text =
+        "for i in 0..2 {\n  let k = if i == 0 {\n    let a = \"E\";\n    switch a { \"E\" => \
+                \"E\", _ => \"T\" }\n  } else { \"R\" };\n  map(k, \"VK_X\");\n}";
+    let script = inside(text).unwrap();
+    let rules = script.keymap.blocks[0].rules().iter();
+    let keys: Vec<_> = rules.map(|r| r.key.name().unwrap()).collect();
+    assert_eq!(keys, ["T", "R"]);
+    let notes: Vec<_> = script.notes.iter().map(ToString::to_string).collect();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    let start = "main.rhai:4: \"a\" does not have its value: Rhai forgets a let";
+    assert!(notes[0].starts_with(start), "{notes:?}");
+    assert!(notes[0].contains("takes another variable"), "{notes:?}");
+}
+
+#[test]
+fn a_variable_that_is_not_there_is_an_error_and_no_crash() {
+    let text = "let out = {\n  let hand = 1;\n  switch hand { 1 => \"VK_A\", _ => \"VK_B\" }\n};\n\
+                map(\"Q\", out);";
+    for text in [text.to_owned(), format!("try {{ {text} }} catch {{ }}")] {
+        let error = inside(&text).unwrap_err().to_string();
+        let start = "main.rhai:3: \"hand\" does not have its value";
+        assert!(error.starts_with(start), "{error}");
+        assert!(error.contains("stops here"), "{error}");
+    }
+}
+
+/// What the message above says to do; and nothing is said where all is well.
+#[test]
+fn a_let_in_front_of_the_block_is_kept() {
+    for text in [
+        "let a = \"E\"; let k = { switch a { \"E\" => \"E\", _ => \"T\" } }; map(k, \"VK_X\");",
+        "fn f(a) { let b = a; switch b { \"E\" => \"E\", _ => \"T\" } } map(f(\"E\"), \"VK_X\");",
+        "let a = 1; let f = |x| { let y = x + a; y }; if f.call(1) == 2 { map(\"E\", \"VK_X\"); }",
+    ] {
+        let script = inside(text).unwrap();
+        assert_eq!(keys(text), ["E"], "{text}");
+        assert!(script.notes.is_empty(), "{:?}", script.notes);
+    }
+}
+
+#[test]
+fn a_caught_mistake_does_not_name_the_file() {
+    let text = "let e = 0; try { #{ a: 1 }.b.c } catch(x) { e = x; } print(e.keys());";
+    let script = inside(text).unwrap();
+    let keys = &script.notes[0].message;
+    assert!(
+        keys.contains("\"message\"") && keys.contains("\"line\""),
+        "{keys}"
+    );
+    assert!(!keys.contains("source"), "{keys}");
+}
+
+#[test]
+fn lists_are_filled_as_before() {
+    let filled = |text: &str| {
+        let script = inside(&format!("let a = [1]; {text} print(a);")).unwrap();
+        script.notes[0].message.clone()
+    };
+    assert_eq!(filled("a.pad(3, \"x\");"), "[1, \"x\", \"x\"]");
+    assert_eq!(
+        filled("a.pad(2, [[2], #{ b: 1 }]);"),
+        "[1, [[2], #{\"b\": 1}]]"
+    );
+    assert_eq!(filled("a.pad(1, 2); a.pad(-1, 2); a.pad(0, 2);"), "[1]");
+    // Functions that keep little are no problem.
+    let text = "let n = 1; let m = 2; let a = []; a.pad(10000, || n + m); map(\"A\", \"VK_B\");";
+    assert_eq!(keys(text), ["A"]);
+    assert!(inside("let a = []; a.pad(10001, 1);").is_err());
+    assert!(inside("let a = []; a.pad(4001, #{ b: 1 });").is_err());
+    assert!(inside("let a = []; a.pad(5001, [1]);").is_err());
+}
+
+#[test]
+fn constants_end_where_they_end() {
+    let text = "const A = { 1; [1, 2] }; const B = (if A[0] == 1 { const C = [A, A]; C } else { 0 \
+                });\nif B[1][1] == 2 { map(\"A\", \"VK_B\"); }";
+    assert_eq!(keys(text), ["A"]);
+}
