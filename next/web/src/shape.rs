@@ -271,11 +271,11 @@ pub struct Maker {
     line: u32,
 }
 
-pub fn key(name: &str) -> Result<Key, String> {
+pub(crate) fn key(name: &str) -> Result<Key, String> {
     Key::from_name(name).ok_or_else(|| format!("there is no key \"{name}\""))
 }
 
-pub fn keys(names: &[String]) -> Result<Vec<Key>, String> {
+pub(crate) fn keys(names: &[String]) -> Result<Vec<Key>, String> {
     names.iter().map(|n| key(n)).collect()
 }
 
@@ -322,7 +322,7 @@ impl Maker {
         })
     }
 
-    pub fn action(&mut self, action: &ActionShape) -> Result<Action, String> {
+    pub(crate) fn action(&mut self, action: &ActionShape) -> Result<Action, String> {
         Ok(match action {
             ActionShape::Keys { keys: list } => Action::Keys(keys(list)?),
             ActionShape::Type { keys: list } => Action::Type(keys(list)?),

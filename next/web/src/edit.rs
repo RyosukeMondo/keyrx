@@ -24,6 +24,8 @@ use crate::shape::{self, from_keymap, ActionShape, Maker, SideShape, TermShape};
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(tag = "what", rename_all = "snake_case")]
+// Short lists that live as long as one call.
+#[allow(clippy::large_enum_variant)]
 enum ChangeShape {
     Rule {
         #[serde(rename = "match")]

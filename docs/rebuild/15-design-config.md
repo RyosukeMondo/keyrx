@@ -134,7 +134,25 @@ made and that is not called a conflict; and the order between two *different* ch
 
 **Tests** (`next/config/tests/edit`). Random files with all three forms of tables, comments
 everywhere, CRLF, byte order marks, escapes and values over several lines; what a file says is compared by code of
-the test, not by `changes`. NUMBERS
+the test, not by `changes`. `KEYRX_CASES=300000 cargo test -p keyrx-config --test
+edit`: 300,000 random cases for each of 5 properties, 0 failures. The random files showed these mistakes,
+all repaired: hands written before the keys of a dotted table; two rules that changed places when a
+third one went; an order that could not be taken back. An example showed one more: an empty line above a comment did not
+separate. Of 17 mistakes put in on purpose 12 were noticed at first. Three more are noticed since there are
+tests for orders and for `mine` in JSON; one was in a line that did nothing, which is gone; the last one
+switches off the comparison after an edit, which no test can notice while `edit` makes no mistake.
+
+One change in a file with 9,001 rules, 900 of them for each key, took 0.9 to 1.4 s (test build, not
+measured in a browser); reading it once took 0.04 s. The rest is the comparing of all conditions of a key with
+each other, which grows with the square of their number.
+
+`toml_edit` (MIT or Apache-2.0) was in use before; no library is new. The web module grew
+(`wasm-pack build --release --target nodejs next/web`):
+
+| Bytes | Before | With `edit`, `changes`, `rebase` |
+|---|---:|---:|
+| without scripts (`gzip -9`) | 821,303 (289,159) | 1,162,434 (418,898) |
+| with scripts (`gzip -9`) | 2,913,979 (850,047) | 3,238,656 (978,351) |
 
 ## Lost, on purpose
 
