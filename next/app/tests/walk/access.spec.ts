@@ -3,6 +3,12 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './page.ts';
 import { startRecording } from './recording.ts';
 
+/** Held just too long for a tap; on a busy machine that takes more than one go. */
+const nearHold = (page: Page) => expect(async () => {
+  await page.keyboard.press('Space', { delay: 225 });
+  await expect(page.locator('.offer')).toBeVisible({ timeout: 300 });
+}).toPass();
+
 const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'the first screen': async () => {},
   'choosing': async (page) => { await page.keyboard.press('Space'); await page.click('[data-kind="tap_hold"]'); },
@@ -14,7 +20,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'chords': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); },
   'hands and pauses': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-key="F"]'); await page.click('[data-slot="pause"]'); },
   'an application': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-view*="code"]'); },
-  'an offer': async (page) => { await page.keyboard.press('Space'); await page.click('[data-kind="tap_hold"]'); await page.click('[data-set="own"]'); await page.keyboard.press('KeyH'); await page.keyboard.press('ArrowLeft'); await page.click('#pad'); await page.keyboard.press('Space', { delay: 230 }); await page.waitForSelector('.offer'); },
+  'an offer': async (page) => { await page.keyboard.press('Space'); await page.click('[data-kind="tap_hold"]'); await page.click('[data-set="own"]'); await page.keyboard.press('KeyH'); await page.keyboard.press('ArrowLeft'); await page.click('#pad'); await nearHold(page); },
   'a script': async (page) => { await page.click('#profile'); await page.click('[data-profile="vim"]'); await page.click('[data-key="Space"]'); },
   'mistakes': async (page) => { await page.click('#profile'); await page.click('[data-profile="書きかけ"]'); },
   'profiles': async (page) => page.click('#profile'),

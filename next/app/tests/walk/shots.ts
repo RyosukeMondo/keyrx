@@ -102,6 +102,40 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
     await page.click('#back');
   },
   record: async (page) => page.click('#record'),
+  split: async (page) => {
+    for (const [name, key] of [['Desk Keyboard', 'Escape'], ['Travel Keyboard', 'Delete']]) {
+      await page.click('#keyboard');
+      await page.click(`[data-own="${name}"]`);
+      await page.click('.cap[data-key="CapsLock"]');
+      await page.click(`.chooser [data-out="${key}"]`);
+      await page.keyboard.press('CapsLock');
+    }
+  },
+  rest: async (page) => {
+    await MOMENTS['split']?.(page);
+    await page.click('#apply');
+    await page.click('#keep');
+    await page.click('#keyboard');
+    await page.click('[data-match="*"]');
+  },
+  boards: async (page) => { await page.click('#keyboard'); await page.click('[data-own="Desk Keyboard"]'); await page.click('#keyboard'); },
+  asked: async (page) => {
+    await page.click('.cap[data-key="CapsLock"]');
+    await page.click('.chooser [data-out="Escape"]');
+    await page.click('#apply');
+    await page.waitForSelector('.trial');
+    await page.click('#undo');
+  },
+  late: async (page) => {
+    await page.click('#profile');
+    await page.click('[data-profile="同時押し"]');
+    await page.click('#pad');
+    await page.keyboard.down('KeyJ'); await sleep(110); await page.keyboard.down('KeyK'); await sleep(40);
+    await page.keyboard.up('KeyJ'); await page.keyboard.up('KeyK');
+  },
+  oneApp: async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-view*="code"]'); },
+  times: async (page) => { await page.click('.cap[data-key="A"]'); await page.click('[data-kind="tap_hold"]'); await page.click('.chooser [data-out="LCtrl"]'); await page.click('[data-slot="pause"]'); },
+  demo: async (page) => page.click('#demo'),
   holdKeys: async (page) => { await page.click('#record'); await page.click('#record-start'); await page.waitForSelector('#hold-keys'); },
   profiles: async (page) => page.click('#profile'),
   keyboards: async (page) => page.click('#keyboard'),

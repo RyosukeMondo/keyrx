@@ -59,6 +59,16 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-migrate",
         ],
     ),
+    (
+        "keyrx-os-windows",
+        &[
+            "keyrx-engine",
+            "keyrx-host",
+            // Tests only.
+            "keyrx-os-linux",
+            "keyrx-profile",
+        ],
+    ),
     // A measuring tool; nothing of the product may grow in it.
     ("keyrx-os-windows-probe", &[]),
 ];
@@ -68,6 +78,8 @@ const FOR_TESTS: &[(&str, &str)] = &[
     ("keyrx-os-linux", "keyrx-profile"),
     ("keyrx-os-linux", "keyrx-migrate"),
     ("keyrx-os-linux", "keyrx_core"),
+    ("keyrx-os-windows", "keyrx-os-linux"),
+    ("keyrx-os-windows", "keyrx-profile"),
 ];
 
 /// Words the engine must not contain: they would let the same input give

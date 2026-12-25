@@ -27,26 +27,38 @@ pub struct Shell {
     pub files: Arc<Files>,
     plain: Arc<Mutex<Plain>>,
     patience: Duration,
-    /// This window started a recording.
-    records: AtomicBool,
+    /// This window asked for the recording.
+    records: Arc<AtomicBool>,
 }
 
 impl Shell {
-    /// `ended` is told the end of each trial, after the file is right.
-    pub fn new(folders: &Folders, ended: impl Fn(Value) + Send + Sync + 'static) -> Self {
+    /// `heard` is told what the service says later than its answers: news, how
+    /// a wish for a recording went on, the end of a trial (after the file is
+    /// right), and `gone` when the connection closes.
+    pub fn new(folders: &Folders, heard: impl Fn(Value) + Send + Sync + 'static) -> Self {
         let files = Arc::new(Files::new(folders.profiles.clone(), &folders.state));
-        let settle = Arc::clone(&files);
-        let ended = move |id: u64, end: Value| {
-            settle.ended(id, end["kept"] == true);
-            ended(end);
+        let plain = Arc::<Mutex<Plain>>::default();
+        let records = Arc::<AtomicBool>::default();
+        let (settle, wish, recording) =
+            (Arc::clone(&files), Arc::clone(&plain), Arc::clone(&records));
+        let hear = move |id: u64, body: Value| {
+            match body["is"].as_str() {
+                Some("trial_ended") => settle.ended(id, body["kept"] == true),
+                // Another program may begin one now: it is not ours to end.
+                Some("record_refused") => recording.store(false, Ordering::Release),
+                // The next wish for plain keys is a new one.
+                Some("gone") => lock(&wish).until = None,
+                _ => {}
+            }
+            heard(body);
         };
-        let link = Link::new(folders.socket.clone(), Arc::new(ended));
+        let link = Link::new(folders.socket.clone(), Arc::new(hear));
         Self {
             link: Arc::new(link),
             files,
-            plain: Arc::default(),
+            plain,
             patience: PLAIN,
-            records: AtomicBool::new(false),
+            records,
         }
     }
 

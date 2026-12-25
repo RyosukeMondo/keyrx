@@ -1,11 +1,10 @@
 // Beside the picture: the selected key as a sentence with blanks, or every
 // rule as a sentence that leads to its key.
 import { linesFor, sentence, type Kind, type SlotName, type Value } from '../words/sentence.ts';
-import { blockOf, countRules, DEFAULT_AFTER, viewOf } from '../model/keymap.ts';
+import { blockOf, DEFAULT_AFTER, viewOf } from '../model/keymap.ts';
 import { actionAt, addressOf, canEdit, docOf, draftOf, orphansOf } from '../store/state.ts';
 import { Chords } from './Chords.tsx';
 import { Chooser } from './Chooser.tsx';
-import { AppNote } from './AppNote.tsx';
 import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, EAR, focusField, focusOn } from './focus.ts';
 import { RuleList } from './RuleList.tsx';
@@ -81,10 +80,9 @@ function KeyPanel() {
   return (
     <>
       <button type="button" className="link back" onClick={() => { store.unselect(); focusOn('#panel h2'); }}>
-        <span aria-hidden="true">‹ </span>{t.panel.all(countRules(draftOf(s)))}
+        <span aria-hidden="true">‹ </span>{t.panel.all(blockOf(draftOf(s), s.match)?.rules.length ?? 0)}
       </button>
       {s.when.length > 0 && <p className="where">{words.set(draftOf(s), s.when)}</p>}
-      <AppNote when={s.when} />
       <h2 tabIndex={-1} className="writing">
         {writing
           ? linesFor(t, key, editing.kind, editing.values).map((parts, i) => (

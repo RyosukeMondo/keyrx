@@ -1,10 +1,6 @@
-//! The control socket: a Unix socket for this user only. There is no network.
+//! Answers the programs of this user that connect. There is no network.
 
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::Shutdown;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
@@ -12,8 +8,11 @@ use std::time::Duration;
 
 use crate::answers::Answers;
 use crate::orders::Order;
+use crate::platform::{Line, Listener, Stream};
 use crate::protocol::{Body, Fault, FaultKind, Reply, Request, LONGEST_LINE, VERSION};
 use crate::say::say;
+#[cfg(unix)]
+pub use crate::unix::open;
 
 /// Programs connected at the same time. Each takes two threads, and the unit
 /// allows 64 for everything.
@@ -26,60 +25,25 @@ const WAITING: usize = 64;
 /// A program that does not read for this long is cut off.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// Opens the socket. Only this user can reach it.
-///
-/// # Errors
-///
-/// When another service uses it, or it cannot be made.
-pub fn open(path: &Path) -> Result<UnixListener, String> {
-    let said = |e: std::io::Error| format!("{}: {e}", path.display());
-    if let Some(folder) = path.parent().filter(|f| !f.exists()) {
-        let mut make = std::fs::DirBuilder::new();
-        make.recursive(true).mode(0o700);
-        make.create(folder).map_err(said)?;
-    }
-    if path.exists() {
-        // One that was killed this moment may still be there.
-        let mut tries = 20;
-        while UnixStream::connect(path).is_ok() && tries > 0 {
-            std::thread::sleep(Duration::from_millis(50));
-            tries -= 1;
-        }
-        if tries == 0 {
-            return Err(format!("{}: another service uses it", path.display()));
-        }
-        // Left over from one that was killed.
-        std::fs::remove_file(path).map_err(said)?;
-    }
-    // Under another name until its rights are right.
-    let new = path.with_extension("new");
-    let _ = std::fs::remove_file(&new);
-    let listener = UnixListener::bind(&new).map_err(said)?;
-    let only_me = std::fs::Permissions::from_mode(0o600);
-    std::fs::set_permissions(&new, only_me).map_err(said)?;
-    std::fs::rename(&new, path).map_err(said)?;
-    Ok(listener)
-}
-
 /// Answers every program that connects, on threads of their own.
 ///
 /// # Errors
 ///
 /// When the system gives no thread for it.
-pub fn serve(listener: UnixListener, answers: Arc<Answers>) -> std::io::Result<()> {
+pub fn serve(listener: impl Listener + 'static, answers: Arc<Answers>) -> std::io::Result<()> {
     let (next, now) = (AtomicU64::new(1), Arc::new(AtomicUsize::new(0)));
     std::thread::Builder::new().spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(stream) = stream else {
-                // Out of files, say. Not worth a busy loop.
-                std::thread::sleep(Duration::from_millis(100));
-                continue;
+        loop {
+            let stream = match listener.accept() {
+                Ok(Some(stream)) => stream,
+                Ok(None) => continue,
+                Err(_) => {
+                    // Out of files, say. Not worth a busy loop.
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
             };
-            if !is_me(&stream) {
-                continue;
-            }
             let place = Place::take(&now);
-            let stream = Arc::new(stream);
             let owner = next.fetch_add(1, Ordering::Relaxed);
             let answers = Arc::clone(&answers);
             let begun = place.map(|place| {
@@ -123,31 +87,16 @@ impl Drop for Place {
 }
 
 /// Says why, without waiting for a program that does not read.
-fn refuse(mut stream: &UnixStream) {
+fn refuse(stream: &Arc<dyn Stream>) {
     let message = format!("too many programs are connected (at most {MOST})");
     let body = Body::Error(Fault::new(FaultKind::Busy, message));
     let (v, id) = (VERSION, 0);
     if let Ok(mut line) = serde_json::to_vec(&Reply { v, id, body }) {
         line.push(b'\n');
-        let _ = stream.set_nonblocking(true);
-        let _ = stream.write_all(&line);
+        let _ = stream.write_within(Duration::from_millis(10));
+        let _ = Line(Arc::clone(stream)).write_all(&line);
+        stream.close();
     }
-}
-
-/// The rights of the file already say so; this holds if somebody changes them.
-fn is_me(stream: &UnixStream) -> bool {
-    peer(stream).is_ok_and(|uid| uid == nix::unistd::geteuid().as_raw())
-}
-
-#[cfg(target_os = "linux")]
-fn peer(stream: &UnixStream) -> nix::Result<u32> {
-    use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
-    Ok(getsockopt(stream, PeerCredentials)?.uid())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn peer(stream: &UnixStream) -> nix::Result<u32> {
-    Ok(nix::unistd::getpeereid(stream)?.0.as_raw())
 }
 
 /// Where the replies of one connection go. Another thread writes them, so the
@@ -155,7 +104,7 @@ fn peer(stream: &UnixStream) -> nix::Result<u32> {
 #[derive(Clone)]
 pub struct Replies {
     out: SyncSender<Reply>,
-    stream: Arc<UnixStream>,
+    stream: Arc<dyn Stream>,
     pub id: u64,
 }
 
@@ -164,7 +113,7 @@ impl Replies {
     /// replies is cut off: with a part of the news it would show what is wrong.
     pub fn from_loop(&self, body: Body) {
         if self.out.try_send(self.reply(body)).is_err() {
-            let _ = self.stream.shutdown(Shutdown::Both);
+            self.stream.close();
         }
     }
 
@@ -181,13 +130,13 @@ const ENDS: [ErrorKind; 3] = [
     ErrorKind::TimedOut,
 ];
 
-fn connection(stream: &Arc<UnixStream>, owner: u64, answers: &Answers) -> std::io::Result<()> {
+fn connection(stream: &Arc<dyn Stream>, owner: u64, answers: &Answers) -> std::io::Result<()> {
     let (out, replies) = sync_channel(WAITING);
-    stream.set_write_timeout(Some(PATIENCE))?;
-    stream.set_read_timeout(Some(FIRST))?;
+    stream.write_within(PATIENCE)?;
+    stream.read_within(Some(FIRST))?;
     let writer = Arc::clone(stream);
-    std::thread::Builder::new().spawn(move || write(&writer, &replies))?;
-    let mut lines = BufReader::new(&**stream);
+    std::thread::Builder::new().spawn(move || write(writer, &replies))?;
+    let mut lines = BufReader::new(Line(Arc::clone(stream)));
     loop {
         let mut line = Vec::new();
         let longest = LONGEST_LINE as u64 + 1;
@@ -201,7 +150,7 @@ fn connection(stream: &Arc<UnixStream>, owner: u64, answers: &Answers) -> std::i
             Err(e) => return Err(e),
         }
         // It asked something, so it may stay for as long as it likes.
-        stream.set_read_timeout(None)?;
+        stream.read_within(None)?;
         let (id, request) = understand(&line);
         let replies = Replies {
             out: out.clone(),
@@ -241,15 +190,16 @@ fn understand(line: &[u8]) -> (u64, Result<Request, Fault>) {
     (head.id, serde_json::from_slice(line).map_err(not))
 }
 
-fn write(mut stream: &UnixStream, replies: &Receiver<Reply>) {
+fn write(stream: Arc<dyn Stream>, replies: &Receiver<Reply>) {
+    let mut line_out = Line(Arc::clone(&stream));
     for reply in replies {
         let Ok(mut line) = serde_json::to_vec(&reply) else {
             continue;
         };
         line.push(b'\n');
-        if stream.write_all(&line).is_err() {
+        if line_out.write_all(&line).is_err() {
             break;
         }
     }
-    let _ = stream.shutdown(Shutdown::Both);
+    stream.close();
 }

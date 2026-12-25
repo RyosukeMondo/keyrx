@@ -2,7 +2,8 @@
 // by the commands of `src-tauri`. Only the shapes the app uses are here.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { Card, Mode, Place, ScriptResult } from './types.ts';
+import type { Mode, Place, RawCard, ScriptResult } from './types.ts';
+import type { Fact } from './facts.ts';
 
 export interface HostProblem {
   place?: Place | null;
@@ -10,12 +11,17 @@ export interface HostProblem {
   message: string;
 }
 
+/** What the service says of itself. The seconds count down without news. */
 export interface HostStatus {
-  is: 'status';
   mode: Exclude<Mode, 'offline'>;
   profile: string | null;
+  /** The rules that keys go through now; null in every mode but `remapping`. */
+  running: { profile: string; on_trial: boolean; fingerprint: string } | null;
   trial_seconds_left: number | null;
   recording: boolean;
+  /** Seconds left to confirm a recording on the keyboard. */
+  record_seconds_left: number | null;
+  session: 'present' | 'away' | 'unknown';
 }
 
 export interface HostDevice {
@@ -25,7 +31,7 @@ export interface HostDevice {
 }
 
 export type Ask =
-  | { ask: 'status' | 'devices' | 'profiles' | 'keep' | 'back' | 'pause' | 'resume' }
+  | { ask: 'news' | 'rules' | 'devices' | 'profiles' | 'keep' | 'back' | 'pause' | 'resume' }
   | { ask: 'use'; profile: string }
   | { ask: 'record'; on: boolean }
   | { ask: 'why'; all_keys: boolean; japanese: boolean }
@@ -33,13 +39,21 @@ export type Ask =
 
 export type Answer =
   | { is: 'done' }
-  | HostStatus
+  | News
+  | { is: 'rules'; fingerprint: string; text: string }
+  | { is: 'confirm_on_keyboard'; keys: string[]; hold_seconds: number; seconds: number }
+  | { is: 'record_began' }
   | { is: 'devices'; devices: HostDevice[] }
   | { is: 'profiles'; profiles: { name: string; form: string; in_use: boolean }[] }
   | { is: 'trial'; profile: string; seconds: number }
-  | { is: 'why'; cards: Card[]; places: (Place | null)[]; in_the_middle: boolean }
+  | { is: 'why'; fingerprint: string; cards: Omit<RawCard, 'facts'>[]; facts: Fact[][]; in_the_middle: boolean }
   | { is: 'saved'; recording: string; masked: boolean; readable: string[] }
   | { is: 'confirm'; readable: string[] };
+
+export interface News {
+  is: 'news';
+  status: HostStatus;
+}
 
 export interface TrialEnded {
   is: 'trial_ended';
@@ -47,6 +61,16 @@ export interface TrialEnded {
   kept: boolean;
   because: string;
 }
+
+/** What comes later than the answer, or without a question. */
+export type Heard =
+  | News
+  | TrialEnded
+  | { is: 'record_began' }
+  | { is: 'record_refused'; because: 'time' | 'asked' | 'away' | 'stopped' }
+  /** The connection is closed, and with it all that depends on it. The next
+   * question makes a new one. */
+  | { is: 'gone' };
 
 /** What a command of the shell or the service refuses with. */
 export interface Refusal {
@@ -64,7 +88,7 @@ export interface Wire {
   /** Plain keys for a field that listens. They end by themselves when this is
    * not asked for again within 6 seconds, or when the program is gone. */
   plainKeys: (on: boolean) => Promise<Answer>;
-  onTrialEnded: (tell: (end: TrialEnded) => void) => () => void;
+  onHeard: (tell: (heard: Heard) => void) => () => void;
   /** The text of a profile and the name of its file. */
   read: (profile: string) => Promise<{ form: string; file: string; text: string }>;
   /** Runs a script in a process of its own and says what came out. */
@@ -88,7 +112,7 @@ function events<T>(name: string, tell: (payload: T) => void): () => void {
 export const tauriWire: Wire = {
   ask: (request) => invoke('ask', { request }),
   plainKeys: (on) => invoke('plain_keys', { on }),
-  onTrialEnded: (tell) => events('trial-ended', tell),
+  onHeard: (tell) => events('service', tell),
   read: (profile) => invoke('read_profile', { profile }),
   readScript: (profile) => invoke('read_script', { profile }),
   tryText: (profile, text) => invoke('try_text', { profile, text }),

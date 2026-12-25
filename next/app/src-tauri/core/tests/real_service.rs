@@ -16,6 +16,7 @@ use keyrx_host::fake::Computer;
 use keyrx_host::load::ProfileFiles;
 use keyrx_host::orders::Desk;
 use keyrx_host::os::KeyboardId;
+use keyrx_host::others::Others;
 use keyrx_host::profiles::{Kept, Profiles};
 use keyrx_host::{control, Os, Service, Setup};
 use serde_json::Value;
@@ -28,7 +29,7 @@ struct Setting {
     computer: Computer,
     keyboard: KeyboardId,
     shell: Shell,
-    ended: Receiver<Value>,
+    heard: Receiver<Value>,
 }
 
 fn with(rule: &str) -> String {
@@ -59,6 +60,7 @@ fn setting() -> Setting {
         notes: Vec::new(),
         why_blocked: Vec::new(),
         record_without_session: true,
+        others: Others::default(),
     };
     let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
     let listener = control::open(&folders.socket).unwrap();
@@ -74,14 +76,14 @@ fn setting() -> Setting {
     )
     .unwrap();
     std::thread::spawn(move || service.run().unwrap());
-    let (tell, ended) = channel();
-    let shell = Shell::new(&folders, move |end| tell.send(end).unwrap());
+    let (tell, heard) = channel();
+    let shell = Shell::new(&folders, move |heard| drop(tell.send(heard)));
     Setting {
         folder,
         computer,
         keyboard,
         shell,
-        ended,
+        heard,
     }
 }
 
@@ -89,8 +91,26 @@ impl Setting {
     fn file(&self) -> String {
         fs::read_to_string(self.folder.path().join("p/work.toml")).unwrap()
     }
+    /// The next thing of this kind that comes without a question.
+    fn hears(&self, is: &str) -> Value {
+        loop {
+            let heard = self.heard.recv_timeout(Duration::from_secs(5)).unwrap();
+            if heard["is"] == is {
+                return heard;
+            }
+        }
+    }
     fn ended(&self) -> Value {
-        self.ended.recv_timeout(Duration::from_secs(5)).unwrap()
+        self.hears("trial_ended")
+    }
+    /// The first news in which this is so.
+    fn news(&self, so: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            let status = self.hears("news")["status"].take();
+            if so(&status) {
+                return status;
+            }
+        }
     }
     fn ask(&self, ask: &Ask) -> Value {
         self.shell.ask(ask).unwrap()
@@ -103,16 +123,18 @@ impl Setting {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    fn record(&self) {
-        self.ask(&Ask::Record { on: true });
-        // The service asks somebody at the keyboard whether it may.
-        for press in [true, false] {
-            for name in ["Enter", "Space"] {
-                let key = Key::from_name(name).unwrap();
-                self.computer.key(self.keyboard, key, press);
-            }
-            std::thread::sleep(Duration::from_millis(1_200));
-            assert_eq!(self.ask(&Ask::Status)["recording"], true);
+    /// Somebody at the keyboard agrees that it is recorded.
+    fn record(&self) -> Value {
+        let asked = self.ask(&Ask::Record { on: true });
+        self.both(true);
+        assert_eq!(self.hears("record_began")["is"], "record_began");
+        self.both(false);
+        asked
+    }
+    fn both(&self, press: bool) {
+        for name in ["Enter", "Space"] {
+            let key = Key::from_name(name).unwrap();
+            self.computer.key(self.keyboard, key, press);
         }
     }
     /// What the computer gets for one press and release of `key`.
@@ -268,4 +290,80 @@ fn a_recording_explains_and_asks_before_it_is_saved() {
     };
     assert_eq!(save(false)["is"], "confirm");
     assert_eq!(save(true)["is"], "saved");
+}
+
+/// Every answer that the page reads, as the real service gives it. The tests of
+/// the page (`next/app/tests/unit/service-answers.test.ts`) read the same file,
+/// so neither can change alone. `UPDATE=1` writes it anew.
+#[test]
+fn the_page_and_the_service_mean_the_same_messages() {
+    let s = setting();
+    let mut told = serde_json::Map::new();
+    let mut keep = |name: &str, value: Value| drop(told.insert(name.into(), value));
+    keep("news", s.ask(&Ask::News));
+    let text = with("F = { tap = \"F\", hold = \"LCtrl\" }\nCapsLock = \"Escape\"");
+    keep("trial", s.shell.try_text("work".into(), &text).unwrap());
+    keep("news_on_trial", s.news(|n| n["keyboards_held"] == 1));
+    keep("rules", s.ask(&Ask::Rules));
+    s.ask(&Ask::Keep);
+    keep("trial_ended", s.ended());
+    let kept = s.news(|n| n["trial_seconds_left"].is_null());
+    s.shell.plain_keys(true).unwrap();
+    let plain = s.news(|n| n["mode"] == "plain_keys");
+    assert!(plain["running"].is_null(), "{plain}");
+    keep("news_plain_keys", plain);
+    s.shell.plain_keys(false).unwrap();
+    let again = s.news(|n| n["mode"] == "remapping");
+    assert_eq!(again["running"], kept["running"]);
+    s.holds(true);
+    keep("confirm", s.record());
+    keep("news_recording", s.news(|n| n["recording"] == true));
+    s.press("CapsLock");
+    let ask = Ask::Why {
+        all_keys: true,
+        japanese: false,
+    };
+    let why = s.ask(&ask);
+    assert_eq!(why["facts"][0][1]["rule"], why["rules"][0], "{why}");
+    assert_eq!(why["fingerprint"], again["running"]["fingerprint"]);
+    keep("why", why);
+    s.ask(&Ask::Pause);
+    let paused = s.news(|n| n["mode"] == "paused");
+    assert_eq!(paused["recording"], false);
+    keep("not_recording", refusal(&s, &Ask::Record { on: true }));
+    s.ask(&Ask::Resume);
+    s.holds(true);
+    s.ask(&Ask::Record { on: true });
+    s.ask(&Ask::Record { on: false });
+    keep("record_refused", s.hears("record_refused"));
+    same_as_the_file(&Value::Object(told));
+}
+
+fn refusal(s: &Setting, ask: &Ask) -> Value {
+    serde_json::to_value(s.shell.ask(ask).unwrap_err()).unwrap()
+}
+
+/// Times differ from run to run; everything else does not.
+fn without_times(value: &Value) -> Value {
+    match value {
+        Value::Number(_) => 0.into(),
+        Value::Array(all) => all.iter().map(without_times).collect(),
+        Value::Object(all) => {
+            let fields = all.iter().map(|(k, v)| (k.clone(), without_times(v)));
+            Value::Object(fields.collect())
+        }
+        other => other.clone(),
+    }
+}
+
+fn same_as_the_file(told: &Value) {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/unit/service-answers.json"
+    );
+    if std::env::var_os("UPDATE").is_some() {
+        fs::write(file, format!("{told:#}\n")).unwrap();
+    }
+    let kept: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    assert_eq!(without_times(told), without_times(&kept));
 }

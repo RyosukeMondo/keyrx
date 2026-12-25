@@ -10,6 +10,7 @@ use rhai::{
 
 use crate::api::{self, Answer, Shared};
 use crate::compile::{sizes, Compiler};
+use crate::dropped;
 use crate::errors::{explain, innermost, Fatal};
 use crate::finish::finish;
 use crate::limits::{
@@ -106,6 +107,28 @@ impl Meter {
     }
 }
 
+/// What a run is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LookFor {
+    Rules,
+    /// The place of a calculation that fails: every operator knows its place,
+    /// which takes longer. Rhai has two ways to calculate, and they differ in
+    /// how close two numbers with a point must be to be equal; so this is only
+    /// for looking a place up.
+    Calculation,
+    /// The place of the first variable that is not the one it should be.
+    Swapped,
+}
+
+/// How a run ended.
+struct Ended {
+    result: Result<Script, Problem>,
+    /// Rhai did not say where the problem is.
+    lost: bool,
+    /// See [`dropped`].
+    swapped: bool,
+}
+
 /// Everything one run shares between its files.
 #[derive(Clone)]
 struct Run {
@@ -120,33 +143,47 @@ struct Run {
     deeper: Rc<RefCell<Option<(Problem, Position)>>>,
     /// Whether Rhai did not say where the last problem is.
     lost: Rc<Cell<bool>>,
-    /// Lets every operator know its place, which takes longer. Rhai has two
-    /// ways to calculate, and they differ in how close two numbers with a point
-    /// must be to be equal; so this is only for looking a place up.
-    exact: bool,
+    /// Whether Rhai gave the script another variable than it asked for.
+    swapped: Rc<Cell<bool>>,
+    look_for: LookFor,
 }
 
 /// Runs the script in this thread, which needs [`crate::STACK_BYTES`].
 pub fn run_here(name: &str, text: &str, host: &Host, limits: &Limits) -> Result<Script, Problem> {
     let meter = Meter::new(host.clone(), limits.clone());
     let started = meter.started;
-    let (result, lost) = attempt(name, text, meter, false);
-    let problem = match result {
-        Err(problem) if lost => problem,
-        result => return result,
+    // Does all of it again to find a place that Rhai did not tell.
+    let again = |look_for| {
+        let mut meter = Meter::new(host.clone(), limits.clone());
+        meter.started = started;
+        attempt(name, text, meter, look_for)
     };
-    // Rhai does not say where a calculation went wrong: do all of it again,
-    // step by step.
-    let mut meter = Meter::new(host.clone(), limits.clone());
-    meter.started = started;
-    match attempt(name, text, meter, true) {
-        (Err(again), false) if again.message == problem.message => Err(again),
-        _ => Err(problem),
+    let first = attempt(name, text, meter, LookFor::Rules);
+    if first.swapped {
+        let found = again(LookFor::Swapped);
+        return match (first.result, found.result) {
+            (Ok(mut script), Err(warning)) if found.swapped => {
+                script.notes.insert(0, warning);
+                Ok(script)
+            }
+            // What went wrong later probably comes from it.
+            (Err(_), Err(cause)) if found.swapped => Err(cause),
+            (result, _) => result,
+        };
+    }
+    match first.result {
+        Err(problem) if first.lost => {
+            let found = again(LookFor::Calculation);
+            match found.result {
+                Err(again) if !found.lost && again.message == problem.message => Err(again),
+                _ => Err(problem),
+            }
+        }
+        result => result,
     }
 }
 
-/// The result, and whether Rhai did not say where its problem is.
-fn attempt(name: &str, text: &str, meter: Meter, exact: bool) -> (Result<Script, Problem>, bool) {
+fn attempt(name: &str, text: &str, meter: Meter, look_for: LookFor) -> Ended {
     let run = Run {
         state: Shared::new(State::new(meter.limits.clone())),
         compiler: Rc::new(Compiler::new()),
@@ -155,7 +192,8 @@ fn attempt(name: &str, text: &str, meter: Meter, exact: bool) -> (Result<Script,
         imports: Rc::default(),
         deeper: Rc::default(),
         lost: Rc::default(),
-        exact,
+        swapped: Rc::default(),
+        look_for,
     };
     let file = Imported {
         name: name.to_owned(),
@@ -175,7 +213,11 @@ fn attempt(name: &str, text: &str, meter: Meter, exact: bool) -> (Result<Script,
             notes: std::mem::take(&mut state.notes),
         })
     });
-    (result, run.lost.get())
+    Ended {
+        result,
+        lost: run.lost.get(),
+        swapped: run.swapped.get(),
+    }
 }
 
 impl Run {
@@ -224,8 +266,8 @@ impl Run {
         })?;
         let paid = steps.and_then(|steps| self.meter.spend(steps));
         paid.map_err(problem)?;
-        let mut ast = self.compiler.shorten(ast);
-        ast.set_source(file.name.as_str());
+        // It gets no name (`set_source`): scripts would see it in what `catch` gives.
+        let ast = self.compiler.shorten(ast);
         self.meter.check().map_err(problem)?;
         Ok(ast)
     }
@@ -254,7 +296,12 @@ impl Run {
         sizes(&mut engine);
         engine.set_max_call_levels(calls);
         engine.set_max_variables(VARIABLES);
-        engine.set_fast_operators(!self.exact);
+        engine.set_fast_operators(self.look_for != LookFor::Calculation);
+        dropped::watch(
+            &mut engine,
+            &self.swapped,
+            self.look_for == LookFor::Swapped,
+        );
         let meter = Rc::clone(&self.meter);
         engine.on_progress(move |_| {
             let stopped = meter.spend(1).err()?;

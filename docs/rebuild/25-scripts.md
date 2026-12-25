@@ -449,6 +449,22 @@ can never apply are left out and noted: hidden behind another rule, for a layer
 no key switches on, for a language no computer reports, or in a block whose keyboards
 an earlier one takes.
 
+### A mistake of Rhai
+
+If a block gives a value and ends with a `switch` or an `if`, Rhai can forget a `let` with a fixed value
+in the same block:
+
+```text
+let key = { let hand = 1; switch hand { 1 => "VK_A", _ => "VK_B" } };
+```
+
+`hand` is then another variable or none; the old compiler chose a wrong branch or crashed. Scripts keep
+the rules they had, and get a note with the line; where there is no variable at all, it is an error.
+Write the `let` in front of the block. One case has no note: if the other variable has the same
+name. `dropped.rs` has the details. Rhai 1.27.0
+does it right (tried on 28 small scripts), the 1.23.6 used here does not. We stay with it for now: the old crates
+share one version with the new ones, and such scripts would get other rules.
+
 ## Limits
 
 | | Limit | Defined by |
@@ -485,8 +501,8 @@ What bounds what:
   55 MB of stack at 32 MB. A script runs in its own thread with 256 MB of stack.
 - **Inside one step** nothing can stop a script from within its own process. Built-in functions
   that could make something huge in one step are replaced (`bounded.rs`): `replace` and
-  `to_json` stop at the size of a text, `sort` never panics. The others make at most what the
-  limits for values allow. That no other is missing was looked for by hand and with the scripts below;
+  `to_json` stop at the size of a text, `pad` at 4 MB of copies (Rhai's limits for values do not see
+  what a function keeps), `sort` never panics. The others copy a value once. That no other is missing was looked for by hand and with the scripts below;
   it is evidence and not a proof. The *time* of one step has no bound here: a search in a long text
   can take long, and is only noticed afterwards.
 - **Leaving out what has no effect** (`CapsLock;`, `if nosuch {}`) is done by Rhai before the script
@@ -502,7 +518,8 @@ What bounds what:
   enforced; a job object belongs into `os-windows`.
 - **In a web page** there is no other process, no clock for the 10 s, no thread, and about 1 MB of stack.
   What holds there: the steps, all limits for sizes, the bounded functions, and
-  the memory gauge. What does not: a script made to fill the stack ends the
+  the memory gauge. The gauge looks only every 4 to 16 steps, and one step can copy all a script
+  has, so the page can need several times the 32 MB for a moment. What does not: a script made to fill the stack ends the
   instance of the module ("Maximum call stack size exceeded" or "memory access out of bounds"),
   and the page must load it again. The app should let the host run scripts.
 
@@ -518,7 +535,8 @@ their profiles elsewhere. The same script always gives the same keymap.
 `cargo test --release -p keyrx-profile --test hostile -- --nocapture`: each in a process of its own
 under `ulimit -v` of 1 GB, on um690-01 while it was very busy; on a quieter run most took a third to
 a half of the time (endless loop: 1,063 ms). Peak MB is `VmHWM`, of which the test program itself needs about 5.
-Address space was at most 457 MB, 256 of it for the stack. 74 scripts, no crash.
+Address space was at most 457 MB, 256 of it for the stack. 74 scripts, no crash. Six more came later (constants in blocks, `if`
+and `switch`; `pad` and lists with functions that keep a list): no crash, at most 35 MB, 182 ms.
 
 | Script | ms | Peak MB | Stopped by |
 |---|---:|---:|---|
@@ -558,7 +576,7 @@ The other 45 ended in under 1 s with at most 20 MB: text doubles; list doubles; 
 
 `keyrx-web` runs scripts with the cargo feature `scripts`, which is off by default because of its
 size: `wasm-pack build --release --target nodejs next/web` makes 704,881 bytes without it and
-2,799,727 with it (247,572 and 817,851 with `gzip -9`). What bounds a script there is said above.
+2,804,588 with it (247,572 and 819,960 with `gzip -9`). What bounds a script there is said above.
 
 ## Same as before
 
@@ -570,7 +588,7 @@ Measured with `KEYRX_EVENTS=1000000 KEYRX_SCRIPTS=60000 cargo test --release -p 
 
 | What | Compared | Differences |
 |---|---|---:|
-| Random scripts with all functions, loops, functions, loaded files, statements without effect, constant expressions, `try` | 60,000 (41,196 accepted by both, the rest by neither; 548,864 rules; 60,670 loaded files) | 0 |
+| Random scripts with all functions, loops, functions, loaded files, statements without effect, constant expressions, `try` | 60,000 (42,167 accepted by both, the rest by neither; 566,184 rules; 62,628 loaded files) | 0 |
 | Scripts of this repository | 29 (26 accepted by both, 3 by neither) | 0 |
 | Typing: old engine and compiler against the new ones, 9 examples | 8,283,180 key events | 0 |
 
@@ -579,7 +597,7 @@ The 3 are two parts of a stdlib that only work inside a block, and `keyrx_compil
 24 deliberate mistakes in the new code: the tests caught 22 at first. One of the two others showed
 a missing test (calls over loaded files), the other a check that was there twice. Now 24 of 24. A review from outside then found faults that no test looked
 for: wrong files in *why*, memory in one step, statements without effect. After the repair 16 more
-deliberate mistakes in that code: 16 of 16 caught.
+deliberate mistakes in that code: 16 of 16 caught; after a second review 6 more, 6 caught.
 
 ### Different from before, on purpose
 
@@ -592,6 +610,7 @@ deliberate mistakes in that code: 16 of 16 caught.
 | more than 16 conditions, 10,000 rules, 500 `device_start`, 256 KB, values over the limits above | allowed | error | memory |
 | more than 1,000 variables at once; very many blocks or files (see Limits) | allowed | error | time and memory |
 | text of an error that `catch` gets | Rhai's | the messages of this document, for our functions and limits | they say what to do |
+| `e.source` of a caught error inside a function of an `import`ed file | the path | not there | it named files as the computer does, and `"" + e` changed with it |
 | line of an error that `catch` gets (`e.line`), inside a function of an `import`ed file | line in that file | a higher number | the lines of all files are numbered through, so that a message always names the right file |
 | how often and in which order `sort` calls its function | Rust's sort | another | one that contradicts itself must not panic |
 | 2 to 2.5 million steps in one file | error | allowed | the steps are now for all files together |

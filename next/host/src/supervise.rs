@@ -20,19 +20,16 @@
 //!   and ends. On Linux the kernel kills it at the same moment.
 
 use std::io::Read;
-use std::os::fd::AsFd;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
-use nix::sys::signal::{kill, Signal};
-use nix::unistd::Pid;
 use serde::{Deserialize, Serialize};
 
+use crate::beat::USED;
 use crate::files::replace;
-use crate::notify::Notify;
+use crate::platform::Platform;
 use crate::say::say;
 use crate::trial::Block;
 
@@ -42,10 +39,6 @@ pub const TOO_MANY: u32 = 3;
 /// Exit code of a worker that cannot start and would not be able to next time:
 /// `EX_CONFIG` of sysexits.h.
 pub const CANNOT_START: u8 = 78;
-
-/// What the loop writes: alive; alive, and a key was handled.
-pub const ALIVE: u8 = b'.';
-pub const USED: u8 = b'k';
 
 /// The first sign of life may take longer: a profile is read before.
 const START: Duration = Duration::from_secs(20);
@@ -81,8 +74,10 @@ pub struct Supervisor<C> {
     good: Duration,
     crashes: File,
     block: File,
-    signals: UnixStream,
-    notify: Notify,
+    news: Receiver<News>,
+    tell: Sender<News>,
+    workers: u64,
+    platform: &'static dyn Platform,
 }
 
 /// Remembers one word for after a crash of the watchdog.
@@ -99,15 +94,25 @@ impl File {
     }
 }
 
-/// Waits for signals and signs of life at once.
+/// What the watchdog waits for.
+enum News {
+    /// Signs of life of the worker with this number.
+    Life(u64, Vec<u8>),
+    /// Its pipe is closed.
+    Gone(u64),
+    /// Somebody asks this process to stop.
+    Stop,
+}
+
+/// Follows one worker.
 struct Watch<'a> {
     child: &'a mut Child,
+    number: u64,
     /// What the loop said last.
     block: Option<Block>,
     block_file: &'a File,
-    life: ChildStdout,
-    signals: &'a mut UnixStream,
-    notify: &'a Notify,
+    news: &'a Receiver<News>,
+    platform: &'static dyn Platform,
     freeze: Duration,
     deadline: Instant,
     first_key: Option<Instant>,
@@ -122,15 +127,30 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
     /// # Errors
     ///
     /// When it cannot listen for signals.
-    pub fn new(command: C, freeze: Duration, good: Duration, state: &Path) -> Result<Self, String> {
+    pub fn new(
+        command: C,
+        freeze: Duration,
+        good: Duration,
+        state: &Path,
+        platform: &'static dyn Platform,
+    ) -> Result<Self, String> {
+        let (tell, news) = channel();
+        let stop = tell.clone();
+        let stop = Box::new(move || {
+            let _ = stop.send(News::Stop);
+        });
+        let heard = platform.when_asked_to_stop(stop);
+        heard.map_err(|e| format!("signals: {e}"))?;
         Ok(Self {
             command,
             freeze,
             good,
             crashes: File(state.join("crashes")),
             block: File(state.join("block")),
-            signals: stop_signals().map_err(|e| format!("signals: {e}"))?,
-            notify: Notify::from_environment(),
+            news,
+            tell,
+            workers: 0,
+            platform,
         })
     }
 
@@ -169,7 +189,7 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
                 Ended::Frozen => say("the service was frozen and is ended; the keyboard is free"),
             }
             start.crashes = if good { 1 } else { after };
-            if asked_to_stop(&mut self.signals, REST) {
+            if asked_to_stop(&self.news, REST) {
                 return Ok(0);
             }
         }
@@ -185,18 +205,24 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
     fn one_run(&mut self, start: &mut Start) -> Result<(Ended, bool), String> {
         let mut command = (self.command)(start);
         command.stdin(Stdio::null()).stdout(Stdio::piped());
-        command.env_remove("NOTIFY_SOCKET");
+        self.platform.starting(&mut command);
         let mut child = command.spawn().map_err(|e| format!("starting: {e}"))?;
         let Some(life) = child.stdout.take() else {
             return Err("the worker has no pipe".into());
         };
+        self.workers += 1;
+        let heard = listen(life, self.workers, self.tell.clone());
+        if let Err(e) = heard {
+            let _ = child.kill();
+            return Err(format!("no thread to watch: {e}"));
+        }
         let mut watch = Watch {
             child: &mut child,
             block: start.block,
             block_file: &self.block,
-            life,
-            signals: &mut self.signals,
-            notify: &self.notify,
+            number: self.workers,
+            news: &self.news,
+            platform: self.platform,
             freeze: self.freeze,
             deadline: Instant::now() + START,
             first_key: None,
@@ -204,8 +230,13 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
         };
         let mut good = false;
         let ended = loop {
-            if let Some(ended) = watch.round()? {
-                break ended;
+            match watch.round() {
+                Ok(None) => {}
+                Ok(Some(ended)) => break Ok(ended),
+                Err(e) => {
+                    let _ = watch.child.kill();
+                    break Err(e);
+                }
             }
             if !good && watch.first_key.is_some_and(|at| at.elapsed() >= self.good) {
                 good = true;
@@ -216,36 +247,30 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
             }
         };
         start.block = watch.block;
-        Ok((ended, good))
+        self.platform.cleared();
+        ended.map(|ended| (ended, good))
     }
 }
 
 impl Watch<'_> {
     /// Waits for one thing to happen. `Some` when the worker has ended.
     fn round(&mut self) -> Result<Option<Ended>, String> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
-        // One more, so that it is not too early by a fraction.
-        let wait = u16::try_from(left.as_millis() + 1).unwrap_or(u16::MAX);
         let asked = Instant::now();
-        let mut fds = [
-            PollFd::new(self.life.as_fd(), PollFlags::POLLIN),
-            PollFd::new(self.signals.as_fd(), PollFlags::POLLIN),
-        ];
-        match poll(&mut fds, PollTimeout::from(wait)) {
-            Ok(_) | Err(nix::errno::Errno::EINTR) => {}
-            Err(e) => return Err(format!("watching: {e}")),
-        }
-        let [life, signals] = fds.map(|fd| fd.any().unwrap_or(false));
-        if signals && !self.stopping {
-            let _ = self.signals.read(&mut [0; 16]);
-            self.stop();
-        }
-        if life {
-            return self.sign_of_life();
+        let left = self.deadline.saturating_duration_since(asked);
+        match self.news.recv_timeout(left) {
+            Ok(News::Life(number, bytes)) if number == self.number => {
+                self.sign_of_life(&bytes);
+                return Ok(None);
+            }
+            Ok(News::Gone(number)) if number == self.number => return self.wait().map(Some),
+            Ok(News::Stop) if !self.stopping => self.stop(),
+            // Of a worker before this one.
+            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return Err("nothing to watch".into()),
         }
         // If this process did not run either (the whole computer was stopped),
         // the worker gets its time again.
-        let overslept = asked.elapsed() > Duration::from_millis(u64::from(wait)) + self.freeze / 4;
+        let overslept = asked.elapsed() > left + self.freeze / 4;
         if overslept {
             self.deadline = Instant::now() + self.freeze;
         } else if Instant::now() >= self.deadline {
@@ -260,12 +285,7 @@ impl Watch<'_> {
         Ok(None)
     }
 
-    fn sign_of_life(&mut self) -> Result<Option<Ended>, String> {
-        let mut bytes = [0; 64];
-        let read = self.life.read(&mut bytes).unwrap_or(0);
-        let Some(bytes) = bytes.get(..read).filter(|b| !b.is_empty()) else {
-            return self.wait().map(Some);
-        };
+    fn sign_of_life(&mut self, bytes: &[u8]) {
         for block in bytes.iter().filter_map(|b| Block::of_letter(*b)) {
             self.remember(block);
         }
@@ -275,8 +295,7 @@ impl Watch<'_> {
         if !self.stopping {
             self.deadline = Instant::now() + self.freeze;
         }
-        self.notify.say("READY=1\nWATCHDOG=1");
-        Ok(None)
+        self.platform.watching();
     }
 
     /// The loop has no time for files and messages, so it is done here.
@@ -295,13 +314,9 @@ impl Watch<'_> {
     }
 
     fn stop(&mut self) {
-        self.notify.say("STOPPING=1");
         self.stopping = true;
         self.deadline = Instant::now() + STOP;
-        if let Ok(pid) = i32::try_from(self.child.id()) {
-            // If it is gone already, the pipe says so.
-            let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
-        }
+        self.platform.ask_to_stop(self.child);
     }
 
     fn wait(&mut self) -> Result<Ended, String> {
@@ -315,17 +330,27 @@ impl Watch<'_> {
     }
 }
 
-/// Becomes readable when somebody asks this process to stop.
-pub(crate) fn stop_signals() -> std::io::Result<UnixStream> {
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
-    let (read, write) = UnixStream::pair()?;
-    for signal in [SIGTERM, SIGINT, SIGHUP, SIGQUIT] {
-        signal_hook::low_level::pipe::register(signal, write.try_clone()?)?;
-    }
-    Ok(read)
+/// Passes on what the worker writes, until its pipe is closed.
+fn listen(mut life: ChildStdout, number: u64, news: Sender<News>) -> std::io::Result<()> {
+    std::thread::Builder::new().spawn(move || {
+        let mut bytes = [0; 64];
+        while let Some(read) = life.read(&mut bytes).ok().filter(|n| *n > 0) {
+            let bytes = bytes.get(..read).unwrap_or_default().to_vec();
+            if news.send(News::Life(number, bytes)).is_err() {
+                return;
+            }
+        }
+        let _ = news.send(News::Gone(number));
+    })?;
+    Ok(())
 }
 
-fn asked_to_stop(signals: &mut UnixStream, within: Duration) -> bool {
-    let asked = signals.set_read_timeout(Some(within));
-    asked.is_ok() && signals.read(&mut [0; 16]).is_ok_and(|n| n > 0)
+fn asked_to_stop(news: &Receiver<News>, within: Duration) -> bool {
+    let end = Instant::now() + within;
+    while let Ok(news) = news.recv_timeout(end.saturating_duration_since(Instant::now())) {
+        if matches!(news, News::Stop) {
+            return true;
+        }
+    }
+    false
 }

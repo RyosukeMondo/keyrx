@@ -3,14 +3,14 @@
 //!
 //! The memory of a script is looked at between its steps, so a single call must
 //! not need much more than the values there are. Rhai's other functions give at
-//! most a few times that, or ask for the limits first, like `pad`.
+//! most a few times that, or ask for the limits first.
 
 use std::cmp::Ordering;
 
 use rhai::{Array, Dynamic, Engine, EvalAltResult, FnPtr, ImmutableString, Map, NativeCallContext};
 
 use crate::api::Answer;
-use crate::limits::TEXT_BYTES;
+use crate::limits::{COPIES_BYTES, TEXT_BYTES};
 
 pub fn register(engine: &mut Engine) {
     engine.register_fn("replace", |t: &mut ImmutableString, a: &str, b: &str| {
@@ -31,13 +31,13 @@ pub fn register(engine: &mut Engine) {
         json.map(map)?;
         Ok(json.0)
     });
+    engine.register_fn("pad", pad);
     engine.register_fn("sort", sort_by);
     engine.register_fn("sort", sort);
 }
 
-fn too_large() -> Box<EvalAltResult> {
-    let what = "Length of string".into();
-    EvalAltResult::ErrorDataTooLarge(what, rhai::Position::NONE).into()
+fn too_large(what: &str) -> Box<EvalAltResult> {
+    EvalAltResult::ErrorDataTooLarge(what.into(), rhai::Position::NONE).into()
 }
 
 fn replace(text: &mut ImmutableString, from: &str, to: &str) -> Answer {
@@ -47,9 +47,50 @@ fn replace(text: &mut ImmutableString, from: &str, to: &str) -> Answer {
     let found = text.matches(from).count();
     let kept = text.len().saturating_sub(found.saturating_mul(from.len()));
     if kept.saturating_add(found.saturating_mul(to.len())) > TEXT_BYTES {
-        return Err(too_large());
+        return Err(too_large("Length of string"));
     }
     *text = text.replace(from, to).into();
+    Ok(())
+}
+
+/// Bytes a copy of `value` takes, about, with what functions keep. Texts and
+/// shared values are not copied.
+fn copy_size(value: &Dynamic) -> usize {
+    let inside = if value.is_shared() {
+        0
+    } else if let Some(list) = value.read_lock::<Array>() {
+        list.iter().map(copy_size).sum()
+    } else if let Some(map) = value.read_lock::<Map>() {
+        // The name of an entry and its share of the tree.
+        map.values().map(|value| copy_size(value) + 48).sum()
+    } else if let Some(bytes) = value.read_lock::<rhai::Blob>() {
+        bytes.len()
+    } else if let Some(function) = value.read_lock::<FnPtr>() {
+        size_of::<FnPtr>() + function.iter_curry().map(copy_size).sum::<usize>()
+    } else {
+        0
+    };
+    size_of::<Dynamic>() + inside
+}
+
+/// `list.pad(length, value)`: the only function that copies a value many
+/// times. The one of Rhai does not see what a function keeps. What the list
+/// holds in all is looked at by Rhai after the call.
+fn pad(list: &mut Array, length: i64, value: Dynamic) -> Answer {
+    let length = usize::try_from(length).unwrap_or(0);
+    let missing = length.saturating_sub(list.len());
+    if missing == 0 {
+        return Ok(());
+    }
+    if copy_size(&value).saturating_mul(missing) > COPIES_BYTES {
+        let text = format!(
+            "pad() would copy a large value {missing} times, more than {} MB; put a smaller one \
+             into the list",
+            COPIES_BYTES / 1024 / 1024
+        );
+        return Err(EvalAltResult::ErrorRuntime(text.into(), rhai::Position::NONE).into());
+    }
+    list.resize(length, value);
     Ok(())
 }
 
@@ -60,7 +101,7 @@ struct Json(String);
 impl Json {
     fn add(&mut self, text: &str) -> Answer {
         if self.0.len() + text.len() > TEXT_BYTES {
-            return Err(too_large());
+            return Err(too_large("Length of string"));
         }
         self.0.push_str(text);
         Ok(())

@@ -4,6 +4,7 @@
 #[cfg(target_os = "linux")]
 fn main() -> std::process::ExitCode {
     use keyrx_host::cli;
+    use keyrx_host::unix::Unix;
     use keyrx_os_linux::{keyboards, prepare, watch_session, Linux};
 
     cli::main(&cli::System {
@@ -11,6 +12,7 @@ fn main() -> std::process::ExitCode {
         list: keyboards,
         prepare,
         session: watch_session,
+        platform: &Unix,
     })
 }
 

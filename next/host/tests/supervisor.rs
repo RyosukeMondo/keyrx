@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use keyrx_host::supervise::{Start, Supervisor, CANNOT_START};
 use keyrx_host::trial::Block;
+use keyrx_host::unix::Unix;
 
 struct Told {
     starts: Vec<Start>,
@@ -35,7 +36,7 @@ fn supervise_in(state: &Path, scripts: &[&str], good: u64) -> Told {
         command
     };
     let (freeze, good) = (Duration::from_millis(200), Duration::from_millis(good));
-    let mut supervisor = Supervisor::new(command, freeze, good, state).unwrap();
+    let mut supervisor = Supervisor::new(command, freeze, good, state, &Unix).unwrap();
     let code = supervisor.run().unwrap();
     drop(supervisor);
     let left = |file: &str| std::fs::read_to_string(state.join(file)).ok();

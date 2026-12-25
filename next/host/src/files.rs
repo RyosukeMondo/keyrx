@@ -32,14 +32,16 @@ pub fn replace(file: &Path, text: &str) -> Result<()> {
 }
 
 /// Two services would count each other's crashes. The lock ends with the file.
-#[cfg(unix)]
 pub fn lock(state: &Path) -> std::result::Result<std::fs::File, String> {
-    use std::os::unix::fs::OpenOptionsExt;
     let file = state.join("lock");
     let said = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
     let mut options = private();
     options.create(true);
-    options.custom_flags(nix::fcntl::OFlag::O_NOFOLLOW.bits());
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        nix::fcntl::OFlag::O_NOFOLLOW.bits(),
+    );
     let lock = options.open(&file).map_err(|e| said(&e))?;
     lock.try_lock()
         .map_err(|_| said(&"another service runs with this state folder"))?;

@@ -16,6 +16,7 @@ mod api;
 mod bounded;
 mod compile;
 mod conditions;
+mod dropped;
 mod errors;
 mod extras;
 mod finish;

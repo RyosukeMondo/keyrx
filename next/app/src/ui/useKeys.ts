@@ -3,7 +3,7 @@
 // The way out is the same as from every other control: Tab and Shift+Tab. Only
 // where a user asks to try the Tab key itself, holding Esc leaves instead.
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
-import { useApp, useStore } from './context.ts';
+import { useStore } from './context.ts';
 
 const LEAVE_MS = 1500;
 
@@ -20,11 +20,9 @@ export interface KeyField {
 
 export function useKeys(heard: (code: string, press: boolean) => void, left: () => void, takesTab = false): KeyField {
   const store = useStore();
-  const { plain } = useApp();
-  const [focused, setFocused] = useState(false);
+  const [listening, setListening] = useState(false);
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(leaving.current), []);
-  const listening = focused && plain === 'plain';
 
   const on = (press: boolean) => (event: KeyboardEvent<HTMLElement>) => {
     if (!listening) return;
@@ -45,12 +43,12 @@ export function useKeys(heard: (code: string, press: boolean) => void, left: () 
     props: {
       tabIndex: 0,
       onFocus: () => {
-        setFocused(true);
+        setListening(true);
         void store.plainKeys(true);
       },
       onBlur: () => {
         clearTimeout(leaving.current);
-        setFocused(false);
+        setListening(false);
         left();
         void store.plainKeys(false);
       },

@@ -1,4 +1,4 @@
-//! What the two processes of the service do before anything else.
+//! What the processes of the service do before anything else.
 
 use keyrx_host::cli::Role;
 use nix::sys::mman::{mlockall, MlockAllFlags};
@@ -10,6 +10,10 @@ use nix::unistd::setsid;
 /// Keeps them running, together and private. None of this is needed to work,
 /// so what a system does not allow is left out.
 pub fn prepare(role: Role) {
+    if role == Role::Reader {
+        // It limits itself, see `keyrx_profile::apart`.
+        return;
+    }
     ignore_the_terminal();
     if role == Role::Worker {
         // If the watchdog ends, this process ends at the same moment, even if

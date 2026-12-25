@@ -1,25 +1,32 @@
 //! The other end of the control socket, for the CLI and the app.
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
+use crate::platform::{Line, Stream};
 use crate::protocol::{Ask, Reply, Request, VERSION};
 
 /// One connection. Closing it ends a trial it began.
 pub struct Client {
-    stream: BufReader<UnixStream>,
+    stream: BufReader<Line>,
     id: u64,
 }
 
 impl Client {
+    #[must_use]
+    pub fn over(stream: Arc<dyn Stream>) -> Self {
+        let stream = BufReader::new(Line(stream));
+        Self { stream, id: 0 }
+    }
+
     /// # Errors
     ///
     /// When no service listens there.
-    pub fn connect(socket: &Path) -> std::io::Result<Self> {
-        let stream = BufReader::new(UnixStream::connect(socket)?);
-        Ok(Self { stream, id: 0 })
+    #[cfg(unix)]
+    pub fn connect(socket: &std::path::Path) -> std::io::Result<Self> {
+        let stream = std::os::unix::net::UnixStream::connect(socket)?;
+        Ok(Self::over(Arc::new(stream)))
     }
 
     /// Asks without waiting. Returns the id of the request.
@@ -43,7 +50,7 @@ impl Client {
     ///
     /// When the connection is broken or closed.
     pub fn hear(&mut self, within: Option<Duration>) -> std::io::Result<Reply> {
-        self.stream.get_mut().set_read_timeout(within)?;
+        self.stream.get_ref().0.read_within(within)?;
         let mut line = String::new();
         if self.stream.read_line(&mut line)? == 0 {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
@@ -64,5 +71,12 @@ impl Client {
                 return Ok(reply);
             }
         }
+    }
+}
+
+impl Drop for Client {
+    /// The service learns of it at once.
+    fn drop(&mut self) {
+        self.stream.get_ref().0.close();
     }
 }

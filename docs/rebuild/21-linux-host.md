@@ -222,6 +222,13 @@ first 10 s is cut off.
   (crashed too often, or crashes cannot be counted), and new: `plain_keys`.
 - `session`: `present`, `away` (locked, or another user is in front), `unknown`
   (there is no logind to ask).
+- `rules_off` (missing when there are none): the blocks of the profile that name a
+  keyboard on a system that cannot tell keyboards apart, as
+  `{"match","rules","places":[{"file","line",..}],"because"}`. `notes` says each as a sentence.
+- `other_remappers` (missing when there are none): programs that change keys, too,
+  by the names people know. While one runs that the user did not allow, `mode` is
+  `standing_by` and no keyboard is used; `resume` means "use it anyway". Only Windows
+  says this: Linux gives a keyboard to one program.
 
 ### plain_keys
 
@@ -379,9 +386,9 @@ the watchdog of keyrx freezes.
   keyboard themselves.
 - Rules that share a layer between two keyboards were only tested with the fake.
 - Real keyboards, suspend, and days of use: **not checked**.
-- Windows and macOS: `keyrx-host` compiles for both (`cargo check --target
-  x86_64-pc-windows-msvc`, `aarch64-apple-darwin`); its watchdog and socket are
-  for Unix only, and nothing was run there.
+- Windows: `29-windows-host.md`. What a system brings beside the keys (two processes
+  that watch each other, the line to the CLI and the app) is the trait
+  `platform::Platform`; the part for Unix is `keyrx_host::unix`. macOS: nothing was run.
 
 ## Progress
 

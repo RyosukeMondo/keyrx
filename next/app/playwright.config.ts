@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: 'tests/walk',
   outputDir: 'test-results',
   fullyParallel: true,
-  workers: 3,
+  workers: 2,
   reporter: 'list',
   use: {
     baseURL: `http://127.0.0.1:${port}/`,
