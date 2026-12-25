@@ -3,6 +3,8 @@ import { leftOf } from '../model/time.ts';
 import { withoutEn as without } from './without.ts';
 import type { jaMore } from './ja-more.ts';
 
+const files = (where: string, before: number) => (before ? `${where} (typed under other rules before: ${before === 1 ? 'another file' : `${before} other files`} beside it)` : where);
+
 export const enMore: typeof jaMore = {
   chords: {
     title: 'Keys pressed together',
@@ -56,14 +58,13 @@ export const enMore: typeof jaMore = {
       return 'minutes' in left ? `${left.minutes} min left` : `${left.seconds} s left`;
     },
     onNote: (n, left) => `What you type is kept in this computer’s memory only (${n} keys, ${left} at most)`,
-    onNoteSaved: (n, left, where) => `What you type is kept in memory (${n} keys, ${left} at most). What you had typed when you saved is in the file ${where}, too`,
+    onNoteSaved: (n, left, where, before) => `What you type is kept in memory (${n} keys, ${left} at most). What you had typed when you saved is in the file ${files(where, before)}, too`,
     others: (program) => `${program || 'Another program'} records what you type`,
     stopOther: 'Stop and erase that recording',
     because: { time: '10 minutes are over. ', away: 'The screen was locked or somebody else uses the computer. ', stopped: '', asked: '' },
     erased: 'Stopped, and erased from memory and from “Try”',
-    fileStays: (where) => `. The file you saved is still there: ${where}`,
-    restarted: 'What was recorded before was erased when the rules changed. Here is what came after that.',
-    goesWithTrial: 'Going back to the old settings erases it, too',
+    fileStays: (where, before) => `. What you saved is still there: ${files(where, before)}`,
+    judged: (name, again) => `${again ? 'The rules changed here. From here judged' : 'Judged'} ${name === null ? 'without rules' : `by the rules of “${name}”`}`,
     stop: 'Stop and erase',
     save: 'Save to a file…',
     lead: 'To answer “why did that key come out wrong?”, keyrx remembers the keys you type from now on.',
@@ -75,7 +76,7 @@ export const enMore: typeof jaMore = {
     facts: [
       ['Where', 'Only in the memory of this computer. It is not written to a file or sent anywhere. Only “Save to a file” makes a file.'],
       ['How long', 'About the latest 2 minutes. Older keys are erased one by one. After 10 minutes the recording ends and all of it is erased. In the last 3 minutes you can give it 10 minutes more.'],
-      ['How to erase it', '“Stop and erase” or the Pause key on the keyboard erases all of it at once. So does closing this window, pausing keyrx, and applying a profile.'],
+      ['How to erase it', '“Stop and erase” or the Pause key on the keyboard erases all of it at once. So does closing this window, and pausing keyrx. Changing the rules does not erase it.'],
     ],
     warning: 'A password is remembered like any other text. Stop before you type one.',
     startTitle: 'Start recording what you type',
@@ -101,7 +102,7 @@ export const enMore: typeof jaMore = {
     saveRhythm: 'The file does say when each key was typed (your rhythm). Sometimes that is enough to guess the text.',
     agree: (keys) => `${keys} may keep their names`,
     saveButton: 'Save',
-    saved: (where) => `Saved: ${where}`,
+    saved: (where, before) => `Saved: ${files(where, before)}`,
     nothing: 'No key has been recorded yet.',
     middle: 'Recording began while a key was down, so reasons may be wrong until that key was released.',
   },
@@ -180,6 +181,7 @@ export const enMore: typeof jaMore = {
   },
 
   notices: {
+    service: 'keyrx says:',
     failed: (name) => `keyrx cannot use the keyboard “${name}”.`,
     full: 'The keyrx service is running, but too many programs are connected to it, so it tells this window nothing. Close keyrx windows or keyrx commands that you do not need: this window then connects by itself.',
     stuck: (keys) => `Press and release the real ${keys.join(' and the real ')} once: Windows still holds ${keys.length === 1 ? 'it' : 'them'}.`,

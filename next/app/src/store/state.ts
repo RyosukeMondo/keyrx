@@ -1,5 +1,5 @@
 // The one state of the app, and what is worked out from it.
-import type { BadProfile, Keyboard, Place, ProfileInfo, Status } from '../backend/types.ts';
+import type { BadProfile, Keyboard, Place, ProfileInfo, SavedRecording, Status } from '../backend/types.ts';
 import {
   addressId, countRules, effective, emptyKeymap, numbered, ruleAt, sameKeymap,
   type Action, type Address, type Keymap, type KeyName, type Term,
@@ -69,8 +69,6 @@ export interface State {
   recorded: Entry[];
   inTheMiddle: boolean;
   source: 'try' | 'record';
-  /** Other rules began meanwhile: then the recorder began anew. */
-  restarted: boolean;
   openRow: number | null;
   offer: AnyOffer | null;
   /** The same about what was recorded. */
@@ -85,7 +83,7 @@ export interface State {
   /** What was in use before a trial, also one of another window. */
   before: Before | null;
   /** Where the running recording was saved, if it was. */
-  saved: string | null;
+  saved: SavedRecording | null;
   /** This window asked for a recording: a refusal is news here. */
   asked: boolean;
   /** The field that gets the real keys now. */
@@ -95,11 +93,11 @@ export interface State {
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [], appRulesOff: null };
+export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, notes: [] };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
-  selected: null, mates: [], gathering: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try', restarted: false,
+  selected: null, mates: [], gathering: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try',
   openRow: null, offer: null, recordedOffer: null, readable: [], dialog: null, note: null, failure: null, trial: null, before: null, saved: null, asked: false, listening: null, listed: false, busy: false,
 });
 
@@ -143,7 +141,9 @@ export function triedOf(s: State, profile: string | null): Keymap | null {
   const { running } = s.status;
   // While it is paused the service names no rules, but the trial goes on.
   const tried = running?.trial ? running : s.trial;
-  return tried?.profile === profile ? tried.keymap : null;
+  if (tried) return tried.profile === profile ? tried.keymap : null;
+  // Of another window, and nothing runs: what is tried is in the file.
+  return s.status.profile === profile && profile !== null ? s.docs[profile]?.applied ?? null : null;
 }
 
 /** What changes are counted from: the rules on trial, else the file. */

@@ -75,7 +75,7 @@ fn no_link_leads_a_write_to_a_script() {
     assert!(folders.only_one().is_err());
     let downloads = TempDir::new().unwrap();
     symlink(&script, downloads.path().join("keyrx-recording.jsonl")).unwrap();
-    keyrx_app_core::save_recording(downloads.path(), "keys").unwrap();
+    keyrx_app_core::save_recording(downloads.path(), "keys", &[]).unwrap();
     assert_eq!(place.text("vim.rhai"), "script");
 }
 
@@ -275,12 +275,40 @@ fn only_what_others_save_is_news() {
 fn a_recording_is_a_new_file_for_this_user_only() {
     use std::os::unix::fs::PermissionsExt;
     let dir = TempDir::new().unwrap();
-    let first = keyrx_app_core::save_recording(dir.path(), "a").unwrap();
-    let second = keyrx_app_core::save_recording(dir.path(), "b").unwrap();
+    let first = keyrx_app_core::save_recording(dir.path(), "a", &[]).unwrap();
+    let second = keyrx_app_core::save_recording(dir.path(), "b", &[]).unwrap();
     assert_ne!(first, second);
     assert_eq!(fs::read_to_string(&first).unwrap(), "a");
     assert_eq!(
         fs::metadata(&first).unwrap().permissions().mode() & 0o777,
         0o600
     );
+}
+
+/// A recording is tried with one set of rules, so each has a file.
+#[test]
+fn what_was_typed_under_other_rules_goes_to_files_beside_it() {
+    let dir = TempDir::new().unwrap();
+    // In the way of the second one only: then neither is left behind.
+    fs::write(dir.path().join("keyrx-recording.before-2.jsonl"), "mine").unwrap();
+    let before = ["old".to_owned(), "newer".to_owned()];
+    let at = keyrx_app_core::save_recording(dir.path(), "now", &before).unwrap();
+    assert_eq!(at, dir.path().join("keyrx-recording-2.jsonl"));
+    let mut all: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            (name, fs::read_to_string(p).unwrap())
+        })
+        .collect();
+    all.sort();
+    let all: Vec<_> = all.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let expected = [
+        ("keyrx-recording-2.before-1.jsonl", "old"),
+        ("keyrx-recording-2.before-2.jsonl", "newer"),
+        ("keyrx-recording-2.jsonl", "now"),
+        ("keyrx-recording.before-2.jsonl", "mine"),
+    ];
+    assert_eq!(all, expected);
 }

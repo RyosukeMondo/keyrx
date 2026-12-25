@@ -2,7 +2,8 @@
 // by the commands of `src-tauri`. Only the shapes the app uses are here.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import type { AppRulesOff, Place, RawCard, RecordEnd, RulesOff, ScriptResult } from './types.ts';
+import type { Place, RawCard, RecordEnd, RulesOff, ScriptResult } from './types.ts';
+import type { Reason } from './reason.ts';
 import type { Fact } from './facts.ts';
 
 export interface HostProblem {
@@ -40,17 +41,23 @@ export interface HostStatus {
   other_remappers?: string[];
   stuck_keys?: string[];
   rules_off?: RulesOff[];
-  app_rules_off?: AppRulesOff;
+  /** `everywhere`: those for all programs but some, if they are counted apart. */
+  app_rules_off?: { rules: number; everywhere?: number; because: string; reason?: Reason };
+  notes?: string[];
+  /** The same as `notes`, in the same order. */
+  reasons?: Reason[];
 }
 
 export interface HostDevice {
   name: string;
   state: 'not_chosen' | 'untouched' | 'waiting_for_keys_up' | 'held' | 'failed';
   problem: string | null;
+  reason?: Reason;
 }
 
 export type Ask =
   | { ask: 'news' | 'rules' | 'profiles' | 'keep' | 'back' | 'pause' | 'resume' }
+  | { ask: 'rules_of'; fingerprint: string }
   | { ask: 'use'; profile: string }
   | { ask: 'record'; on: boolean; japanese: boolean }
   | { ask: 'why'; all_keys: boolean; japanese: boolean }
@@ -64,9 +71,22 @@ export type Answer =
   | { is: 'record_began'; seconds: number }
   | { is: 'profiles'; profiles: { name: string; form: string; in_use: boolean }[] }
   | { is: 'trial'; profile: string; seconds: number }
-  | { is: 'why'; fingerprint: string; cards: Omit<RawCard, 'facts'>[]; facts: Fact[][]; in_the_middle: boolean }
-  | { is: 'saved'; recording: string; masked: boolean; readable: string[] }
+  /** `before`: what was typed under other rules, oldest first. */
+  | ({ is: 'why'; before?: HostPart[] } & HostPart)
+  | { is: 'saved'; before?: { recording: string }[]; recording: string; masked: boolean; readable: string[] }
   | { is: 'confirm'; readable: string[] };
+
+/** Keys typed under one set of rules. */
+export interface HostPart {
+  /** Microseconds from the beginning of the oldest part. */
+  begins: number;
+  /** Null, and no fingerprint: there were no rules. */
+  profile: string | null;
+  fingerprint: string;
+  cards: Omit<RawCard, 'facts'>[];
+  facts: Fact[][];
+  in_the_middle: boolean;
+}
 
 export interface News {
   is: 'news';
@@ -95,6 +115,7 @@ export interface Refusal {
   kind: string;
   message: string;
   problems?: HostProblem[];
+  reason?: Reason | null;
 }
 
 /** The commands of the shell. It writes `.toml` files of the profile folder
@@ -118,8 +139,9 @@ export interface Wire {
   create: (profile: string, text: string) => Promise<void>;
   /** `place` can be in another script that this one loads. */
   openEditor: (profile: string, place: Place | null) => Promise<void>;
-  /** Writes a recording into the folder for downloads; answers where. */
-  saveRecording: (text: string) => Promise<string>;
+  /** Writes a recording into the folder for downloads, and beside it what was
+   * typed under other rules before; answers where the first one is. */
+  saveRecording: (text: string, before: string[]) => Promise<string>;
   onFileChanged: (tell: (profile: string) => void) => () => void;
 }
 
@@ -137,7 +159,7 @@ export const tauriWire: Wire = {
   tryText: (profile, text, was) => invoke('try_text', { profile, text, was }),
   create: (profile, text) => invoke('create_profile', { profile, text }),
   openEditor: (profile, place) => invoke('open_in_editor', { profile, file: place?.file ?? null, line: place?.line ?? 0 }),
-  saveRecording: (text) => invoke('save_recording', { text }),
+  saveRecording: (text, before) => invoke('save_recording', { text, before }),
   onFileChanged: (tell) => events('profile-changed', tell),
 };
 

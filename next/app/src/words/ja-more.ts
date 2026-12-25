@@ -2,6 +2,9 @@
 import { leftOf } from '../model/time.ts';
 import { withoutJa as without } from './without.ts';
 
+/** What was typed under other rules before is in files beside it. */
+const files = (where: string, before: number) => (before ? `${where}（ルールが変わる前の分は、同じ場所の別のファイル ${before}個）` : where);
+
 export const jaMore = {
   chords: {
     title: '一緒に押すルール',
@@ -56,15 +59,15 @@ export const jaMore = {
       return 'minutes' in left ? `あと${left.minutes}分` : `あと${left.seconds}秒`;
     },
     onNote: (n: number, left: string) => `打ったキーを、このパソコンのメモリにだけ残しています（${n}キー、長くて${left}）`,
-    onNoteSaved: (n: number, left: string, where: string) => `打ったキーをメモリに残しています（${n}キー、長くて${left}）。保存した時までの分は、ファイル ${where} にもあります`,
+    onNoteSaved: (n: number, left: string, where: string, before: number) => `打ったキーをメモリに残しています（${n}キー、長くて${left}）。保存した時までの分は、ファイル ${files(where, before)} にもあります`,
     /** It was not begun here: what it has can only be read there. */
     others: (program: string) => `${program || 'ほかのプログラム'} が、打ったキーを記録しています`,
     stopOther: 'その記録を止めて消す',
     because: { time: '10分たったので、', away: '画面がロックされたか、使う人が替わったので、', stopped: '', asked: '' },
     erased: '記録を止めて、メモリと「ためす」から消しました',
-    fileStays: (where: string) => `。保存したファイル ${where} は残っています`,
-    restarted: 'ルールが変わった時に、それまでの記録は消えました。ここには、そのあとの分が出ます。',
-    goesWithTrial: '前の設定に戻る時も、それまでの記録は消えます',
+    fileStays: (where: string, before: number) => `。保存したファイル ${files(where, before)} は残っています`,
+    /** Rules that ran when these keys were typed; null: there were none. */
+    judged: (name: string | null, again: boolean) => `${again ? 'ここでルールが変わりました。ここから' : ''}${name === null ? 'ルールなし' : `「${name}」のルール`}で判定`,
     stop: '止めて消す',
     save: 'ファイルに保存…',
     lead: '「さっきの打ち間違いはなぜ？」を調べるために、これから打つキーを覚えておきます。',
@@ -77,7 +80,7 @@ export const jaMore = {
     facts: [
       ['残す場所', 'このパソコンのメモリだけです。ファイルに書いたり、インターネットに送ったりしません。「ファイルに保存」を選んだ時だけ、ファイルになります。'],
       ['残す長さ', '新しい方から約2分ぶんです。それより古いものは、順に消えます。始めてから10分たつと記録は終わり、全部消えます。終わる3分前から、もう10分に延ばせます。'],
-      ['消し方', '「止めて消す」か、キーボードの Pause キーを押すと、すぐに全部消えます。この画面を閉じた時、一時停止した時、設定を反映した時も、それまでの分は消えます。'],
+      ['消し方', '「止めて消す」か、キーボードの Pause キーを押すと、すぐに全部消えます。この画面を閉じた時と、keyrx を一時停止した時も、全部消えます。ルールを変えても消えません。'],
     ] as [string, string][],
     warning: 'パスワードも、ほかの文字と同じように残ります。打つ前に止めてください。',
     startTitle: '打ったキーの記録を始める',
@@ -104,7 +107,7 @@ export const jaMore = {
     saveRhythm: 'いつ打ったか（リズム）も残ります。そこから、打った内容を推測できる場合があります。',
     agree: (keys: string) => `${keys} の名前が残ってよい`,
     saveButton: '保存する',
-    saved: (where: string) => `保存しました: ${where}`,
+    saved: (where: string, before: number) => `保存しました: ${files(where, before)}`,
     nothing: 'まだ1キーも記録していません。',
     middle: 'キーを押したまま記録が始まったので、そのキーを離すまでの理由は、違っているかもしれません。',
   },
@@ -186,6 +189,8 @@ export const jaMore = {
 
   /** What the system does not let keyrx do. */
   notices: {
+    /** In front of a sentence of the service. */
+    service: 'keyrx 本体から:',
     failed: (name: string) => `keyrx は、キーボード「${name}」を使えません。`,
     full: 'keyrx 本体は動いていますが、つながっているプログラムの数がいっぱいで、この画面には何も知らせてくれません。使っていない keyrx の画面や keyrx コマンドを閉じると、この画面はひとりでにつながります。',
     stuck: (keys: string[]) => `キーボードの本物の ${keys.join('、')} を一度押して離してください。Windows の中で押されたままです。`,

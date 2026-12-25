@@ -2,11 +2,12 @@
 // asks the world (engine, files, service, keyboards), not the state that the text was made of. What is not here is in `texts.ts`.
 import { countRules, numbered, pressed, type Keymap, type Rule } from '../../src/model/keymap.ts';
 import { draftOf, type State } from '../../src/store/state.ts';
+import { serviceInJapanese } from '../../src/words/ja-service.ts';
 import type { Truth } from '../../src/backend/lab.ts';
 import { FILE_CLAIMS, missingOfFile, timeInFile } from './file-claims.ts';
 import type { Ledger } from './ledger.ts';
 import { CHORD_CLAIMS, missingOfChord } from './chord-claims.ts';
-import { asFile, KEYBOARDS, KEYS, press, pressAll, pressesIn, reaches, together, type World } from './world.ts';
+import { asFile, KEYBOARDS, KEYS, press, pressAll, pressesIn, reaches, savedAs, together, type World } from './world.ts';
 
 /** What the test did itself, and saw before. */
 export interface Log {
@@ -37,8 +38,6 @@ export interface Log {
   away: boolean;
   /** It was locked at some time. */
   everAway: boolean;
-  /** The recorder forgot all when other rules came. */
-  restarted: boolean;
   /** Files with changes that are nowhere but in this window. */
   unsaved: string[];
   /** The file was opened. */
@@ -93,7 +92,9 @@ const printed = (c: Case) => lives(c) && KEYBOARDS.every((k) => [...KEYS, 'Q'].e
 const without = (c: Case, others: string[]) => lives(c) && (c.truth.rules === null || !countRules(c.truth.rules)) && (others.length ? runs(c, others) : printed(c));
 const runs = (c: Case, names: string[]) => names.length > 0 && names.join() === c.world.service?.runs().join();
 const inUse = (c: Case) => c.truth.active === c.s.open;
-const recorded = ({ truth }: Case) => pressesIn(truth.recording ?? '');
+/** The parts of the recording that have a key in them. */
+const parts = ({ truth }: Case) => (truth.recording ?? []).map((part) => ({ ...part, presses: pressesIn(part.text) })).filter(({ presses }) => presses.length);
+const recorded = (c: Case) => parts(c).flatMap(({ presses }) => presses);
 /** What the changes are counted from. */
 const base = (c: Case) => (onTrial(c) && inUse(c) ? c.truth.set : c.onDisk(open(c)));
 const seconds = (c: Case, said: number) => c.truth.until !== null && Math.abs((c.truth.until - performance.now()) / 1000 - said) <= 1;
@@ -143,6 +144,9 @@ export const missing = (c: Case): string[] => [
   ...(lives(c) && works(c) && c.world.service?.runs().length && c.html.includes('id="running"') && !c.html.includes('id="also"') ? ['NOT SAID: that another program changes keys, too'] : []),
   ...(lives(c) && c.world.mode() in WORDS && /id="running".*?<span><\/span>/s.test(c.html) ? ['NOT SAID: whether these rules work'] : []),
   ...(lives(c) && !works(c) && c.s.status.mode !== 'unknown' && c.html.includes('id="pad"') && !c.html.includes('data-stopped') ? ['NOT SAID: that no rules work, at the try-it field'] : []),
+  ...(tellsOfChanges(c) ? [] : ['NOT SAID: where the rules changed in the recording']),
+  ...noted(c).filter((note) => !c.html.includes(serviceInJapanese(note, () => null) ?? '?')).map((note) => `NOT SAID: ${note.kind}`),
+  ...(lives(c) ? c.world.desk() : []).filter((d) => d.state === 'failed' && !c.html.includes('独り占め')).map((d) => `NOT SAID: why ${d.name} cannot be used`),
   ...(lives(c) ? c.world.desk() : []).filter((d) => d.state === 'failed' && !c.html.includes(`data-failed="${d.name}"`)).map((d) => `NOT SAID: that ${d.name} cannot be used`),
 ];
 
@@ -158,7 +162,8 @@ export const CLAIMS: Record<string, Judge> = {
   'top.leftAlone': (c) => c.truth.rules !== null && c.world.desk().length > 0 && c.world.desk().every((d) => d.state === 'not_chosen'),
   'top.paused': (c, [o]: [string[]]) => c.world.mode() === 'paused' && without(c, o),
   'top.emergency': (c, [o]: [string[]]) => c.world.mode() === 'emergency' && without(c, o),
-  'top.crashed': (c, [o]: [string[]]) => c.world.mode() === 'pass_through' && without(c, o),
+  'top.crashed': (c, [o]: [string[]]) => c.world.mode() === 'pass_through' && without(c, o) && !noted(c).some((n) => n.kind === 'crashes_not_counted'),
+  'top.notCounted': (c, [o]: [string[]]) => c.world.mode() === 'pass_through' && without(c, o) && noted(c).some((n) => n.kind === 'crashes_not_counted'),
   'top.unused': (c, [o]: [string[]]) => c.world.mode() === 'no_profile' && without(c, o),
   'top.plainKeys': (c, [o]: [string[]]) => without(c, o) && !c.truth.paused,
   'top.standingBy': (c, [names]: [string[]]) => c.truth.standsBy && runs(c, names),
@@ -172,11 +177,10 @@ export const CLAIMS: Record<string, Judge> = {
   'ear.off': (c) => c.s.listening === null || c.html.split('まだ受付していません').length === 2,
   'tryIt.on': (c) => c.s.listening === 'pad' && getsKeys(c),
   'tryIt.offScreen': (c) => recorded(c).every(({ key }) => !KEYS.includes(key)) && c.world.recordings.length === c.log.saved.length + c.log.savedBefore.length,
-  'tryIt.judged': (c, [name, , changed]: [string, string | null, boolean]) => c.s.source === 'record' ? !changed : c.log.tries.slice(-c.s.entries.length).some((t) => t.name === name && t.changed === changed),
+  'tryIt.judged': (c, [name, , changed]: [string, string | null, boolean]) => c.log.tries.slice(-c.s.entries.length).some((t) => t.name === name && t.changed === changed),
   // The key is typed after all while nothing works.
   'tryIt.notTyped': (c) => works(c) || !lives(c) || c.html.includes('data-stopped'),
   'tryIt.stopped': (c) => lives(c) && !works(c),
-  'tryIt.emptyAgain': (c) => c.log.restarted && recorded(c).length === 0,
   'tryIt.draft': (c) => !word(base(c), draft(c)),
 
   'running.nothing': (c, [o]: [string[]]) => without(c, o),
@@ -204,7 +208,6 @@ export const CLAIMS: Record<string, Judge> = {
   'bar.countSince': (c, [n]: [number]) => n > 0 && onTrial(c) && inUse(c) && !word(base(c), draft(c)),
   'bar.trying': (c) => works(c) && onTrial(c) && inUse(c) && like(base(c), draft(c)),
   'bar.tryingStopped': (c) => !works(c) && onTrial(c) && inUse(c) && like(base(c), draft(c)),
-  'bar.recordGoes': (c) => c.truth.recording !== null,
   'bar.file': (c) => inUse(c) && word(c.onDisk(open(c)), draft(c)) && !word(c.truth.rules, draft(c)),
   // It does not say that another profile is in use from then on.
   'bar.apply': (c) => (!c.truth.paused && !c.truth.standsBy && inUse(c)) || !lives(c),
@@ -260,14 +263,13 @@ export const CLAIMS: Record<string, Judge> = {
   'record.because.time': (c) => c.truth.recording === null && c.log.recorded !== null && c.log.recorded >= 599_000,
   'record.holdNotice': (c) => c.truth.waits && c.world.service !== null,
   'record.on': (c) => c.truth.recording !== null,
-  'record.restarted': (c) => c.log.restarted,
-  'record.goesWithTrial': (c) => c.truth.recording !== null && onTrial(c),
-  'record.onNote': (c, [n]: [number]) => tellsOfRestart(c) && n === recorded(c).length && c.log.saved.length === 0 && keepsTwoMinutes(c),
-  'record.onNoteSaved': (c, [n, , where]: [number, string, string]) => n === recorded(c).length && c.log.saved.at(-1) === where && keepsTwoMinutes(c),
+  'record.judged': (c, [name, again]: [string | null, boolean]) => parts(c).some((part, i, all) => part.profile === name && (!again || otherThan(all[i - 1], part))),
+  'record.onNote': (c, [n]: [number]) => n === recorded(c).length && c.log.saved.length === 0 && keepsTwoMinutes(c),
+  'record.onNoteSaved': (c, [n, , where, before]: [number, string, string, number]) => n === recorded(c).length && c.log.saved.at(-1) === savedAs(where, before) && keepsTwoMinutes(c),
   'record.left': (c, _, text) => c.truth.recording === null || lasts(c, text),
   'record.erased': (c) => c.truth.recording === null,
-  'record.fileStays': (c, [where]: [string]) => c.log.savedBefore.at(-1) === where,
-  'record.saved': (c, [where]: [string]) => c.log.saved.at(-1) === where,
+  'record.fileStays': (c, [where, before]: [string, number]) => c.log.savedBefore.at(-1) === savedAs(where, before),
+  'record.saved': (c, [where, before]: [string, number]) => c.log.saved.at(-1) === savedAs(where, before),
   'record.nothing': (c) => recorded(c).length === 0,
   'record.hold': (c) => c.truth.waits,
   'record.holdLeft': (c, [n]: [number]) => c.truth.waits && n <= 2,
@@ -319,6 +321,7 @@ export const CLAIMS: Record<string, Judge> = {
   'problems.printed': (c, [o]: [string[]]) => without(c, o),
   'problems.standingBy': (c) => c.truth.standsBy,
 
+  'notices.service': (c) => noted(c).length > 0,
   'notices.offline': (c) => !lives(c) && !c.world.service?.full(),
   'notices.full': (c) => c.world.service?.full() === true,
   'notices.failed': (c, [name]: [string]) => c.world.desk().some((d) => d.name === name && d.state === 'failed'),
@@ -336,8 +339,17 @@ export const CLAIMS: Record<string, Judge> = {
 /** The time for a chord, as the file or the trial has it for these keyboards. */
 const timeOf = (keymap: Keymap | null, match: string) => (keymap?.keyboards.find((b) => b.match === match) ?? keymap?.keyboards.find((b) => b.match === '*'))?.chord_within ?? 50;
 
-/** Who looks at the record is told that it began anew. */
-const tellsOfRestart = (c: Case) => c.s.source !== 'record' || !c.html.includes('class="try"') || c.html.includes('id="restarted"') === c.log.restarted;
+type Part = ReturnType<typeof parts>[number];
+const otherThan = (before: Part | undefined, part: Part) => before !== undefined && (before.profile !== part.profile || !word(before.rules, part.rules));
+/** Who looks at the record sees where the rules changed, and nowhere else. The
+ * last look at it can be a second old. */
+const tellsOfChanges = (c: Case) => {
+  if (c.s.source !== 'record' || !c.html.includes('id="rows"')) return true;
+  const said = c.html.split('ここでルールが変わりました').length - 1;
+  return said === parts(c).filter((part, i, all) => otherThan(all[i - 1], part)).length;
+};
+
+const noted = (c: Case) => (lives(c) ? c.world.service?.wire.notes ?? [] : []);
 
 function hasBlock(keymap: Keymap | null, match: string): boolean {
   return keymap?.keyboards.some((b) => b.match === match) ?? false;

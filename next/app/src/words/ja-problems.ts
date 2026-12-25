@@ -126,17 +126,8 @@ const SAID: [RegExp, Say][] = [
   [/^Windows does not say which keyboard a key is from;/, 'Windows は、どのキーボードのキーかを教えません。キーボードごとのルールには、追加のドライバーが要ります。ほかは全部使えます。'],
   [/^the driver that says which keyboard a key is from is there, but it marks no keyboard;/, 'どのキーボードのキーかを教えるドライバーはありますが、どのキーボードにも印を付けていません。ほかは全部使えます。'],
   [/^two keyboards have the same number,/, '2台のキーボードの番号が同じなので、どちらのキーか決められません。'],
-  // next/host, next/os-linux, next/os-windows: why the program in front is not known
-  [/^`keyrx apps` does not run in your desktop session$/, '前面のアプリを見分けるプログラム（keyrx apps）が、いまの画面で動いていません。'],
-  [/^the program that told it has ended/, '前面のアプリを見分けるプログラム（keyrx apps）が、終わりました。'],
-  [/^the program that tells it does not answer/, '前面のアプリを見分けるプログラム（keyrx apps）が、答えません。'],
-  [/^the desktop was not asked yet$/, 'まだ調べていません。'],
-  [/^GNOME on Wayland tells it to no program/, 'GNOME（Wayland）は、拡張機能なしではどのプログラムにも教えません。X11 のセッションなら見分けられます。'],
-  [/^KDE tells it only to a program with a desktop file: (\S+) has to be in (\S+)$/, (file, folder) => `KDE は、${folder} に ${file} があるプログラムにだけ教えます。`],
-  [/^this desktop does not tell it to programs$/, 'このデスクトップは、プログラムに教えません。'],
+  // next/os-linux, next/os-windows: what they say of the program in front without a kind
   [/^this is no desktop session:/, 'デスクトップのセッションではありません（WAYLAND_DISPLAY も DISPLAY もありません）。'],
-  [/^no window manager runs that tells it/, '教えてくれるウィンドウマネージャーが動いていません（EWMH）。'],
-  [/^the window manager does not tell it/, 'ウィンドウマネージャーが教えません（_NET_ACTIVE_WINDOW）。'],
   [/^keyrx does not ask Windows yet$/, 'Windows で前面のアプリを見分けることは、まだできません。'],
   [/^(Wayland|X11) \((.*?)\): (.*)$/, (desktop, name, why) => problemInJapanese(why) ?? `${desktop}（${name}）に聞けませんでした: ${why}`],
   // syntax.rs

@@ -51,6 +51,8 @@ export const ELSEWHERE: Record<string, string> = {
   'tryIt.onTab': 'walk/access.spec.ts',
   'tryIt.down': 'unit/inforce.test.ts',
   'tryIt.ms': 'unit/inforce.test.ts',
+  'tryIt.never': 'unit/drafts.test.ts',
+  'tryIt.cut': 'unit/drafts.test.ts',
   'panel.orphans': 'unit/told.test.ts',
   'panel.outOf': 'walk/truth.spec.ts',
   'panel.veryLong': 'walk/truth.spec.ts',

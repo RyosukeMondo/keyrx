@@ -39,6 +39,16 @@ it('a service that did not answer is told of until it does', async () => {
   expect(html()).not.toContain(SAID);
 });
 
+it('a refusal of the service is told by its kind, in Japanese, with the facts', async () => {
+  const { store, html } = await service();
+  const { BackendError } = await import('../../src/backend/types.ts');
+  vi.spyOn(store.backend, 'apply').mockRejectedValueOnce(new BackendError('it took long', [], 'bad_profile', { kind: 'profile_slow', profile: 'x', limit_ms: 2500 }));
+  void store.apply();
+  await pass(60);
+  expect(html()).toContain('設定「x」は、2.5秒たっても読み終わりませんでした。');
+  expect(html()).not.toContain('it took long');
+});
+
 it('it does not hide how a trial ended', async () => {
   const { store, html, at } = await service();
   void store.apply();
@@ -69,7 +79,7 @@ it.each(Object.keys(ja.failed.because))('the reason %s has its words, and those 
   const { store } = await service();
   const { text } = refusedWriting(store.get(), { good: false, why: 'cannot_say', message: 'line 4' });
   for (const t of [ja, en]) {
-    const said = failureText({ kind, text }, t, () => null);
+    const said = failureText({ kind, text, reason: null, more: [] }, t, () => null);
     expect(said).toContain((t.failed.because as Record<string, string>)[kind]);
     if (kind !== 'no_service') expect(said).toContain('line 4');
   }

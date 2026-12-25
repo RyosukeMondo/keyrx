@@ -40,6 +40,9 @@ export const jaWhy = {
     still_chord: '先に離された {other} も、{first} との同時押しがこのキーより前に始まったので有効です。',
     resumes: '待ち終わり。',
     unplugged: '決まらないまま、キーボードが外されました。',
+    /** The service says these two itself (`next/host/src/explained.rs`). */
+    never_rules: '決まらないまま、ルールが変わりました。',
+    rules_changed: 'ここでルールが変わった。',
     undecided: 'まだ決まっていません。待っています。',
     released: '離された。',
     repeat: 'キーボードの自動の繰り返し。',

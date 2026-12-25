@@ -182,7 +182,7 @@ describe('what the window tells', () => {
   it.each([true, false])('a recording that began while a key was down: %s', async (inTheMiddle) => {
     const world = (WORLDS['demo'] as (stays: boolean) => World)(true);
     const { backend } = world;
-    const recorded = async () => ({ ...(await backend.recorded()), inTheMiddle });
+    const recorded = async () => (await backend.recorded()).map((part) => ({ ...part, inTheMiddle }));
     const worker = new Worker({ ...world, backend: { ...backend, recorded } }, random(1));
     void worker.store.start();
     await pass(100);

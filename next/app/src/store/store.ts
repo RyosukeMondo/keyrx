@@ -2,7 +2,7 @@
 import type { Closing } from '../backend/wire.ts';
 import type { Backend, Card, LoadedProfile, Place, Status } from '../backend/types.ts';
 import type { Conflict } from '../backend/changes.ts';
-import { effective, emptyKeymap, ruleAt, sameKeymap, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import { effective, emptyKeymap, ruleAt, sameKeymap, withRule, type Address, type Change, type KeyName, type Term } from '../model/keymap.ts';
 import { withSetting, type Setting } from '../typing/advice.ts';
 import { createLog, startsOf } from '../typing/log.ts';
 import { startSession, type Clock, type Session, realClock } from '../typing/session.ts';
@@ -104,7 +104,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     if (loaded.name === state.open) put(edit.settled(state));
   }
 
-  const { apply, keep, refresh, recorderBeganAnew } = createApplying({ backend, get: () => state, put, fail, take });
+  const { apply, keep, refresh } = createApplying({ backend, get: () => state, put, fail, take });
 
   async function open(name: string) {
     if (!state.docs[name] || state.bad[name]) take(await backend.load(name));
@@ -112,16 +112,16 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
   }
 
   async function lookBack() {
-    const { cards, keymap, inTheMiddle } = await backend.recorded();
-    const starts = startsOf(cards);
-    const setting = { profile: state.status.profile ?? '', match: null, split: false, changed: false };
-    const recorded = cards.map((card, id) => ({ id, setting, card, now: card, keymap, start: starts[id] ?? 0 }));
+    const parts = await backend.recorded();
+    const recorded = parts.flatMap(({ cards, keymap, profile }) => {
+      const starts = startsOf(cards);
+      const setting = { profile, match: null, split: false, changed: false };
+      return cards.map((card, i) => ({ setting, card, now: card, keymap, start: starts[i] ?? 0 }));
+    }).map((entry, id) => ({ id, ...entry }));
     if (state.status.recording === null) return;
-    put({ recorded, inTheMiddle });
+    put({ recorded, inTheMiddle: parts.some((part) => part.inTheMiddle) });
     put({ recordedOffer: offerForRecorded(state) });
   }
-
-  let recordedUnder: Keymap | null = null;
 
   function onStatus(status: Status) {
     const before = state.status;
@@ -137,11 +137,6 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     // More time was granted: there is nothing left to ask.
     if (state.dialog === 'renew' && before.confirming && !status.confirming && status.refused === null && status.recording !== null) put({ dialog: null, asked: false });
     if (state.dialog === 'record' && status.recording !== null) put({ dialog: null, recorded: [], openRow: null, source: 'record' });
-    // The recorder begins anew with other rules, as the service does it.
-    const under = status.running?.keymap ?? recordedUnder;
-    if (before.recording === null) put({ restarted: false });
-    else if (status.recording !== null && under !== recordedUnder) recorderBeganAnew();
-    recordedUnder = under;
     // It can end without this window: at the Pause key, or with a pause.
     if (before.recording !== null && status.recording === null) {
       put({ recorded: [], recordedOffer: null, openRow: null, source: 'try', dialog: state.dialog === 'save' || state.dialog === 'renew' ? null : state.dialog });
@@ -347,8 +342,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     },
     saveRecording: () =>
       doing(async () => {
-        const where = await backend.saveRecording();
-        put({ dialog: null, saved: where, note: { is: 'saved', where } });
+        const saved = await backend.saveRecording();
+        put({ dialog: null, saved, note: { is: 'saved', saved } });
       }),
   };
 }

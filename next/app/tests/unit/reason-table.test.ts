@@ -27,9 +27,10 @@ describe('the sentences of the screen', () => {
     const words = (text: string) => WORDS[language].reduce((all, [from = '', to = '']) => all.replaceAll(from, to), text);
     expect(rows.length).toBeGreaterThan(50);
     const theirs = Object.fromEntries(rows.map((row) => [row.name, own[row.name] ?? words(row[language])]));
-    // The table is of recordings in which every key is named.
-    const { hidden, ...said } = why.said;
-    expect(hidden).not.toBe('');
+    // The table is of recordings in which every key is named, and of one set of
+    // rules: the service adds that others came (`service-words.test.ts`).
+    const { hidden, never_rules, rules_changed, ...said } = why.said;
+    expect([hidden, never_rules, rules_changed]).not.toContain('');
     expect(said).toEqual(theirs);
   });
 });

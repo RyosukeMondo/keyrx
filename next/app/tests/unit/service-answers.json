@@ -66,7 +66,7 @@
       "rules": 2
     },
     "session": "unknown",
-    "trial_seconds_left": 0.59996,
+    "trial_seconds_left": 0.599891,
     "version": "1.1.0"
   },
   "news_plain_keys": {
@@ -118,7 +118,7 @@
     "recording": true,
     "recording_for": "/usr/bin/keyrx-app (1)",
     "recording_notice": false,
-    "recording_seconds_left": 599.999939,
+    "recording_seconds_left": 599.999977,
     "returns": null,
     "running": {
       "fingerprint": "90b7a6e586493cc6",
@@ -134,7 +134,10 @@
   "not_recording": {
     "kind": "not_recording",
     "message": "nothing can be recorded while the keyboards are untouched",
-    "problems": []
+    "problems": [],
+    "reason": {
+      "kind": "no_keyboard"
+    }
   },
   "record_began": {
     "is": "record_began",
@@ -149,6 +152,59 @@
     "is": "record_refused"
   },
   "rules": {
+    "blocks": [
+      {
+        "match": "*",
+        "rules": [
+          {
+            "keys": [
+              "F"
+            ],
+            "place": {
+              "file": "work.toml",
+              "line": 4
+            }
+          },
+          {
+            "keys": [
+              "CapsLock"
+            ],
+            "place": {
+              "file": "work.toml",
+              "line": 5
+            }
+          }
+        ]
+      }
+    ],
+    "fingerprint": "90b7a6e586493cc6",
+    "is": "rules",
+    "layers": [],
+    "text": "# Made from the script that was kept.\n# Its loops, functions and variables are written out here as single rules.\n# The two files do not follow each other: a change in one is not in the other.\nversion = 1\n\n[[keyboard]]\nmatch = \"*\"\n\n[keyboard.keys]\nF = { tap = \"F\", hold = \"LCtrl\" }\nCapsLock = \"Escape\"\n"
+  },
+  "rules_after": {
+    "blocks": [
+      {
+        "match": "*",
+        "rules": [
+          {
+            "keys": [
+              "CapsLock"
+            ],
+            "place": {
+              "file": "work.toml",
+              "line": 4
+            }
+          }
+        ]
+      }
+    ],
+    "fingerprint": "96c375d308a49ed8",
+    "is": "rules",
+    "layers": [],
+    "text": "# Made from the script that was kept.\n# Its loops, functions and variables are written out here as single rules.\n# The two files do not follow each other: a change in one is not in the other.\nversion = 1\n\n[[keyboard]]\nmatch = \"*\"\n\n[keyboard.keys]\nCapsLock = \"Tab\"\n"
+  },
+  "rules_before": {
     "blocks": [
       {
         "match": "*",
@@ -202,7 +258,7 @@
         "limit": null,
         "line": 5,
         "pressed": 0,
-        "released": 2,
+        "released": 6,
         "sent": [
           "Escape"
         ],
@@ -216,11 +272,11 @@
             "text": "Sent: Escape down."
           },
           {
-            "at": 2,
+            "at": 6,
             "text": "Released."
           },
           {
-            "at": 2,
+            "at": 6,
             "text": "Sent: Escape up."
           }
         ],
@@ -253,14 +309,14 @@
           "what": "sent"
         },
         {
-          "at": 2,
+          "at": 6,
           "key": "CapsLock",
           "n": 3,
           "press": false,
           "what": "input"
         },
         {
-          "at": 2,
+          "at": 6,
           "key": "CapsLock",
           "n": 4,
           "rule": {
@@ -270,7 +326,372 @@
           "what": "released_as_pressed"
         },
         {
-          "at": 2,
+          "at": 6,
+          "key": "Escape",
+          "n": 5,
+          "press": false,
+          "what": "sent"
+        }
+      ]
+    ],
+    "fingerprint": "90b7a6e586493cc6",
+    "in_the_middle": false,
+    "is": "why",
+    "places": [
+      {
+        "file": "work.toml",
+        "line": 5
+      }
+    ],
+    "profile": "work",
+    "rules": [
+      {
+        "block": 0,
+        "rule": 1
+      }
+    ]
+  },
+  "why_across": {
+    "before": [
+      {
+        "begins": 0,
+        "cards": [
+          {
+            "because": "Did what the rule says: CapsLock → Escape [line 5].",
+            "key": "CapsLock",
+            "keyboard": 1,
+            "kind": "rule",
+            "limit": null,
+            "line": 5,
+            "pressed": 0,
+            "released": 6,
+            "sent": [
+              "Escape"
+            ],
+            "steps": [
+              {
+                "at": 0,
+                "text": "Used: CapsLock → Escape [line 5]"
+              },
+              {
+                "at": 0,
+                "text": "Sent: Escape down."
+              },
+              {
+                "at": 6,
+                "text": "Released."
+              },
+              {
+                "at": 6,
+                "text": "Sent: Escape up."
+              }
+            ],
+            "waited": 0
+          },
+          {
+            "because": "No rule for this key on this keyboard, so it was sent as it is.",
+            "key": "A",
+            "keyboard": 1,
+            "kind": "unchanged",
+            "limit": null,
+            "line": null,
+            "pressed": 5690,
+            "released": null,
+            "sent": [
+              "A"
+            ],
+            "steps": [
+              {
+                "at": 5690,
+                "text": "Sent: A down."
+              }
+            ],
+            "waited": 0
+          }
+        ],
+        "changed": "trial_began",
+        "changed_at": 14163,
+        "facts": [
+          [
+            {
+              "at": 0,
+              "key": "CapsLock",
+              "n": 0,
+              "press": true,
+              "what": "input"
+            },
+            {
+              "at": 0,
+              "n": 1,
+              "rule": {
+                "block": 0,
+                "rule": 1
+              },
+              "what": "matched"
+            },
+            {
+              "at": 0,
+              "key": "Escape",
+              "n": 2,
+              "press": true,
+              "what": "sent"
+            },
+            {
+              "at": 6,
+              "key": "CapsLock",
+              "n": 3,
+              "press": false,
+              "what": "input"
+            },
+            {
+              "at": 6,
+              "key": "CapsLock",
+              "n": 4,
+              "rule": {
+                "block": 0,
+                "rule": 1
+              },
+              "what": "released_as_pressed"
+            },
+            {
+              "at": 6,
+              "key": "Escape",
+              "n": 5,
+              "press": false,
+              "what": "sent"
+            }
+          ],
+          [
+            {
+              "at": 5690,
+              "key": "A",
+              "n": 6,
+              "press": true,
+              "what": "input"
+            },
+            {
+              "at": 5690,
+              "key": "A",
+              "n": 7,
+              "was_tap": null,
+              "what": "passed_through"
+            },
+            {
+              "at": 5690,
+              "key": "A",
+              "n": 8,
+              "press": true,
+              "what": "sent"
+            },
+            {
+              "at": 14163,
+              "what": "rules_changed"
+            }
+          ]
+        ],
+        "fingerprint": "90b7a6e586493cc6",
+        "in_the_middle": false,
+        "places": [
+          {
+            "file": "work.toml",
+            "line": 5
+          },
+          null
+        ],
+        "profile": "work",
+        "rules": [
+          {
+            "block": 0,
+            "rule": 1
+          },
+          null
+        ]
+      },
+      {
+        "begins": 14869,
+        "cards": [
+          {
+            "because": "Did what the rule says: CapsLock → Tab [line 4].",
+            "key": "CapsLock",
+            "keyboard": 0,
+            "kind": "rule",
+            "limit": null,
+            "line": 4,
+            "pressed": 0,
+            "released": 2,
+            "sent": [
+              "Tab"
+            ],
+            "steps": [
+              {
+                "at": 0,
+                "text": "Used: CapsLock → Tab [line 4]"
+              },
+              {
+                "at": 0,
+                "text": "Sent: Tab down."
+              },
+              {
+                "at": 2,
+                "text": "Released."
+              },
+              {
+                "at": 2,
+                "text": "Sent: Tab up."
+              }
+            ],
+            "waited": 0
+          }
+        ],
+        "changed": "trial_ended",
+        "changed_at": 5146,
+        "facts": [
+          [
+            {
+              "at": 0,
+              "key": "CapsLock",
+              "n": 0,
+              "press": true,
+              "what": "input"
+            },
+            {
+              "at": 0,
+              "n": 1,
+              "rule": {
+                "block": 0,
+                "rule": 0
+              },
+              "what": "matched"
+            },
+            {
+              "at": 0,
+              "key": "Tab",
+              "n": 2,
+              "press": true,
+              "what": "sent"
+            },
+            {
+              "at": 2,
+              "key": "CapsLock",
+              "n": 3,
+              "press": false,
+              "what": "input"
+            },
+            {
+              "at": 2,
+              "key": "CapsLock",
+              "n": 4,
+              "rule": {
+                "block": 0,
+                "rule": 0
+              },
+              "what": "released_as_pressed"
+            },
+            {
+              "at": 2,
+              "key": "Tab",
+              "n": 5,
+              "press": false,
+              "what": "sent"
+            }
+          ]
+        ],
+        "fingerprint": "96c375d308a49ed8",
+        "in_the_middle": false,
+        "places": [
+          {
+            "file": "work.toml",
+            "line": 4
+          }
+        ],
+        "profile": "work",
+        "rules": [
+          {
+            "block": 0,
+            "rule": 0
+          }
+        ]
+      }
+    ],
+    "begins": 22112,
+    "cards": [
+      {
+        "because": "Did what the rule says: CapsLock → Escape [line 5].",
+        "key": "CapsLock",
+        "keyboard": 0,
+        "kind": "rule",
+        "limit": null,
+        "line": 5,
+        "pressed": 0,
+        "released": 6,
+        "sent": [
+          "Escape"
+        ],
+        "steps": [
+          {
+            "at": 0,
+            "text": "Used: CapsLock → Escape [line 5]"
+          },
+          {
+            "at": 0,
+            "text": "Sent: Escape down."
+          },
+          {
+            "at": 6,
+            "text": "Released."
+          },
+          {
+            "at": 6,
+            "text": "Sent: Escape up."
+          }
+        ],
+        "waited": 0
+      }
+    ],
+    "facts": [
+      [
+        {
+          "at": 0,
+          "key": "CapsLock",
+          "n": 0,
+          "press": true,
+          "what": "input"
+        },
+        {
+          "at": 0,
+          "n": 1,
+          "rule": {
+            "block": 0,
+            "rule": 1
+          },
+          "what": "matched"
+        },
+        {
+          "at": 0,
+          "key": "Escape",
+          "n": 2,
+          "press": true,
+          "what": "sent"
+        },
+        {
+          "at": 6,
+          "key": "CapsLock",
+          "n": 3,
+          "press": false,
+          "what": "input"
+        },
+        {
+          "at": 6,
+          "key": "CapsLock",
+          "n": 4,
+          "rule": {
+            "block": 0,
+            "rule": 1
+          },
+          "what": "released_as_pressed"
+        },
+        {
+          "at": 6,
           "key": "Escape",
           "n": 5,
           "press": false,

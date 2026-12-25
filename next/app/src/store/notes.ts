@@ -3,7 +3,7 @@
 // one that is not true any more is not shown.
 import { effective, numbered, sameKeymap, type Keymap } from '../model/keymap.ts';
 import type { Comment } from '../backend/changes.ts';
-import type { TrialEnd } from '../backend/types.ts';
+import type { SavedRecording, TrialEnd } from '../backend/types.ts';
 import type { Texts } from '../words/ja.ts';
 import type { Words } from '../words/words.ts';
 import { failureText, matters } from './failure.ts';
@@ -29,8 +29,8 @@ export type Note =
   | { is: 'overtaken'; profile: string; draft: Keymap }
   | { is: 'copied'; name: string; using: string | null }
   | { is: 'opened'; profile: string | null; editor: boolean }
-  | { is: 'saved'; where: string }
-  | { is: 'erased'; saved: string | null };
+  | { is: 'saved'; saved: SavedRecording }
+  | { is: 'erased'; saved: SavedRecording | null };
 
 const runs = ({ status: { running } }: State, keymap: Keymap | null, profile: string | null): boolean =>
   !running || (running.profile === profile && keymap !== null && sameKeymap(effective(running.keymap), effective(keymap)));
@@ -47,7 +47,7 @@ export function holds(s: State, note: Note): boolean {
     case 'back': return status.trialLeft === null && status.profile === note.before.profile && runs(s, note.before.keymap, note.before.profile);
     case 'copied': return s.open === note.name && status.profile === note.using;
     case 'opened': return s.open === note.profile;
-    case 'saved': return status.recording !== null && s.saved === note.where;
+    case 'saved': return status.recording !== null && s.saved === note.saved;
     case 'erased': return status.recording === null && status.mode !== 'offline';
   }
 }
@@ -76,8 +76,8 @@ export function textOf(s: State, note: Note, t: Texts, keeps: 'service' | 'page'
     case 'overtaken': return t.elsewhere.overtaken;
     case 'copied': return `${t.script.copied(note.name)}${note.using === null ? '' : t.script.stillUsed(note.using)}`;
     case 'opened': return note.editor ? t.script.opened : t.script.shown;
-    case 'saved': return t.record.saved(note.where);
-    case 'erased': return `${t.record.because[s.status.ended ?? 'asked']}${t.record.erased}${note.saved === null ? '' : t.record.fileStays(note.saved)}`;
+    case 'saved': return t.record.saved(note.saved.where, note.saved.before);
+    case 'erased': return `${t.record.because[s.status.ended ?? 'asked']}${t.record.erased}${note.saved === null ? '' : t.record.fileStays(note.saved.where, note.saved.before)}`;
   }
 }
 

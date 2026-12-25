@@ -162,6 +162,7 @@ function stepsOf(fact: Fact, me: Told, keymap: Keymap): Said[] {
     case 'sent': return [say(fact.press ? 'sent_down' : 'sent_up', { key: key(fact.key) })];
     case 'shared': return [say(fact.press ? 'shared_down' : 'shared_up', { key: key(fact.key) })];
     case 'again': return [say('again', { key: key(fact.key) })];
+    case 'rules_changed': return [say('rules_changed')];
     case 'chord':
     case 'passed_through':
     case 'released_as_pressed':
@@ -188,7 +189,10 @@ function becauseOf(me: Told, all: Told[], keymap: Keymap): Said[] {
       default:
     }
   }
-  if (me.kind === 'undecided') because = [say(me.facts.some((f) => f.what === 'unplugged') ? 'unplugged' : 'undecided')];
+  if (me.kind === 'undecided') {
+    const had = (what: Fact['what']) => me.facts.some((f) => f.what === what);
+    because = [say(had('unplugged') ? 'unplugged' : had('rules_changed') ? 'never_rules' : 'undecided')];
+  }
   return [...because, ...remark];
 }
 

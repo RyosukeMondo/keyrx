@@ -61,7 +61,7 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/close.sh /work/t
 | Their time, `chord_within` | one number for all such rules of a keyboard, changed beside each of them, with the price: each of these keys waits that long, also alone. It is a change of its own in the list. A key a moment too late, or two letters of a text that became one, offer another time (20 to 200 ms), if the engine then reads the same typing the other way (`src/typing/chord-advice.ts`) | nobody would see why a key became slow |
 | What a draft is | **changes over the file as it was last read**, not a keymap of its own (`src/store/doc.ts`). A file saved elsewhere moves the base, and the changes are made in the new one. See "The file" | so neither side can take away what the other wrote |
 | `hands`, `app` | shown (list, picture, "why?"), not editable. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
-| Rule for an application | shown, with one of three notes: **known**; **not known**, how many rules are off, how many apply everywhere, and the reason the service gives (`app_rules_off`); **not in use**, so nobody has asked yet. A rule that is off now says so beside itself | each is another state of the computer; the page of the demo can see no application and says that |
+| Rule for an application | shown, with one of three notes: **known**; **not known**, how many rules are off, those for "every app but this one" (`!name`) too, and the reason the service gives (`app_rules_off`); **not in use**, so nobody has asked yet. A rule that is off now says so beside itself | each is another state of the computer; the page of the demo can see no application and says that |
 | What a recording keeps | the latest two minutes, for ten at most; not what is typed into the two fields. The demo has the recorder of the service itself (`Keeper` in `next/web`), and a test compares the limits | |
 | A real key for a blank | a click on a blank gives the field for choosing the focus, so the next key fills it. With Tab and Enter the list below is next, and it says how to use a real key | |
 | Texts of the two fields | as large as the longer of two (`src/ui/Either.tsx`) | a click takes the focus from a field first; when its text then needed one line less, the button under the mouse moved away and got no click. Found by the walks, there since the texts of the fields differ |
@@ -212,8 +212,9 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `record.off` `record.on` `record.erased` | the recorder is empty and off, or runs | `Status.recording` |
 | `record.onNote` `record.onNoteSaved` | so many keys, all from the last two minutes; and there is no file, or this one | `Status.recording`, `State.saved` |
 | `record.saved` `record.fileStays` `record.nothing` | the file was written; nothing was typed yet | `State.saved` |
-| `record.restarted` `tryIt.emptyAgain` | the recorder forgot all when the rules changed | `State.restarted` |
-| `bar.recordGoes` `record.goesWithTrial` | it will do so when this is applied, or when the trial ends without being kept | `Status.recording`, `Status.trialLeft` |
+| `record.judged` | the rules changed while it recorded, and the keys below were judged by those of this profile | `Backend.recorded`, a part for each set of rules |
+| `top.notCounted` | the service does not count its crashes, so it changes nothing | `Status.notes` |
+| `notices.service` | the service says so now, and no other line on the screen does | `Status.notes` |
 | `record.because.away` `record.refused.away` `record.refused.no_keyboard` | the screen is locked; there is no keyboard to record | `Status.ended`, `Status.refused` |
 | `record.left` | the recording ends by itself after so many minutes that have begun, in the last minute seconds | `Status.recordingLeft`, `model/time.ts` |
 | `renew.button` `renew.soon` | it ends within three minutes | the same |
@@ -320,9 +321,19 @@ rule is still the one that was typed with. A pause that was accepted ("light in 
 text") has a way back: who holds the key on purpose soon after another gets a shorter pause,
 or none, offered.
 
-**Other rules erase a recording**: the service begins its recorder anew with each set of
-rules, also when a trial goes back. The bar says so before applying, the foot during a
-trial, and the list afterwards. Not erasing it needs a change of `next/host`.
+**A recording goes on when the rules change**, also by a trial. The service gives a part for
+each set of rules (`why`: the last one, and those `before`), and `rules_of` the text a part was
+judged by. The window shows them as one list, with a line where the rules changed, and works out
+every reason with the rules of its own part. "Nearly" is offered only for keys since the last
+change: a mended rule is not to be mended again. A key that was down at a change has the fact
+`rules_changed`, and its reason says so. The page of the demo keeps its parts in the same way
+(`src/backend/parts.ts`). Saved are all of them: the latest in the file that is named, those
+before in files beside it, `….before-1.jsonl` and so on, and the note says how many.
+
+**What the service says** comes with a `reason`, a kind and its facts; the shell passes it on
+unread. `src/words/ja-service.ts` has the Japanese for every kind of document 21. The kind
+`other`, a kind this page does not know and a sentence without one are shown in English, as a
+quotation of the service. `src/ui/Notices.tsx` shows a sentence that no other line has said yet.
 
 ## Where things are
 

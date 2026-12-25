@@ -2,10 +2,11 @@
 // what changed; only while a recording runs it is asked again and again.
 import { emptyKeymap, type Keymap } from '../model/keymap.ts';
 import { withUnder } from '../typing/under.ts';
-import { readFile, withWhy, writeFile } from './engine.ts';
+import { laterBy, readFile, withWhy, writeFile } from './engine.ts';
+import type { Sentence } from './reason.ts';
 import {
   BackendError, goodName, MODES, mustBeEditable,
-  type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Mode, type Place, type Problem, type RecordEnd, type Refused, type Running, type Status, type Trial, type TrialEnd,
+  type Backend, type EditableProfile, type Form, type GoodProfile, type LoadedProfile, type Mode, type Place, type Problem, type RecordEnd, type RecordedPart, type Refused, type Running, type Status, type Trial, type TrialEnd,
 } from './types.ts';
 import type { Answer, Ask, Heard, HostProblem, HostStatus, Refusal, TrialEnded, Wire } from './wire.ts';
 
@@ -22,7 +23,7 @@ const RENEW = 2000;
 /** Milliseconds between two steps of a countdown on the screen. */
 const TICK = 250;
 
-const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [], appRulesOff: null };
+const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, notes: [] };
 
 type Why = Extract<Answer, { is: 'why' }>;
 
@@ -35,12 +36,20 @@ function problem(file: string, from: HostProblem): Problem {
 
 const isKind = (error: unknown, kind: string): boolean => isRefusal(error) && error.kind === kind;
 
-const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)), error.kind);
+const refusal = (error: Refusal) => new BackendError(error.message, (error.problems ?? []).map((p) => problem('', p)), error.kind, error.reason ?? null);
 
-/** So many sets of rules are remembered. */
-const KNOWN = 8;
+/** So many sets of rules are remembered: a recording can have nine. */
+const KNOWN = 12;
+
+const partsOf = (why: Why) => [...(why.before ?? []), why];
+
+const sentences = ({ notes = [], reasons = [] }: HostStatus): Sentence[] => notes.map((text, i) => ({ text, reason: reasons[i] ?? null }));
 
 const placesIn = (keymap: Keymap, file: string): Place[] => keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
+
+/** A rule for all applications but some is off, too, while none is known. */
+const appsOff = ({ app_rules_off: off }: HostStatus): Status['appRulesOff'] =>
+  off ? { rules: off.rules + (off.everywhere ?? 0), because: off.because, ...(off.reason ? { reason: off.reason } : {}) } : null;
 
 const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
 
@@ -71,6 +80,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   let full = false;
   let ended: RecordEnd | null = null;
   let refused: Refused | null = null;
+  let refusedBecause: Sentence | null = null;
   /** The recording as it was just looked at, for whoever is told of it. */
   let looked: Why | null = null;
   let recorded: number | null = null;
@@ -110,10 +120,11 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     }
   }
 
-  /** The rules with this fingerprint, if they are running; ids and all. */
+  /** The rules with this fingerprint, ids and all, if they are running or were
+   * in this recording. */
   async function rulesOf(fingerprint: string): Promise<Keymap | null> {
     if (!rules.has(fingerprint)) {
-      const now = await ask({ ask: 'rules' }, 'rules').catch(() => null);
+      const now = await ask({ ask: 'rules_of', fingerprint }, 'rules').catch(() => null);
       const read = now && readFile(now.text);
       if (now && read?.good) rules.set(now.fingerprint, read.keymap);
       const [oldest] = rules.keys();
@@ -131,10 +142,10 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
 
   const left = (seconds: number | null) => (told && seconds !== null ? Math.max(0, seconds - (performance.now() - told.at) / 1000) : null);
 
-  function counted(): Pick<Status, 'trialLeft' | 'confirming' | 'recording' | 'recordingLeft' | 'refused' | 'ended'> {
+  function counted(): Pick<Status, 'trialLeft' | 'confirming' | 'recording' | 'recordingLeft' | 'refused' | 'refusedBecause' | 'ended'> {
     const waits = left(told?.status.record_seconds_left ?? null);
     return {
-      trialLeft: left(told?.status.trial_seconds_left ?? null), recording: recorded, refused, ended,
+      trialLeft: left(told?.status.trial_seconds_left ?? null), recording: recorded, refused, refusedBecause, ended,
       recordingLeft: recorded === null ? null : left(told?.status.recording_seconds_left ?? null),
       confirming: asked && waits !== null ? { ...asked, left: waits } : null,
     };
@@ -177,9 +188,9 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     // A field of this window that listens is no news for the user.
     const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : MODES.find((m) => m === status.mode) ?? 'unknown';
     tell({
-      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [], appRulesOff: status.app_rules_off ?? null,
+      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [], appRulesOff: appsOff(status), notes: sentences(status),
       recordingFor: status.recording && !own ? status.recording_for ?? '' : null,
-      keyboards: status.keyboards.map((d) => ({ name: d.name, is: d.state === 'not_chosen' ? 'left' : d.state === 'failed' ? 'failed' : 'used', problem: d.problem })),
+      keyboards: status.keyboards.map((d) => ({ name: d.name, is: d.state === 'not_chosen' ? 'left' : d.state === 'failed' ? 'failed' : 'used', problem: d.problem, ...(d.reason ? { reason: d.reason } : {}) })),
     });
   }
 
@@ -188,7 +199,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     const now = await whyIfAny().catch(() => null);
     // It can end while the answer is on its way: the news say so.
     if (!now || !told?.status.recording || (!ours && !asked)) return;
-    [looked, recorded] = [now, now.cards.length];
+    [looked, recorded] = [now, partsOf(now).reduce((sum, part) => sum + part.cards.length, 0)];
   }
 
   async function listen() {
@@ -229,7 +240,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       return;
     }
     asked = null;
-    if (event.is === 'record_refused') refused = event.because === 'asked' ? null : event.because;
+    if (event.is === 'record_refused') [refused, refusedBecause] = [event.because === 'asked' ? null : event.because, null];
     // Refused more time, the recording of before goes on.
     else ours = event.is === 'record_began';
     if (event.is === 'record_ended') [ended, recorded, looking] = [event.because, null, stop(looking)];
@@ -279,7 +290,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
   }
 
   async function startRecording() {
-    [refused, ended] = [null, null];
+    [refused, refusedBecause, ended] = [null, null, null];
     try {
       const answer = await wire.ask({ ask: 'record', on: true, japanese: options.japanese?.() ?? false });
       if (answer.is === 'confirm_on_keyboard') asked = { keys: answer.keys, holdSeconds: answer.hold_seconds, notice: answer.notice };
@@ -287,6 +298,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
       if (!isRefusal(error)) throw error;
       refused = cannotRecord(error, told?.status ?? null);
       if (!refused) throw refusal(error);
+      refusedBecause = { text: error.message, reason: error.reason ?? null };
     }
     tell();
   }
@@ -352,23 +364,28 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     },
     record: async (on) => {
       if (on) return startRecording();
-      [asked, refused] = [null, null];
+      [asked, refused, refusedBecause] = [null, null, null];
       await ask({ ask: 'record', on, japanese: false }, 'done');
     },
     recorded: async () => {
       const now = looked ?? (await whyIfAny());
-      if (!now) return { cards: [], keymap: emptyKeymap(), inTheMiddle: false };
-      const keymap = (await rulesOf(now.fingerprint)) ?? emptyKeymap();
-      const cards = now.cards.map((card, i) => ({ ...card, facts: now.facts[i] ?? [] }));
-      return { cards: withWhy(withUnder(cards), keymap), keymap, inTheMiddle: now.in_the_middle };
+      const parts: RecordedPart[] = [];
+      for (const { fingerprint, profile, begins, cards, facts, in_the_middle: inTheMiddle } of now ? partsOf(now) : []) {
+        const keymap = fingerprint === '' ? emptyKeymap() : await rulesOf(fingerprint);
+        // Gone just now, and its rules with it: the next look has neither.
+        if (!keymap) continue;
+        const shifted = cards.map((card, i) => laterBy({ ...card, facts: facts[i] ?? [] }, begins));
+        parts.push({ cards: withWhy(withUnder(shifted), keymap), keymap, profile, inTheMiddle });
+      }
+      return parts;
     },
     readable: async () => {
       const answer = await wire.ask({ ask: 'save', all_keys: false, confirmed: false });
       return answer.is === 'confirm' || answer.is === 'saved' ? answer.readable : [];
     },
     saveRecording: async () => {
-      const { recording } = await ask({ ask: 'save', all_keys: false, confirmed: true }, 'saved');
-      return shell(wire.saveRecording(recording));
+      const { recording, before = [] } = await ask({ ask: 'save', all_keys: false, confirmed: true }, 'saved');
+      return { where: await shell(wire.saveRecording(recording, before.map((part) => part.recording))), before: before.length };
     },
   };
 }

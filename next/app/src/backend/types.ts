@@ -5,6 +5,7 @@
 import type { Keymap, KeyName } from '../model/keymap.ts';
 import type { Why } from '../typing/why.ts';
 import type { Fact } from './facts.ts';
+import type { Reason, Sentence } from './reason.ts';
 
 export type Form = 'toml' | 'script';
 
@@ -75,18 +76,18 @@ export interface RulesOff {
   match: string;
   rules: number;
   places: Place[];
-  /** In English, as the service says it. */
+  /** In English, as the service says it, and as a kind. */
   because: string;
+  reason?: Reason;
 }
 
 /** Rules for one application while nobody knows which one is in front. */
 export interface AppRulesOff {
-  /** So many are off. */
+  /** So many are off: those for some applications, and those for all but some. */
   rules: number;
-  /** So many are for all but some, and work in those, too. */
-  everywhere: number;
-  /** In English, as the service says it. */
+  /** In English, as the service says it, and as a kind. */
   because: string;
+  reason?: Reason;
 }
 
 export interface Keyboard {
@@ -95,6 +96,7 @@ export interface Keyboard {
    * and cannot. `left`: it was not told to use it. */
   is: 'used' | 'failed' | 'left';
   problem: string | null;
+  reason?: Reason;
 }
 
 /** The rules that every key goes through now. */
@@ -130,6 +132,8 @@ export interface Status {
   confirming: Confirming | null;
   /** Why the last wish for a recording came to nothing. */
   refused: Refused | null;
+  /** The same as the service says it. */
+  refusedBecause: Sentence | null;
   /** Other programs that change keys and run now. */
   others: string[];
   /** Keys that the system does not let keyrx release. */
@@ -138,6 +142,8 @@ export interface Status {
   /** Only if the rules that run ask for an application; null: it is known, or
    * nobody asks. */
   appRulesOff: AppRulesOff | null;
+  /** What else the service wants its user to know. */
+  notes: Sentence[];
 }
 
 /** Nobody held the keys in time; the screen is locked; the keyboards were let
@@ -179,12 +185,22 @@ export interface Card extends RawCard, Why {
   under: KeyName[];
 }
 
-export interface Recorded {
+/** Keys typed under one set of rules. */
+export interface RecordedPart {
+  /** Times count from the beginning of the oldest part. */
   cards: Card[];
-  /** What the keys were judged by. */
+  /** What the keys were judged by, and whose rules that were; null: there was
+   * no profile, so every key was as printed. */
   keymap: Keymap;
+  profile: string | null;
   /** A key was down when it began, so reasons can be wrong until its release. */
   inTheMiddle: boolean;
+}
+
+export interface SavedRecording {
+  where: string;
+  /** So many files beside it have what was typed under other rules before. */
+  before: number;
 }
 
 export type TrialEnd = 'kept' | 'time' | 'asked' | 'other';
@@ -237,22 +253,26 @@ export interface Backend {
    * Asked again while it runs, its time begins anew and nothing is forgotten;
    * if nobody holds the keys, it runs to its end. */
   record: (on: boolean) => Promise<void>;
-  recorded: () => Promise<Recorded>;
+  /** A part for each set of rules, oldest first. */
+  recorded: () => Promise<RecordedPart[]>;
   /** Keys that would stay readable in a saved recording. */
   readable: () => Promise<KeyName[]>;
-  /** Saves with the other keys hidden; answers where. */
-  saveRecording: () => Promise<string>;
+  /** Saves with the other keys hidden. */
+  saveRecording: () => Promise<SavedRecording>;
 }
 
 export class BackendError extends Error {
   readonly problems: Problem[];
   /** As the service and the shell call it: `no_service`, `files`, `changed` ... */
   readonly kind: string;
-  constructor(message: string, problems: Problem[] = [], kind = 'other') {
+  /** The message as a kind with facts, if the service says it. */
+  readonly reason: Reason | null;
+  constructor(message: string, problems: Problem[] = [], kind = 'other', reason: Reason | null = null) {
     super(message);
     this.name = 'BackendError';
     this.problems = problems;
     this.kind = kind;
+    this.reason = reason;
   }
 }
 

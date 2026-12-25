@@ -68,7 +68,8 @@ export function appsOf(s: State): Apps {
   return { is: asked ? 'known' : 'depends' };
 }
 
-const forAnApp = (when: Term[]) => when.some((term) => term.is === 'app' && term.on);
+/** Also for all but some: nobody knows whether this is one of them. */
+export const asksForApp = (when: Term[]): boolean => when.some((term) => term.is === 'app');
 
 export function standing(s: State): Standing {
   const { mode, running } = s.status;
@@ -82,7 +83,7 @@ export function standing(s: State): Standing {
   const users = usersOf(s);
   if (!users.length) return { is: failingOf(s).length ? 'failing' : 'unused' };
   const wrong = users.filter((name) => !sameFor(s, running.keymap, draftOf(s), name));
-  if (!wrong.length) return forAnApp(s.when) && s.status.appRulesOff ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
+  if (!wrong.length) return asksForApp(s.when) && s.status.appRulesOff ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
   if (running.trial) return { is: 'trialOther', who: wrong };
   const applied = docOf(s)?.applied ?? emptyKeymap();
   return { is: wrong.some((name) => !sameFor(s, applied, draftOf(s), name)) ? 'changes' : 'file', who: wrong };

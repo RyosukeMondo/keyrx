@@ -7,7 +7,7 @@ import type { Backend, EditableProfile, GoodProfile, Refused } from '../../src/b
 import { addressAt, numbered, withRule } from '../../src/model/keymap.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 import { fakeHost, type FakeHost } from './fake-host.ts';
-import { startRecording, watching } from './watching.ts';
+import { NONE, startRecording, watching } from './watching.ts';
 
 beforeAll(engineFromDisk);
 
@@ -177,15 +177,15 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     await startRecording(all, status);
     type('KeyF', true);
     type('KeyF', false);
-    const { cards, keymap } = await backend.recorded();
+    const [{ cards, keymap } = NONE] = await backend.recorded();
     expect(cards.map((c) => [c.key, c.kind])).toEqual([['F', 'tap']]);
     expect(addressAt(keymap, cards[0]?.rule ?? null)).toEqual({ match: '*', when: [], key: 'F', with: [] });
     expect(await backend.readable()).toEqual(expect.arrayContaining(['F', 'J']));
-    expect(await backend.saveRecording()).toContain('keyrx-recording');
+    expect((await backend.saveRecording()).where).toContain('keyrx-recording');
     await backend.record(false);
     expect((await status.until((s) => s.recording === null)).recording).toBeNull();
     await startRecording(all, status);
-    expect((await backend.recorded()).cards).toEqual([]);
+    expect((await backend.recorded()).flatMap((part) => part.cards)).toEqual([]);
   });
 
   it('pauses and goes on', async () => {
@@ -285,7 +285,7 @@ describe('the rules that run in the service', () => {
     press(wire, 'L');
     wire.type('Space', false);
     press(wire, 'X');
-    const { cards, keymap } = await backend.recorded();
+    const [{ cards, keymap } = NONE] = await backend.recorded();
     // H and L are in one line of the script.
     expect(cards.map((c) => [c.key, addressAt(keymap, c.rule)?.key, c.sent.join()])).toEqual([['Space', 'Space', ''], ['H', 'H', 'Left'], ['L', 'L', 'Right'], ['X', undefined, 'X']]);
   });

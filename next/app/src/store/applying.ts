@@ -24,7 +24,6 @@ interface Parts {
 export function createApplying({ backend, get, put, fail, take }: Parts) {
   /** Whether the rules kept last are written down for the next start. */
   let written: Promise<boolean> | null = null;
-  const recorderBeganAnew = () => put({ recorded: [], recordedOffer: null, openRow: null, restarted: true });
 
   const refresh = async () => put({ profiles: await backend.profiles() });
 
@@ -46,14 +45,12 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
     const trial = await begin();
     put({ trial: onTrial });
     // While somebody wants plain keys, no news would say so.
-    if (get().status.recording !== null) recorderBeganAnew();
     // Nobody is asked to keep what is known to be livable. Should that fail,
     // the question appears after all.
     if (safe) await keep();
     else put({ busy: false });
     await refresh();
     const how = await trial.ended;
-    if (how !== 'kept' && get().status.recording !== null) recorderBeganAnew();
     put(get().trial === onTrial ? { busy: false, trial: null } : { busy: false });
     if (how === 'kept') {
       // Somebody else can keep it, too: then nobody here knows the rest.
@@ -132,5 +129,5 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
     }
   }
 
-  return { apply, keep, refresh, recorderBeganAnew };
+  return { apply, keep, refresh };
 }

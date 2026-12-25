@@ -1,6 +1,7 @@
 // Somebody who works in front of the window, step by step, and a judge who
 // reads every text on it after each step (`truth.test.ts`).
 import { vi } from 'vitest';
+import type { Reason } from '../../src/backend/reason.ts';
 import type { Truth } from '../../src/backend/lab.ts';
 import type { Keymap } from '../../src/model/keymap.ts';
 import { draftOf, isScript } from '../../src/store/state.ts';
@@ -61,7 +62,7 @@ export class Worker {
     this.store = createStore({ backend: world.backend, prefs: { language: 'ja', theme: 'auto', layout: 'jis' } });
     this.last = world.truth();
     this.ledger = new Ledger(this);
-    this.log = { ledger: this.ledger, calmText: (name) => this.calmFiles.get(name) ?? '', calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, recorded: null, tries: [], hits: [], restarted: false, away: false, everAway: false, unsaved: [], shown: false };
+    this.log = { ledger: this.ledger, calmText: (name) => this.calmFiles.get(name) ?? '', calm: this.last, tried: null, ended: null, kept: [], desk: [], saved: [], savedBefore: [], turned: null, recorded: null, tries: [], hits: [], away: false, everAway: false, unsaved: [], shown: false };
   }
 
   pick<T>(all: readonly T[]): T { return all[Math.floor(this.next() * all.length)] as T; }
@@ -245,6 +246,10 @@ export class Worker {
     plug: () => this.world.service?.wire.plug(this.pick([PLUGS, PLUGS, [], PLUGS.slice(2), PLUGS.slice(0, 1), PLUGS.map((k) => (k.state === 'ok' ? { ...k, state: 'failed' } : k)), PLUGS.map((k, i) => (i === 1 ? { ...k, state: 'failed' } : k))])),
     whole: () => this.world.service?.wire.plug(PLUGS),
     trouble: () => (this.next() < 0.5 ? this.world.service?.wire.block(this.pick(['emergency', 'pass_through'])) : null),
+    /** What the service wants its user to know. */
+    note: () => { if (this.world.service) this.world.service.wire.note(this.pick<Reason[]>([[], [{ kind: 'kept_changed', profile: '仕事' }], [{ kind: 'kept_damaged' }], [{ kind: 'kept_unusable', profile: '仕事', because: { kind: 'profile_has_problems', profile: '仕事' } }]])); },
+    /** It cannot count how often it crashed, and touches nothing. */
+    uncounted: () => { if (this.next() < 0.5) this.world.service?.wire.uncounted(); },
     bare: () => (this.next() < 0.5 ? this.world.service?.wire.bare() : null),
     lock: () => this.world.service?.wire.lock(this.next() < 0.4),
     deskFails: () => this.world.service?.wire.plug(PLUGS.map((k, i) => (i === 0 ? { ...k, state: 'failed' } : k))),
@@ -262,7 +267,7 @@ export class Worker {
   };
 
   /** These go on whatever is on the screen, and move no focus. */
-  static readonly ASIDE = [...FILE_ASIDE, 'desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
+  static readonly ASIDE = [...FILE_ASIDE, 'desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'note', 'uncounted', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
 
   /** What the next key in the try-it field is judged by. */
   judgedBy(): { name: string; changed: boolean } {
@@ -354,8 +359,6 @@ export class Worker {
     log.everAway ||= world.service?.wire.session === 'away';
     // Another moment of beginning, although it went on all the while.
     if (now.recording === null && before.recording !== null) log.away = world.service?.wire.session === 'away';
-    const anew = before.recording !== null ? log.restarted || now.since !== before.since : (now.since ?? 0) > (now.recordUntil ?? 0) - 600_000 + 5;
-    log.restarted = now.recording !== null && anew;
     this.wasGone ||= world.service?.dead() === true;
     if (now.until !== null) {
       log.tried = now.set;

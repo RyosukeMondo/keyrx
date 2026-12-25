@@ -116,6 +116,7 @@ export const ja = {
     unused: (others: string[]) => `まだ使う設定がありません: ${without(others)}`,
     plainKeys: (others: string[]) => `別のプログラムがキーを調べているので、いまは${without(others)}`,
     crashed: (others: string[]) => `何度も異常終了したので止めています: ${without(others)}`,
+    notCounted: (others: string[]) => `異常終了の回数を数えられないので、念のため止めています: ${without(others)}`,
     offline: 'keyrx 本体につながりません',
     full: 'keyrx 本体に、この画面をつなぐ空きがありません',
     pause: '一時停止する',
@@ -295,8 +296,6 @@ export const ja = {
     addedBlock: (name: string) => `「${name}」だけの割り当てを作る`,
     removedBlock: (name: string) => `「${name}」だけの割り当てをやめる`,
     canTry: '下の「ためす」で試せます',
-    /** The recorder begins anew with other rules. */
-    recordGoes: '反映すると、それまでの記録は消えます',
     redoOne: 'やり直す',
     undone: 'ひとつ戻しました',
     redone: 'やり直しました',
@@ -357,10 +356,11 @@ export const ja = {
     heads: { key: '押したキー', got: '届いたキー', why: '理由', time: '時間' },
     empty: 'まだ何も打っていません。',
     emptyRecord: '記録を始めてから打つと、ここに出ます。',
-    emptyAgain: 'そのあとは、まだ何も打っていません。',
     stopped: 'いま、keyrx のルールは働いていません。ここには、働いている時に届くキーを出しています。',
     kind: { tap: '軽く', hold: '押し続け', nothing: '軽く' } as Record<string, string>,
     undecided: '判定中…',
+    /** The keyboard was pulled out, or other rules came. */
+    never: '（決まらなかった）',
     onlySwitch: '（切り替えだけ）',
     nothingSent: '（何も届かない）',
     /** `whose`: which of its keyboards, if they differ. */
@@ -373,6 +373,8 @@ export const ja = {
     whyClose: 'とじる',
     steps: 'この組で最初のキーを押してからの、判定の順番（ミリ秒）',
     toRule: 'このルールを見る',
+    /** Down until other rules came. */
+    cut: 'ルールが変わるまで',
     down: '押しています',
     ms: (n: number) => `${n} ミリ秒`,
     forget: '消す',

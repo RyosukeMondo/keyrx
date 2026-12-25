@@ -129,7 +129,7 @@ function Keyboards() {
             <li key={k.name}>
               <b>{k.name}</b>
               {lines.map((line) => <span key={line} className="hint">{line}</span>)}
-              {k.is === 'failed' && k.problem !== null && <span className="hint"><Mistake message={k.problem} /></span>}
+              {k.is === 'failed' && k.problem !== null && <span className="hint"><Mistake message={k.problem} reason={k.reason} /></span>}
               {canSplit && <button type="button" data-own={k.name} onClick={() => store.ownKeyboard(k.name)}>{t.keyboards.own}</button>}
               {canSplit && <small className="hint">{gets.alike ? t.keyboards.copies : t.keyboards.copiesPicture}</small>}
             </li>

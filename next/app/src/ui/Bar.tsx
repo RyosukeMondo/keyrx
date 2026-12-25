@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { fileRuns } from '../store/inforce.ts';
 import { writingOf } from '../store/doc.ts';
-import { failureText } from '../store/failure.ts';
+import { failureText, refusedWriting } from '../store/failure.ts';
 import { isStopped, notesOf, type Told } from '../store/notes.ts';
 import { pendingOf } from '../store/pending.ts';
 import { baseOf, canEdit, docOf, draftOf, inUse, triedOf, works, type State } from '../store/state.ts';
@@ -69,17 +69,16 @@ function goesWith(s: State): Comment[] {
 }
 
 /** What stands in the way of applying, or what else it does. */
-function hints(s: State, applicable: boolean, count: number, { t, mistake }: Words): Told[] {
+function hints(s: State, count: number, { t, mistake }: Words): Told[] {
   const doc = docOf(s);
   const tell = (...texts: string[]) => texts.map((text) => ({ text, bad: false }));
   if (s.status.trialLeft !== null) return s.trial?.removed.length ? tell(t.comments.gone(s.trial.removed.length)) : [];
   if (doc?.conflicts.length) return [{ text: t.elsewhere.first, bad: true }];
-  if (!doc || !count) return s.status.recording !== null && applicable ? tell(t.bar.recordGoes) : [];
+  if (!doc || !count) return [];
   const will = canEdit(s) ? writingOf(doc) : null;
-  if (will?.good === false) return [{ text: failureText({ kind: will.why, text: will.message }, t, mistake), bad: true }];
+  if (will?.good === false) return [{ text: failureText(refusedWriting(s, will), t, mistake), bad: true }];
   const removed = goesWith(s).length;
-  const all = [...(removed ? [t.comments.goes(removed)] : []), ...(s.status.recording !== null && applicable ? [t.bar.recordGoes] : [])];
-  return tell(...(all.length ? all : [t.bar.canTry]));
+  return tell(removed ? t.comments.goes(removed) : t.bar.canTry);
 }
 
 /** What the big button does now. */
@@ -119,7 +118,7 @@ export function Bar() {
   const applicable = fits && !offline && !s.busy && !onTrial && !(count === 0 && using);
   const notes = notesOf(s, words, store.backend.keeps);
   // Beside what was done last there is no room for advice, but for what would be lost.
-  const told = [...notes, ...hints(s, applicable, count, words).filter(({ text }) => text !== t.bar.canTry || notes.every((n) => n.bad))];
+  const told = [...notes, ...hints(s, count, words).filter(({ text }) => text !== t.bar.canTry || notes.every((n) => n.bad))];
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc closes the list from anywhere in it
     <div className="bar" role="group" aria-label={t.bar.label} onKeyDown={(e) => { if (e.key === 'Escape' && listed) store.list(false); }}>

@@ -79,13 +79,15 @@ function again(cards: Card[], keymap: Keymap, keyboard: string): Card[] {
 /** For what was recorded, if the rule is still what the picture says: only
  * then would the offer change what was typed with. */
 export function offerForRecorded(s: State): AnyOffer | null {
-  const [first] = s.recorded;
-  if (!first || !docOf(s) || s.status.profile !== s.open || s.inTheMiddle) return null;
-  const { keymap } = first;
+  const last = s.recorded.at(-1);
+  if (!last || !docOf(s) || last.setting.profile !== s.open || s.status.profile !== s.open || s.inTheMiddle) return null;
+  const { keymap } = last;
+  // Only what was typed since the rules changed last.
+  const recorded = s.recorded.slice(s.recorded.findLastIndex((e) => e.keymap !== keymap) + 1);
   // Its keyboard is known by number only; so only where all have the same rules.
   const [block] = keymap.keyboards;
   if (!block || keymap.keyboards.length > 1) return null;
-  const offer = latest(s.recorded, keymap, (other) => again(s.recorded.map((e) => e.card), other, s.status.keyboards?.find((k) => k.is === 'used')?.name ?? block.match));
+  const offer = latest(recorded, keymap, (other) => again(recorded.map((e) => e.card), other, s.status.keyboards?.find((k) => k.is === 'used')?.name ?? block.match));
   if (!offer) return null;
   const draft = draftOf(s);
   const now = ruleAt(draft, offer.at);

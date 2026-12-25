@@ -95,7 +95,7 @@ test.each([...EACH.map(([text, words]) => [HEAD + text, words] as const), ...WHO
 const strings = (path: string) => [...readFileSync(new URL(path, import.meta.url), 'utf8').matchAll(/"((?:[^"\\]|\\[^])*)"/g)].map((m) => (m[1] ?? '').replace(/\\\n\s*/g, ''));
 
 test('a desktop that could not be asked is named', () => {
-  expect(problemInJapanese('Wayland (wayland-0): GNOME on Wayland tells it to no program without an extension; a session with X11 does')).toContain('拡張機能');
+  expect(problemInJapanese('Wayland (wayland-0): no such file')).toBe('Wayland（wayland-0）に聞けませんでした: no such file');
   expect(problemInJapanese('X11 (:0): a strange greeting')).toBe('X11（:0）に聞けませんでした: a strange greeting');
 });
 
@@ -104,15 +104,7 @@ test.each([
   ['../../../os-windows/src/drivers.rs', 'the driver that says which keyboard'],
   ['../../../os-windows/src/os.rs', 'two keyboards have the same number'],
   ['../../../os-windows/src/windows/mod.rs', 'keyrx does not ask Windows'],
-  ['../../../host/src/in_front.rs', '`keyrx apps` does not run'],
-  ['../../../host/src/in_front.rs', 'the desktop was not asked'],
-  ['../../../host/src/service/in_front.rs', 'the program that '],
   ['../../../os-linux/src/eye.rs', 'this is no desktop session'],
-  ['../../../os-linux/src/eye/wayland.rs', 'GNOME on Wayland'],
-  ['../../../os-linux/src/eye/wayland.rs', 'KDE tells it'],
-  ['../../../os-linux/src/eye/wayland.rs', 'this desktop does not tell'],
-  ['../../../os-linux/src/eye/x11.rs', 'no window manager runs'],
-  ['../../../os-linux/src/eye/x11.rs', 'the window manager does not tell'],
 ])('why something is off, as %s says it: %s', (path, begins) => {
   const all = strings(path).filter((text) => text.startsWith(begins));
   expect(all.length).toBeGreaterThan(0);

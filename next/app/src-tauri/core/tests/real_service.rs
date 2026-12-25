@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use keyrx_app_core::{Ask, Link};
+use keyrx_engine::Key;
 use serde_json::Value;
 
 use setting::{setting, with, Setting, EMPTY, NOT_ASKED, RECORD};
@@ -63,7 +64,8 @@ fn rules_for_an_application_come_with_the_reason_why_they_are_off() {
     s.tries(&text).unwrap();
     let off = s.ask(&Ask::Status)["app_rules_off"].take();
     assert_eq!((&off["rules"], &off["everywhere"]), (&1.into(), &1.into()));
-    assert_eq!(off["because"], NOT_ASKED);
+    assert_eq!(off["because"], NOT_ASKED.to_string());
+    assert_eq!(off["reason"]["kind"], "not_asked_yet");
     s.ask(&Ask::Back);
     s.ended();
     assert!(s.ask(&Ask::Status)["app_rules_off"].is_null());
@@ -138,6 +140,8 @@ fn a_refusal_says_where_and_changes_nothing() {
     let refusal = s.tries(&with("CapsLock = \"Escpae\"")).unwrap_err();
     let place = &refusal.problems.first().unwrap()["place"];
     assert_eq!(place["line"], 4, "{refusal:?}");
+    let reason = refusal.reason.unwrap();
+    assert_eq!(reason["kind"], "profile_has_problems", "{reason}");
     assert_eq!(s.file(), EMPTY);
 }
 
@@ -277,6 +281,27 @@ fn the_page_and_the_service_mean_the_same_messages() {
     assert_eq!(why["facts"][0][1]["rule"], why["rules"][0], "{why}");
     assert_eq!(why["fingerprint"], again["running"]["fingerprint"]);
     keep("why", why);
+    // Other rules are tried while A is down, and taken back.
+    let a = Key::from_name("A").unwrap();
+    s.computer.key(s.keyboard, a, true);
+    let tab = with("CapsLock = \"Tab\"");
+    s.shell.try_text("work".into(), &tab, &s.file()).unwrap();
+    keep("rules_after", s.ask(&Ask::Rules));
+    s.computer.key(s.keyboard, a, false);
+    s.holds(true);
+    s.press("CapsLock");
+    s.ask(&Ask::Back);
+    s.ended();
+    s.holds(true);
+    s.press("CapsLock");
+    let across = s.ask(&ask);
+    let of = |part: &Value| Ask::RulesOf {
+        fingerprint: part["fingerprint"].as_str().unwrap().into(),
+    };
+    assert_eq!(across["before"].as_array().unwrap().len(), 2, "{across}");
+    keep("rules_before", s.ask(&of(&across["before"][0])));
+    assert_eq!(s.ask(&of(&across["before"][1]))["is"], "rules");
+    keep("why_across", across);
     s.ask(&Ask::Pause);
     keep("record_ended", s.hears("record_ended"));
     s.shell.ask(&Ask::News).unwrap();

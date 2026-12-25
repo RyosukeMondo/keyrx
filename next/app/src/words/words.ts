@@ -6,6 +6,8 @@ import { LAYOUTS, type Layout } from '../model/keys.ts';
 import { en } from './en.ts';
 import { ja, type Texts } from './ja.ts';
 import { problemInJapanese } from './ja-problems.ts';
+import { serviceInJapanese } from './ja-service.ts';
+import type { Reason } from '../backend/reason.ts';
 import { sentence, type Part, type SlotName, type Value } from './sentence.ts';
 
 export type Language = 'ja' | 'en';
@@ -34,8 +36,9 @@ export interface Words {
   text: (keymap: Keymap, parts: Part[], about?: KeyName) => string;
   /** A rule in one line, with the conditions it has. */
   rule: (keymap: Keymap, at: Omit<Address, 'match'>, action: Action | null) => string;
-  /** What the reader of a file says; `null`: only in English. */
-  mistake: (message: string) => string | null;
+  /** What the reader of a file or the service says, by its kind if it has one;
+   * `null`: only as it is, in English. */
+  mistake: (message: string, reason?: Reason | null) => string | null;
 }
 
 export function createWords(language: Language, layout: Layout): Words {
@@ -99,7 +102,7 @@ export function createWords(language: Language, layout: Layout): Words {
 
   return {
     t, language, layout, key, spokenKey, chord, phrase, set, keyboards, value, slot, text,
-    mistake: (message) => (language === 'ja' ? problemInJapanese(message) : null),
+    mistake: (message, reason) => (language !== 'ja' ? null : reason ? serviceInJapanese(reason, problemInJapanese) : problemInJapanese(message)),
     rule: (keymap, at, action) => {
       const parts = sentence(t, at, action);
       const said = text(keymap, parts, at.key);

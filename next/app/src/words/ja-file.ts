@@ -72,8 +72,8 @@ export const jaFile = {
     wasOne: (names: string) => `前面のアプリが${names}だった`,
     wasUnknown: '前面のアプリが分からなかった',
     notNow: 'いまは働きません',
-    /** `off`: that many are off, `everywhere`: that many apply in all. */
-    unknown: (off: number, everywhere: number) => `前面のアプリが分からないので、${[...(off ? [`「…のアプリを使っている間」のルール ${off}個は働きません`] : []), ...(everywhere ? [`「…以外のアプリ」のルール ${everywhere}個は、どのアプリでも働きます`] : [])].join('。')}。`,
+    /** Also those for all applications but some. */
+    unknown: (off: number) => `前面のアプリが分からないので、アプリを指定したルール ${off}個は、いま働きません（「…以外のアプリ」のルールも）。`,
     /** `because` is said by the service. */
     because: { off: '理由: ', page: 'お試し版のページからは、ほかのアプリが見えないためです。' },
     /** Not in use, so the service does not say whether it is known. */

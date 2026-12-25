@@ -64,6 +64,27 @@ test('recording is off, shows while on, asks before saving and hides letters', a
   await expect(page.locator('#rows')).toHaveCount(0);
 });
 
+test('a recording goes on when the rules change and when a trial goes back', async ({ page }) => {
+  await page.goto('./?trial=6');
+  await page.waitForSelector('body[data-ready="yes"]');
+  await page.click('#record');
+  await startRecording(page);
+  await page.keyboard.press('KeyF');
+  await expect(page.locator('#rows > li')).toHaveCount(1);
+  await page.click('.cap[data-key="CapsLock"]');
+  await page.click('.chooser [data-out="Escape"]');
+  await page.click('#apply');
+  await expect(page.locator('[data-running]').first()).toHaveAttribute('data-running', 'trial');
+  await page.locator('body').press('KeyJ');
+  await expect(page.locator('#rows > li')).toHaveCount(2);
+  await expect(page.locator('.judged', { hasText: 'ここでルールが変わりました' })).toHaveCount(1);
+  await expect(page.locator('.trial')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('.recording')).toBeVisible();
+  await expect(page.locator('#rows > li')).toHaveCount(2);
+  await page.click('#stop');
+  await expect(page.locator('#rows')).toHaveCount(0);
+});
+
 test('the keys that are held press no button, before and after the recording begins', async ({ user: { page } }) => {
   await page.focus('#record');
   await page.keyboard.press('Enter');

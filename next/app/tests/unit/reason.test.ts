@@ -162,8 +162,8 @@ describe('what is made of the decisions of the engine', () => {
     }
     // Another keyboard, one that is unplugged, a key without a name, more than
     // 32 keys at once, another program in front, or too rare: the words of these
-    // are compared in `reason-table.test.ts`.
-    const never = ['hidden', 'unplugged', 'waits_other', 'once_elsewhere', 'alone_elsewhere', 'repeat', 'hold_many', 'alone_many', 'latch_cancelled', 'still_chord', 'alone_taken', 'alone_unfit', 'was_tap_soon', 'was_tap_hand'];
+    // are compared in `reason-table.test.ts`. And other rules are not of the engine.
+    const never = ['never_rules', 'rules_changed', 'hidden', 'unplugged', 'waits_other', 'once_elsewhere', 'alone_elsewhere', 'repeat', 'hold_many', 'alone_many', 'latch_cancelled', 'still_chord', 'alone_taken', 'alone_unfit', 'was_tap_soon', 'was_tap_hand'];
     expect(Object.keys(words.t.why.said).filter((s) => !seen.has(s)).sort()).toEqual(never.sort());
   }, 60_000);
 

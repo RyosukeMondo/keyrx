@@ -10,20 +10,25 @@ import { reasonText } from '../../src/ui/Reason.tsx';
 import { createWords } from '../../src/words/words.ts';
 import { engineFromDisk } from './engine.ts';
 import { fakeHost } from './fake-host.ts';
+import { NONE } from './watching.ts';
 
 beforeAll(engineFromDisk);
 
-type Name = 'news' | 'trial' | 'news_on_trial' | 'rules' | 'trial_ended' | 'news_plain_keys' | 'confirm' | 'record_began' | 'record_ended' | 'news_recording' | 'why' | 'not_recording' | 'record_refused';
+type Name = 'news' | 'trial' | 'news_on_trial' | 'rules' | 'trial_ended' | 'news_plain_keys' | 'confirm' | 'record_began' | 'record_ended' | 'news_recording' | 'why' | 'why_across' | 'rules_before' | 'rules_after' | 'not_recording' | 'record_refused';
 const TOLD = JSON.parse(readFileSync(new URL('./service-answers.json', import.meta.url), 'utf8')) as Record<Name, unknown>;
 
 /** The page with a service that gives the written answers. */
 function page() {
   const wire = fakeHost();
   const listeners = new Set<(heard: Heard) => void>();
-  const answers: Partial<Record<Ask['ask'], Name>> = { news: 'news', rules: 'rules', record: 'confirm', why: 'why' };
+  const answers: Partial<Record<Ask['ask'], Name>> = { news: 'news', record: 'confirm', why: 'why' };
   const ask = wire.ask;
   wire.onHeard = (tell) => { listeners.add(tell); return () => listeners.delete(tell); };
   wire.ask = (request) => {
+    if (request.ask === 'rules_of') {
+      const told = (['rules', 'rules_before', 'rules_after'] as const).map((n) => TOLD[n] as Extract<Answer, { is: 'rules' }>);
+      return Promise.resolve(told.find((t) => t.fingerprint === request.fingerprint) ?? Promise.reject(TOLD.not_recording as Error));
+    }
     const name = answers[request.ask];
     return name ? Promise.resolve(TOLD[name] as Answer) : ask(request);
   };
@@ -60,7 +65,7 @@ describe('what the real service answers', () => {
     await p.until((s) => s?.recording === 1);
     expect(p.now()).toMatchObject({ recordingFor: null, ended: null });
     expect(p.now()?.recordingLeft).toBeGreaterThan(590);
-    const { cards, keymap } = await p.backend.recorded();
+    const [{ cards, keymap } = NONE] = await p.backend.recorded();
     const starts = startsOf(cards);
     const words = createWords('ja', 'jis');
     const said = cards.map((card, id) => reasonText(card.because, { id, card, now: card, keymap, start: starts[id] ?? 0, setting: { profile: 'work', match: null, split: false, changed: false } }, words, 'known'));
@@ -70,6 +75,23 @@ describe('what the real service answers', () => {
     expect(p.now()).toMatchObject({ recording: null, ended: 'stopped' });
     p.news('news_on_trial');
     await p.until((s) => s?.recording === null && s.ended === 'stopped');
+  });
+
+  it('is understood: a recording across two changes of the rules, each key by its own', async () => {
+    const p = page();
+    p.answers.why = 'why_across';
+    await p.until((s) => s?.mode === 'no_profile');
+    await p.backend.record(true);
+    p.say('record_began');
+    p.news('news_recording');
+    await p.until((s) => s?.recording === 4);
+    const parts = await p.backend.recorded();
+    expect(parts.map((part) => part.cards.map((c) => [c.key, c.sent.join()]))).toEqual([[['CapsLock', 'Escape'], ['A', 'A']], [['CapsLock', 'Tab']], [['CapsLock', 'Escape']]]);
+    // One clock for all of them.
+    const at = parts.flatMap((part) => part.cards.map((c) => c.pressed));
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(parts[0]?.cards[1]).toMatchObject({ released: null });
+    expect(parts[0]?.cards[1]?.steps.at(-1)?.said.say).toBe('rules_changed');
   });
 
   it('is understood: whom a wish for a recording waits for, and why it was refused', async () => {
@@ -82,7 +104,7 @@ describe('what the real service answers', () => {
     expect(p.now()?.refused).toBeNull();
     p.wire.ask = () => Promise.reject(TOLD.not_recording as Error);
     // It ended while its keys were asked for: there are none, and no failure.
-    expect((await p.backend.recorded()).cards).toEqual([]);
+    expect(await p.backend.recorded()).toEqual([]);
     await p.backend.record(true);
     expect(['no_keyboard', 'unknown'] satisfies Refused[]).toContain(p.now()?.refused);
   });

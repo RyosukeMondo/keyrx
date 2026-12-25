@@ -28,7 +28,7 @@ export interface World {
   mode: () => string;
   /** Blocks of rules that cannot work here. */
   off: () => string[];
-  /** Files with recordings that were written. */
+  /** Recordings that were written: where, and how many files beside it. */
   recordings: string[];
   /** Only of the service: it dies and lives, others want plain keys. */
   service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; theirs: (program: string | null) => void; wire: FakeHost;
@@ -37,6 +37,8 @@ export interface World {
     /** What was set last. */
     runs: () => string[]; held: () => string[] } | null;
 }
+
+export const savedAs = (where: string, before: number) => `${where} +${before}`;
 
 const CODES: Record<string, string> = { Enter: 'Enter', Space: 'Space', Pause: 'Pause', CapsLock: 'CapsLock' };
 
@@ -51,7 +53,12 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
       },
     };
     const recordings: string[] = [];
-    const lab = createLab({ runScript, trialSeconds: 0.5, confirm: { hold: 30, wait: 2000 }, give: (name) => void recordings.push(name), ...(stays ? { memory } : {}) });
+    let beside = 0;
+    const give = (name: string) => {
+      if (name.includes('before')) beside += 1;
+      else [beside] = [0, recordings.push(savedAs(name, beside))];
+    };
+    const lab = createLab({ runScript, trialSeconds: 0.5, confirm: { hold: 30, wait: 2000 }, give, ...(stays ? { memory } : {}) });
     return {
       backend: lab, truth: lab.truth, recordings, service: null,
       file: (name) => lab.files.get(name),
@@ -69,9 +76,9 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
     let running: string[] = [];
     let held: string[] = [];
     const save = wire.saveRecording;
-    wire.saveRecording = async (recording) => {
-      const where = await save(recording);
-      recordings.push(where);
+    wire.saveRecording = async (recording, before) => {
+      const where = await save(recording, before);
+      recordings.push(savedAs(where, before.length));
       return where;
     };
     return {
@@ -148,6 +155,9 @@ export function pressAll(keymap: Keymap, keyboard: string): string {
   // Those that others add are on no picture.
   const added = new Set(keymap.keyboards.flatMap((b) => b.rules).map((r) => r.key).filter((key) => /^F(1[3-9]|2\d)$/.test(key)));
   const others = [...added].sort().map((key) => [key, press(keymap, keyboard, key, 20)].join(' ')).filter((said) => !/^(\S+) \1$/.test(said));
+  // One in another set of keys is not pressed: that it is there will do.
+  const block = added.size ? keymap.keyboards.find((b) => reaches(keymap, b.match, keyboard)) : undefined;
+  others.push(...(block?.rules ?? []).filter((r) => added.has(r.key) && r.when.length).map((r) => JSON.stringify([r.key, r.when, r.action])).sort());
   const all = KEYS.flatMap((key) => PRESSES.map((ms) => press(keymap, keyboard, key, ms))).join() + others.join() + together(keymap, keyboard);
   answers.set(id, all);
   return all;

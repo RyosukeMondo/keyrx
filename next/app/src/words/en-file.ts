@@ -63,7 +63,7 @@ export const enFile: typeof jaFile = {
     wasOne: (names) => `application ${names}`,
     wasUnknown: 'it was not known which application was in front',
     notNow: 'not now',
-    unknown: (off, everywhere) => `It is not known which application is in front. So ${[...(off ? [`${s(off, 'rule')} for “while you use …” ${off === 1 ? 'does' : 'do'} not work`] : []), ...(everywhere ? [`${s(everywhere, 'rule')} for “any application but …” ${everywhere === 1 ? 'works' : 'work'} in every one`] : [])].join(', and ')}.`,
+    unknown: (off) => `It is not known which application is in front. So ${s(off, 'rule')} that name${off === 1 ? 's' : ''} an application ${off === 1 ? 'does' : 'do'} not work now (also those for “any application but …”).`,
     because: { off: 'Why: ', page: 'The page of this demo cannot see other applications.' },
     depends: 'Rules for one application work only while keyrx can tell which one is in front. Once this profile is in use, it says here if it cannot.',
     inTry: '“Try” always judges as if the application were not known.',

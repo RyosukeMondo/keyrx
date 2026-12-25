@@ -18,7 +18,7 @@ const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
   paused: (t, s) => t.top.paused(s.others),
   no_profile: (t, s) => t.top.unused(s.others),
   emergency: (t, s) => t.top.emergency(s.others),
-  pass_through: (t, s) => t.top.crashed(s.others),
+  pass_through: (t, s) => (s.notes.some((n) => n.reason?.kind === 'crashes_not_counted') ? t.top.notCounted : t.top.crashed)(s.others),
   plain_keys: (t, s) => t.top.plainKeys(s.others),
   standing_by: (t, s) => t.top.standingBy(s.others),
   offline: (t, s) => (s.full ? t.top.full : t.top.offline),
