@@ -19,7 +19,7 @@ use crate::off::{app_rules, rules_off};
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal, State};
 use crate::others::Others;
-use crate::protocol::{AppRulesOff, Ended, Mode, Refused, RulesOff, Status};
+use crate::protocol::{AppRulesOff, Changed, Ended, Mode, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
 use crate::trial::{Block, Trial};
@@ -137,7 +137,8 @@ impl<O: Os, B: Beat> Service<O, B> {
             look_again: true,
             events: Vec::new(),
         };
-        service.use_keymap()?;
+        // Nothing is recorded yet, so nobody asks how they changed.
+        service.use_rules(Changed::TrialBegan)?;
         Ok(service)
     }
 
@@ -320,12 +321,11 @@ impl<O: Os, B: Beat> Service<O, B> {
     }
 
     /// The profile changed: its rules apply from now on.
-    fn use_keymap(&mut self) -> Result<(), OsError> {
+    fn use_rules(&mut self, how: Changed) -> Result<(), OsError> {
         self.refuse(Refused::Stopped)?;
         self.look_again = true;
         self.look_at_rules();
-        let keymap = self.profile.as_ref().map(|p| p.loaded.keymap.clone());
-        self.remap.set_keymap(keymap.unwrap_or_default())
+        self.remap.set_rules(self.profile.clone(), how)
     }
 
     /// Which rules cannot apply depends on the keyboards that are there.
@@ -356,7 +356,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             until: self.remap.os.now().saturating_add(self.trial_time),
             tell,
         });
-        self.use_keymap()
+        self.use_rules(Changed::TrialBegan)
     }
 
     fn end_trial(&mut self, how: Ended) -> Option<Trial> {
@@ -372,7 +372,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         };
         self.profile = trial.before;
         self.block = self.block.or(trial.block_before);
-        self.use_keymap()
+        self.use_rules(Changed::TrialEnded)
     }
 
     fn keep(&mut self) -> Option<Profile> {

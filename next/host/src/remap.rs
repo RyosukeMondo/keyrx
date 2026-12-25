@@ -5,17 +5,15 @@ mod give_back;
 use std::sync::Arc;
 
 use keyrx_engine::{matches_pattern, Emit, Engine, Keymap, Micros, Silent};
-use keyrx_journal::{Event as Kept, InputMethod, Recorder, Recording, Reveals, What};
+use keyrx_journal::{Event as Kept, InputMethod, What};
 
 use crate::board::{Board, Hold};
 use crate::choice::Choice;
+use crate::memory::Memory;
+use crate::orders::{Changed, Profile, Recorded};
 use crate::os::{KeyboardId, Os, OsError, Signal, State, Taken};
 use crate::protocol::Device;
 use crate::sent::Sent;
-
-/// The recorder keeps this many events, none older than this.
-const MOST: usize = 4_000;
-const AGE: Micros = 120_000_000;
 
 /// How long after a failure a keyboard is tried again.
 const RETRY: Micros = 2_000_000;
@@ -23,8 +21,7 @@ const RETRY: Micros = 2_000_000;
 pub struct Remap<O> {
     pub os: O,
     engine: Engine,
-    recorder: Recorder,
-    recording: bool,
+    memory: Memory,
     sent: Sent,
     boards: Vec<Board>,
     input_method: InputMethod,
@@ -38,8 +35,7 @@ impl<O: Os> Remap<O> {
         Self {
             os,
             engine: Engine::new(Arc::default()),
-            recorder: Recorder::default(),
-            recording: false,
+            memory: Memory::default(),
             sent: Sent::default(),
             boards: Vec::new(),
             input_method: InputMethod::default(),
@@ -48,10 +44,12 @@ impl<O: Os> Remap<O> {
         }
     }
 
-    /// From now on `keymap` applies. Everything held is released first.
-    pub fn set_keymap(&mut self, keymap: Arc<Keymap>) -> Result<(), OsError> {
+    /// From now on the rules of `profile` apply. Everything held is released
+    /// first. A recording goes on and knows which key had which rules.
+    pub fn set_rules(&mut self, profile: Option<Profile>, how: Changed) -> Result<(), OsError> {
         self.release_all()?;
-        self.engine = Engine::new(keymap);
+        let keymap = profile.as_ref().map(|p| Arc::clone(&p.loaded.keymap));
+        self.engine = Engine::new(keymap.unwrap_or_default());
         let now = self.os.now();
         let InputMethod { on, language } = &self.input_method;
         self.engine
@@ -64,9 +62,7 @@ impl<O: Os> Remap<O> {
                 board.stale.clone_from(&board.down);
             }
         }
-        if self.recording {
-            self.recorder.start(&self.engine, MOST, AGE);
-        }
+        self.memory.rules_changed(&self.engine, profile, how);
         Ok(())
     }
 
@@ -149,7 +145,7 @@ impl<O: Os> Remap<O> {
         board.hold = match taken {
             Ok(Taken::Yes) => {
                 let names = board.keyboard.names.clone();
-                self.recorder.attach(names.clone());
+                self.memory.attach(names.clone());
                 board.down.clear();
                 board.stale.clear();
                 Hold::Held(self.engine.attach(names))
@@ -194,7 +190,7 @@ impl<O: Os> Remap<O> {
         self.engine
             .key(at, device, key, press, &mut out, &mut Silent);
         let keyboard = device.0;
-        self.recorder.see(Kept {
+        self.memory.see(Kept {
             at,
             what: What::Key {
                 keyboard,
@@ -209,7 +205,7 @@ impl<O: Os> Remap<O> {
     pub fn advance(&mut self, now: Micros) -> Result<(), OsError> {
         let mut out = Vec::new();
         self.engine.advance(now, &mut out, &mut Silent);
-        self.recorder.passes(now);
+        self.memory.passes(now);
         self.emit(&out)
     }
 
@@ -239,22 +235,22 @@ impl<O: Os> Remap<O> {
         self.retry_at.is_some_and(|at| at <= now)
     }
 
-    /// Starts to record, or stops and forgets.
-    pub fn record(&mut self, on: bool) {
-        self.recording = on;
-        if on {
-            self.recorder.start(&self.engine, MOST, AGE);
-        } else {
-            self.recorder.stop();
-        }
+    /// Starts to record. `profile` has the rules that are in use.
+    pub fn record(&mut self, profile: Option<Profile>) {
+        self.memory.start(&self.engine, profile);
+    }
+
+    /// Stops and forgets.
+    pub fn forget(&mut self) {
+        self.memory.stop();
     }
 
     pub fn is_recording(&self) -> bool {
-        self.recording
+        self.memory.is_on()
     }
 
-    pub fn recorded(&self, reveals: Reveals) -> Option<Recording> {
-        self.recording.then(|| self.recorder.take(reveals))
+    pub fn recorded(&self) -> Option<Recorded> {
+        self.memory.take()
     }
 
     pub fn is_held(&self, id: KeyboardId) -> bool {
@@ -284,7 +280,7 @@ impl<O: Os> Remap<O> {
         self.engine.set_app(at, &names, &mut out, &mut Silent);
         self.app.clone_from(&names);
         let what = What::App(names);
-        self.recorder.see(Kept { at, what });
+        self.memory.see(Kept { at, what });
         self.emit(&out)
     }
 
@@ -300,7 +296,7 @@ impl<O: Os> Remap<O> {
             .set_ime(at, new.on, &new.language, &mut out, &mut Silent);
         self.input_method.clone_from(&new);
         let what = What::InputMethod(new);
-        self.recorder.see(Kept { at, what });
+        self.memory.see(Kept { at, what });
         self.emit(&out)
     }
 }

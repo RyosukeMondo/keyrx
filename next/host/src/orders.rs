@@ -5,10 +5,12 @@
 
 use std::sync::mpsc::{Receiver, Sender};
 
-use keyrx_journal::{InputMethod, Recording, Reveals};
+use keyrx_engine::Micros;
+use keyrx_journal::{InputMethod, Recording};
 
 use crate::load::Loaded;
 use crate::os::Waker;
+pub use crate::protocol::Changed;
 use crate::protocol::{Device, Ended, Refused, Status};
 use crate::session::Presence;
 
@@ -17,6 +19,29 @@ use crate::session::Presence;
 pub struct Profile {
     pub name: String,
     pub loaded: Loaded,
+}
+
+/// What was typed under one set of rules.
+#[derive(Clone)]
+pub struct Stretch {
+    /// Every key by its name. Times count from its first event.
+    pub recording: Recording,
+    /// The rules; `None`: there were none.
+    pub profile: Option<Profile>,
+    /// The time of its first event on the clock of the computer.
+    pub began: Micros,
+    /// How far time had come since then when it was taken, or when the rules
+    /// changed.
+    pub until: Micros,
+}
+
+/// The latest typing.
+#[derive(Clone)]
+pub struct Recorded {
+    /// Under other rules, oldest first, and how those ended.
+    pub before: Vec<(Stretch, Changed)>,
+    /// Under the rules that are in use.
+    pub now: Stretch,
 }
 
 /// News of a trial for the program that asked for it.
@@ -126,9 +151,8 @@ pub enum Order {
     Session(Presence),
     /// The programs that change keys, too, and run now, by the names people know.
     OtherRemappers(Vec<String>),
-    /// The recording and the profile it was made with; `None` if this
-    /// connection has none.
-    Take(Owner, Reveals, Sender<Option<(Recording, Loaded)>>),
+    /// `None` if this connection records nothing.
+    Take(Owner, Sender<Option<Recorded>>),
     InputMethod(InputMethod),
     Locked,
     Status(Sender<Status>),

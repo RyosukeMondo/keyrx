@@ -10,7 +10,7 @@ use keyrx_host::orders::{InFront, Order, Profile};
 use keyrx_host::os::{Signal, State};
 use keyrx_host::protocol::Presence;
 use keyrx_host::Os;
-use keyrx_journal::{explain, replay, Language, Reveals};
+use keyrx_journal::{explain, replay, Language};
 use proptest::prelude::*;
 
 const KEYS: [&str; 7] = ["A", "Space", "F", "LCtrl", "RCtrl", "Escape", "Enter"];
@@ -210,10 +210,10 @@ proptest! {
             b.computer.key(ids[k], key(KEYS[n]), press);
             b.pass(time);
         }
-        let (reply, taken) = std::sync::mpsc::channel();
-        b.give(Order::Take(1, Reveals::AllKeys, reply));
         // The emergency keys ended it.
-        let Some((recording, loaded)) = taken.recv_timeout(common::LIMIT).unwrap() else { return Ok(()) };
+        let Some(recorded) = b.recorded(1) else { return Ok(()) };
+        let recording = recorded.now.recording;
+        let loaded = recorded.now.profile.unwrap().loaded;
         let handled = replay(&recording, &loaded.keymap);
         let cards = explain(&recording, &handled, &loaded.keymap, Language::English);
         let facts = facts(&recording, &handled, &loaded.keymap);

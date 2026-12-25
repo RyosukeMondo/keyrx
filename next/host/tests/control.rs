@@ -149,7 +149,7 @@ fn why_names_the_line_and_hides_the_other_keys() {
     let mut why = |all_keys| {
         let japanese = false;
         match r.ok(Ask::Why { all_keys, japanese }) {
-            Answer::Why { cards, places, .. } => (cards, places),
+            Answer::Why { now, .. } => (now.cards, now.places),
             other => panic!("{other:?}"),
         }
     };

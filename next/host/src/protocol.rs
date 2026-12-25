@@ -13,15 +13,16 @@
 //! is a new [`VERSION`].
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 mod fault;
 mod off;
+mod recorded;
 
 pub use crate::load::{Place, Problem};
 pub use crate::session::Presence;
 pub use fault::{Fault, FaultKind};
 pub use off::{AppRulesOff, RulesOff};
+pub use recorded::{Changed, Explained, ExplainedBefore, SavedBefore};
 
 pub const VERSION: u32 = 1;
 
@@ -67,6 +68,11 @@ pub enum Ask {
     News,
     /// The rules that are running. Answers [`Answer::Rules`].
     Rules,
+    /// The rules with this fingerprint, if they run or a recording of this
+    /// connection has keys typed under them. Answers [`Answer::Rules`].
+    RulesOf {
+        fingerprint: String,
+    },
     /// Lets go of the keyboards while this connection wants to see keys as
     /// they are printed. Not the pause of the user.
     PlainKeys {
@@ -209,25 +215,25 @@ pub enum Answer {
         because: Ended,
     },
     Why {
-        /// `keyrx_journal::Card`, oldest first.
-        cards: Vec<Value>,
-        /// Where the rule of each card is, in the same order.
-        places: Vec<Option<Place>>,
-        /// That rule, in the same order.
-        rules: Vec<Option<RuleRef>>,
-        /// What the engine decided about each key, in the same order. See
-        /// [`crate::facts`].
-        facts: Vec<Vec<Value>>,
-        fingerprint: String,
-        /// Recording began while a key was down: answers can be wrong until
-        /// that key was released.
-        in_the_middle: bool,
+        /// Keys typed under other rules, oldest first.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        before: Vec<ExplainedBefore>,
+        /// Keys typed since the rules changed last.
+        #[serde(flatten)]
+        now: Explained,
     },
     Saved {
-        /// The text of the recording file.
+        /// The same for keys typed under other rules, oldest first: a file
+        /// can only be tried with one set of rules.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        before: Vec<SavedBefore>,
+        /// The text of the recording file, with the latest keys.
         recording: String,
+        /// The profile it was typed with.
+        #[serde(default)]
+        profile: Option<String>,
         masked: bool,
-        /// Keys that can type and are readable in it.
+        /// Keys that can type and are readable in any of them.
         readable: Vec<String>,
     },
     /// Nothing was handed out: ask the user, then ask again with `confirmed`.

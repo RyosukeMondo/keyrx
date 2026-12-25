@@ -39,11 +39,9 @@ impl<O: Os, B: Beat> Service<O, B> {
             Order::App(names, owner, reply) => {
                 let _ = reply.send(self.say_in_front(names, owner));
             }
-            Order::Take(owner, reveals, reply) => {
+            Order::Take(owner, reply) => {
                 let its = self.recording.as_ref().is_some_and(|r| r.owner == owner);
-                let recording = its.then(|| self.remap.recorded(reveals)).flatten();
-                let profile = self.profile.as_ref().map(|p| p.loaded.clone());
-                let _ = reply.send(recording.zip(profile));
+                let _ = reply.send(its.then(|| self.remap.recorded()).flatten());
             }
             Order::InputMethod(new) => self.remap.set_input_method(new)?,
             Order::Session(session) => self.set_session(session)?,
