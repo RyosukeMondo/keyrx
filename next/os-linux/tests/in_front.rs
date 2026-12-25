@@ -54,6 +54,11 @@ fn x11() {
     // Openbox leaves its marks on the root window when it is killed.
     let window = desktop.window("Marked");
     before.hears("\"Marked\"");
+    // It could be any, which is not the same as none.
+    let nameless = desktop.window_without_a_name();
+    before.hears("(not known: the program of the window in front does not say its name)");
+    desktop.close(nameless);
+    before.hears("\"Marked\"");
     desktop.close(manager);
     before.hears("(not known: no window manager runs that tells it (EWMH))");
     desktop.close(window);
@@ -139,6 +144,10 @@ F13 = "F14"
 app = "Game"
 [keyboard.when.keys]
 F13 = "F15"
+[[keyboard.when]]
+app = "!Game"
+[keyboard.when.keys]
+F13 = "F16"
 "#;
 
 /// What the status says of rules for single programs.
@@ -184,13 +193,14 @@ fn rules_follow_the_window_and_end_with_their_source() {
         desktop.put_into(&mut apps);
         apps.spawn().unwrap()
     };
+    tap("F14");
     let mut apps = begin(&desktop);
     desktop::wait_until("the source", || off(&service).is_none());
-    tap("F14");
+    tap("F16");
     let _game = desktop.window("Game");
     tap("F15");
     let other = desktop.window("Other");
-    tap("F14");
+    tap("F16");
     desktop.close(other);
     tap("F15");
 

@@ -184,6 +184,15 @@ impl Desktop {
         which
     }
 
+    /// One that does not say whose it is, on X11.
+    pub fn window_without_a_name(&mut self) -> usize {
+        let which = self.window("Nameless");
+        let words = "search --sync --class Nameless set_window --class";
+        let words: Vec<&str> = words.split(' ').chain([""]).collect();
+        self.start("xdotool", &words);
+        which
+    }
+
     fn terminal(&mut self, class: &str, inside: &str) -> usize {
         let is_x11 = self.env.iter().any(|(name, _)| name == "DISPLAY");
         if is_x11 {
