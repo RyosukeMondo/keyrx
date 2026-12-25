@@ -52,7 +52,7 @@ const OPENINGS = [
   ['pair', 'pairOpen', 'within', 'list', 'apply', 'keep', 'pairMove', 'undo', 'pairOff', 'list'],
   ['pairLate', 'hit', 'pairAll', 'pairOpen', 'gather', 'apply'],
   ['pairRolled', 'hit', 'pairAll', 'hit', 'pairOpen', 'gather', 'gather', 'gather'],
-  ['edit', 'noneWorks', 'spoil', 'choose', 'whole', 'outside', 'noneIn', 'keyboards'],
+  ['edit', 'noneWorks', 'spoil', 'profiles', 'whole', 'outside', 'noneIn', 'keyboards'],
   ['pause', 'edit', 'remapper', 'keyboards', 'apply', 'keyboards', 'stuck'],
   // Others at the same file.
   ['here', 'seen', 'takeOut', 'apply', 'keep', 'edit', 'remark', 'seen'],

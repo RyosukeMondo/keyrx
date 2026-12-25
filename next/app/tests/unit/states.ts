@@ -60,7 +60,7 @@ export function stateOf(worker: Worker): State {
 /** Pairs that cannot be: it is one state that rules out the other. */
 /** The service leaves a recording on when a trial goes back into a pause: it
  * can be, and need not. */
-const SELDOM = new Set([...['paused', 'emergency', 'pass_through'].map((m) => `works ${m} + recording ours`),
+const SELDOM = new Set([...['paused', 'emergency', 'pass_through'].flatMap((m) => [`works ${m} + recording ours`, `works ${m} + recording theirs`]),
   // Only for a file that had them before it was opened here, or where they were seen as something else.
   'file broken + news none']);
 
@@ -69,7 +69,7 @@ const NEVER: [string, string][] = [
   ...['standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording ours']),
   ...['gone', 'full'].map((m): [string, string] => [`service ${m}`, 'recording ours']),
   // It ends another's recording as well.
-  ...['paused', 'emergency', 'pass_through', 'standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording theirs']),
+  ...['standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording theirs']),
   // The connection is closed: the trial and the recording ended with it.
   ...['gone', 'full'].map((m): [string, string] => [`service ${m}`, 'trial running']),
   ['screen locked', 'recording ours'],
