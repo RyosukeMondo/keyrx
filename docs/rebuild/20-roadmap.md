@@ -4,11 +4,11 @@
 
 | Part | State |
 |---|---|
-| Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; three explanations that can be false are being repaired |
+| Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; explanations checked against the facts in 1,000,000 random cases |
 | Scripts (Rhai) | merged; two outside reviews, 0 blocking left. Move to Rhai 1.27 when the old crates go |
-| Linux service | merged; two outside reviews, 0 blocking left; memory limit for bus signals, end of a recording with its program and a possible lost key at the take-over are being repaired. Only pretend keyboards so far |
-| App | merged and connected to the service; third fresh walk: every job done, but six false statements about state, being repaired as one class |
-| Release line | two packages for Linux, `keyrx-service` and `keyrx-app` (deb, tar), built twice with the same bytes, installed and removed in containers; Windows: only the lab tool; never tried on a real desktop; CI file never run on GitHub |
+| Linux service | merged; lost keys at the take-over (11 of 100, now 0 of 200) and the way out under overload (failed 9 of 48, now 0 of 72) repaired; third outside review: 0 blocking, fit for daily use once the way out survives a worker that dies within 20 ms of it (under repair). Only pretend keyboards so far |
+| App | merged, with the explanations of the engine; fourth fresh walk: every job done, advice true, but 8 blocking (changes lost 2, false statements 5, narrow window 1), being repaired with a test over all states. Rules for one program do nothing yet: nothing tells the engine which program is in front |
+| Release line | two packages for Linux, `keyrx-service` and `keyrx-app` (deb, tar), built twice with the same bytes, installed, removed and started by systemd in containers; Windows: only the lab tool; never tried on a real desktop; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
 | Windows driver | our own only for the test Windows: reviewed, test-signed, never loaded; not to grow |
 | Windows host | merged: works in Wine (70 checks); the two blocking findings are repaired as far as Windows allows, second outside review: nothing blocking without a driver, one blocking fault in rules for single keyboards (under repair); not yet on real Windows (test Windows ready since 2026-12-25, last day 2027-03-25) |

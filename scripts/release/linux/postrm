@@ -12,14 +12,22 @@ reload() {
     fi
 }
 
+# remove_group GROUP FLAG...: only if one of the flags says keyrx made it.
 remove_group() {
-    [ -e /var/lib/keyrx.pkg/created-group ] || return 0
-    entry=$(getent group keyrx) || return 0
+    group=$1
+    shift
+    made=
+    for flag in "$@"; do [ ! -e "/var/lib/keyrx.pkg/$flag" ] || made=1; done
+    [ -n "$made" ] || return 0
+    entry=$(getent group "$group") || return 0
     gid=$(echo "$entry" | cut -d: -f3)
-    # Somebody uses it meanwhile: it stays.
+    # Somebody uses it meanwhile (a member, a user, a rule of udev): it stays.
     [ -z "$(echo "$entry" | cut -d: -f4)" ] || return 0
     if getent passwd | cut -d: -f4 | grep -qx "$gid"; then return 0; fi
-    groupdel keyrx || true
+    if grep -qsE "GROUP[:+]?=\"$group\"" /etc/udev/rules.d/*.rules /usr/lib/udev/rules.d/*.rules; then
+        return 0
+    fi
+    groupdel "$group" || true
 }
 
 purge() {
@@ -37,7 +45,9 @@ purge() {
         [ -d "$d" ] || continue
         if getent passwd "${d#/var/lib/keyrx-}" >/dev/null; then rm -rf "$d"; fi
     done
-    remove_group
+    # `created-group` is what the first packages wrote for `keyrx`.
+    remove_group keyrx created-group-keyrx created-group
+    remove_group uinput created-group-uinput
 }
 
 case $1 in
