@@ -92,3 +92,4 @@ pubspec.lock
 
 # Agent worktrees
 .claude/worktrees/
+__pycache__/

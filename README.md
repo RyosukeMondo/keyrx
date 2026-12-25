@@ -239,7 +239,7 @@ Then open http://localhost:5173 and load your `.krx` file.
 ### Developer Guides
 - **[Version Management](docs/version-management.md)** - Step-by-step version update procedures and SSOT enforcement
 - **[Troubleshooting Installer](docs/troubleshooting-installer.md)** - Comprehensive guide to diagnosing installation issues
-- **[Windows VM Setup (Vagrant)](docs/development/windows-vm-setup.md)** - Setting up a Windows development environment on Linux
+- **[Windows test VM](vagrant/windows/README.md)** - A throwaway Windows 11 with several emulated keyboards
 - **[Compiler README](keyrx_compiler/README.md)** - CLI commands and usage
 - **[Core README](keyrx_core/README.md)** - Architecture and library API
 

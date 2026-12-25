@@ -2,7 +2,7 @@
 # setup.sh - Unified Environment Setup
 #
 # Consolidates: setup_dev_environment.sh, setup_linux.sh, setup_hooks.sh,
-#               setup_desktop_integration.sh, setup_keyrx_windows_vm.sh
+#               setup_desktop_integration.sh
 #
 # Usage:
 #   ./scripts/setup.sh              # Full setup (dev tools + Linux + hooks)
@@ -11,7 +11,6 @@
 #   ./scripts/setup.sh --linux      # Linux environment setup only
 #   ./scripts/setup.sh --hooks      # Git hooks setup only
 #   ./scripts/setup.sh --desktop    # Desktop integration only
-#   ./scripts/setup.sh --windows-vm # Windows VM setup only
 #
 # This script sets up everything needed for KeyRX development.
 
@@ -29,7 +28,6 @@ DEV_TOOLS_ONLY=false
 LINUX_ONLY=false
 HOOKS_ONLY=false
 DESKTOP_ONLY=false
-WINDOWS_VM_ONLY=false
 
 # Usage information
 usage() {
@@ -44,7 +42,6 @@ OPTIONS:
     --linux         Linux environment setup only (groups, udev, uinput)
     --hooks         Git hooks setup only
     --desktop       Desktop integration only (.desktop file, icons)
-    --windows-vm    Windows VM setup only (Vagrant + libvirt)
     --error         Show only errors
     --json          Output results in JSON format
     --quiet         Suppress non-error output
@@ -56,7 +53,6 @@ COMPONENTS:
     2. Linux       - User groups (input, uinput), udev rules, kernel modules
     3. Git Hooks   - Pre-commit hook for verification
     4. Desktop     - .desktop file, application icons
-    5. Windows VM  - Vagrant + libvirt for Windows testing
 
 EXAMPLES:
     $(basename "$0")                 # Full setup
@@ -103,10 +99,6 @@ parse_args() {
                 ;;
             --desktop)
                 DESKTOP_ONLY=true
-                shift
-                ;;
-            --windows-vm)
-                WINDOWS_VM_ONLY=true
                 shift
                 ;;
             -h|--help)
@@ -496,47 +488,6 @@ EOF
     return 0
 }
 
-setup_windows_vm() {
-    log_info "Setting up Windows VM for testing..."
-
-    # Check Vagrant
-    if ! command_exists vagrant; then
-        log_error "Vagrant not found. Install from: https://www.vagrantup.com"
-        return 1
-    fi
-
-    # Check libvirt
-    if ! command_exists virsh; then
-        log_error "libvirt not found. Install with: sudo apt install libvirt-daemon-system"
-        return 1
-    fi
-
-    # Check vagrant-libvirt plugin
-    if ! vagrant plugin list | grep -q "vagrant-libvirt"; then
-        log_info "Installing vagrant-libvirt plugin..."
-        vagrant plugin install vagrant-libvirt
-    fi
-
-    # Check user is in libvirt group
-    if ! groups | grep -q "libvirt"; then
-        log_info "Adding user to 'libvirt' group..."
-        sudo usermod -aG libvirt "$USER"
-        log_warn "You need to log out and back in for group changes to take effect"
-    fi
-
-    # Initialize VM if Vagrantfile exists
-    local vagrant_dir="$PROJECT_ROOT/vagrant/windows"
-    if [[ -d "$vagrant_dir" ]]; then
-        log_info "Windows VM configuration found at: $vagrant_dir"
-        log_info "To start VM: cd $vagrant_dir && vagrant up"
-    else
-        log_warn "Windows VM configuration not found"
-    fi
-
-    log_info "Windows VM setup complete"
-    return 0
-}
-
 run_full_setup() {
     log_info "Running full environment setup..."
     separator
@@ -618,9 +569,6 @@ main() {
         exit_code=$?
     elif [[ "$DESKTOP_ONLY" == "true" ]]; then
         setup_desktop
-        exit_code=$?
-    elif [[ "$WINDOWS_VM_ONLY" == "true" ]]; then
-        setup_windows_vm
         exit_code=$?
     else
         # Full setup

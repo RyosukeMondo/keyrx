@@ -174,37 +174,6 @@ pkill -9 keyrx_daemon
 sudo lsof /dev/input/event* | grep keyrx
 ```
 
-## Vagrant Windows VM - JST Timezone
-
-### Configure Timezone
-
-The Vagrantfile now automatically sets JST timezone on provision:
-
-```bash
-cd vagrant/windows
-vagrant provision --provision-with set-timezone-jst
-```
-
-### Verify Timezone
-
-```bash
-vagrant winrm -c "Get-TimeZone"
-```
-
-Expected output:
-```
-Id                         : Tokyo Standard Time
-DisplayName                : (UTC+09:00) Osaka, Sapporo, Tokyo
-StandardName               : 東京 (標準時)
-```
-
-### Manual Timezone Change
-
-If needed:
-```bash
-vagrant winrm -c "Set-TimeZone -Id 'Tokyo Standard Time'"
-```
-
 ## Development Workflow
 
 ### Complete Rebuild Cycle
