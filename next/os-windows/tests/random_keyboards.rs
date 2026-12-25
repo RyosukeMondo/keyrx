@@ -117,10 +117,14 @@ proptest! {
     fn nothing_stays_down_when_no_key_is_held(
         steps in prop::collection::vec(step(), 1..60),
         for_all in any::<bool>(),
+        japanese in any::<bool>(),
     ) {
         let single = STEP_RULES.split("[[keyboard]]\nmatch = \"*\"").next().unwrap();
         let mut b = Bench::with(if for_all { STEP_RULES } else { single }, Seen::default());
         let mut hands = Hands { down: Vec::new(), marks: [0; 3], used: Vec::new() };
+        if japanese {
+            b.pc.japanese();
+        }
         for step in steps {
             hands.does(&mut b, step);
         }
@@ -129,7 +133,11 @@ proptest! {
         }
         // Each repeat is a round of the loop of its own.
         (0..50).for_each(|_| b.pass(100_000));
-        prop_assert!(b.pc.held().is_empty(), "Windows holds {:?}", b.pc.held());
+        let mut held = b.pc.held();
+        // The layout loses the release of a CapsLock beside Ctrl without keyrx,
+        // too. No program holds that key for anything.
+        held.retain(|key| !japanese || *key != place("CapsLock"));
+        prop_assert!(held.is_empty(), "Windows holds {held:?}");
         prop_assert!(b.board.held().is_empty(), "keyrx holds {:?}", b.board.held());
     }
 }

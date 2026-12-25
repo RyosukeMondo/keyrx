@@ -19,6 +19,7 @@ pub mod os;
 pub mod output;
 pub mod remappers;
 pub mod roster;
+pub mod sent;
 pub mod sight;
 pub mod times;
 #[cfg(windows)]

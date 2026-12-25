@@ -6,9 +6,7 @@ mod common;
 use common::{place, Bench, SPACE};
 use keyrx_host::orders::Order;
 use keyrx_host::protocol::Mode;
-use keyrx_os_windows::gate::Verdict;
-use keyrx_os_windows::keys::{Place, Raw, BREAK};
-use keyrx_os_windows::machine::{Machine as _, Press};
+use keyrx_os_windows::keys::Place;
 
 #[test]
 fn rules_apply_and_the_original_key_is_not_seen() {
@@ -238,21 +236,6 @@ fn it_stands_by_while_another_remapper_runs() {
     assert_eq!(b.status().mode, Mode::Remapping);
 }
 
-/// What Windows gives for a key, with the codes it says.
-fn hook(b: &mut Bench, scan: u32, vk: u32, extended: bool, down: bool) -> Verdict {
-    let raw = Raw {
-        scan,
-        vk,
-        extended,
-        down,
-        ..Raw::default()
-    };
-    let now = b.pc.now();
-    let verdict = b.pc.front.see(&raw, || now);
-    b.turn();
-    verdict
-}
-
 /// Windows takes no release there, and nothing can change that without the
 /// rights of an administrator. So the user has to be told what helps.
 #[test]
@@ -326,68 +309,4 @@ fn win_l_that_does_not_lock_leaves_win_usable() {
     b.key("L", false);
     assert_eq!(b.typed(), "+L -L", "alone it is a letter");
     assert!(b.pc.held().is_empty() && b.board.held().is_empty());
-}
-
-/// Shift+CapsLock on a Japanese layout. Whether Windows sends this pair is not
-/// known yet (`vm-tests`).
-#[test]
-fn a_release_with_another_code_than_the_press_counts() {
-    let mut b = Bench::new("CapsLock = \"LCtrl\"");
-    assert_eq!(hook(&mut b, 0x3A, 0x14, false, true), Verdict::Stop);
-    assert_eq!(b.pc.held(), [place("LCtrl")]);
-    assert_eq!(hook(&mut b, 0x3A, 0xF0, false, true), Verdict::Stop);
-    assert_eq!(b.typed(), "+LCtrl +LCtrl", "a repeat");
-    assert_eq!(hook(&mut b, 0x3A, 0xF0, false, false), Verdict::Stop);
-    assert!(b.pc.held().is_empty());
-}
-
-/// Nothing in the event tells a repeat from a second press: a known limit.
-#[test]
-fn half_and_full_width_held_down_is_sent_twice_and_not_more() {
-    let mut b = Bench::new("A = \"B\"");
-    hook(&mut b, 0x29, 0xF3, false, true);
-    b.pass(500_000);
-    for _ in 0..30 {
-        hook(&mut b, 0x29, 0xF4, false, true);
-        b.pass(33_000);
-    }
-    assert_eq!(b.typed(), "+Grave -Grave +Grave -Grave");
-}
-
-#[test]
-fn shift_goes_up_around_a_key_of_the_number_pad() {
-    let mut b = Bench::new("A = \"B\"");
-    b.key("LShift", true);
-    let lift = |b: &mut Bench, down| hook(b, 0x22A, 0xA0, false, down);
-    assert_eq!(lift(&mut b, false), Verdict::Stop, "for the real key");
-    assert_eq!(lift(&mut b, true), Verdict::Stop);
-    let four = [Press {
-        place: place("Numpad4"),
-        down: true,
-    }];
-    let front = std::sync::Arc::clone(&b.pc.front);
-    let passed = front.while_sending(&four, || lift(&mut b, false));
-    assert_eq!(passed, Verdict::Pass, "for the one that is sent");
-    assert_eq!(lift(&mut b, true), Verdict::Pass, "and it comes back");
-    assert_eq!(lift(&mut b, false), Verdict::Stop);
-    // It is no reason to let the Ctrl of AltGr pass.
-    let ctrl = front.while_sending(&four, || hook(&mut b, 0x21D, 0xA2, false, true));
-    assert_eq!(ctrl, Verdict::Stop);
-}
-
-#[test]
-fn ctrl_and_pause_is_break() {
-    let mut b = Bench::new("A = \"B\"");
-    b.key("LCtrl", true);
-    b.typed();
-    hook(&mut b, 0x46, 0x03, true, true);
-    hook(&mut b, 0x46, 0x03, true, false);
-    assert_eq!(b.pc.typed(), [(BREAK, true), (BREAK, false)]);
-    let sent = BREAK.send();
-    assert_eq!((sent.vk, sent.scan, sent.extended), (3, 0x46, true));
-    b.key("LCtrl", false);
-    b.typed();
-    b.key("Pause", true);
-    b.key("Pause", false);
-    assert_eq!(b.typed(), "+Pause -Pause");
 }

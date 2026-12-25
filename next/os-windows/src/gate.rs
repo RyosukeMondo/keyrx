@@ -213,6 +213,21 @@ impl Gate {
         }
     }
 
+    /// Whether a press of this key would be stopped, so that its release is
+    /// needed.
+    #[must_use]
+    pub fn stops(&self, from: Slot, place: Place) -> bool {
+        let open = self.find(from, place).and_then(|held| self.down.get(held));
+        open.map_or(self.verdict(from), |held| held.went) == Verdict::Stop
+    }
+
+    /// Whether a press of this key was stopped and is not over.
+    #[must_use]
+    pub fn holds(&self, place: Place) -> bool {
+        let mut down = self.down.iter();
+        down.any(|held| held.place == place && held.went == Verdict::Stop)
+    }
+
     /// It belongs to a key that is stopped, or to one that is being sent.
     fn made_up(&mut self, from: Slot, raw: &Raw) -> Verdict {
         let passes = if raw.is_shift() {
