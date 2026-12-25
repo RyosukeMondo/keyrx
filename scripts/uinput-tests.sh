@@ -4,7 +4,8 @@
 # They need /dev/uinput, which only root has. Root is taken in a container that
 # has no network, sees this folder read-only and may use input devices. The
 # tests use only devices they made themselves. SYS_PTRACE is there because the
-# service hides its files from other programs, and the tests look at them.
+# service hides its files from other programs, and the tests look at them. The
+# service may lock all its memory, as in its unit.
 #
 #   scripts/uinput-tests.sh                    all, debug build
 #   scripts/uinput-tests.sh --release latency  one file of tests, release build
@@ -12,6 +13,7 @@
 #
 # KEYRX_OWNER_CONFIG=FOLDER  also give the tests this folder (read-only).
 # THREADS=N                  tests at the same time (4).
+# ROUNDS=N SEED=N            of the fuzz (6 rounds, seed 1).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -39,9 +41,9 @@ for line in sys.stdin:
     if m.get("executable") and m["target"]["kind"] == ["test"]:
         print(m["target"]["name"], m["executable"])' <<<"$built" | sort -u)
 
-owner=()
+owner=(-e "ROUNDS=${ROUNDS:-}" -e "SEED=${SEED:-}")
 if [ -n "${KEYRX_OWNER_CONFIG:-}" ]; then
-  owner=(-v "$KEYRX_OWNER_CONFIG:/owner-config:ro" -e KEYRX_OWNER_CONFIG=/owner-config)
+  owner+=(-v "$KEYRX_OWNER_CONFIG:/owner-config:ro" -e KEYRX_OWNER_CONFIG=/owner-config)
 fi
 failed=0 ran=0
 for test in "${tests[@]}"; do
@@ -51,7 +53,7 @@ for test in "${tests[@]}"; do
   [ "$name" != latency ] || [ "$only" = latency ] || continue
   ran=$((ran + 1))
   echo "== $name"
-  docker run --rm --init --network none --memory 1g --cap-add SYS_PTRACE \
+  docker run --rm --init --network none --memory 1g --cap-add SYS_PTRACE --ulimit memlock=-1:-1 \
     --device /dev/uinput -v /dev/input:/dev/input --device-cgroup-rule 'c 13:* rmw' \
     -v "$root:$root:ro" -v "$CARGO_TARGET_DIR:$CARGO_TARGET_DIR:ro" -w "$root" "${owner[@]}" \
     "$image" "$program" --ignored --test-threads "${THREADS:-4}" ${SHOW:+--nocapture} $filter || failed=1

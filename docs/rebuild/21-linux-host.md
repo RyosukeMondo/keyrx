@@ -2,7 +2,7 @@
 
 Crates `next/host` (all that is not about one operating system) and
 `next/os-linux` (evdev, uinput, the program `keyrx`). Files for systemd and
-udev: `next/os-linux/dist/`. Nothing is installed and no real keyboard was ever
+udev: `next/os-linux/system/`. Nothing is installed and no real keyboard was ever
 used: all tests make pretend keyboards.
 
 ## How it is built
@@ -38,6 +38,23 @@ used: all tests make pretend keyboards.
   2 ms**; a key pressed in the moment of taking gives it back. Not taken:
   what no rule is for, what is not a keyboard, and outputs of keyrx.
 
+- **The service is two processes that nothing in a terminal can stop.** Both
+  ignore Ctrl+Z and the like; the worker has a session of its own; Ctrl+C,
+  Ctrl+\ and closing the terminal end both in order. Both keep their memory from
+  other programs and from the swap disk.
+- **Bytes on the pipe** to the watchdog: `.` alive, `k` alive and a key was used,
+  then what blocks it: `P` pause, `E` emergency keys, `R` nothing, `C` crashes.
+  So the next worker, or the next watchdog (`state/block`), begins as this one
+  ended.
+- **One keyrx for each keyboard of the computer**: a lock (`flock`) on the device
+  file, held also while the keyboard is given back. The other one says "failed"
+  and asks again only at `keyrx resume`. Not one for the whole computer: two
+  people with two keyboards are fine, and so are tests side by side.
+- **The session** comes from logind over D-Bus (`next/os-linux/src/dbus.rs` and
+  `dbus/wire.rs`, no dependency). Present: a session of this user is in front of its
+  seat, not remote, class `user`, `LockedHint` false.
+- **Files of its own are never written through a link** (`next/host/src/files.rs`).
+
 ## The six layers and what happens without them
 
 Each has a test that sees it from outside (`tests/safety.rs`). To know that the
@@ -46,7 +63,7 @@ tests notice, each layer was switched off once (2026-12-25):
 | Layer | Switched off by | Test that failed |
 |---|---|---|
 | 1 emergency keys | the chord never counts | `layer_1_both_ctrl_and_escape` |
-| 1 | holding Esc never counts | `layer_1_escape_alone_for_three_seconds` |
+| 1 | holding Esc never counts | `layer_1_escape_alone_for_five_seconds` |
 | 2 trial | the time never ends | `layer_2_a_new_profile_goes_unless_it_is_kept` |
 | 2 | a closed connection is ignored | `layer_2_..._whoever_tried_it_is_killed` |
 | 3 watchdog | silence has no limit | `layer_3_a_stopped_service_is_ended`, `..._a_loop_that_hangs_...` |
@@ -69,6 +86,33 @@ one found a real mistake: taking a keyboard in the moment a key goes up left
 that key down for every other program. Now it is taken only after 2 ms without
 a key (0 of 1,871 times wrong; before, 4 of 1,455).
 
+### Found by the outside review (2026-12-25)
+
+| Finding | Now | Test |
+|---|---|---|
+| Ctrl+Z stops both processes, keyboard dead | ignored | `a_terminal_cannot_stop_it_...` |
+| only the watchdog is stopped | the worker sees 40 unread bytes, after 5 limits, and ends | `a_stopped_watchdog_...` |
+| crashes cannot be written down | counted in memory, and no keyboard is touched | `if_crashes_cannot_be_counted_...`, `crashes_that_cannot_be_written_...` |
+| 32 idle connections crash it | 8 at most, the others are told; silent ones go after 10 s; no thread that panics | `many_connections_...` |
+| emergency or pause forgotten in a crash | the watchdog knows | `a_crash_does_not_end_...` |
+| any program can start to record | confirmed on the keyboard | `a_program_cannot_begin_...`, `next/host/tests/recording.rs` |
+| the watchdog can be read by others | both prepare the same way | `no_other_program_looks_into_...` |
+| two services on one keyboard | the lock above | `a_second_service_never_...` |
+| nobody says that the screen is locked | logind | `next/os-linux/tests/session.rs` |
+| Esc for 3 s in a game | 5 s, with a message and a note | `escape_works_with_a_stuck_key_...` |
+
+`tests/fuzz.rs`: random typing with crashes, frozen workers, pauses, trials and
+killed clients. 30 rounds
+(`ROUNDS=30 SHOW=1 scripts/uinput-tests.sh fuzz`): no key stayed down; 114 ends of
+a worker, 6,126 key events of the service and 3,619 of the plain keyboard seen.
+
+All tests of the table but the last were seen failing with the mistake put back (24 changes;
+2026-12-25), also: memory images on, no `mlockall`, a pipe that blocks, messages
+that nobody reads, no lock on the folder, files written through a link, idle
+connections that stay, nothing released at a change. Three tests were too weak
+at first: the one for Ctrl+Z only typed, the one for the pipe hung instead of
+failing, and the fuzz mostly rested with the emergency keys pressed.
+
 ## Measured
 
 Ryzen 9 6900HX (16 threads), kernel 7.0, 2026-12-25, `SHOW=1
@@ -76,11 +120,12 @@ scripts/uinput-tests.sh`. The computer was **not idle**: other builds ran.
 
 | From | To | Time |
 |---|---|---|
-| both Ctrl and Esc | plain keyboard | 0.3 to 0.7 ms |
+| both Ctrl and Esc | plain keyboard | 0.3 to 2.3 ms |
 | `kill -9` of the worker | plain keyboard | 0.8 to 3.3 ms |
 | `kill -9` of the worker | rules work again | 0.9 s (0.5 s of it on purpose) |
 | `kill -9` of the watchdog | plain keyboard | 0.6 to 1.6 ms; worker frozen too: 0.8 to 1.4 ms |
 | `SIGSTOP` of the worker | plain keyboard | 1.98 s (limit 2 s) |
+| `SIGSTOP` of the watchdog | plain keyboard | 1.90 s with a limit of 0.4 s; about 10 s with 2 s (not measured) |
 | a loop that hangs | plain keyboard | 0.54 to 0.58 s (limit set to 0.6 s) |
 | the program that tried a profile is killed | old profile | 4 to 5 ms |
 
@@ -97,7 +142,8 @@ so an idle computer is **not measured**.
 | difference | 45.2 | 493.9 | 647.5 | 876.7 |
 | difference, recording | 49.9 | 620.3 | 205.9 | 1653.3 |
 
-An earlier run, just as busy: p50 52.0, p99 978.5; recording 46.5 and 941.5.
+After the repairs of the review (2026-12-25, load about 12): p50 43.1, p99 77.7;
+recording 44.1 and 773.3. An earlier run, busy like the one in the table: p50 52.0, p99 978.5; recording 46.5 and 941.5.
 The goal, p99 below 1 ms, was met each time, but only just in that run.
 
 **Hostile scripts** (`tests/scripts.rs`): four scripts (an endless loop, endless
@@ -121,6 +167,8 @@ the same; one file is not read by the old compiler either.
 `$XDG_RUNTIME_DIR/keyrx-next/control.sock`, or `KEYRX_SOCKET`; mode 0600, and
 the service asks the kernel for the user of every connection. One JSON object
 per line. `next/host/src/protocol.rs` is the only definition; use its types.
+The version stays 1 until the first release; a new field or a new word in a list
+can come at any time and has to be ignored.
 
 ```
 -> {"v":1,"id":7,"ask":"use","profile":"work"}
@@ -132,27 +180,148 @@ per line. `next/host/src/protocol.rs` is the only definition; use its types.
 
 | ask | with | ok is |
 |---|---|---|
-| `status` | | `status`: mode, profile, trial_seconds_left, recording, notes ... |
+| `status` | | `status` |
+| `news` | | `news` now and after every change |
+| `rules` | | `rules`: those that are running, with their ids |
 | `devices`, `profiles` | | `devices`; `profiles` with the `form` of each |
 | `check` | profile | `checked` |
 | `use` | profile | `trial` now, `trial_ended` later |
 | `keep`, `back`, `pause`, `resume`, `lock`, `stop` | | `done` |
-| `record` | on | `done` |
-| `why` | all_keys, japanese | `why`: cards, and the place (file, line) of each rule |
+| `plain_keys` | on | `done` |
+| `set_app` | names | `done` |
+| `record` | on | `done` for off; for on `confirm_on_keyboard` now, `record_began` or `record_refused` later |
+| `why` | all_keys, japanese | `why` |
 | `save` | all_keys, confirmed | `saved`, or `confirm`: ask the user first |
 | `input_method` | on, language | `done` |
 
-- **Keep the connection of `use` open.** When it closes, the profile before
-  comes back at once. `keep` may come from any connection.
-- The service does not tell about changes by itself: ask `status` again.
-- `status.recording` has to be visible on the screen.
+**What ends with its connection**: a trial, `plain_keys`, `set_app`, `news`, and a
+`record` that nobody confirmed yet. Keep one connection open for as long as the
+window lives. At most 8 programs can be connected; one that asks nothing in its
+first 10 s is cut off.
+
+### news and status
+
+```
+-> {"v":1,"id":2,"ask":"news"}
+<- {"v":1,"id":2,"ok":{"is":"news","status":{
+     "version":"1.1.0","mode":"remapping","profile":"work",
+     "running":{"profile":"work","form":"toml","on_trial":true,"rules":12,
+                "fingerprint":"9c1185a5c5e9fc54"},
+     "trial_seconds_left":15.0,"keyboards_held":1,"layers_on":[],
+     "recording":false,"record_seconds_left":null,"session":"present",
+     "crashes_in_a_row":0,"notes":[]}}}
+```
+
+- The same id again after every change of anything but `layers_on` and the
+  seconds, which only count down. `status` answers the same object with
+  `"is":"status"` beside its fields.
+- `running` is what the keys go through now: `null` in every mode but `remapping`.
+  `profile` is also said while paused. Two equal `fingerprint`s mean the same
+  rules, whatever the file says meanwhile.
+- `mode`: `remapping`, `no_profile`, `paused`, `emergency`, `pass_through`
+  (crashed too often, or crashes cannot be counted), and new: `plain_keys`.
+- `session`: `present`, `away` (locked, or another user is in front), `unknown`
+  (there is no logind to ask).
+
+### plain_keys
+
+`{"ask":"plain_keys","on":true}` gives the keyboards back for a field that listens to
+keys as they are printed. It ends with `"on":false` or with the connection, also
+when the program crashes. A recording goes on, without those keys. It is not the pause of the user: `paused` and
+`emergency` win over it, and `resume` does not end it. Several programs can ask;
+the last one that ends it brings the rules back. A trial goes on meanwhile.
+
+### record: confirmed on the keyboard
+
+```
+-> {"v":1,"id":3,"ask":"record","on":true}
+<- {"v":1,"id":3,"ok":{"is":"confirm_on_keyboard","keys":["Enter","Space"],
+     "hold_seconds":1.0,"seconds":15.0,
+     "text":"To start recording, hold Enter and Space together for one second."}}
+<- {"v":1,"id":3,"ok":{"is":"record_began"}}
+<- {"v":1,"id":3,"ok":{"is":"record_refused","because":"time"}}        (instead)
+```
+
+If it records already, `record_began` comes at once. `because`: `time`, `asked` (record off), `away`, `stopped` (pause, emergency, a
+new profile, ...). Errors at once: `not_recording` (no keyboard is held, the
+session is away, or it cannot be known), `busy` (another program waits for it).
+Other programs cannot fake these keys: only the service reads the keyboard. Not
+Enter alone, because a program could ask again and again until somebody holds
+Enter for another reason. The two keys are not typed.
+
+Once it records, every program of the user can ask `why` and `save`: show
+`recording` where it cannot be missed. It ends with `record` off, `lock`, `pause`,
+the emergency keys, the key Pause, and when `session` is no longer `present`.
+
+### rules and why: ids instead of text
+
+A rule is `{"block":B,"rule":R}`: the place in the running rules, counted from 0.
+Ids are only good for one `fingerprint`.
+
+```
+-> {"v":1,"id":4,"ask":"rules"}
+<- {"v":1,"id":4,"ok":{"is":"rules","fingerprint":"9c11...","layers":["nav"],
+     "text":"version = 1\n...","blocks":[{"match":"*","rules":[
+       {"keys":["CapsLock"],"place":{"file":"work.toml","line":5}}]}]}}
+<- error `no_profile` if none is running
+
+-> {"v":1,"id":5,"ask":"why","all_keys":false,"japanese":true}
+<- {"v":1,"id":5,"ok":{"is":"why","fingerprint":"9c11...","cards":[...],
+     "places":[{"file":"work.toml","line":5}],
+     "rules":[{"block":0,"rule":3}],
+     "facts":[[{"at":0,"what":"matched","rule":{"block":0,"rule":3}},
+               {"at":182000,"what":"decided","outcome":"hold","why":"time_up",
+                "after":200000,"limit":200000,"rule":{"block":0,"rule":3}},
+               {"at":182000,"what":"layer","layer":"nav","on":true}]],
+     "in_the_middle":false}}
+```
+
+`cards`, `places`, `rules` and `facts` have one entry for each key, in the same
+order; `places` and `rules` can be `null`. `text` is the rules as a settings file,
+read with `keyrx-profile` it has the same ids. `facts` are the decisions of the
+engine, in order, without words. `at` counts from the start of the recording in
+microseconds, like `pressed` of a card. The words of `what` and their fields:
+
+| what | fields |
+|---|---|
+| `input`, `repeat`, `resumes` | key, press |
+| `waits` | key, press, behind, keyboard |
+| `skipped` | rule, term (number of the condition that does not hold) |
+| `matched` | rule |
+| `passed_through` | key |
+| `released_as_pressed` | key, rule or null |
+| `gathers` | key, within |
+| `alone` | key, why: `time_up`, `released`, `other_key`; other: key or null |
+| `joins` | key, rule, first |
+| `chord` | key |
+| `decided` | key, rule, outcome: `tap`, `hold`, `nothing`; why: `released_early`, `time_up`, `other_key_typed`, `same_hand`, `just_typed`, `too_many_waiting`; other: key or null; after, limit |
+| `layer` | layer, on |
+| `layer_shared` | layer |
+| `latched` | modifier |
+| `not_latched` | modifier, why: `used`, `used_elsewhere`, `held`, `pressed_again` |
+| `outlasts` | modifier, behind, keyboard |
+| `unlatched` | modifier, why: `used`, `cancelled`, `pressed_again`, `time_up` |
+| `sent`, `shared` | key, press |
+| `again` | key |
+
+Without `all_keys` a key that decides nothing is `"•"` here as in the cards.
+
+### set_app
+
+`{"ask":"set_app","names":["firefox","Mozilla Firefox"]}`: the program in front, for
+rules that ask for it; `[]`: not known. The first connection that says it is the
+only one until it closes; another gets the error `busy`. When it closes, no
+program is in front.
 
 ## Privacy
 
 - The recorder is off after every start. It forgets when it is switched off, on
   `lock`, on `pause`, at the emergency keys and at the key Pause.
+- It starts only when somebody holds two keys on the keyboard, and ends when the
+  session is locked or not in front (above). Until it ends, every program of the
+  user can ask for what it has.
 - What it keeps is in memory only: no swap (if the unit allows it), no memory
-  image, no other program of the user can look into the process.
+  image, no other program of the user can look into the two processes.
 - Tests: no file, no answer and no message contains what was typed until
   somebody saves it; while typing, the process writes the same number of bytes
   with and without recording.
@@ -164,13 +333,14 @@ scripts/uinput-tests.sh                      # all; root only inside a container
 SHOW=1 scripts/uinput-tests.sh safety        # one file, with its numbers
 SHOW=1 scripts/uinput-tests.sh --release latency
 cargo test -p keyrx-host                     # needs nothing
+cargo test -p keyrx-os-linux --test session  # dbus-daemon, python3-dbus, python3-gi
 ```
 
 By hand: `keyrx devices`, then `keyrx run --device "NAME"`. Without a name it
-refuses. Rights and the unit: `next/os-linux/dist/README.md`.
+refuses. Rights and the unit: `next/os-linux/system/README.md`.
 
 `keyrx@.service`: `systemd-analyze verify` finds nothing, `systemd-analyze
-security --offline=yes` says 1.1 (OK). `udevadm verify` only says that the group
+security --offline=yes` says 0.8 (safe). `udevadm verify` only says that the group
 `keyrx` does not exist here. **The unit has never run**: that needs root on a
 real system. The watchdogs are a chain: key loop, then the watchdog of keyrx
 (2 s), then systemd (30 s, longer than the slowest start), which only matters if
@@ -178,18 +348,25 @@ the watchdog of keyrx freezes.
 
 ## Not done, and known limits
 
-- **Screen lock over D-Bus** (logind). The message `lock` is there; somebody has
-  to send it.
+- **Screen lockers that tell nobody** (i3lock, swaylock by themselves) are not
+  noticed; `loginctl lock-session` or `keyrx lock` is. Tried with a pretend
+  logind, and read once from the real one of um690-01, which has only remote
+  sessions. **Not checked** with a real desktop.
+- **While it records, every program of the user can read it** by asking `why` or
+  `save`. Only the start is protected. A program with the right to make devices
+  (`/dev/uinput`) could press the keys itself if every keyboard is chosen or it
+  uses the same name.
+- A program of the user can keep all 8 connections busy: then `keyrx status` does
+  not answer. The keys, the emergency keys and `systemctl stop` do.
 - **LEDs**: nothing is done with them, like in the old daemon. CapsLock on a
   taken keyboard does not light up.
 - **Input method**: only by the message `input_method`.
-- **The app gets no news by itself**, see above.
 - **Not moved from the old daemon**: a minimum time of 5 ms between press and
   release for some games. On a text console keys do not repeat, as before.
 - Absolute axes of a keyboard (a touchpad in the same device) are not passed on,
   so such devices are not listed.
-- A watchdog stopped with `SIGSTOP` is noticed by systemd only. A process that
-  hangs inside the kernel cannot be killed by anybody.
+- Both processes stopped with `SIGSTOP` at once: only systemd notices, after 30 s.
+  A process that hangs inside the kernel cannot be killed by anybody.
 - When the output is removed, a program that reads slowly may miss the last
   releases; the kernel drops them. Desktops release the keys of a removed
   keyboard themselves.
@@ -201,6 +378,7 @@ the watchdog of keyrx freezes.
 
 ## Progress
 
-2026-12-25: stage 1 of the host is complete but for the list above, with
-`keyrx-profile` for both forms. Next: news on the socket, logind, and a first try
-on a spare keyboard by the owner.
+2026-12-25: stage 1 of the host is complete, with `keyrx-profile` for both forms;
+the findings of the outside review are repaired; news, plain keys, rule ids and
+the application in front are on the socket. Next: the app uses them, and a first
+try on a spare keyboard by the owner.

@@ -55,7 +55,7 @@ impl Output {
         build().map(Self).map_err(|e| {
             OsError(format!(
                 "no output keyboard can be made with /dev/uinput: {e}; \
-                 see dist/README.md for the group and the udev rule"
+                 see next/os-linux/system/README.md for the group and the udev rule"
             ))
         })
     }

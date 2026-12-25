@@ -1,5 +1,6 @@
 //! A real service in processes of its own, with folders of its own.
 
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -114,6 +115,20 @@ impl Service {
         assert!(trial.wait().unwrap().success());
     }
 
+    /// Begins a recording as a person does it, on `keyboard`.
+    pub fn record(&self, keyboard: &mut Pretend) {
+        let mut asking = self.command(&["record", "on"]);
+        let mut asking = asking.stdout(Stdio::null()).spawn().unwrap();
+        wait_until("the question", || {
+            !self.ok(&["status"])["record_seconds_left"].is_null()
+        });
+        ["Enter", "Space"].iter().for_each(|k| keyboard.down(k));
+        wait_until("the recording", || asking.try_wait().unwrap().is_some());
+        ["Enter", "Space"].iter().for_each(|k| keyboard.up(k));
+        assert!(asking.wait().unwrap().success());
+        assert_eq!(self.ok(&["status"])["recording"], true);
+    }
+
     pub fn mode(&self) -> String {
         self.ok(&["status"])["mode"].as_str().unwrap().to_owned()
     }
@@ -195,7 +210,10 @@ fn run(program: &Path, folder: &Path, output: &str, keyboard: &str, options: &[&
     let mut command = Command::new(program);
     in_folder(&mut command, folder);
     command
-        .args(["run", "--device", keyboard])
+        // There is no logind in the container.
+        .args(["run", "--record-without-logind", "--device", keyboard])
+        // Like a job of a shell, and not in the group of the test.
+        .process_group(0)
         .args(options)
         .env("KEYRX_OUTPUT_NAME", output)
         .stdin(Stdio::null())

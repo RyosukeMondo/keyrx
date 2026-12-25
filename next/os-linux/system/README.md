@@ -1,0 +1,54 @@
+# keyrx as a service on Linux
+
+These files are not installed by anything. As the administrator, for the user
+NAME (a build is `cargo build --release -p keyrx-os-linux`):
+
+    install -m 755 target/release/keyrx /usr/local/bin/keyrx
+    install -m 644 keyrx.sysusers       /etc/sysusers.d/keyrx.conf
+    install -m 644 70-keyrx.rules       /etc/udev/rules.d/70-keyrx.rules
+    install -m 644 keyrx@.service       /etc/systemd/system/keyrx@.service
+    systemd-sysusers && udevadm control --reload && udevadm trigger /dev/uinput
+    mkdir -p /etc/keyrx
+    echo 'KEYRX_KEYBOARD="the exact name"' > /etc/keyrx/NAME.conf   # keyrx devices
+    systemctl daemon-reload && systemctl start keyrx@NAME
+
+`systemctl enable keyrx@NAME` only after it has worked for a while.
+
+- **The commands need the socket**: `export KEYRX_SOCKET=/run/keyrx-NAME/control.sock`,
+  or that line without `export` in `~/.config/environment.d/keyrx.conf`.
+- **Nothing happens at first.** Profiles are in `~/.config/keyrx-next/profiles`;
+  `keyrx profiles use X` tries one for 15 s and `keyrx profiles keep` keeps it.
+- **The plain keyboard back**: both Ctrl and Esc, or Esc alone for 5 s (for
+  keyboards without a right Ctrl; another key that is stuck does not matter,
+  pressing one does). `keyrx status` and the journal say that it happened, and
+  `keyrx resume` uses the keyboard again. Also `systemctl stop keyrx@NAME`.
+- **Not together with the old daemon** on the same keyboard: only one program
+  can hold it. A second keyrx leaves the keyboards of the first one alone.
+- **More than one keyboard**: `systemctl edit keyrx@NAME`, an empty `ExecStart=`
+  and then one with several `--device`, or `--all-keyboards`.
+- **Who can listen.** The right to read keyboards belongs to the service alone.
+  Do not put NAME into the groups `input` or `keyrx`: then every program of NAME
+  could read or type keys. No program can begin a recording by itself: somebody
+  has to hold Enter and Space on the keyboard for a second. But **while a
+  recording runs, every program of NAME can ask for it**, with every key in it.
+  `keyrx status` says whether one runs, `keyrx record off` ends and forgets it,
+  and so do the key Pause, a locked screen and another user in front.
+- **A locked screen** is known from logind. GNOME and KDE tell it; a small screen
+  locker often does not, unless it is started by `loginctl lock-session`. Then
+  let it run `keyrx lock`. Without logind nothing can be recorded, unless
+  `--record-without-logind` is given.
+- To run it by hand without the unit the same two rights are needed.
+
+## Away with it again
+
+The keyboard is plain as soon as the first line is done; if the keyboard itself
+does not work, both Ctrl and Esc come first.
+
+    systemctl disable --now keyrx@NAME
+    rm /etc/systemd/system/keyrx@.service /etc/udev/rules.d/70-keyrx.rules
+    rm /etc/sysusers.d/keyrx.conf /usr/local/bin/keyrx
+    rm -r /etc/keyrx /var/lib/keyrx-NAME      # the choice of keyboard, the kept profile
+    systemctl daemon-reload && udevadm control --reload && udevadm trigger /dev/uinput
+    groupdel keyrx
+
+What stays are the profiles in `~/.config/keyrx-next`; they are yours.
