@@ -176,3 +176,26 @@ fn both_sides_changed_the_same() {
     let theirs = parse(&FILE.replace("tap = \"Space\"", "tap = \"Enter\"")).unwrap();
     assert!(rebase(&draft, &theirs).conflicts.is_empty());
 }
+
+/// The largest file that can be read: every rule of a key in another layer.
+#[test]
+fn a_file_at_the_limit_is_changed_in_place() {
+    let mut text = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n".to_owned();
+    let keys = ["A", "B", "C", "D", "E", "F", "G", "H", "I"];
+    text += "Space = { toggle = \"l0\" }\n";
+    for layer in 0..900 {
+        text += &format!("[[keyboard.when]]\nlayer = \"l{layer}\"\n[keyboard.when.keys]\n");
+        let next = (layer + 1) % 900;
+        text += &format!("Z = {{ toggle = \"l{next}\" }}\n");
+        for key in keys {
+            text += &format!("{key} = \"X\" # {layer}\n");
+        }
+    }
+    let list = wish(&text, "A = \"X\" # 450\n", "A = \"Y\" # 450\n");
+    assert_eq!(list.list.len(), 1);
+    let start = std::time::Instant::now();
+    let done = edit(&text, &list).unwrap();
+    println!("one change: {:?}", start.elapsed());
+    let with = text.replace("A = \"X\" # 450\n", "A = \"Y\" # 450\n");
+    assert!(done.text == with);
+}

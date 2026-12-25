@@ -231,6 +231,9 @@ fn a_draft_is_kept_as_changes() {
     let fight = &fitted["conflicts"][0];
     assert_eq!(fight["options"], serde_json::json!(["hold"]));
     assert_eq!(fight["there"]["rule"]["do"], "tap_hold");
+    let mine = &fight["mine"];
+    assert_eq!(mine["now"]["hold"]["key"], "LAlt", "{mine}");
+    assert_eq!(mine["was"]["hold"]["key"], "LShift", "{mine}");
     let done = value(&edit(&theirs, &fitted["applies"].to_string()).unwrap());
     let text = done["text"].as_str().unwrap();
     assert!(
@@ -253,4 +256,20 @@ fn a_draft_is_kept_as_changes() {
         value(&edit("version = ", f1).unwrap_err())["why"],
         "not_read"
     );
+
+    // An order that is not the usual one.
+    let (ime, app) = (
+        "ime = true\nkeys.A = \"B\"\n",
+        "app = [\"x\"]\nkeys.A = \"C\"\n",
+    );
+    let two = |a: &str, b: &str| {
+        keymap_of(&format!(
+            "{LAYOUT}[[keyboard.when]]\n{a}[[keyboard.when]]\n{b}"
+        ))
+        .unwrap()
+    };
+    let (one, other) = (two(ime, app), two(app, ime));
+    let list = changes(&one, &other).unwrap();
+    assert!(list.contains("_before"), "{list}");
+    assert_eq!(changes(&apply(&one, &list).unwrap(), &other).unwrap(), "[]");
 }
