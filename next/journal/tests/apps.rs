@@ -12,7 +12,9 @@ use proptest::prelude::*;
 
 fn keymap() -> Arc<Keymap> {
     let rules = "[[keyboard.when]]\napp = [\"code*\", \"!*secret*\"]\n[keyboard.when.keys]\n\
-                 H = \"Up\"\nK = { layer = \"nav\" }\nCapsLock = { once = \"LAlt\" }\n";
+                 H = \"Up\"\nK = { layer = \"nav\" }\nCapsLock = { once = \"LAlt\" }\n\
+                 [[keyboard.when]]\napp = \"!code*\"\n[keyboard.when.keys]\n\
+                 Q = { layer = \"nav\" }\n";
     Arc::new(keyrx_config::parse(&format!("{LAYOUT}{rules}")).unwrap())
 }
 
