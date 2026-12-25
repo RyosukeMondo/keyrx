@@ -199,7 +199,12 @@ impl Os for Linux {
     fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
         let mut last = Vec::new();
         if let Some(at) = self.inputs.iter().position(|i| i.id == id) {
-            self.inputs.swap_remove(at).let_go(&mut last);
+            let mut input = self.inputs.swap_remove(at);
+            input.let_go(&mut last);
+            // Each of its files takes the kernel milliseconds to close, and the
+            // keys that are held have to be released now. If there is no
+            // thread, they are closed here.
+            let _ = std::thread::Builder::new().spawn(move || drop(input));
         }
         let named = last.into_iter();
         named

@@ -9,6 +9,7 @@
 mod pretend;
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -223,6 +224,72 @@ fn no_key_is_lost_or_left_down_while_a_keyboard_changes_hands() {
     println!("taken {taken} times; of {typed} presses {direct} direct, {mine} read, {out} typed");
     assert!(taken >= 50, "only {taken}");
     assert_eq!(direct + mine + out, typed);
+}
+
+/// The two short moments that chance hits too rarely: while the files are opened,
+/// and between the last look and the grab.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh"]
+fn a_key_typed_while_a_keyboard_is_opened_or_taken_is_not_lost() {
+    let mut k = Pretend::new("moment");
+    let name = k.name.clone();
+    let mut others = Eyes::on(&name, false);
+    let mut linux = Linux::open().unwrap();
+    let mut out = Eyes::on(&format!("{OUTPUT_PREFIX}{}", std::process::id()), true);
+    let id = |k: &Keyboard| (k.name == name).then_some(k.id);
+    let id = linux.keyboards().unwrap().iter().find_map(id).unwrap();
+    let (tell, told) = channel::<(Instant, u64)>();
+    let (done, typed) = channel();
+    let typist = std::thread::spawn(move || {
+        for (when, hold) in told {
+            while Instant::now() < when {
+                std::hint::spin_loop();
+            }
+            k.down("F13");
+            if hold > 0 {
+                std::thread::sleep(Duration::from_micros(hold));
+            }
+            k.up("F13");
+            done.send(()).unwrap();
+        }
+    });
+    let press = |signal: &Said| matches!(signal, Said::Key { press: true, .. });
+    let (mut random, mut taken, mut read) = (Random(5), 0, 0);
+    let rounds = 400;
+    for round in 0..rounds {
+        let opened = (random.below(120), 0);
+        let grabbed = (2_050 + random.below(120), 300);
+        let (after, hold) = [opened, grabbed][round % 2];
+        let start = Instant::now() + Duration::from_micros(200);
+        let when = start + Duration::from_micros(after);
+        tell.send((when, hold)).unwrap();
+        while Instant::now() < start {
+            std::hint::spin_loop();
+        }
+        let is_taken = linux.take(id).unwrap() == Taken::Yes;
+        taken += usize::from(is_taken);
+        typed.recv().unwrap();
+        // The first key after a grab is the one a hidden mark would cost.
+        tell.send((Instant::now(), 0)).unwrap();
+        typed.recv().unwrap();
+        if is_taken {
+            let mut events = Vec::new();
+            linux.wait(Some(linux.now() + 500), &mut events).unwrap();
+            let ours = |e: &&Event| matches!(e, Event::Input { signal, .. } if press(signal));
+            read += events.iter().filter(ours).count();
+        }
+        let last = linux.let_go(id);
+        read += last.iter().filter(|(_, s)| press(s)).count();
+        let is_up = |eyes: &mut Eyes| eyes.look().last().is_none_or(|seen| seen.2 == 0);
+        wait_until("no key to be down for the others", || is_up(&mut others));
+    }
+    drop(tell);
+    typist.join().unwrap();
+    pause(50);
+    let presses = |eyes: &mut Eyes| eyes.look().iter().filter(|s| s.2 == 1).count();
+    let (direct, out) = (presses(&mut others), presses(&mut out));
+    println!("taken {taken} of {rounds}: {direct} direct, {read} read, {out} typed");
+    assert_eq!(direct + read + out, 2 * rounds);
 }
 
 #[test]

@@ -142,12 +142,21 @@ were two causes, and a third mistake came in with the first repair:
 Reading the state of the keys also emptied the queue, which could lose a tap once
 in 500 ms while another key is down; now the second open file is asked.
 
-Now: @@TAKING@@
+Now: that test passed 200 of 200 times with 8 at once, and 200 of 200 with 12 at once
+beside 16 endless loops on 16 threads. A second test types up to 5 keys in a row
+at random times while a keyboard is taken and given back about 330 times in 20 s:
+24 of 24, about 12,000 presses each, none lost or doubled. A third one aims at the
+two moments above (`a_key_typed_while_a_keyboard_is_opened_or_taken_...`): 400 rounds,
+24 of 24, and 12 of 12 under load.
+
+The mistakes were put back one by one: 19 of 19 in the host, the messages of
+logind and the notice were seen, and 4 of 4 with pretend keyboards (lock by device
+instead of name, last keys thrown away, hidden mark believed, no look after the grab).
 
 `tests/fuzz.rs`: random typing with crashes, frozen workers, pauses, trials and
 killed clients. 30 rounds
-(`ROUNDS=30 SHOW=1 scripts/uinput-tests.sh fuzz`): no key stayed down; 114 ends of
-a worker, 6,126 key events of the service and 3,619 of the plain keyboard seen.
+(`ROUNDS=30 SHOW=1 scripts/uinput-tests.sh fuzz`, repeated after the second review):
+no key stayed down.
 
 All tests of the table but the last were seen failing with the mistake put back (24 changes;
 2026-12-25), also: memory images on, no `mlockall`, a pipe that blocks, messages
@@ -164,9 +173,9 @@ scripts/uinput-tests.sh`. The computer was **not idle**: other builds ran.
 | From | To | Time |
 |---|---|---|
 | both Ctrl and Esc | plain keyboard | 0.3 to 2.3 ms |
-| `kill -9` of the worker | plain keyboard | 0.8 to 3.3 ms |
+| `kill -9` of the worker | plain keyboard | 0.8 to 17.6 ms: the kernel takes its time to close a file |
 | `kill -9` of the worker | rules work again | 0.9 s (0.5 s of it on purpose) |
-| `kill -9` of the watchdog | plain keyboard | 0.6 to 1.6 ms; worker frozen too: 0.8 to 1.4 ms |
+| `kill -9` of the watchdog | plain keyboard | 0.6 to 16.9 ms; worker frozen too: 0.8 to 9.1 ms |
 | `SIGSTOP` of the worker | plain keyboard | 1.98 s (limit 2 s) |
 | `SIGSTOP` of the watchdog | plain keyboard | 1.90 s with a limit of 0.4 s; about 10 s with 2 s (not measured) |
 | a loop that hangs | plain keyboard | 0.54 to 0.58 s (limit set to 0.6 s) |
@@ -187,6 +196,7 @@ so an idle computer is **not measured**.
 
 After the repairs of the review (2026-12-25, load about 12): p50 43.1, p99 77.7;
 recording 44.1 and 773.3. An earlier run, busy like the one in the table: p50 52.0, p99 978.5; recording 46.5 and 941.5.
+After the second review (load about 8): p50 39.5, p99 70.8; recording 44.5 and 631.2.
 The goal, p99 below 1 ms, was met each time, but only just in that run.
 
 **Hostile scripts** (`tests/scripts.rs`): four scripts (an endless loop, endless
