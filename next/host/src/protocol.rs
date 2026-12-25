@@ -16,10 +16,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod fault;
+mod off;
 
 pub use crate::load::{Place, Problem};
 pub use crate::session::Presence;
 pub use fault::{Fault, FaultKind};
+pub use off::{AppRulesOff, RulesOff};
 
 pub const VERSION: u32 = 1;
 
@@ -70,10 +72,14 @@ pub enum Ask {
     PlainKeys {
         on: bool,
     },
-    /// The names of the application in front, or none if that is not known.
-    /// Only one connection at a time can say it.
+    /// The names of the program in front, never a title; none if no window has
+    /// the keyboard. Only one connection at a time can say it, and it counts
+    /// for 10 s: say it again every 3 s.
     SetApp {
         names: Vec<String>,
+        /// It is not known, and why.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        because: Option<String>,
     },
     /// Lets go of all keyboards until [`Ask::Resume`].
     Pause,
@@ -330,19 +336,12 @@ pub struct Status {
     /// Rules of the profile that cannot apply here; `notes` says it, too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules_off: Vec<RulesOff>,
+    /// Only if the profile has rules for single programs and nobody knows which
+    /// one is in front.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_rules_off: Option<AppRulesOff>,
     /// Things the user should know, in English.
     pub notes: Vec<String>,
-}
-
-/// The rules for one keyboard, on a system that does not tell keyboards apart.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub struct RulesOff {
-    #[serde(rename = "match")]
-    pub pattern: String,
-    pub rules: usize,
-    /// Where they are, in order.
-    pub places: Vec<Place>,
-    pub because: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]

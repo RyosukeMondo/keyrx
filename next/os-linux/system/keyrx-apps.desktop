@@ -1,0 +1,13 @@
+# Starts with the desktop session and tells the service which program is in
+# front, for rules that ask for one. It belongs into two folders:
+# /etc/xdg/autostart, where the session finds it, and /usr/share/applications,
+# where KDE looks whether this program may see the windows.
+[Desktop Entry]
+Type=Application
+Name=keyrx: program in front
+Name[ja]=keyrx: 前面のプログラム
+Comment=Lets keyrx use rules for single programs
+Exec=/usr/bin/keyrx apps
+NoDisplay=true
+Terminal=false
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management

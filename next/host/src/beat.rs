@@ -14,6 +14,9 @@ pub struct Sign {
     pub used: bool,
     /// What the next process has to begin with, should this one crash.
     pub block: Option<Block>,
+    /// It was asked to end and does so now. Nothing starts again after it,
+    /// however it ends.
+    pub stopping: bool,
 }
 
 /// Where the loop shows that it is alive.
@@ -25,15 +28,20 @@ pub trait Beat {
     fn next(&self) -> Micros;
 }
 
-/// What the watchdog reads: alive; alive, and a key was handled.
+/// What the watchdog reads: alive; alive, and a key was handled; ending.
 pub const ALIVE: u8 = b'.';
 pub const USED: u8 = b'k';
+pub const STOPPING: u8 = b'S';
 
 /// A sign on its way to the watchdog.
 #[must_use]
 pub fn letters(sign: Sign) -> [u8; 2] {
-    let used = if sign.used { USED } else { ALIVE };
-    [used, Block::letter(sign.block)]
+    let life = match sign {
+        Sign { stopping: true, .. } => STOPPING,
+        Sign { used: true, .. } => USED,
+        _ => ALIVE,
+    };
+    [life, Block::letter(sign.block)]
 }
 
 impl Beat for Box<dyn Beat> {

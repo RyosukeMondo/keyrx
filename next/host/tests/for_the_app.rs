@@ -160,7 +160,7 @@ fn only_the_connection_that_records_reads_and_its_end_forgets() {
     // Who records is this test.
     let me = format!("({})", std::process::id());
     let status = r.status();
-    assert!(status.recording_for.unwrap().ends_with(&me));
+    assert!(status.recording_for.unwrap().contains(&me));
     assert!(status.recording_seconds_left.unwrap() > 590.0);
     r.client = r.other_client();
     let start = Instant::now();
@@ -176,6 +176,7 @@ fn what_a_connection_began_ends_with_it() {
     r.keep("p");
     let app = |name: &str| Ask::SetApp {
         names: vec![name.to_owned()],
+        because: None,
     };
     let mut other = r.other_client();
     for ask in [app("editor"), Ask::PlainKeys { on: true }] {

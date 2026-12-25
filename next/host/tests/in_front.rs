@@ -1,0 +1,182 @@
+//! Rules for one program: who may say which one is in front, and for how long.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+mod common;
+
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use common::{key, profile, profile_text, Bench, LIMIT};
+use keyrx_host::in_front::{watch, Eye, Seen, Where, AGAIN};
+use keyrx_host::orders::{InFront, Order};
+use keyrx_host::os::KeyboardId;
+
+const SECOND: u64 = 1_000_000;
+const RULES: &str = r#"version = 1
+[[keyboard]]
+match = "*"
+[keyboard.keys]
+A = "B"
+[[keyboard.when]]
+app = "game"
+[keyboard.when.keys]
+A = "C"
+[[keyboard.when]]
+app = "!editor"
+[keyboard.when.keys]
+D = "E"
+"#;
+
+fn bench() -> (Bench, KeyboardId) {
+    let mut b = Bench::new(Some(profile_text("x", RULES)));
+    let k = b.plug("kbd");
+    (b, k)
+}
+
+/// Whether the service takes it from this source.
+fn say(b: &mut Bench, owner: u64, seen: Seen) -> bool {
+    let (reply, answer) = channel();
+    b.give(Order::App(seen.into(), owner, reply));
+    answer.recv_timeout(LIMIT).unwrap()
+}
+
+fn program(name: &str) -> Seen {
+    Seen::Program(name.into())
+}
+
+fn tap(b: &mut Bench, k: KeyboardId) -> String {
+    b.key(k, "A", true);
+    b.key(k, "A", false);
+    b.typed()
+}
+
+fn because(b: &mut Bench) -> Option<String> {
+    b.status().app_rules_off.map(|off| off.because)
+}
+
+#[test]
+fn only_one_source_at_a_time() {
+    let (mut b, k) = bench();
+    assert!(say(&mut b, 1, program("editor")));
+    assert_eq!(tap(&mut b, k), "+B -B");
+    assert!(say(&mut b, 1, program("game")));
+    assert_eq!(tap(&mut b, k), "+C -C");
+    assert!(!say(&mut b, 2, program("editor")));
+    b.give(Order::Gone(2));
+    assert_eq!(tap(&mut b, k), "+C -C", "only its owner ends it");
+    b.give(Order::Gone(1));
+    assert_eq!(tap(&mut b, k), "+B -B", "off with its source");
+    assert!(because(&mut b).unwrap().contains("has ended"));
+    assert!(say(&mut b, 2, program("game")));
+    assert_eq!(tap(&mut b, k), "+C -C");
+}
+
+#[test]
+fn a_silent_source_counts_for_ten_seconds() {
+    let (mut b, k) = bench();
+    say(&mut b, 1, program("game"));
+    b.pass(9 * SECOND);
+    assert_eq!(tap(&mut b, k), "+C -C");
+    say(&mut b, 1, program("game"));
+    b.pass(9 * SECOND);
+    assert_eq!(tap(&mut b, k), "+C -C", "said again");
+    assert_eq!(because(&mut b), None);
+    b.pass(SECOND);
+    assert_eq!(tap(&mut b, k), "+B -B");
+    assert!(because(&mut b).unwrap().contains("does not answer"));
+    assert!(say(&mut b, 2, program("game")), "another can take over");
+    assert_eq!(tap(&mut b, k), "+C -C");
+    // Three words can get lost before the time is over.
+    assert!(3 * AGAIN < Duration::from_secs(10));
+}
+
+#[test]
+fn the_reason_of_the_source_is_in_the_status() {
+    let mut b = Bench::with(Some(profile_text("x", RULES)), |_| {});
+    b.plug("kbd");
+    assert!(because(&mut b).is_none(), "this bench gives no reason");
+    say(&mut b, 1, Seen::Unknown("GNOME does\nnot tell".into()));
+    let off = b.status().app_rules_off.unwrap();
+    assert_eq!(off.because, "GNOME doesnot tell");
+    assert_eq!((off.rules, off.everywhere), (1, 1));
+    assert_eq!(off.places.iter().map(|p| p.line).collect::<Vec<_>>(), [9]);
+    let notes = b.status().notes.join("\n");
+    assert!(notes.contains("GNOME doesnot tell"), "{notes}");
+    assert!(notes.contains("line 9"), "{notes}");
+    // No window in front is something that is known.
+    say(&mut b, 1, Seen::Nothing);
+    assert_eq!(because(&mut b), None);
+}
+
+#[test]
+fn nothing_is_said_about_it_without_such_rules() {
+    let mut b = Bench::new(Some(profile("ab", r#"A = "B""#)));
+    b.plug("kbd");
+    say(&mut b, 1, Seen::Unknown("no".into()));
+    assert_eq!(because(&mut b), None);
+    assert!(b.status().notes.is_empty());
+}
+
+#[test]
+fn with_a_reason_no_name_counts() {
+    let (mut b, k) = bench();
+    let both = InFront {
+        names: vec!["game".into()],
+        because: Some("not sure".into()),
+    };
+    let (reply, _answer) = channel();
+    b.give(Order::App(both, 1, reply));
+    assert_eq!(tap(&mut b, k), "+B -B");
+}
+
+#[test]
+fn keys_pressed_before_the_change_belong_to_the_program_before() {
+    let (mut b, k) = bench();
+    say(&mut b, 1, program("game"));
+    b.computer.key(k, key("A"), true);
+    let (reply, _answer) = channel();
+    b.desk.give(Order::App(program("editor").into(), 1, reply));
+    b.turn();
+    b.key(k, "A", false);
+    assert_eq!(b.typed(), "+C -C");
+    assert_eq!(tap(&mut b, k), "+B -B");
+}
+
+#[test]
+fn a_change_wakes_the_service_and_then_it_sleeps() {
+    let (mut b, _) = bench();
+    say(&mut b, 1, program("game"));
+    let now = b.computer.now();
+    assert_eq!(b.service.next_wake(), now + 10 * SECOND);
+    b.give(Order::Gone(1));
+    assert!(b.service.next_wake() > now + 10 * SECOND);
+}
+
+struct Script(Vec<Seen>);
+
+impl Eye for Script {
+    fn look(&mut self, within: Duration) -> std::io::Result<Seen> {
+        assert_eq!(within, AGAIN);
+        self.0.pop().ok_or_else(|| std::io::ErrorKind::Other.into())
+    }
+}
+
+#[test]
+fn it_watches_until_the_desktop_is_gone() {
+    let mut said = Vec::new();
+    let mut eye = Script(vec![Seen::Nothing, program("x"), program("x")]);
+    let end = watch(&mut eye, |seen| {
+        said.push(seen);
+        true
+    });
+    assert!(end.is_err());
+    assert_eq!(said, [program("x"), program("x"), Seen::Nothing]);
+}
+
+#[test]
+fn every_place_says_why_nothing_is_known_yet() {
+    let open = || Err(String::new());
+    assert!(Where::Apart(open).before().contains("keyrx apps"));
+    assert!(Where::Inside(open).before().contains("not asked"));
+    assert_eq!(Where::Nowhere("no").before(), "no");
+}

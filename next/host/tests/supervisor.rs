@@ -106,6 +106,17 @@ fn a_run_is_good_only_some_time_after_the_first_key() {
     assert_eq!(told, [0, 1, 2, 1]);
 }
 
+/// Giving the keyboards back takes a while, or it hangs in the end.
+#[test]
+fn one_that_was_asked_to_end_has_time_and_is_not_started_again() {
+    for end in ["sleep 0.5; exit 0", "exit 1", "exec sleep 100"] {
+        let start = Instant::now();
+        let (told, code, _) = supervise(&[&format!("printf .; printf SE; {end}")], "", 60_000);
+        assert_eq!((told, code), (vec![0], 0), "{end}");
+        assert!(start.elapsed() < Duration::from_secs(5), "{end}");
+    }
+}
+
 #[test]
 fn what_cannot_start_is_not_started_again() {
     let (told, code, left) = supervise(&["exit 78"], "2", 60_000);

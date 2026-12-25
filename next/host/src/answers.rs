@@ -13,7 +13,7 @@ use crate::confirm::{HOLD, KEYS, WAIT};
 use crate::control::Replies;
 use crate::facts::facts;
 use crate::load::Loaded;
-use crate::orders::{Asker, Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
+use crate::orders::{Asker, Desk, InFront, NoRecord, Order, Profile, RecordNews, TrialNews};
 use crate::profiles::{Kept, Profiles};
 use crate::protocol::{
     Answer, Ask, Body, Fault, FaultKind, Profile as Listed, RuleRef, RunningBlock, RunningRule,
@@ -59,7 +59,9 @@ impl Answers {
                 return Ok(None);
             }
             Ask::Rules => return self.rules().map(Some),
-            Ask::SetApp { names } => return self.set_app(names, owner).map(Some),
+            Ask::SetApp { names, because } => {
+                return self.set_app(InFront { names, because }, owner).map(Some);
+            }
             Ask::Record { on: true, japanese } => {
                 let program = replies.program.to_string();
                 let asker = Asker {
@@ -169,8 +171,8 @@ impl Answers {
         self.give(Order::News { owner, tell })
     }
 
-    fn set_app(&self, names: Vec<String>, owner: u64) -> Result<Answer, Fault> {
-        let mine = self.wait(|reply| Order::App(names, owner, reply))?;
+    fn set_app(&self, now: InFront, owner: u64) -> Result<Answer, Fault> {
+        let mine = self.wait(|reply| Order::App(now, owner, reply))?;
         mine.then_some(Answer::Done).ok_or_else(|| {
             let message = "another program says already which application is in front";
             Fault::new(FaultKind::Busy, message)
