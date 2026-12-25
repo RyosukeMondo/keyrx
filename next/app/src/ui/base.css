@@ -85,6 +85,8 @@ kbd {
 .seg button:first-child { border-radius: 6px 0 0 6px; }
 .seg button:last-child { border-radius: 0 6px 6px 0; }
 
+/* What only a screen reader gets lies in these, or the page itself would scroll. */
+.work, .panel, .foot { position: relative; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 420px); min-height: 0; }
 main:not(:has(.panel)) { grid-template-columns: minmax(0, 1fr); }
 .work {

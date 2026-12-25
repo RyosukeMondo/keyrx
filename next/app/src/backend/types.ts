@@ -83,8 +83,9 @@ export interface RulesOff {
 
 export interface Keyboard {
   name: string;
-  /** keyrx holds it, or would if it were not paused. */
-  taken: boolean;
+  /** `used`: keyrx has it, or would if it were not paused. `failed`: it should,
+   * and cannot. `left`: it was not told to use it. */
+  is: 'used' | 'failed' | 'left';
   problem: string | null;
 }
 
@@ -106,7 +107,8 @@ export interface Status {
   running: Running | null;
   /** Seconds until the profile on trial is dropped; told several times a second. */
   trialLeft: number | null;
-  keyboards: Keyboard[];
+  /** All that are plugged in; null: nobody knows. */
+  keyboards: Keyboard[] | null;
   /** How many keys are recorded for this window; null when nothing is. */
   recording: number | null;
   /** Seconds until that ends by itself. */

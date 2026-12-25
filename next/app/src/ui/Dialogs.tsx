@@ -4,6 +4,7 @@ import { goodName } from '../backend/types.ts';
 import { blockOf, EVERY_KEYBOARD, numbered, ruleAt } from '../model/keymap.ts';
 import { getsOf, type Gets } from '../store/inforce.ts';
 import { isStopped } from '../store/notes.ts';
+import { unsavedIn } from '../store/leaving.ts';
 import { pendingOf } from '../store/pending.ts';
 import { canEdit, draftOf, type Theme } from '../store/state.ts';
 import type { Words } from '../words/words.ts';
@@ -11,7 +12,24 @@ import type { Language } from '../words/words.ts';
 import { RenewRecording } from './Renew.tsx';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
+import { Mistake } from './Mistake.tsx';
 import { CopyScript, StartRecording, SaveRecording } from './KeptDialogs.tsx';
+
+/** Before the window of the program closes; a browser asks by itself. */
+function Leave() {
+  const s = useApp();
+  const store = useStore();
+  const { t } = useWords();
+  return (
+    <Dialog title={t.leave.title} asks>
+      <p>{t.leave.lead(unsavedIn(s))}</p>
+      <p className="ways">
+        <button type="button" id="stay" className="main" onClick={() => store.dialog(null)}>{t.leave.stay}</button>
+        <button type="button" id="leave" onClick={() => void store.leave()}>{t.leave.go}</button>
+      </p>
+    </Dialog>
+  );
+}
 
 function NewProfile() {
   const s = useApp();
@@ -99,16 +117,17 @@ function Keyboards() {
         ))}
       </ul>
       <h3>{t.keyboards.connected}</h3>
-      {!connected.length && <p className="hint">{t.keyboards.none}</p>}
+      {!connected?.length && <p className="hint">{connected ? t.keyboards.none : t.keyboards.unknown}</p>}
       <ul className="connected">
-        {connected.map((k) => {
+        {connected?.map((k) => {
           const gets = getsOf(s, k.name);
-          const lines = k.problem !== null ? [k.problem] : k.taken ? getsText(gets, s.open, keymap.keyboards.length > 1, words) : [t.keyboards.notTaken];
-          const canSplit = canEdit(s) && k.taken && !blockOf(keymap, k.name);
+          const lines = k.is === 'failed' ? [t.notices.failed(k.name)] : k.is === 'used' ? getsText(gets, s.open, keymap.keyboards.length > 1, words) : [t.keyboards.notTaken];
+          const canSplit = canEdit(s) && k.is !== 'left' && !blockOf(keymap, k.name);
           return (
             <li key={k.name}>
               <b>{k.name}</b>
               {lines.map((line) => <span key={line} className="hint">{line}</span>)}
+              {k.is === 'failed' && k.problem !== null && <span className="hint"><Mistake message={k.problem} /></span>}
               {canSplit && <button type="button" data-own={k.name} onClick={() => store.ownKeyboard(k.name)}>{t.keyboards.own}</button>}
               {canSplit && <small className="hint">{gets.alike ? t.keyboards.copies : t.keyboards.copiesPicture}</small>}
             </li>
@@ -185,6 +204,7 @@ export function Dialogs() {
     case 'renew': return <RenewRecording />;
     case 'save': return <SaveRecording />;
     case 'demo': return <AboutDemo />;
+    case 'leave': return <Leave />;
     case null: return null;
   }
 }

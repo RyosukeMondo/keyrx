@@ -4,12 +4,17 @@ import { LAYOUTS, type Layout } from '../model/keys.ts';
 import { EVERY_KEYBOARD } from '../model/keymap.ts';
 import type { Texts } from '../words/ja.ts';
 import { isSplit } from '../store/inforce.ts';
+import { usedOf, works } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 
-const taken = (status: Status) => status.keyboards.filter((k) => k.taken).length;
+/** Why nothing works although nothing stops it. */
+function without(t: Texts, { keyboards }: Status): string {
+  if (!keyboards?.length) return t.top.noKeyboard;
+  return keyboards.some((k) => k.is === 'failed') ? t.top.failed : t.top.leftAlone;
+}
 
 const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
-  remapping: (t, s) => (taken(s) ? t.top.working : t.top.noKeyboard),
+  remapping: (t, s) => (s.keyboards?.some((k) => k.is === 'used') ? t.top.working : without(t, s)),
   paused: (t) => t.top.paused,
   no_profile: (t) => t.top.unused,
   emergency: (t) => t.top.emergency,
@@ -21,14 +26,15 @@ const MODE: Record<Mode, (t: Texts, status: Status) => string> = {
 };
 
 function State() {
-  const { status } = useApp();
+  const s = useApp();
+  const { status } = s;
   const store = useStore();
   const { t } = useWords();
-  const works = status.mode === 'remapping' && taken(status) > 0;
+  const lit = works(s);
   const canResume = status.mode === 'paused' || status.mode === 'emergency' || status.mode === 'pass_through';
   return (
     <div className="state">
-      <p role="status" data-mode={status.mode}><i className={works ? 'lamp on' : 'lamp'} aria-hidden="true" />{MODE[status.mode](t, status)}{works && <span className="more">{t.top.keyboards(taken(status))}</span>}</p>
+      <p role="status" data-mode={status.mode}><i className={lit ? 'lamp on' : 'lamp'} aria-hidden="true" />{MODE[status.mode](t, status)}{lit && <span className="more">{t.top.keyboards(usedOf(s).length)}</span>}</p>
       {status.mode === 'remapping' && <button type="button" id="pause" onClick={() => void store.pause()}>{t.top.pause}</button>}
       {status.mode === 'standing_by' && <button type="button" id="anyway" onClick={() => void store.resume()}>{t.top.anyway}</button>}
       {canResume && <button type="button" id="resume" className="main" onClick={() => void store.resume()}>{status.others.length ? t.top.resumeWith(status.others) : t.top.resume}</button>}
@@ -58,7 +64,7 @@ export function Top() {
       <span className="space" />
       {s.status.recording !== null && (
         // The time is no news for who listens: the line at the foot has it, too.
-        <p className="recording"><i aria-hidden="true" /><span role="status">{t.record.on}</span><span aria-hidden="true">{t.record.left(s.status.recordingLeft ?? 0)}</span></p>
+        <p className="recording"><i aria-hidden="true" /><span role="status">{t.record.on}</span><span className="time" aria-hidden="true">{t.record.left(s.status.recordingLeft ?? 0)}</span></p>
       )}
       <State />
       <div className="seg layouts" role="group" aria-label={t.top.layout}>

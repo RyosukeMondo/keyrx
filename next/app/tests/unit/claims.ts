@@ -1,6 +1,5 @@
 // Every text that says something about the state, and when it is true. The judge
-// asks the world, not the state that the text was made of. What is not here has
-// to be in `LABELS` (a name, a question, a fixed fact) or in `ELSEWHERE`.
+// asks the world (engine, files, service, keyboards), not the state that the text was made of. What is not here is in `texts.ts`.
 import { countRules, numbered, type Keymap } from '../../src/model/keymap.ts';
 import { draftOf, type State } from '../../src/store/state.ts';
 import type { Truth } from '../../src/backend/lab.ts';
@@ -24,6 +23,14 @@ export interface Log {
   turned: string | null;
   /** How long the last recording that ended was, in milliseconds. */
   recorded: number | null;
+  /** What each key in the try-it field was judged by, the latest last. */
+  tries: { name: string; changed: boolean }[];
+  /** The screen was locked when the last recording ended. */
+  away: boolean;
+  /** The recorder forgot all when other rules came. */
+  restarted: boolean;
+  /** Files with changes that are nowhere but in this window. */
+  unsaved: string[];
   /** The file was opened. */
   shown: boolean;
 }
@@ -46,10 +53,19 @@ const draft = ({ s }: Case) => draftOf(s);
 const like = (a: Keymap | null, b: Keymap | null) => KEYBOARDS.every((k) => sameFor(a, b, k));
 const sameFor = (a: Keymap | null, b: Keymap | null, keyboard: string) => a !== null && b !== null && pressAll(a, keyboard) === pressAll(b, keyboard);
 const word = (a: Keymap | null, b: Keymap | null) => a !== null && b !== null && asFile(a) === asFile(b);
-const users = (c: Case) => KEYBOARDS.filter((k) => reaches(draft(c), c.s.match, k));
+/** Rules that cannot work here are as if they were not there. */
+const live = (c: Case, keymap: Keymap): Keymap => ({ keyboards: keymap.keyboards.filter((b) => !c.world.off().includes(b.match)) });
+/** Plugged in and meant for keyrx, whether that works or not. */
+const meant = (c: Case) => KEYBOARDS.filter((k) => c.world.desk().some((d) => d.name === k && d.state !== 'not_chosen'));
+const held = (c: Case, keyboard: string) => c.world.desk().some((d) => d.name === keyboard && d.state === 'ok');
+const anyHeld = (c: Case) => KEYBOARDS.some((k) => held(c, k));
+/** Rules work now, on some keyboard. */
+const works = (c: Case) => c.truth.rules !== null && anyHeld(c);
+const users = (c: Case) => meant(c).filter((k) => reaches(live(c, draft(c)), c.s.match, k));
 /** The keyboards that a sentence names, all of them by "the keyboard". */
 const named = (c: Case, who: string) => (who === 'キーボード' ? users(c) : KEYBOARDS.filter((k) => who.includes(`「${k}」`)));
-const agrees = (c: Case, keyboard: string) => c.truth.rules !== null && pressAll(c.truth.rules, keyboard) === pressAll(draft(c), keyboard);
+const agrees = (c: Case, keyboard: string) => c.truth.rules !== null && held(c, keyboard) && sameFor(live(c, c.truth.rules), live(c, draft(c)), keyboard);
+const differs = (c: Case, keyboard: string) => c.truth.rules !== null && held(c, keyboard) && !agrees(c, keyboard);
 const onTrial = (c: Case) => c.truth.until !== null;
 const lives = ({ world }: Case) => !world.service?.dead();
 /** The keys come to a field as they are printed. */
@@ -78,7 +94,7 @@ const blockName = (keymap: Keymap | null, match: string) => (match !== '*' ? `�
 const keyboardLine = (c: Case, should: (keyboard: string) => boolean, text: string) => marks(c, KEYBOARDS, (k) => `<b>${k}</b>`, `>${text}<`, should);
 /** What the line about a keyboard says of the picture. */
 const thenOf = (c: Case, keyboard: string) => {
-  const [now, then] = [blockOf(c.truth.rules, keyboard), blockOf(draft(c), keyboard)];
+  const [now, then] = [c.truth.rules && blockOf(live(c, c.truth.rules), keyboard), blockOf(live(c, draft(c)), keyboard)];
   return c.truth.rules !== null && inUse(c) && now === then ? undefined : then;
 };
 /** The picture has the very rules that this keyboard goes through now: more
@@ -88,23 +104,30 @@ const copied = (c: Case, keyboard: string) => {
     const block = keymap?.keyboards.find((b) => b.match === blockOf(keymap, keyboard));
     return block?.rules.length ? asFile({ keyboards: [{ ...block, match: '*' }] }) : '';
   };
-  return c.truth.rules !== null && rulesFor(c.truth.rules) === rulesFor(draft(c));
+  return c.truth.rules !== null && rulesFor(live(c, c.truth.rules)) === rulesFor(draft(c));
 };
 const profiles = (c: Case, text: string, should: (name: string) => boolean) =>
   marks(c, c.s.profiles.map((p) => p.name), (n) => `data-profile="${n}"`, `>${text}<`, should);
 const changedOn = (c: Case, name: string) => {
   const doc = c.s.docs[name];
   const from = onTrial(c) && c.truth.active === name ? c.truth.set : c.onDisk(name);
-  return doc !== undefined && from !== null && !word(from, doc.draft);
+  // A file with mistakes says nothing of its own.
+  return doc !== undefined && (from === null ? c.log.unsaved.includes(name) : !word(from, doc.draft));
 };
 /** The keymap with nothing but one block. */
 const only = (keymap: Keymap | null, match: string) => ({ keyboards: keymap?.keyboards.filter((b) => b.match === match) ?? [] });
 
 /** By path in `words/ja.ts`. */
 export const CLAIMS: Record<string, Judge> = {
-  'top.working': (c) => c.truth.rules !== null,
-  'top.keyboards': (_, [n]: [number]) => n === KEYBOARDS.length,
-  'top.paused': (c) => c.truth.paused && c.truth.rules === null,
+  'top.working': works,
+  'top.keyboards': (c, [n]: [number]) => n === c.world.desk().filter((d) => d.state === 'ok').length,
+  'top.noKeyboard': (c) => lives(c) && c.world.desk().length === 0,
+  'top.failed': (c) => c.truth.rules !== null && !anyHeld(c) && c.world.desk().some((d) => d.state === 'failed'),
+  'top.leftAlone': (c) => c.truth.rules !== null && c.world.desk().length > 0 && c.world.desk().every((d) => d.state === 'not_chosen'),
+  'top.paused': (c) => c.world.mode() === 'paused',
+  'top.emergency': (c) => c.world.mode() === 'emergency',
+  'top.crashed': (c) => c.world.mode() === 'pass_through',
+  'top.unused': (c) => c.world.mode() === 'no_profile',
   'top.plainKeys': (c) => printed(c) && !c.truth.paused,
   'top.standingBy': (c, [names]: [string[]]) => c.truth.standsBy && runs(c, names),
   'top.anyway': (c) => c.truth.standsBy,
@@ -117,6 +140,11 @@ export const CLAIMS: Record<string, Judge> = {
   'ear.off': (c) => c.s.listening === null || c.html.split('まだ受付していません').length === 2,
   'tryIt.on': (c) => c.s.listening === 'pad' && getsKeys(c),
   'tryIt.offScreen': (c) => recorded(c).every(({ key }) => !KEYS.includes(key)) && c.world.recordings.length === c.log.saved.length + c.log.savedBefore.length,
+  'tryIt.judged': (c, [name, , changed]: [string, string | null, boolean]) => c.s.source === 'record' ? !changed : c.log.tries.slice(-c.s.entries.length).some((t) => t.name === name && t.changed === changed),
+  // The key is typed after all while nothing works.
+  'tryIt.notTyped': (c) => works(c) || !lives(c) || c.html.includes('data-stopped'),
+  'tryIt.stopped': (c) => lives(c) && !works(c),
+  'tryIt.emptyAgain': (c) => c.log.restarted && recorded(c).length === 0,
   'tryIt.draft': (c) => !word(base(c), draft(c)),
 
   'running.nothing': printed,
@@ -124,12 +152,14 @@ export const CLAIMS: Record<string, Judge> = {
   'running.offline': (c) => !lives(c),
   'running.same': (c, [who]: [string]) => !onTrial(c) && inUse(c) && users(c).length > 0 && named(c, who).every((k) => agrees(c, k)),
   'running.trial': (c, [who]: [string]) => onTrial(c) && inUse(c) && users(c).length > 0 && named(c, who).every((k) => agrees(c, k)),
-  'running.changes': (c, [who]: [string]) => !onTrial(c) && inUse(c) && named(c, who).every((k) => !agrees(c, k)) && !word(c.onDisk(open(c)), draft(c)),
-  'running.trialOther': (c, [who]: [string]) => onTrial(c) && inUse(c) && named(c, who).every((k) => !agrees(c, k)),
-  'running.file': (c, [who]: [string]) => !onTrial(c) && inUse(c) && named(c, who).every((k) => !agrees(c, k) && sameFor(c.onDisk(open(c)), draft(c), k)),
-  'running.unused': (c) => users(c).length === 0,
-  'running.own': (c) => draft(c).keyboards.length > 1,
-  'running.other': (c, [name]: [string]) => c.truth.active === name && !inUse(c) && c.truth.rules !== null,
+  'running.changes': (c, [who]: [string]) => !onTrial(c) && inUse(c) && named(c, who).every((k) => differs(c, k)) && !word(c.onDisk(open(c)), draft(c)),
+  'running.trialOther': (c, [who]: [string]) => onTrial(c) && inUse(c) && named(c, who).every((k) => differs(c, k)),
+  'running.file': (c, [who]: [string]) => !onTrial(c) && inUse(c) && named(c, who).every((k) => differs(c, k) && sameFor(c.onDisk(open(c)), draft(c), k)),
+  'running.unused': (c) => meant(c).length > 0 && users(c).length === 0,
+  'running.noKeyboard': (c) => lives(c) && c.truth.rules !== null && !anyHeld(c),
+  'running.failing': (c) => lives(c) && inUse(c) && users(c).length > 0 && !users(c).some((k) => held(c, k)),
+  'running.own': (c) => draft(c).keyboards.some((b) => b.match !== '*'),
+  'running.other': (c, [name]: [string]) => c.truth.active === name && !inUse(c) && works(c),
 
   'board.notYet': (c) => pendingKeys(c),
   'board.runs': (c) => pendingKeys(c),
@@ -137,12 +167,17 @@ export const CLAIMS: Record<string, Judge> = {
   'bar.nothing': (c) => like(c.onDisk(open(c)), draft(c)) && (!inUse(c) || !lives(c) || c.truth.rules === null || like(c.truth.rules, draft(c))),
   'bar.count': (c, [n]: [number]) => n > 0 && !(onTrial(c) && inUse(c)) && !word(c.onDisk(open(c)), draft(c)),
   'bar.countSince': (c, [n]: [number]) => n > 0 && onTrial(c) && inUse(c) && !word(base(c), draft(c)),
-  'bar.trying': (c) => onTrial(c) && inUse(c) && like(base(c), draft(c)),
+  'bar.trying': (c) => works(c) && onTrial(c) && inUse(c) && like(base(c), draft(c)),
+  'bar.tryingStopped': (c) => !works(c) && onTrial(c) && inUse(c) && like(base(c), draft(c)),
+  'bar.recordGoes': (c) => c.truth.recording !== null,
   'bar.file': (c) => inUse(c) && word(c.onDisk(open(c)), draft(c)) && !word(c.truth.rules, draft(c)),
-  'bar.apply': (c) => (!c.truth.paused && !c.truth.standsBy) || !lives(c),
-  'bar.use': (c) => !c.truth.paused && !c.truth.standsBy && !inUse(c),
-  'bar.applyResume': (c) => c.truth.paused && !c.world.service?.runs().length,
-  'bar.useResume': (c) => c.truth.paused && !c.world.service?.runs().length && !inUse(c),
+  // It does not say that another profile is in use from then on.
+  'bar.apply': (c) => (!c.truth.paused && !c.truth.standsBy && inUse(c)) || !lives(c),
+  'bar.use': (c) => !c.truth.paused && !c.truth.standsBy && !inUse(c) && !changedOn(c, open(c)),
+  'bar.useChanged': (c) => !c.truth.paused && !c.truth.standsBy && !inUse(c) && changedOn(c, open(c)),
+  'bar.applyResume': (c) => inUse(c) && c.truth.paused && !c.world.service?.runs().length,
+  'bar.useResume': (c) => c.truth.paused && !c.world.service?.runs().length && !inUse(c) && !changedOn(c, open(c)),
+  'bar.useChangedResume': (c) => c.truth.paused && !c.world.service?.runs().length && !inUse(c) && changedOn(c, open(c)),
   'bar.useEnds': (c) => c.truth.paused,
   'bar.useWaits': (c) => c.truth.standsBy,
   'bar.listTitle': (c) => !(onTrial(c) && inUse(c)),
@@ -154,8 +189,8 @@ export const CLAIMS: Record<string, Judge> = {
   'bar.redone': (c) => c.log.turned === 'redo',
   'bar.dropped': (c) => c.log.turned === 'drop' && word(base(c), draft(c)),
 
-  'trial.title': (c) => onTrial(c) && c.truth.rules !== null,
-  'trial.titleStopped': (c) => onTrial(c) && c.truth.rules === null,
+  'trial.title': (c) => onTrial(c) && works(c),
+  'trial.titleStopped': (c) => onTrial(c) && !works(c),
   'trial.left': (c, [n]: [number]) => seconds(c, n) && !c.log.calm.paused,
   'trial.leftStopped': (c, [n]: [number]) => seconds(c, n) && c.log.calm.paused,
   'trial.kept': (c) => !onTrial(c) && c.log.ended === 'kept' && word(c.truth.next?.rules ?? c.log.tried, c.log.tried),
@@ -183,10 +218,15 @@ export const CLAIMS: Record<string, Judge> = {
   'record.off': (c) => c.truth.recording === null && c.truth.recordingFor === null && lives(c),
   'record.others': (c, [program]: [string]) => c.truth.recordingFor === program,
   'record.stopOther': (c) => c.truth.recordingFor !== null,
+  'record.because.away': (c) => c.log.away,
+  'record.refused.away': (c) => c.world.service?.wire.session === 'away',
+  'record.refused.no_keyboard': (c) => !works(c),
   'record.because.time': (c) => c.truth.recording === null && c.log.recorded !== null && c.log.recorded >= 599_000,
   'record.holdNotice': (c) => c.truth.waits && c.world.service !== null,
   'record.on': (c) => c.truth.recording !== null,
-  'record.onNote': (c, [n]: [number]) => n === recorded(c).length && c.log.saved.length === 0 && keepsTwoMinutes(c),
+  'record.restarted': (c) => c.log.restarted,
+  'record.goesWithTrial': (c) => c.truth.recording !== null && onTrial(c),
+  'record.onNote': (c, [n]: [number]) => tellsOfRestart(c) && n === recorded(c).length && c.log.saved.length === 0 && keepsTwoMinutes(c),
   'record.onNoteSaved': (c, [n, , where]: [number, string, string]) => n === recorded(c).length && c.log.saved.at(-1) === where && keepsTwoMinutes(c),
   'record.left': (c, _, text) => c.truth.recording === null || lasts(c, text),
   'record.erased': (c) => c.truth.recording === null,
@@ -210,17 +250,22 @@ export const CLAIMS: Record<string, Judge> = {
   'profiles.broken': (c) => profiles(c, '直す所あり', (n) => c.s.bad[n] !== undefined && c.onDisk(n) === null),
 
   'keyboards.rules': (c) => draft(c).keyboards.every((b) => item(c, `data-match="${b.match}"`) === '' || item(c, `data-match="${b.match}"`).includes(`ルール ${b.rules.length}個`)),
-  'keyboards.now': (c, _, text) => keyboardLine(c, (k) => inUse(c) && c.truth.rules !== null && text === `いま: ${blockName(c.truth.rules, blockOf(c.truth.rules, k) ?? '')}の割り当て`, text),
+  'keyboards.now': (c, _, text) => keyboardLine(c, (k) => held(c, k) && inUse(c) && c.truth.rules !== null && text === `いま: ${blockName(c.truth.rules, blockOf(c.truth.rules && live(c, c.truth.rules), k) ?? '')}の割り当て`, text),
   'keyboards.nowOther': (c, [name]: [string], text) => c.truth.active === name && !inUse(c)
-    && keyboardLine(c, (k) => text === `いま: 設定「${c.truth.active}」の、${blockName(c.truth.rules, blockOf(c.truth.rules, k) ?? '')}の割り当て`, text),
+    && keyboardLine(c, (k) => held(c, k) && text === `いま: 設定「${c.truth.active}」の、${blockName(c.truth.rules, blockOf(c.truth.rules && live(c, c.truth.rules), k) ?? '')}の割り当て`, text),
+  'keyboards.none': (c) => lives(c) && c.world.desk().length === 0,
+  'keyboards.unknown': (c) => !lives(c),
+  'keyboards.notTaken': (c, _, text) => marks(c, c.world.desk(), (d) => `<b>${d.name}</b>`, `>${text}<`, (d) => d.state === 'not_chosen'),
+  'keyboards.nowNone': (c, _, text) => keyboardLine(c, (k) => c.truth.rules !== null && held(c, k) && blockOf(live(c, c.truth.rules), k) === null, text),
+  'keyboards.thenNone': (c, _, text) => keyboardLine(c, (k) => held(c, k) && thenOf(c, k) === null, text),
   'keyboards.nowPrinted': printed,
   'keyboards.nowStandingBy': (c) => c.truth.standsBy,
   'keyboards.then': (c, _, text) => keyboardLine(c, (k) => {
     const then = thenOf(c, k);
-    return then != null && text === `この画面を反映すると: ${blockName(draft(c), then)}の割り当て`;
+    return held(c, k) && then != null && text === `この画面を反映すると: ${blockName(draft(c), then)}の割り当て`;
   }, text),
   'keyboards.changed': (c) => marks(c, draft(c).keyboards.map((b) => b.match), (m) => `data-match="${m}"`, '>未反映の変更あり<', (m) => !hasBlock(base(c), m) || !word(only(base(c), m), only(draft(c), m))),
-  'keyboards.copies': (c, _, text) => marks(c, KEYBOARDS, (k) => `data-own="${k}"`, text, (k) => agrees(c, k) && copied(c, k)),
+  'keyboards.copies': (c, _, text) => marks(c, KEYBOARDS, (k) => `data-own="${k}"`, text, (k) => c.truth.rules !== null && copied(c, k)),
   'keyboards.copiesPicture': (c, _, text) => marks(c, KEYBOARDS, (k) => `data-own="${k}"`, text, (k) => !copied(c, k)),
 
   'script.readOnly': (c) => c.world.file(open(c))?.form !== 'toml',
@@ -231,18 +276,25 @@ export const CLAIMS: Record<string, Judge> = {
   'script.shown': (c) => c.log.shown,
 
   'problems.title': (c, [n]: [number]) => n > 0 && c.onDisk(open(c)) === null,
-  'problems.others': (c, [name]: [string]) => c.truth.active === name && !inUse(c) && c.truth.rules !== null,
-  'problems.itself': (c) => inUse(c) && c.truth.rules !== null,
+  'problems.others': (c, [name]: [string]) => c.truth.active === name && !inUse(c) && works(c),
+  'problems.itself': (c) => inUse(c) && works(c),
+  'problems.noKeyboard': (c) => lives(c) && c.truth.rules !== null && !anyHeld(c),
+  'problems.draftStays': (c, [n]: [number]) => n > 0 && c.log.unsaved.includes(open(c)),
   'problems.printed': printed,
   'problems.standingBy': (c) => c.truth.standsBy,
 
   'notices.full': (c) => c.world.service?.full() === true,
+  'notices.failed': (c, [name]: [string]) => c.world.desk().some((d) => d.name === name && d.state === 'failed'),
+  'notices.off': (c, [match, rules]: [string, number]) => c.world.off().includes(match) && c.truth.rules?.keyboards.find((b) => b.match === match)?.rules.length === rules,
   'notices.stuck': (c, [keys]: [string[]]) => keys.length > 0 && keys.length === c.world.service?.held().length,
 
   'chords.within': (c, [ms]: [number]) => draft(c).keyboards.find((b) => b.match === c.s.match)?.chord_within === ms,
   'demo.keeps': (c) => c.truth.next !== null,
   'demo.keepsNot': (c) => c.truth.next === null,
 };
+
+/** Who looks at the record is told that it began anew. */
+const tellsOfRestart = (c: Case) => c.s.source !== 'record' || !c.html.includes('class="try"') || c.html.includes('id="restarted"') === c.log.restarted;
 
 function hasBlock(keymap: Keymap | null, match: string): boolean {
   return keymap?.keyboards.some((b) => b.match === match) ?? false;
@@ -303,88 +355,3 @@ function sameRule(c: Case, key: string): boolean {
   const say = (keymap: Keymap | null) => JSON.stringify(keymap?.keyboards.find((b) => b.match === c.s.match)?.rules.find((r) => r.key === key && !r.when.length && !r.with.length)?.action);
   return say(from) === say(draft(c));
 }
-
-/** Names, questions, orders, examples: they claim nothing about the state. By
- * path, or by the beginning of it with a dot or a star. */
-export const LABELS = [
-  'title', 'loading', 'close', 'cancel', 'undo', 'sentence.', 'typing.', 'pause', 'nothing', 'blank', 'within', 'otherSet', 'inTurn', 'andThen', 'whileThen',
-  'kinds.', 'moreKinds', 'backToPrinted', 'key.', 'shortModifier.', 'spoken.', 'view.', 'look.', 'demoEditor',
-  'top.demo', 'top.demoMore', 'top.profile', 'top.keyboard', 'top.layout', 'top.look', 'top.pause',
-  'ear.pick', 'ear.decide', 'ear.ask*', 'ear.idle', 'ear.readOnly',
-  'board.label', 'board.was', 'board.set', 'board.onlyNow', 'board.holdThis', 'board.sameAsUsual', 'board.toggle', 'board.type', 'board.once',
-  'panel.label', 'panel.start', 'panel.startIn', 'panel.purpose', 'panel.steps.', 'panel.find*', 'panel.what', 'panel.choose.', 'panel.withModifiers', 'panel.mainKey', 'panel.list*', 'panel.removeLast',
-  'panel.toSet*', 'panel.noTap', 'panel.ms', 'panel.sooner', 'panel.later', 'panel.enter', 'panel.noLimit', 'panel.limit', 'panel.timeOff', 'panel.timeOn', 'panel.pauseNote', 'panel.hands', 'panel.hand.', 'panel.openSet*',
-  'panel.groups.', 'panel.moreKeys', 'panel.usual', 'panel.meterIdle',
-  'chords.title', 'chords.fixed', 'chords.written', 'chords.open', 'chords.mark', 'running.who', 'running.show',
-  'bar.label', 'bar.undoOne', 'bar.drop', 'bar.toStart', 'bar.inBlock', 'bar.canTry', 'bar.redoOne', 'bar.applying', 'trial.keep', 'trial.back', 'start.title', 'start.apply',
-  'tryIt.badge', 'tryIt.label', 'tryIt.ask*', 'tryIt.idle', 'tryIt.withTab', 'tryIt.heads.', 'tryIt.empty*', 'tryIt.why*', 'tryIt.steps', 'tryIt.toRule', 'tryIt.forget', 'tryIt.source*',
-  'demo.title', 'demo.points.', 'record.start', 'record.startTitle', 'record.saveTitle', 'record.saveButton', 'record.holdCancel', 'record.stop', 'record.save', 'record.lead', 'record.what', 'record.warning', 'record.next', 'record.holdTitle', 'record.holdWhy',
-  'record.agree', 'renew.title', 'renew.lead', 'renew.why', 'renew.again', 'profiles.title', 'profiles.lead', 'profiles.fresh*', 'profiles.badName', 'keyboards.title', 'keyboards.every', 'keyboards.rest', 'keyboards.only',
-  'keyboards.connected', 'keyboards.own', 'keyboards.dropOwn', 'script.open', 'script.openFile', 'script.copy', 'script.copyTitle', 'script.copyLead', 'script.copyPoints.', 'script.copyMake',
-  'problems.where', 'problems.open', 'problems.notes', 'problems.failed', 'foot.',
-];
-
-/** Claims that this work does not reach, or that need more than the state: the
- * file with the test that holds each of them to the truth. */
-export const ELSEWHERE: Record<string, string> = {
-  'why.': 'unit/reason.test.ts',
-  'advice.': 'unit/advice.test.ts',
-  'tryIt.judged': 'unit/inforce.test.ts',
-  'tryIt.now': 'unit/reason.test.ts',
-  'tryIt.kind.': 'unit/inforce.test.ts',
-  'tryIt.undecided': 'unit/reason.test.ts',
-  'tryIt.onlySwitch': 'unit/told.test.ts',
-  'tryIt.nothingSent': 'unit/told.test.ts',
-  'tryIt.typedNothing': 'unit/store.test.ts',
-  'tryIt.notTyped': 'unit/told.test.ts',
-  'tryIt.onTab': 'walk/access.spec.ts',
-  'tryIt.down': 'unit/inforce.test.ts',
-  'tryIt.ms': 'unit/inforce.test.ts',
-  'panel.orphans': 'unit/told.test.ts',
-  'panel.outOf': 'walk/truth.spec.ts',
-  'panel.veryLong': 'walk/truth.spec.ts',
-  'panel.meterTap': 'walk/truth.spec.ts',
-  'panel.meterHold': 'walk/truth.spec.ts',
-  'panel.meterDown': 'walk/truth.spec.ts',
-  'panel.meterDone': 'walk/truth.spec.ts',
-  'script.where': 'unit/told.test.ts',
-  'script.inList': 'unit/told.test.ts',
-  'script.openList': 'unit/told.test.ts',
-  'script.copyNone': 'unit/told.test.ts',
-  'running.blind': 'walk/found.spec.ts',
-  'top.noKeyboard': 'unit/told.test.ts',
-  'top.emergency': 'unit/told.test.ts',
-  'top.unknown': 'unit/told.test.ts',
-  'notices.off': 'unit/told.test.ts',
-  'notices.lines': 'unit/told.test.ts',
-  'top.unused': 'unit/told.test.ts',
-  'top.crashed': 'unit/told.test.ts',
-  'keyboards.none': 'unit/told.test.ts',
-  'keyboards.nowNone': 'unit/told.test.ts',
-  'keyboards.thenNone': 'unit/told.test.ts',
-  'keyboards.notTaken': 'unit/told.test.ts',
-  'record.facts.': 'unit/told.test.ts',
-  'record.whatOf.': 'unit/told.test.ts',
-  'record.middle': 'unit/told.test.ts',
-  'record.because.away': 'unit/told.test.ts',
-  'record.because.stopped': 'unit/told.test.ts',
-  'record.because.asked': 'unit/told.test.ts',
-  'record.refused.away': 'unit/told.test.ts',
-  'record.refused.busy': 'unit/told.test.ts',
-  'record.refused.unknown': 'unit/told.test.ts',
-  'record.refused.no_keyboard': 'unit/told.test.ts',
-  'record.saveLead': 'walk/more.spec.ts',
-  'record.saveNoLetters': 'walk/more.spec.ts',
-  'record.saveHand': 'walk/more.spec.ts',
-  'record.saveRhythm': 'walk/more.spec.ts',
-  'start.undoLater': 'unit/store.test.ts',
-};
-
-const under = (path: string, name: string) => path === name || (/[.*]$/.test(name) && path.startsWith(name.replace('*', '')));
-
-/** Which kinds a path is of; it has to be one. */
-export const kindsOf = (path: string): string[] => [
-  ...(path in CLAIMS ? ['claim'] : []),
-  ...(LABELS.some((name) => under(path, name)) ? ['label'] : []),
-  ...(Object.keys(ELSEWHERE).some((name) => under(path, name)) ? ['elsewhere'] : []),
-];

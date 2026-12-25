@@ -1,13 +1,13 @@
 // The one state of the app, and what is worked out from it.
-import type { BadProfile, GoodProfile, Place, ProfileInfo, Status } from '../backend/types.ts';
+import type { BadProfile, GoodProfile, Keyboard, Place, ProfileInfo, Status } from '../backend/types.ts';
 import {
   addressId, countRules, effective, emptyKeymap, numbered, ruleAt, sameAction, sameKeymap,
   type Address, type Keymap, type KeyName, type Term,
 } from '../model/keymap.ts';
 import type { Layout } from '../model/keys.ts';
-import type { Offer } from '../typing/advice.ts';
 import type { Entry } from '../typing/log.ts';
 import type { Before, Note } from './notes.ts';
+import type { OfferAt } from './offers.ts';
 import type { Kind, SlotName, Values } from '../words/sentence.ts';
 import type { Language } from '../words/words.ts';
 
@@ -48,7 +48,7 @@ export interface OnTrial {
   before: Before;
 }
 
-export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'renew' | 'save' | 'demo';
+export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'renew' | 'save' | 'demo' | 'leave';
 
 export interface State {
   ready: boolean;
@@ -71,8 +71,12 @@ export interface State {
   recorded: Entry[];
   inTheMiddle: boolean;
   source: 'try' | 'record';
+  /** Other rules began meanwhile: then the recorder began anew. */
+  restarted: boolean;
   openRow: number | null;
-  offer: Offer | null;
+  offer: OfferAt | null;
+  /** The same about what was recorded. */
+  recordedOffer: OfferAt | null;
   readable: KeyName[];
   dialog: DialogName | null;
   /** What happened last; `notes.ts` says whether it is still true. */
@@ -89,21 +93,30 @@ export interface State {
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: [], recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
+export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, others: [], stuck: [], rulesOff: [] };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
-  selected: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try',
-  openRow: null, offer: null, readable: [], dialog: null, note: null, trial: null, saved: null, asked: false, listening: null, listed: false, busy: false,
+  selected: null, editing: null, lit: [], down: [], entries: [], recorded: [], inTheMiddle: false, source: 'try', restarted: false,
+  openRow: null, offer: null, recordedOffer: null, readable: [], dialog: null, note: null, trial: null, saved: null, asked: false, listening: null, listed: false, busy: false,
 });
 
 const NOTHING = emptyKeymap();
 
-export const docOf = (s: State): Doc | null => (s.open === null ? null : s.docs[s.open] ?? null);
 export const badOf = (s: State): BadProfile | null => (s.open === null ? null : s.bad[s.open] ?? null);
+/** Nothing while its file has mistakes; the changes in it wait in `docs`. */
+export const docOf = (s: State): Doc | null => (s.open === null || badOf(s) ? null : s.docs[s.open] ?? null);
 export const draftOf = (s: State): Keymap => docOf(s)?.draft ?? NOTHING;
 export const isScript = (s: State): boolean => docOf(s)?.loaded.form === 'script';
 export const canEdit = (s: State): boolean => docOf(s)?.loaded.form === 'toml';
+const keyboardsThat = (s: State, is: Keyboard['is']): string[] => (s.status.keyboards ?? []).filter((k) => k.is === is).map((k) => k.name);
+/** The keyboards that keyrx has. */
+export const usedOf = (s: State): string[] => keyboardsThat(s, 'used');
+/** Those that it should have and cannot use. */
+export const failedOf = (s: State): string[] => keyboardsThat(s, 'failed');
+/** Whether keys go through rules now: on some keyboard, and nothing stops it. */
+export const works = (s: State): boolean => s.status.mode === 'remapping' && usedOf(s).length > 0;
+
 export const inUse = (s: State): boolean => s.open !== null && s.status.profile === s.open;
 
 export const addressOf = (s: State, key: KeyName, when = s.when): Address => ({ match: s.match, when, key, with: [] });

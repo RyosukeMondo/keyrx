@@ -8,7 +8,7 @@
 import { fits } from '../backend/engine.ts';
 import { effective, emptyKeymap, ruleAt, sameBlock, sameKeymap, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import type { Setting } from '../typing/log.ts';
-import { baseOf, docOf, draftOf, type State } from './state.ts';
+import { baseOf, docOf, draftOf, failedOf, usedOf, type State } from './state.ts';
 
 /** The rules a keyboard gets, as the engine chooses them. */
 export const blockFor = (keymap: Keymap, keyboard: string): Block | undefined => keymap.keyboards.find((b) => fits(keyboard, b.match));
@@ -19,10 +19,12 @@ function live(s: State, keymap: Keymap): Keymap {
   return off.length ? { keyboards: keymap.keyboards.filter((b) => !off.includes(b.match)) } : keymap;
 }
 
-const connected = (s: State): string[] => s.status.keyboards.filter((k) => k.taken).map((k) => k.name);
+const getting = (s: State, names: string[]): string[] => names.filter((name) => blockFor(live(s, draftOf(s)), name)?.match === s.match);
 
-/** The connected keyboards that get the rules of the picture. */
-export const usersOf = (s: State, match = s.match): string[] => connected(s).filter((name) => blockFor(live(s, draftOf(s)), name)?.match === match);
+/** The keyboards that keyrx has and that get the rules of the picture. */
+export const usersOf = (s: State): string[] => getting(s, usedOf(s));
+/** Those that would get them, but cannot be used. */
+export const failingOf = (s: State): string[] => getting(s, failedOf(s));
 
 /** Whether some keyboards have rules of their own: "all" is then not all. */
 export const isSplit = (s: State): boolean => draftOf(s).keyboards.length > 1;
@@ -39,6 +41,8 @@ export type Standing =
   | { is: 'standingBy' }
   /** The service does not answer, so nobody knows. */
   | { is: 'offline' }
+  /** keyrx has no keyboard at all, or none of those that these rules are for. */
+  | { is: 'noKeyboard' | 'failing' }
   | { is: 'other'; profile: string }
   /** No connected keyboard gets these rules. */
   | { is: 'unused' }
@@ -59,9 +63,10 @@ export function standing(s: State): Standing {
   if (mode === 'standing_by') return { is: 'standingBy' };
   if (mode !== 'remapping') return { is: 'nothing' };
   if (!running) return { is: 'unknown' };
+  if (!usedOf(s).length) return { is: 'noKeyboard' };
   if (running.profile !== s.open) return { is: 'other', profile: running.profile };
   const users = usersOf(s);
-  if (!users.length) return { is: 'unused' };
+  if (!users.length) return { is: failingOf(s).length ? 'failing' : 'unused' };
   const wrong = users.filter((name) => !sameFor(s, running.keymap, draftOf(s), name));
   if (!wrong.length) return forAnApp(s.when) ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
   if (running.trial) return { is: 'trialOther', who: wrong };
@@ -125,13 +130,15 @@ export interface Trying {
 export function tryingOf(s: State): Trying {
   const { match } = s;
   const block = effective(draftOf(s)).keyboards.find((b) => b.match === match);
-  const keyboard = usersOf(s)[0] ?? match;
-  const applied = blockAt(baseOf(s), match);
+  const [user] = usersOf(s);
+  const keyboard = user ?? match;
+  // What this keyboard gets now, whichever block that is in; without one, the
+  // block itself, also if it cannot work here.
+  const base = effective(baseOf(s) ?? emptyKeymap());
+  const applied = user === undefined ? base.keyboards.find((b) => b.match === match) : blockFor(live(s, base), user);
   return {
     keymap: { keyboards: block ? [block] : [] },
     keyboard,
-    setting: { profile: s.open ?? '', match, split: isSplit(s), changed: !sameBlock(applied ?? undefined, block) },
+    setting: { profile: s.open ?? '', match, split: isSplit(s), changed: !sameBlock(applied, block) },
   };
 }
-
-const blockAt = (keymap: Keymap | null, match: string) => keymap && effective(keymap).keyboards.find((b) => b.match === match);

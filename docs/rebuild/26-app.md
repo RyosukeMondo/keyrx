@@ -36,6 +36,7 @@ $run cargo build --release                                # target/app-docker/re
 mkdir -p ../../target/app-run
 node tests/shell/service.ts ../../target/app-run 15 &     # pretend service, no keyboard
 $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/target/app-docker/release/keyrx-app 16
+$run ../tests/shell/look.sh /work/target/app-run ../tests/shell/close.sh /work/target/app-docker/release/keyrx-app
 ```
 
 ## Decisions
@@ -66,7 +67,7 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/walk.sh /work/ta
 | Scripts | read-only: `Backend.apply` takes an `EditableProfile`, which cannot be made of a script; the store, both backends and the shell each refuse as well | each guard was removed once: a test failed each time |
 | Running scripts | browser: a worker with the larger engine, loaded at the first script. Program: a process of its own (`keyrx_profile::apart`) | a script can end what runs it |
 | Editable copy | the text comes from `keyrx_profile::editable_copy`, never over an existing file | |
-| Port, network | none. Strict CSP, 8 commands and 2 events (`service`, `profile-changed`), one window | |
+| Port, network | none. Strict CSP, 10 commands and 3 events (`service`, `profile-changed`, `close-asked`), one window | |
 
 ## In force
 
@@ -90,16 +91,47 @@ in `tests/unit/claims.ts`; a **label** (a name, a question, a fixed fact); or a 
 a test of its own, named there. A text that is none of them fails the unit tests, and so
 does a claim that is missing below.
 
-`tests/unit/truth.test.ts` works at random on both backends (54 seeds, 48 steps: changes,
-trials, pauses, recordings, minutes that pass, dialogs, files saved elsewhere, a service
-that dies). After every step it draws the whole window and asks for each claim that is in
-it whether it is true. The judge asks the world: engines of its own, the files, the
-recorder. It never asks the state that the text was made of, except for what only the
-window knows (which picture is open, which field listens).
+Two tests draw the whole window after every step and ask for each claim that is in it
+whether it is true. The judge asks the world: engines of its own, the files, the
+recorder, the made-up service. It never asks the state that the text was made of, except
+for what only the window knows (which picture is open, which field listens).
+
+- `tests/unit/pairs.test.ts` brings **every two states together, in both orders**. The states
+  (`states.ts`): service there, back, gone, full; trial none, running, expired, taken back,
+  kept; remapping, paused, emergency, gave up, standing by, plain keys, no profile; screen
+  locked; rules that cannot work; keyboards ok, none, failed, one of two failed, unplugged, not
+  chosen; a draft; a file changed, broken, mended elsewhere; this profile in use or another;
+  one keyboard or all; recording here or elsewhere. Pairs that cannot be are listed with
+  the reason, and the test fails if one of them turns up, or if another is never met.
+- `tests/unit/truth.test.ts` works at random on both backends (40 and 60 seeds, 48 steps each),
+  so that more than two come together.
+
+**Unknown is not none.** `Status.keyboards` is `null` while the service does not answer.
+
+Both tests hold a second property: **no order of events takes a change away without a
+question**. After each step that nobody did in this window every draft has to be as it
+was, and "is there something to lose?" (`store/leaving.ts`, asked before the window closes)
+has to agree with the files. A file that gets mistakes while there are changes in the window
+keeps them; they are back when it is mended. The window of the program asks before it closes,
+a page in a browser through the browser.
+
+A third is held in a browser (`tests/walk/reach.spec.ts`): in nine states, at 113 widths from
+480 to 1481 pixels, four heights and both languages, the button of that state is there, and it and every
+other button, field and row can be scrolled to and is not covered (`elementFromPoint` at
+five points of each).
+
+The test before these had five of the texts on a list of "tested elsewhere", keyboards that
+never failed, and no question about drafts; so it could not find what a fourth walk found.
 
 | Claim | True when | Worked out in |
 |---|---|---|
 | `top.working` `top.keyboards` | keys go through rules; that many keyboards are used | `Status` |
+| `top.noKeyboard` `top.failed` `top.leftAlone` `running.noKeyboard` `problems.noKeyboard` | no keyboard is connected; those that are cannot be used; none of them is for keyrx: rules are in use and reach nobody | `State.works` |
+| `running.failing` `notices.failed` | the keyboards that get this block cannot be used, although others can; this keyboard cannot be used, and why | `Status.keyboards` |
+| `keyboards.none` `keyboards.unknown` `keyboards.notTaken` | no keyboard is connected; nobody knows, because the service does not answer; keyrx does not use this one | `Status.keyboards`, `null` for unknown |
+| `keyboards.nowNone` `keyboards.thenNone` | no rules are for this keyboard, now or after applying | `getsOf` |
+| `top.emergency` `top.crashed` `top.unused` | the emergency keys were pressed; it gave up after crashes; no profile is in use | `Status.mode` |
+| `notices.off` | these rules cannot work on this computer | `Status.rulesOff` |
 | `top.paused` `top.plainKeys` `top.offline` | paused; another program wants plain keys; the service does not answer | `Status` |
 | `top.full` `notices.full` | the service answers, but too many programs are connected to it, so it tells this window nothing | `Status.full` |
 | `top.standingBy` `top.anyway` `running.standingBy` `keyboards.nowStandingBy` `problems.standingBy` `bar.useWaits` | these other programs change keys and keyrx leaves the keyboards alone; rules that are applied wait, too | `Status.others` |
@@ -114,10 +146,10 @@ window knows (which picture is open, which field listens).
 | `keyboards.rules` `keyboards.changed` | rules in the block; it differs from what is applied | `store/pending.ts` |
 | `keyboards.copies` `keyboards.copiesPicture` | the picture is, or is not, what the keyboard does now | `getsOf` |
 | `bar.nothing` `bar.count` `bar.listTitle` `profiles.changed` | the picture against the **file**, rule by rule and keyboard by keyboard | `store/pending.ts` |
-| `bar.trying` `bar.countSince` `bar.listSince` | on trial: the picture against the **rules on trial** | `store/pending.ts` |
+| `bar.trying` `bar.tryingStopped` `bar.countSince` `bar.listSince` | on trial: the picture against the **rules on trial** | `store/pending.ts` |
 | `bar.file` | the file is not what runs, and the picture has no changes | `Bar.tsx` |
 | `bar.addedBlock` `bar.removedBlock` `panel.notYet` | this keyboard, this rule is in one and not in the other | `store/pending.ts` |
-| `bar.apply` `bar.use` `bar.applyResume` `bar.useResume` | what the button will do: apply or switch, and end a pause | `Bar.tsx` |
+| `bar.apply` `bar.use` `bar.useChanged` `bar.applyResume` `bar.useResume` `bar.useChangedResume` | what the button will do: apply, switch to another profile, or both, and end a pause | `Bar.tsx` |
 | `bar.comments` | writing the file again gives another text | `Loaded.handWritten` |
 | `bar.undone` `bar.redone` `bar.dropped` | that was the last thing done, and the picture is still that | `store/notes.ts` |
 | `trial.title` `trial.titleStopped` | rules are on trial; and nothing works meanwhile | `Trial.tsx` |
@@ -129,11 +161,16 @@ window knows (which picture is open, which field listens).
 | `start.lead` `start.leadNone` `start.resumes` | there are rules to lose; it is paused | `Dialogs.tsx` |
 | `panel.all` `panel.none` | rules in this block of the picture | the picture |
 | `panel.pressOr` `panel.pickOnly` `ear.on` `ear.off` `tryIt.on` | the field has the focus, and the keys come to it as printed | `State.listening` |
+| `tryIt.judged` | the profile that a key was judged by, and whether changes that were not applied were in it when it was typed | `tryingOf` |
+| `tryIt.notTyped` `tryIt.stopped` | a key is not typed because of a rule that works; no rules work, so these are what would arrive | `State.works` |
 | `tryIt.draft` | the picture is not what is applied | `tryingOf` |
 | `tryIt.offScreen` | no key typed here is in the recorder or in a file | the backend gives no keys to the recorder meanwhile |
 | `record.off` `record.on` `record.erased` | the recorder is empty and off, or runs | `Status.recording` |
 | `record.onNote` `record.onNoteSaved` | so many keys, all from the last two minutes; and there is no file, or this one | `Status.recording`, `State.saved` |
 | `record.saved` `record.fileStays` `record.nothing` | the file was written; nothing was typed yet | `State.saved` |
+| `record.restarted` `tryIt.emptyAgain` | the recorder forgot all when the rules changed | `State.restarted` |
+| `bar.recordGoes` `record.goesWithTrial` | it will do so when this is applied, or when the trial ends without being kept | `Status.recording`, `Status.trialLeft` |
+| `record.because.away` `record.refused.away` `record.refused.no_keyboard` | the screen is locked; there is no keyboard to record | `Status.ended`, `Status.refused` |
 | `record.left` | the recording ends by itself after so many minutes that have begun, in the last minute seconds | `Status.recordingLeft`, `model/time.ts` |
 | `renew.button` `renew.soon` | it ends within three minutes | the same |
 | `renew.hold` `renew.wait` `renew.refused` | the two keys are waited for, or not any more, and the recording runs on | `Status.confirming`, `Status.refused` |
@@ -145,6 +182,7 @@ window knows (which picture is open, which field listens).
 | `profiles.inUse` `profiles.script` `profiles.broken` | the profile in use; the kind of file; it has mistakes | `Status`, the file |
 | `script.readOnly` `script.copyUsing` `script.copied` `script.stillUsed` | a script; this profile is in use; the copy is there | the file, `Status` |
 | `script.opened` `script.shown` | the editor, or the page, was asked to show it | the last note |
+| `problems.draftStays` | so many changes in this window wait until the file is mended | `store/pending.ts` |
 | `problems.title` `problems.others` `problems.itself` `problems.printed` | mistakes in the file; what the keyboards do meanwhile | the file, `Status` |
 | `chords.within` | the time of this block | the picture |
 | `demo.keeps` `demo.keepsNot` | the browser can store the rules for this tab, or not | `Backend.keeps` |
@@ -207,6 +245,19 @@ words. The facts in the page and in the service come from the same code,
 there), `tests/unit/reason.test.ts` every reason and step of 2,000 random series with the
 cards of the engine, in both languages, and the modifiers that were down with the order in
 which the engine sent them.
+
+## Advice
+
+"You nearly had it" (`src/store/offers.ts`, `src/typing/advice.ts`) is there for the try-it field, for
+what was recorded, and for a script; there it names the line to change, because a script
+is only read. For a recording it is there while the open profile is the one that ran and the
+rule is still the one that was typed with. A pause that was accepted ("light in the middle of a
+text") has a way back: who holds the key on purpose soon after another gets a shorter pause,
+or none, offered.
+
+**Other rules erase a recording**: the service begins its recorder anew with each set of
+rules, also when a trial goes back. The bar says so before applying, the foot during a
+trial, and the list afterwards. Not erasing it needs a change of `next/host`.
 
 ## Where things are
 
@@ -276,15 +327,18 @@ file. Keeping a trial, recording and closing in the usual way were only tested w
 
 The times of the window are of the first version, not measured again.
 
-Checks of 2026-12-25, after the third walk of a first-time user (`pnpm check`):
+Checks of 2026-12-25, after the fourth walk of a first-time user (`pnpm check`, `pnpm walk`):
 
 | Check | Result |
 |---|---|
-| unit tests | 262 of 262; one takes 5,184 random steps (54 seeds, 48 steps, both backends) and asks after each whether every text is true, another 3,200 for what runs |
-| walks in a browser | 82 of 82; 38 of them ask axe, 0 violations |
-| engine for the page | 9 of 9 |
-| shell without a window | 40 of 40; some of them talk to the real service on a pretend computer |
-| parts broken on purpose, one at a time | 45 of 45 noticed by the unit tests; of 16 more for the texts added since, 12, and all 16 after two tests were added and two made stricter |
+| unit tests | 271 of 271, with the two of "What the screen claims": 652 of 652 pairs of states that can be, and 4,800 random steps (40 and 60 seeds, 48 steps) |
+| the same two on the app as it was before (`0fd80a03`) | they find seven of the eight blocking points of that walk: 385 times no question before closing, 14 changes lost, and false texts about the keyboards, the trial and the try-it field |
+| walks in a browser | 104 of 104; 38 of them ask axe, 0 violations |
+| the walk for narrow windows on the app before | 8 of its 18 fail, the eighth point |
+| engine for the page | 9 of 9, not run again since |
+| shell without a window | 42 of 42; some of them talk to the real service on a pretend computer |
+| the real window (`tests/shell/close.sh`) | asks before it closes with a change, stays, closes when told so, and at once with nothing to lose |
+| parts broken on purpose, one at a time | 29 for the parts of this round: not run yet |
 
 ## Needed from others
 

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useStore, useWords } from './context.ts';
 
-export function Dialog({ title, children, onClose, keysHeld }: { title: string; children: ReactNode; onClose?: () => void; /** Enter and Space press nothing here: they are being held. */ keysHeld?: boolean }) {
+export function Dialog({ title, children, onClose, keysHeld, asks }: { title: string; children: ReactNode; onClose?: () => void; /** Enter and Space press nothing here: they are being held. */ keysHeld?: boolean; /** Its own buttons are all the answers there are. */ asks?: boolean }) {
   const store = useStore();
   const { t } = useWords();
   const ref = useRef<HTMLDialogElement>(null);
@@ -17,7 +17,7 @@ export function Dialog({ title, children, onClose, keysHeld }: { title: string; 
   }, []);
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }} onKeyDown={quiet} onKeyUp={quiet}>
-      <header><h2 id={id}>{title}</h2><button type="button" className="link" onClick={close}>{t.close}</button></header>
+      <header><h2 id={id}>{title}</h2>{!asks && <button type="button" className="link" onClick={close}>{t.close}</button>}</header>
       {children}
     </dialog>
   );

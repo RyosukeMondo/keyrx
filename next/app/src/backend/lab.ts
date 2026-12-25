@@ -162,8 +162,8 @@ export function createLab(options: LabOptions): LabBackend {
     running: active !== null && rules && !paused ? { profile: active, keymap: rules, trial: trial !== null } : null,
     trialLeft: trial ? Math.max(0, (trial.until - performance.now()) / 1000) : null,
     keyboards: [
-      { name: 'Desk Keyboard', taken: true, problem: null },
-      { name: 'Travel Keyboard', taken: true, problem: null },
+      { name: 'Desk Keyboard', is: 'used', problem: null },
+      { name: 'Travel Keyboard', is: 'used', problem: null },
     ],
     recording: recorder ? count : null, recordingFor: null, ended,
     recordingLeft: recorder && Math.max(0, (recordUntil - performance.now()) / 1000),
@@ -228,6 +228,11 @@ export function createLab(options: LabOptions): LabBackend {
   function askForKeys() {
     [refused, ended] = [null, null];
     confirming?.stop();
+    if (paused) {
+      confirming = null;
+      refused = 'no_keyboard';
+      return;
+    }
     const over = (held: boolean) => {
       confirming = null;
       refused = held ? null : 'time';

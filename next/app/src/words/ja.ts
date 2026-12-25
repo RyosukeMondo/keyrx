@@ -106,6 +106,9 @@ export const ja = {
     working: 'はたらいています',
     keyboards: (n: number) => `キーボード ${n}台`,
     noKeyboard: 'つながっているキーボードがありません',
+    /** There are some, but keyrx cannot use them. */
+    failed: 'キーボードを使えません',
+    leftAlone: 'keyrx が使うキーボードが、つながっていません',
     paused: '一時停止中: どのキーも刻印どおり',
     emergency: '非常キーで止まっています: どのキーも刻印どおり',
     unused: 'まだ使う設定がありません: どのキーも刻印どおり',
@@ -211,6 +214,9 @@ export const ja = {
     held: (key: string, held: number, ways: number) => `${key} を ${held} ミリ秒押し、「押し続け」になりました。「軽く」のつもりなら、${ways > 1 ? 'どれか1つを変えられます' : 'こう変えられます'}。`,
     thisTry: '同じ打ち方で',
     price: 'その代わり',
+    priceNoPause: (key: string, ms: number) => (ms ? `文章の途中でも、前のキーから ${ms} ミリ秒たっていれば、${key} が「押し続け」になることがあります` : `文章の途中でも、${key} が「押し続け」になることがあります`),
+    setNoPause: (ms: number) => (ms ? `文章の途中とみなす時間を ${ms} ミリ秒にする` : '文章の途中でも同じように決める'),
+    inScript: 'この設定はスクリプトが作っているので、ここでは変えられません。変える所:',
     priceLower: (key: string, to: number, tap: string | null) => `${key} だけを ${to} ミリ秒より長く押しても「押し続け」になります${tap === null ? '' : `（${tap} は打たれません）`}`,
     priceHigher: (to: number) => `押しているだけで「押し続け」になるまで ${to} ミリ秒かかります`,
     pricePause: (key: string, ms: number) => `前のキーから ${ms} ミリ秒以内に押した ${key} は、わざと押し続けても「軽く」です`,
@@ -250,6 +256,8 @@ export const ja = {
     file: (who: string) => `設定ファイルが書き換わりました。${who}は、まだ前のルールで動いています。`,
     offline: 'keyrx 本体につながらないので、キーボードがいまどう動いているかは分かりません。',
     unused: 'いまつながっているキーボードは、この割り当てを使っていません。',
+    noKeyboard: 'いま keyrx が使えるキーボードがないので、どのルールも動いていません。',
+    failing: 'この割り当てのキーボードを、keyrx はいま使えません。',
     blind: 'この割り当ては、まだ働きません。',
     own: '個別設定のあるキーボード:',
     other: (name: string) => `この絵は見ているだけです。キーボードは「${name}」で動いています。`,
@@ -263,9 +271,13 @@ export const ja = {
     /** The file was saved elsewhere. */
     file: 'ファイルの変更が未反映',
     trying: '反映した変更を試しています',
+    /** On trial, but nothing works now. */
+    tryingStopped: '反映した変更は、いま働いていません',
     countSince: (n: number) => `試していない変更 ${n}件`,
     apply: 'キーボードに反映する',
     use: 'この設定に切り替える',
+    useChanged: '変更を反映して、この設定に切り替える',
+    useChangedResume: '再開して、変更を反映し、この設定に切り替える',
     /** While it is paused or stopped: applying ends that. */
     applyResume: '再開して、キーボードに反映する',
     useResume: '再開して、この設定に切り替える',
@@ -283,6 +295,8 @@ export const ja = {
     removedBlock: (name: string) => `「${name}」だけの割り当てをやめる`,
     comments: 'この設定ファイルは書き直されます。手で書いた注釈と並び方は残りません。',
     canTry: '下の「ためす」で試せます',
+    /** The recorder begins anew with other rules. */
+    recordGoes: '反映すると、それまでの記録は消えます',
     redoOne: 'やり直す',
     undone: 'ひとつ戻しました',
     redone: 'やり直しました',
@@ -292,7 +306,7 @@ export const ja = {
 
   trial: {
     title: 'いま試しているルールを使い続けますか？',
-    titleStopped: '反映したルールを使い続けますか？（いまは止まっています）',
+    titleStopped: '反映したルールを使い続けますか？（いまは働いていません）',
     left: (s: number) => `あと ${s} 秒で前の設定に戻ります`,
     leftStopped: (s: number) => `あと ${s} 秒で、前の設定に戻って止まります`,
     keep: 'これで使う',
@@ -308,6 +322,12 @@ export const ja = {
     takenBack: '。取り消した変更は「やり直す」で戻せます',
   },
 
+  leave: {
+    title: '反映していない変更があります',
+    lead: (names: string[]) => `この画面を閉じると、設定${names.map((n) => `「${n}」`).join('')}の変更はなくなります。`,
+    stay: '閉じない',
+    go: '変更を捨てて閉じる',
+  },
   start: {
     title: 'すべて刻印どおりに戻す',
     lead: 'どのキーも刻印どおりになります。次のルールがなくなります。',
@@ -331,6 +351,8 @@ export const ja = {
     heads: { key: '押したキー', got: '届いたキー', why: '理由', time: '時間' },
     empty: 'まだ何も打っていません。',
     emptyRecord: '記録を始めてから打つと、ここに出ます。',
+    emptyAgain: 'そのあとは、まだ何も打っていません。',
+    stopped: 'いま、keyrx のルールは働いていません。ここには、働いている時に届くキーを出しています。',
     kind: { tap: '軽く', hold: '押し続け', nothing: '軽く' } as Record<string, string>,
     undecided: '判定中…',
     onlySwitch: '（切り替えだけ）',

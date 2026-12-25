@@ -1,14 +1,17 @@
 // The one store: the state, and everything that can be done to it.
+import type { Closing } from '../backend/wire.ts';
 import { BackendError, type Backend, type Card, type LoadedProfile, type Place, type Status, type Trial } from '../backend/types.ts';
-import { addressAt, effective, emptyKeymap, numbered, addressId, ruleAt, sameKeymap, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
-import { adviceFor, withSetting, type Offer, type Setting, type TapHold } from '../typing/advice.ts';
-import { createLog, startsOf, type Entry } from '../typing/log.ts';
+import { effective, emptyKeymap, ruleAt, sameKeymap, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import { withSetting, type Setting } from '../typing/advice.ts';
+import { createLog, startsOf } from '../typing/log.ts';
 import { startSession, type Clock, type Session, realClock } from '../typing/session.ts';
 import { createWords, type Words } from '../words/words.ts';
 import type { Kind, SlotName, Value } from '../words/sentence.ts';
 import * as edit from './edit.ts';
 import { fileRuns, tryingOf, type Trying } from './inforce.ts';
+import { wouldLose } from './leaving.ts';
 import { beforeOf } from './notes.ts';
+import { offerForRecorded, offerForTry, type OfferAt } from './offers.ts';
 import { pendingBetween, pendingOf } from './pending.ts';
 import { canEdit, docOf, draftOf, firstState, isSafe, triedOf, type DialogName, type Doc, type Prefs, type State } from './state.ts';
 
@@ -17,11 +20,13 @@ export interface StoreParts {
   prefs: Prefs;
   savePrefs?: (prefs: Prefs) => void;
   clock?: Clock;
+  /** Asks before the window of the program closes. */
+  closing?: Closing;
 }
 
 export type Store = ReturnType<typeof createStore>;
 
-export function createStore({ backend, prefs, savePrefs, clock = realClock }: StoreParts) {
+export function createStore({ backend, prefs, savePrefs, clock = realClock, closing }: StoreParts) {
   let state = firstState(prefs);
   const listeners = new Set<() => void>();
   const log = createLog();
@@ -35,7 +40,9 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   function put(step: Partial<State>) {
     const before = state;
     state = { ...state, ...step };
-    if (before.docs !== state.docs || before.match !== state.match || before.open !== state.open) follow();
+    if (before.docs !== state.docs || before.bad !== state.bad || before.match !== state.match || before.open !== state.open || before.status !== state.status || before.trial !== state.trial) follow();
+    if (before.docs !== state.docs && state.recorded.length) state = { ...state, recordedOffer: offerForRecorded(state) };
+    if (closing && before.docs !== state.docs) void doing(() => closing.hold(wouldLose(state)));
     listeners.forEach((l) => l());
   }
 
@@ -49,6 +56,12 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
       session = startSession(start, ({ cards, down }) => heard(cards, down), clock);
       return;
     }
+    // What is on trial, or no longer, changes only what the rules are called.
+    // Word for word: verdicts name a rule by its place among the others.
+    if (trying && next.keyboard === trying.keyboard && JSON.stringify(next.keymap) === JSON.stringify(trying.keymap)) {
+      trying = next;
+      return;
+    }
     // Keys that are still down are released under the old rules first.
     session.releaseAll();
     trying = next;
@@ -57,27 +70,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
 
   function heard(cards: Card[], down: KeyName[]) {
     const entries = trying ? log.see(cards, trying.keymap, trying.setting) : [];
-    state = { ...state, entries, down, offer: offerFor(entries) };
+    state = { ...state, entries, down, offer: session && trying ? offerForTry(entries, trying, (other) => session?.compare(other) ?? []) : null };
     listeners.forEach((l) => l());
-  }
-
-  /** Help for the latest tap-hold key, if a little more time changes it. */
-  function offerFor(entries: Entry[]): Offer | null {
-    if (!canEdit(state) || !session || !trying) return null;
-    const { keymap, setting } = trying;
-    // What was typed under another profile or for another keyboard says nothing about this one, and an
-    // old verdict that has changed since is no news.
-    const mine = entries.filter((e) => e.setting.profile === setting.profile && e.setting.match === setting.match);
-    const last = mine.findLast((e) => e.now.kind === 'tap' || e.now.kind === 'hold');
-    const at = last && addressAt(keymap, last.now.rule);
-    const rule = at && ruleAt(keymap, at);
-    if (!last || !at || rule?.action.do !== 'tap_hold') return null;
-    const { action } = rule;
-    const judge = (other: TapHold) => session?.compare(withRule(keymap, at, other)) ?? [];
-    const presses = mine.map((e) => ({ id: e.id, card: e.now, start: e.start }));
-    const offer = adviceFor(presses, { key: at.key, action, judge });
-    const about = mine.find((e) => e.id === offer?.id);
-    return about?.card.kind === about?.now.kind ? offer : null;
   }
 
   function fail(error: unknown) {
@@ -98,8 +92,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     const docs = { ...state.docs };
     const bad = { ...state.bad };
     if (!loaded.good) {
-      delete docs[loaded.name];
-      put({ docs, bad: { ...bad, [loaded.name]: loaded } });
+      // What was changed here waits until the file is mended.
+      put({ bad: { ...bad, [loaded.name]: loaded } });
       return;
     }
     delete bad[loaded.name];
@@ -112,7 +106,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   }
 
   async function open(name: string) {
-    if (!state.docs[name]) take(await backend.load(name));
+    if (!state.docs[name] || state.bad[name]) take(await backend.load(name));
     put({ open: name, match: edit.firstMatch(state.docs[name]?.draft ?? emptyKeymap()), ...edit.look([]), openRow: null });
   }
 
@@ -179,8 +173,12 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     const starts = startsOf(cards);
     const setting = { profile: state.status.profile ?? '', match: null, split: false, changed: false };
     const recorded = cards.map((card, id) => ({ id, setting, card, now: card, keymap, start: starts[id] ?? 0 }));
-    if (state.status.recording !== null) put({ recorded, inTheMiddle });
+    if (state.status.recording === null) return;
+    put({ recorded, inTheMiddle });
+    put({ recordedOffer: offerForRecorded(state) });
   }
+
+  let recordedUnder: Keymap | null = null;
 
   function onStatus(status: Status) {
     const before = state.status;
@@ -193,16 +191,20 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     // More time was granted: there is nothing left to ask.
     if (state.dialog === 'renew' && before.confirming && !status.confirming && status.refused === null && status.recording !== null) put({ dialog: null, asked: false });
     if (state.dialog === 'record' && status.recording !== null) put({ dialog: null, recorded: [], openRow: null, source: 'record' });
+    // The recorder begins anew with other rules, as the service does it.
+    const under = status.running?.keymap ?? recordedUnder;
+    if (before.recording === null) put({ restarted: false });
+    else if (status.recording !== null && under !== recordedUnder) put({ recorded: [], recordedOffer: null, openRow: null, restarted: true });
+    recordedUnder = under;
     // It can end without this window: at the Pause key, or with a pause.
     if (before.recording !== null && status.recording === null) {
-      put({ recorded: [], openRow: null, source: 'try', dialog: state.dialog === 'save' || state.dialog === 'renew' ? null : state.dialog });
+      put({ recorded: [], recordedOffer: null, openRow: null, source: 'try', dialog: state.dialog === 'save' || state.dialog === 'renew' ? null : state.dialog });
       if (status.mode !== 'offline') put({ saved: null, note: { is: 'erased', saved: state.saved } });
       // Who erases what was typed means this list, too.
       forget();
     }
     // Also without a new key: the last one may have been released.
     if (status.recording !== null) void doing(lookBack);
-    if (before.keyboards.map((k) => k.name).join() !== status.keyboards.map((k) => k.name).join()) follow();
   }
 
   /** `missed`: the service came while the first look at it was under way. */
@@ -263,12 +265,15 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
 
     start: () =>
       doing(async () => {
+        closing?.onAsked(() => put({ dialog: 'leave' }));
         backend.watch(onStatus);
         backend.watchFiles((name) => {
           if (state.docs[name] || state.bad[name]) void doing(async () => take(await backend.load(name)));
         });
         await begin();
       }),
+
+    leave: () => doing(async () => closing?.leave()),
 
     // Looking
     open: (name: string) => doing(async () => { await open(name); put({ dialog: null }); }),
@@ -302,13 +307,12 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     ownKeyboard: (name: string) => change((s) => ({ ...edit.ownKeyboard(s, name), dialog: null })),
     dropKeyboard: (match: string) => change((s) => edit.dropKeyboard(s, match)),
     restoreKeyboard: (match: string) => change((s) => edit.restoreKeyboard(s, match)),
-    acceptOffer: (offer: Offer, set: Setting) => {
-      const at = trying && offerAddress(offer);
-      const rule = at && ruleAt(draftOf(state), at);
-      if (!at || rule?.action.do !== 'tap_hold') return;
+    acceptOffer: (offer: OfferAt, set: Setting) => {
+      const rule = ruleAt(draftOf(state), offer.at);
+      if (rule?.action.do !== 'tap_hold' || !canEdit(state)) return;
       const { action } = rule;
       change((s) => {
-        const step = edit.withDraft(s, withRule(draftOf(s), at, withSetting(action, set)));
+        const step = edit.withDraft(s, withRule(draftOf(s), offer.at, withSetting(action, set)));
         return { ...step, ...edit.settled({ ...s, ...step }) };
       });
     },
@@ -379,11 +383,4 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
         put({ dialog: null, saved: where, note: { is: 'saved', where } });
       }),
   };
-
-  function offerAddress(offer: Offer): Address | undefined {
-    const entry = state.entries.find((e) => e.id === offer.id);
-    const at = entry && trying ? addressAt(trying.keymap, entry.now.rule) : undefined;
-    return at && numbered(draftOf(state)).find((a) => addressId(a) === addressId(at));
-  }
 }
-

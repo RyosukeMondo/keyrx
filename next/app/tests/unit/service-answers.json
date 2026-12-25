@@ -66,7 +66,7 @@
       "rules": 2
     },
     "session": "unknown",
-    "trial_seconds_left": 0.599978,
+    "trial_seconds_left": 0.599966,
     "version": "1.1.0"
   },
   "news_plain_keys": {
@@ -118,7 +118,7 @@
     "recording": true,
     "recording_for": "/usr/bin/keyrx-app (1)",
     "recording_notice": false,
-    "recording_seconds_left": 599.99997,
+    "recording_seconds_left": 599.999907,
     "returns": null,
     "running": {
       "fingerprint": "90b7a6e586493cc6",
@@ -201,7 +201,7 @@
         "limit": null,
         "line": 5,
         "pressed": 0,
-        "released": 4,
+        "released": 8,
         "sent": [
           "Escape"
         ],
@@ -215,11 +215,11 @@
             "text": "Sent: Escape down."
           },
           {
-            "at": 4,
+            "at": 8,
             "text": "Released."
           },
           {
-            "at": 4,
+            "at": 8,
             "text": "Sent: Escape up."
           }
         ],
@@ -252,14 +252,14 @@
           "what": "sent"
         },
         {
-          "at": 4,
+          "at": 8,
           "key": "CapsLock",
           "n": 3,
           "press": false,
           "what": "input"
         },
         {
-          "at": 4,
+          "at": 8,
           "key": "CapsLock",
           "n": 4,
           "rule": {
@@ -269,7 +269,7 @@
           "what": "released_as_pressed"
         },
         {
-          "at": 4,
+          "at": 8,
           "key": "Escape",
           "n": 5,
           "press": false,

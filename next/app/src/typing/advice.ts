@@ -87,7 +87,12 @@ function slipOf(presses: Press[], press: Press, action: TapHold): Slip | null {
   const off = heldOf(card) - action.after;
   const since = sinceLast(presses, press);
   const flow = since !== null && since < FLOW ? since : null;
-  if (card.kind === 'hold' && (within.length ? flow !== null && off < 2 * MARGIN : off < MARGIN)) return { want: 'tap', flow };
+  // Alone, a quick press with another key can be meant either way; one that is
+  // much shorter than the limit is how letters roll into each other.
+  const rolled = flow === null ? heldOf(card) * 2 < action.after : off < 2 * MARGIN;
+  if (card.kind === 'hold' && (within.length ? rolled : off < MARGIN)) return { want: 'tap', flow };
+  // It was held on purpose, but soon after another key: the price of a pause.
+  if (card.kind === 'tap' && action.pause > 0 && since !== null && since < action.pause && (within.length || off >= 0)) return { want: 'hold', flow: since };
   // Another key was typed whole meanwhile: the time need not be near.
   const whole = within.some((o) => o.card.released !== null && o.card.released < released);
   return card.kind === 'tap' && within.length && flow === null && (whole || -off < MARGIN) ? { want: 'hold', flow } : null;
@@ -104,7 +109,9 @@ function settingsFor({ want, flow }: Slip, held: number, action: TapHold): Setti
   const typing = (['decides', 'other_hand', 'ignored'] as const).filter((one) => one !== action.typing).map((one): Setting[] => [{ is: 'typing', typing: one }]);
   // Far below what was typed, a limit would be no more than another word for "at once".
   const limits = want === 'hold' && action.after - held >= MARGIN ? [] : limitsFor(want, held);
-  if (flow === null) return [limits, ...typing];
+  if (flow === null) return want === 'tap' ? [...typing, limits] : [limits, ...typing];
+  // Shorter, and none at all.
+  if (want === 'hold') return [Math.floor((flow - 10) / 10) * 10, 0].map((ms): Setting[] => (ms === 0 || ms >= 50 ? [{ is: 'pause', ms }] : []));
   // Room for the next time, as with the limit.
   const pause = Math.max(150, Math.ceil((flow + 20) / 10) * 10);
   return [[{ is: 'pause', ms: pause }], ...typing, limits];

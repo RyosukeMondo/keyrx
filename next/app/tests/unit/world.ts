@@ -6,7 +6,7 @@ import { readFile, typeWith, writeFile } from '../../src/backend/engine.ts';
 import type { Backend } from '../../src/backend/types.ts';
 import { withRule, type Keymap, type KeyName } from '../../src/model/keymap.ts';
 import { runScript } from './engine.ts';
-import { fakeHost } from './fake-host.ts';
+import { DESK, fakeHost, type FakeHost, type PlugState } from './fake-host.ts';
 
 export const KEYBOARDS = ['Desk Keyboard', 'Travel Keyboard'];
 /** Only these are changed, and only these are typed into "try". */
@@ -21,10 +21,17 @@ export interface World {
   /** On the desk: into another program, or into the window. */
   type: (key: KeyName, press: boolean) => void;
   editOutside: (name: string, text: string) => void;
+  /** What is plugged in, and which of it can be used. */
+  desk: () => PlugState[];
+  /** The word of the service for what it does; the demo has a few of them. */
+  mode: () => string;
+  /** Blocks of rules that cannot work here. */
+  off: () => string[];
   /** Files with recordings that were written. */
   recordings: string[];
   /** Only of the service: it dies and lives, others want plain keys. */
-  service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; theirs: (program: string | null) => void; /** It does not talk to this window, dead or not. */
+  service: { die: () => void; live: () => void; others: (on: boolean) => void; remappers: (names: string[]) => void; stuck: (keys: string[]) => void; theirs: (program: string | null) => void; wire: FakeHost;
+    /** It does not talk to this window, dead or not. */
     dead: () => boolean; fill: () => void; full: () => boolean;
     /** What was set last. */
     runs: () => string[]; held: () => string[] } | null;
@@ -48,6 +55,8 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
       backend: lab, truth: lab.truth, recordings, service: null,
       file: (name) => lab.files.get(name),
       type: (key, press) => lab.typed(CODES[key] ?? `Key${key}`, press),
+      desk: () => DESK.slice(0, 2), off: () => [],
+      mode: () => (lab.truth().paused ? 'paused' : 'remapping'),
       editOutside: lab.editOutside,
     };
   },
@@ -68,12 +77,14 @@ export const WORLDS: Record<string, (stays: boolean) => World> = {
       backend: createHost(wire, { every: 50 }), truth: wire.truth, recordings,
       file: (name) => wire.files.get(name),
       type: wire.type,
+      desk: () => wire.desk, off: wire.offNow, mode: wire.mode,
       editOutside: wire.save,
       service: {
         die: () => { dead = true; wire.die(); },
         live: () => { dead = full = false; wire.live(); },
         fill: () => { full = true; wire.fill(); },
         full: () => full && !dead,
+        wire,
         others: wire.other,
         remappers: (names) => { running = names; wire.remappers(names); },
         stuck: (keys) => { held = keys; wire.stuck(keys); },

@@ -23,6 +23,7 @@ export function Foot() {
       ) : (
         <p>
           <span id="recording" tabIndex={-1}>{saved === null ? t.record.onNote(status.recording, left) : t.record.onNoteSaved(status.recording, left, saved)}</span>
+          {status.trialLeft !== null && <span className="hint" id="record-goes">{t.record.goesWithTrial}</span>}
           {nearEnd && <button type="button" id="renew" onClick={() => store.renew()}>{t.renew.button}</button>}
           <button type="button" id="save" onClick={() => store.dialog('save')}>{t.record.save}</button>
           <button type="button" id="stop" className="main" onClick={() => void store.record(false)}>{t.record.stop}</button>

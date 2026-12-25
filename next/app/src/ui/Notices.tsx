@@ -13,12 +13,13 @@ function linesOf({ places }: RulesOff): { file: string; from: number; to: number
 }
 
 export function Notices() {
-  const { full, stuck, rulesOff } = useApp().status;
+  const { full, keyboards, stuck, rulesOff } = useApp().status;
   const words = useWords();
   const { notices } = words.t;
   return (
     <div className="notices" role="status">
       {full && <p data-notice="full">{notices.full}</p>}
+      {keyboards?.map((k) => k.is === 'failed' && <p key={k.name} data-notice="failed">{notices.failed(k.name)}{k.problem !== null && <> <Mistake message={k.problem} /></>}</p>)}
       {stuck.length > 0 && <p data-notice="stuck">{notices.stuck(stuck.map(words.key))}</p>}
       {rulesOff.map((off) => {
         const at = linesOf(off);
