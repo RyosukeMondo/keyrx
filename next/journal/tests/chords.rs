@@ -53,11 +53,13 @@ fn a_chord_that_did_not_happen_says_why() {
         assert_eq!(card.sent, ["J"]);
         steps(&card)
     };
-    let late = why(&[(0, "J", true), (62, "K", true)]);
+    let late = why(&[(0, "J", true), (62, "J", false)]);
     assert!(late.contains("waits up to 50 ms"), "{late}");
-    assert!(late.contains("did not follow within 50 ms"), "{late}");
+    assert!(late.contains("not complete within 50 ms: J+K."), "{late}");
     assert!(why(&[(0, "J", true), (20, "J", false)]).contains("J was released before"));
-    assert!(why(&[(0, "J", true), (20, "L", true)]).contains("L was pressed, which does not"));
+    assert!(
+        why(&[(0, "J", true), (20, "L", true)]).contains("no chord here has it together with J.")
+    );
     // K waits for L, so it says for whom.
     let text = LAYOUT.replace("Q = \"Quote\"\n", "\"J+K+L\" = \"Escape\"\n");
     let keymap = Arc::new(keyrx_config::parse(&text).unwrap());

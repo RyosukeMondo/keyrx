@@ -36,13 +36,13 @@ pub fn key(key: Key) -> String {
     }
 }
 
-fn keys(list: &[Key], between: &str) -> String {
+pub fn keys(list: &[Key], between: &str) -> String {
     let names: Vec<_> = list.iter().map(|&k| key(k)).collect();
     names.join(between)
 }
 
 /// `Space`, or `J+K` for a chord.
-fn chord(rule: &Rule) -> String {
+pub fn chord(rule: &Rule) -> String {
     keys(&rule.keys().collect::<Vec<_>>(), "+")
 }
 

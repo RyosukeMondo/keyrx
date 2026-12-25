@@ -109,6 +109,18 @@ impl Latch {
     }
 }
 
+/// A key whose time for a chord is over, for the explanation only.
+#[derive(Clone, Debug)]
+pub struct Missed {
+    /// Its press.
+    pub first: KeyEvent,
+    pub within: Micros,
+    /// It and the keys that did follow in time.
+    pub keys: Vec<Key>,
+    /// The chords that have all of these.
+    pub chords: Vec<RuleId>,
+}
+
 /// The keys of all keyboards.
 #[derive(Clone, Debug, Default)]
 pub struct Keys {
@@ -122,6 +134,7 @@ pub struct Keys {
     pub order: u64,
     /// The next [`Did::Once`] turn.
     pub turn: u32,
+    pub missed: Option<Missed>,
     /// When the last key that typed something was pressed.
     pub typed_at: Option<Micros>,
 }

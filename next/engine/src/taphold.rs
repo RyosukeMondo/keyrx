@@ -36,7 +36,12 @@ const MOST_WAITING: usize = 32;
 impl<O: Observer> Step<'_, O> {
     /// Handles one event, or lets it wait behind an undecided key.
     pub fn input(&mut self, event: KeyEvent) {
+        let late = self.too_late(event);
         self.work(VecDeque::from([event]));
+        if let Some(late) = late {
+            self.device = event.switch.device;
+            self.note(late);
+        }
     }
 
     /// Does what is due by now without a key event.
@@ -134,7 +139,7 @@ impl<O: Observer> Step<'_, O> {
         self.wait(event, behind);
         if self.keys().waiting.len() > MOST_WAITING {
             if self.keys().gathering() {
-                self.end_gathering(NoChord::Released(event.switch.key));
+                self.end_gathering(NoChord::TooManyWaiting);
             } else {
                 self.hold_undecided(Why::TooManyWaiting, event.at);
             }
@@ -150,6 +155,7 @@ impl<O: Observer> Step<'_, O> {
             behind: behind.key,
             on: device_id(behind.device),
             since: event.at,
+            nth: event.order,
         });
         self.keys().waiting.push_back(event);
     }
@@ -160,11 +166,17 @@ impl<O: Observer> Step<'_, O> {
             todo.push_front(event);
         }
         for event in core::mem::take(&mut self.keys().waiting).into_iter().rev() {
-            let KeyEvent { switch, press, .. } = event;
+            let KeyEvent {
+                switch,
+                press,
+                order,
+                ..
+            } = event;
             self.device = switch.device;
             self.note(Decision::Resumes {
                 key: switch.key,
                 press,
+                nth: order,
             });
             todo.push_front(event);
         }
@@ -308,12 +320,13 @@ impl<O: Observer> Step<'_, O> {
         for latch in &mut self.keys().latches {
             if over(latch) && !latch.outlasts {
                 latch.outlasts = true;
-                kept.push((latch.switch.device, latch.modifier));
+                kept.push((latch.switch, latch.modifier));
             }
         }
-        for (device, modifier) in kept {
-            self.device = device;
+        for (switch, modifier) in kept {
+            self.device = switch.device;
             self.note(Decision::Outlasts {
+                key: switch.key,
                 modifier,
                 behind: behind.key,
                 on: device_id(behind.device),
