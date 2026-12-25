@@ -31,8 +31,7 @@ function Filled({ slot, value, about }: { slot: SlotName; value: Value | null; a
   const words = useWords();
   const keymap = draftOf(useApp());
   if (value && 'keys' in value) return <Keys keys={value.keys} inTurn={value.inTurn ?? false} />;
-  if (slot === 'within') return <span>{words.t.within(value && 'ms' in value ? value.ms : 0)}</span>;
-  return <span className={value && 'layer' in value ? 'set' : undefined}>{words.value(keymap, value, about)}</span>;
+  return <span className={value && 'layer' in value ? 'set' : undefined}>{words.slot(keymap, slot, value, about)}</span>;
 }
 
 /** A mark after a blank stays on its line: browsers break beside a button. */

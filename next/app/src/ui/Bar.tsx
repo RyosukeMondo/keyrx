@@ -1,7 +1,7 @@
 // The one place for changes: what they are, one button to apply all, and back.
 import { useEffect, useRef, useState } from 'react';
-import { canEdit, docOf, draftOf, inUse, pendingIn } from '../store/state.ts';
-import { countRules } from '../model/keymap.ts';
+import { canEdit, docOf, draftOf, inUse, pendingIn, runningNow } from '../store/state.ts';
+import { addressId, countRules } from '../model/keymap.ts';
 import { useApp, useStore, useWords } from './context.ts';
 
 function Changes({ close }: { close: () => void }) {
@@ -27,8 +27,8 @@ function Changes({ close }: { close: () => void }) {
         {added.map((name) => <li key={`+${name}`}><span>{t.bar.addedBlock(name)}</span><button type="button" className="link" onClick={() => store.dropKeyboard(name)}>{t.undo}</button></li>)}
         {removed.map((name) => <li key={`-${name}`}><span>{t.bar.removedBlock(name)}</span></li>)}
         {changes.map((c) => (
-          <li key={`${c.key} ${JSON.stringify(c.when)} ${c.match}`}>
-            <span>{words.rule(c.now ? doc.draft : doc.applied, c, c.now)}{c.was && <small>{`← ${words.rule(doc.applied, { key: c.key, when: [] }, c.was)}`}</small>}</span>
+          <li key={addressId(c)}>
+            <span>{words.rule(c.now ? doc.draft : doc.applied, c, c.now)}{c.was && <small>{`← ${words.rule(doc.applied, { ...c, when: [] }, c.was)}`}</small>}</span>
             <button type="button" className="link" aria-label={`${t.undo}: ${words.rule(doc.draft, c, c.now)}`} onClick={() => store.revert(c)}>{t.undo}</button>
           </li>
         ))}
@@ -46,7 +46,8 @@ export function Bar() {
   const [open, setOpen] = useState(false);
   const doc = docOf(s);
   const { count } = pendingIn(doc);
-  const using = inUse(s);
+  // A file that was saved elsewhere can be applied, too.
+  const using = inUse(s) && runningNow(s) !== 'file';
   const listed = open && count > 0;
   const onTrial = s.status.trialLeft !== null;
   const offline = s.status.mode === 'offline';
@@ -54,7 +55,7 @@ export function Bar() {
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Esc closes the list from anywhere in it
     <div className="bar" role="group" aria-label={t.bar.label} onKeyDown={(e) => { if (e.key === 'Escape' && listed) setOpen(false); }}>
       <button type="button" id="apply" className="main" disabled={!doc || offline || s.busy || onTrial || (count === 0 && using)} onClick={() => { setOpen(false); void store.apply(); }}>
-        {s.busy ? t.bar.applying : using || count ? t.bar.apply : t.bar.use}
+        {s.busy ? t.bar.applying : inUse(s) || count ? t.bar.apply : t.bar.use}
       </button>
       <button type="button" id="list" className="count" disabled={!count} aria-expanded={listed} aria-controls="changes" onClick={() => setOpen(!open)}>
         {count ? t.bar.count(count) : t.bar.nothing}

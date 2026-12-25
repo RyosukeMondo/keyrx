@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from './page.ts';
+import { startRecording } from './recording.ts';
 
 const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'the first screen': async () => {},
@@ -10,13 +11,18 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'a trial': async (page) => { await page.keyboard.press('CapsLock'); await page.keyboard.press('Escape'); await page.click('#apply'); await page.waitForSelector('.trial'); },
   'many rules': async (page) => { await page.click('#profile'); await page.click('[data-profile="仕事"]'); },
   'one-shot': async (page) => { await page.click('#profile'); await page.click('[data-profile="仕事"]'); await page.click('[data-key="RShift"]'); await page.click('[data-slot="within"]'); },
+  'chords': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); },
+  'hands and pauses': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-key="F"]'); await page.click('[data-slot="pause"]'); },
+  'an application': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-view*="code"]'); },
+  'an offer': async (page) => { await page.keyboard.press('Space'); await page.click('[data-kind="tap_hold"]'); await page.click('[data-set="own"]'); await page.keyboard.press('KeyH'); await page.keyboard.press('ArrowLeft'); await page.click('#pad'); await page.keyboard.press('Space', { delay: 230 }); await page.waitForSelector('.offer'); },
   'a script': async (page) => { await page.click('#profile'); await page.click('[data-profile="vim"]'); await page.click('[data-key="Space"]'); },
   'mistakes': async (page) => { await page.click('#profile'); await page.click('[data-profile="書きかけ"]'); },
   'profiles': async (page) => page.click('#profile'),
   'keyboards': async (page) => page.click('#keyboard'),
   'display': async (page) => page.click('#look'),
   'record': async (page) => page.click('#record'),
-  'saving': async (page) => { await page.click('#record'); await page.click('#record-start'); await page.click('#save'); },
+  'hold two keys': async (page) => { await page.click('#record'); await page.click('#record-start'); await page.waitForSelector('#hold-keys'); },
+  'saving': async (page) => { await page.click('#record'); await startRecording(page); await page.click('#save'); },
 };
 
 for (const colorScheme of ['light', 'dark'] as const) {

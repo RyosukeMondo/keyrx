@@ -1,9 +1,10 @@
 // Dialogs before something is kept: a copy of a script, a recording, a file.
-import { useState } from 'react';
-import { goodName } from '../backend/types.ts';
+import { useEffect, useRef, useState } from 'react';
+import { goodName, type Confirming } from '../backend/types.ts';
 import { docOf } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
+import { focusOn } from './focus.ts';
 
 export function CopyScript() {
   const s = useApp();
@@ -36,16 +37,58 @@ export function CopyScript() {
   );
 }
 
-export function StartRecording() {
+function HoldKeys({ keys, holdSeconds, left }: Confirming) {
+  const words = useWords();
+  const { t } = words;
+  const store = useStore();
+  const text = useRef<HTMLDivElement>(null);
+  // Not on a button: the key that is held must not press one.
+  useEffect(() => text.current?.focus(), []);
+  return (
+    <>
+      <div id="hold-keys" ref={text} tabIndex={-1}>
+        <p><strong>{t.record.hold(keys.map(words.key), holdSeconds)}</strong></p>
+        <p>{t.record.holdWhy}</p>
+      </div>
+      <p className="hint">{t.record.holdLeft(Math.ceil(left))}</p>
+      <p className="ways"><button type="button" onClick={() => void store.record(false)}>{t.cancel}</button><span className="hint">{t.record.holdCancel}</span></p>
+    </>
+  );
+}
+
+function AboutRecording() {
+  const { unconfirmed } = useApp();
   const store = useStore();
   const { t } = useWords();
+  const start = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (unconfirmed) start.current?.focus(); }, [unconfirmed]);
   return (
-    <Dialog title={t.record.startTitle}>
-      <p>{t.record.privacy}</p>
+    <>
+      <p role="status" id="unconfirmed">{unconfirmed ? t.record.unconfirmed : ''}</p>
+      <p>{t.record.lead}</p>
+      <dl className="facts">{t.record.facts.map(([what, how]) => <div key={what}><dt>{what}</dt><dd>{how}</dd></div>)}</dl>
+      <p><strong>{t.record.warning}</strong></p>
+      {store.backend.confirmsRecording && <p>{t.record.next}</p>}
+      {store.backend.kind === 'lab' && <p className="hint">{t.record.demo}</p>}
       <p className="ways">
-        <button type="button" id="record-start" className="main" onClick={() => void store.record(true)}>{t.record.start}</button>
+        <button type="button" id="record-start" ref={start} className="main" onClick={() => void store.record(true)}>{t.record.start}</button>
         <button type="button" onClick={() => store.dialog(null)}>{t.cancel}</button>
       </p>
+    </>
+  );
+}
+
+export function StartRecording() {
+  const { status } = useApp();
+  const store = useStore();
+  const { t } = useWords();
+  const waiting = status.confirming !== null;
+  // The button that opened this is gone when the recording runs, and the held
+  // keys are still down: so not to another button.
+  useEffect(() => () => { if (store.get().status.recording !== null) focusOn('#recording'); }, [store]);
+  return (
+    <Dialog title={waiting ? t.record.holdTitle : t.record.startTitle} keysHeld={waiting} onClose={() => { if (waiting) void store.record(false); else store.dialog(null); }}>
+      {status.confirming ? <HoldKeys {...status.confirming} /> : <AboutRecording />}
     </Dialog>
   );
 }
@@ -57,6 +100,9 @@ export function SaveRecording() {
   const { t } = words;
   const [agreed, setAgreed] = useState(false);
   const { readable } = s;
+  // Which hand a hidden key belongs to is needed to judge such a rule again.
+  const used = s.docs[s.status.profile ?? '']?.running.keyboards.flatMap((b) => b.rules) ?? [];
+  const hands = used.some(({ action }) => action.do === 'tap_hold' && action.typing === 'other_hand');
   const keys = readable.map(words.key).join(words.language === 'ja' ? '、' : ', ');
   return (
     <Dialog title={t.record.saveTitle}>
@@ -68,6 +114,7 @@ export function SaveRecording() {
           <label className="check"><input type="checkbox" id="agree" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />{t.record.agree(keys)}</label>
         </>
       )}
+      {hands && <p className="hint">{t.record.saveHand}</p>}
       <p className="hint">{t.record.saveRhythm}</p>
       <p className="ways">
         <button type="button" id="save-file" className="main" disabled={!s.status.recording || (readable.length > 0 && !agreed)} onClick={() => void store.saveRecording()}>{t.record.saveButton}</button>

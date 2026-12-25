@@ -1,10 +1,11 @@
 // Every rule of this keyboard in words. A sentence leads to its key.
 import { useState } from 'react';
-import { addressId, countRules, viewOf, viewsOf, blockOf, numbered, type Address, type Rule } from '../model/keymap.ts';
-import { docOf, draftOf, isScript } from '../store/state.ts';
+import { addressId, addressIn, blockOf, countRules, isChord, pressed, viewOf, viewsOf, type Address, type Rule } from '../model/keymap.ts';
+import { docOf, draftOf, isScript, pendingIn, placeOf } from '../store/state.ts';
 import { sentence } from '../words/sentence.ts';
 import { useApp, useStore, useWords } from './context.ts';
-import { focusOn } from './focus.ts';
+import { focusRule } from './focus.ts';
+import { AppNote } from './AppNote.tsx';
 import { ScriptBand } from './ScriptBand.tsx';
 import { Sentence } from './Sentence.tsx';
 
@@ -21,7 +22,7 @@ export function RuleList() {
   const doc = docOf(s);
   const rules = blockOf(keymap, s.match)?.rules ?? [];
   const count = countRules(keymap);
-  const places = new Map(numbered(doc?.loaded.keymap ?? keymap).map((at, i) => [addressId(at), doc?.loaded.places[i]]));
+  const notYet = new Set(pendingIn(doc).changes.map(addressId));
   const text = wanted.trim().toLowerCase();
   const fits = (rule: Rule) => !text || words.rule(keymap, rule, rule.action).toLowerCase().includes(text);
   const groups = viewsOf(keymap, s.match)
@@ -29,7 +30,7 @@ export function RuleList() {
     .filter((g) => g.rules.length);
   const go = (at: Address) => {
     store.lookAt(at);
-    focusOn('#panel h2');
+    focusRule(at);
   };
   return (
     <>
@@ -50,14 +51,16 @@ export function RuleList() {
       {groups.map(({ when, rules: some }) => (
         <section key={viewOf(when)} aria-label={words.set(keymap, when)}>
           <h3>{words.set(keymap, when)}</h3>
+          <AppNote when={when} />
           <ul className="rules">
             {some.map((rule) => {
-              const at = { match: s.match, when: rule.when, key: rule.key };
-              const place = isScript(s) ? places.get(addressId(at)) : null;
+              const at = addressIn(s.match, rule);
+              const place = isScript(s) || isChord(rule) ? placeOf(doc, at) : null;
               return (
-                <li key={rule.key}>
-                  <button type="button" data-rule={rule.key} onClick={() => go(at)}>
-                    <Sentence parts={sentence(t, rule.key, rule.action)} about={rule.key} />
+                <li key={addressId(at)}>
+                  <button type="button" data-rule={pressed(rule).join('+')} onClick={() => go(at)}>
+                    <Sentence parts={sentence(t, rule, rule.action)} about={rule.key} />
+                    {notYet.has(addressId(at)) && <span className="tag mark">{t.panel.notYet}</span>}
                     {place && <small>{t.script.where(place.file === doc?.loaded.file ? '' : place.file, place.line)}</small>}
                   </button>
                 </li>

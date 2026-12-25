@@ -5,6 +5,7 @@ import { emptyKeymap, numbered } from '../model/keymap.ts';
 import { keyFromCode, type Layout } from '../model/keys.ts';
 import { demoFiles, type DemoFile } from './demo-files.ts';
 import type { RunScript } from './scripts.ts';
+import { waitForKeys, type HeldKeys } from './held-keys.ts';
 import { readableKeys, readFile, typeWith, writeFile, type Typed } from './engine.ts';
 import {
   BackendError, goodName, mustBeEditable,
@@ -15,6 +16,8 @@ export interface LabOptions {
   files?: Map<string, DemoFile>;
   active?: string;
   trialSeconds?: number;
+  /** Milliseconds: how long to hold the two keys, and how long to wait for it. */
+  confirm?: { hold: number; wait: number };
   layout?: () => Layout;
   runScript: RunScript;
   /** Shows a file at a line, as an editor would. */
@@ -40,6 +43,9 @@ interface OnTrial {
   end: (how: TrialEnd) => void;
 }
 
+/** The service asks for the same two. */
+const CONFIRM = ['Enter', 'Space'];
+
 const micros = () => Math.round(performance.now() * 1000);
 
 export function createLab(options: LabOptions): LabBackend {
@@ -52,6 +58,9 @@ export function createLab(options: LabOptions): LabBackend {
   let trial: OnTrial | null = null;
   let recorder: Typed | null = null;
   let count = 0;
+  const { hold, wait } = options.confirm ?? { hold: 1000, wait: 15_000 };
+  let confirming: HeldKeys | null = null;
+  const down = new Set<string>();
   let recordedWith: Keymap = emptyKeymap();
 
   const fileOf = (name: string): DemoFile => {
@@ -89,6 +98,7 @@ export function createLab(options: LabOptions): LabBackend {
       { name: 'Travel Keyboard', taken: true, problem: null },
     ],
     recording: recorder ? count : null,
+    confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left() },
   });
   const tell = () => watchers.forEach((w) => w(status()));
 
@@ -102,6 +112,16 @@ export function createLab(options: LabOptions): LabBackend {
     recordedWith = keymap;
     recorder = typeWith(recordedWith, 'Desk Keyboard', 'ja');
     count = 0;
+  }
+
+  function askForKeys() {
+    confirming?.stop();
+    const over = (held: boolean) => {
+      confirming = null;
+      if (held) void activeKeymap().then(startRecorder).then(tell);
+      else tell();
+    };
+    confirming = waitForKeys({ keys: CONFIRM, hold, wait }, [...down], tell, over);
   }
 
   function endTrial(how: TrialEnd) {
@@ -155,6 +175,7 @@ export function createLab(options: LabOptions): LabBackend {
 
   return {
     kind: 'lab',
+    confirmsRecording: true,
     files,
     watch: (w) => {
       watchers.add(w);
@@ -187,9 +208,11 @@ export function createLab(options: LabOptions): LabBackend {
     resume: () => later(() => { paused = false; tell(); }),
     plainKeys: () => later(() => 'plain' as const),
     record: (on) =>
-      later(async () => {
-        if (on) startRecorder(await activeKeymap());
+      later(() => {
+        if (on) askForKeys();
         else {
+          confirming?.stop();
+          confirming = null;
           recorder?.free();
           recorder = null;
           count = 0;
@@ -216,6 +239,9 @@ export function createLab(options: LabOptions): LabBackend {
         return name;
       }),
     typed: (code, press) => {
+      if (press) down.add(code);
+      else down.delete(code);
+      if (confirming) return confirming.key(code, press);
       const key = keyFromCode(code, options.layout?.() ?? 'jis');
       if (!recorder || !key || paused) return;
       recorder.key(micros(), key, press);

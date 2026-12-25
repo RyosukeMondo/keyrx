@@ -10,17 +10,22 @@ export type Action =
   | { do: 'type'; keys: KeyName[] }
   | { do: 'layer'; layer: string }
   | { do: 'toggle'; layer: string }
-  | { do: 'tap_hold'; tap: KeyName | null; hold: Hold; after: number; typing: 'decides' | 'ignored' }
-  | { do: 'once'; modifier: KeyName; within: number };
+  | { do: 'tap_hold'; tap: KeyName | null; hold: Hold; after: number; typing: Typing; /** No hold this soon after typing. */ pause: number }
+  | { do: 'once'; modifier: KeyName; within: number; /** Held this long, it is an ordinary modifier. */ after: number };
+
+export type Typing = 'decides' | 'ignored' | 'other_hand';
 
 export type Term =
   | { is: 'layer'; layer: string; on: boolean }
   | { is: 'ime'; on: boolean }
   | { is: 'language'; language: string; on: boolean }
-  | { is: 'device'; device: string };
+  | { is: 'device'; device: string }
+  | { is: 'app'; apps: string[]; on: boolean };
 
 export interface Rule {
   key: KeyName;
+  /** The other keys of a chord. */
+  with: KeyName[];
   when: Term[];
   action: Action;
   line: number;
@@ -30,17 +35,23 @@ export interface Rule {
 export interface Block {
   match: string;
   rules: Rule[];
+  /** Milliseconds in which all keys of a chord go down. */
+  chord_within: number;
+  /** Keys not typed with the usual hand. */
+  hands: { key: KeyName; hand: 'left' | 'right' | 'either' }[];
 }
 
 export interface Keymap {
   keyboards: Block[];
 }
 
-/** Where a rule is: which keyboards, under which conditions, for which key. */
+/** Where a rule is: which keyboards, under which conditions, for which key or
+ * chord. `J+K` is not a rule of J. */
 export interface Address {
   match: string;
   when: Term[];
   key: KeyName;
+  with: KeyName[];
 }
 
 export interface Change extends Address {
@@ -50,44 +61,79 @@ export interface Change extends Address {
 
 export const EVERY_KEYBOARD = '*';
 export const DEFAULT_AFTER = 200;
+const USUAL_CHORD_WITHIN = 50;
 
-export const emptyKeymap = (): Keymap => ({ keyboards: [{ match: EVERY_KEYBOARD, rules: [] }] });
+export const emptyKeymap = (): Keymap => ({
+  keyboards: [{ match: EVERY_KEYBOARD, rules: [], chord_within: USUAL_CHORD_WITHIN, hands: [] }],
+});
+
+/** No rules; how the hands and chords of "all keyboards" are meant stays. */
+export function withoutRules(keymap: Keymap): Keymap {
+  const every = blockOf(keymap, EVERY_KEYBOARD);
+  return every ? { keyboards: [{ ...every, rules: [] }] } : emptyKeymap();
+}
 
 /** The same for the same conditions, in whatever order they are written. */
 export const viewOf = (when: readonly Term[]): string =>
   when
-    .map((term) => JSON.stringify(term, Object.keys(term).sort()))
+    .map(canonical)
     .sort()
     .join('&');
 
-export const addressId = (at: Address): string => JSON.stringify([at.match, viewOf(at.when), at.key]);
+/** The keys of a rule, the same for J+K and K+J. */
+const pressedId = (of: Pick<Address, 'key' | 'with'>): string => [of.key, ...of.with].sort().join('+');
+
+export const addressId = (at: Address): string => JSON.stringify([at.match, viewOf(at.when), pressedId(at)]);
+
+export const isChord = (of: Pick<Address, 'with'>): boolean => of.with.length > 0;
+
+/** Every key of a rule, the first one first. */
+export const pressed = (of: Pick<Address, 'key' | 'with'>): KeyName[] => [of.key, ...of.with];
 
 export const sameAction = (a: Action | null, b: Action | null): boolean => canonical(a) === canonical(b);
 
-function canonical(action: Action | null): string {
-  if (!action) return '';
-  if (action.do !== 'tap_hold') return JSON.stringify(Object.entries(action).sort(([a], [b]) => a.localeCompare(b)));
-  const hold = 'key' in action.hold ? `key ${action.hold.key}` : `layer ${action.hold.layer}`;
-  return JSON.stringify([action.do, action.tap, hold, action.after, action.typing]);
+/** Whatever fields there are, in one order: a new field is compared, too. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join()}]`;
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value);
+  const fields = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));
+  return `{${fields.map(([name, of]) => `${name}:${canonical(of)}`).join()}}`;
 }
+
+/** The same rules in the same places, whatever lines they are in. */
+export const sameKeymap = (a: Keymap, b: Keymap): boolean =>
+  a === b || canonical(withoutLines(a)) === canonical(withoutLines(b));
+
+const withoutLines = (keymap: Keymap): Keymap => ({
+  keyboards: keymap.keyboards.map((k) => ({ ...k, rules: k.rules.map((r) => ({ ...r, line: 0 })) })),
+});
 
 export const blockOf = (keymap: Keymap, match: string): Block | undefined =>
   keymap.keyboards.find((b) => b.match === match);
 
+const isAt = (at: Address): ((r: Rule) => boolean) => {
+  const [view, keys] = [viewOf(at.when), pressedId(at)];
+  return (r) => pressedId(r) === keys && viewOf(r.when) === view;
+};
+
+/** The chords that `key` belongs to under these conditions. */
+export function chordsOf(keymap: Keymap, match: string, when: Term[], key: KeyName): Rule[] {
+  const view = viewOf(when);
+  return (blockOf(keymap, match)?.rules ?? []).filter((r) => isChord(r) && pressed(r).includes(key) && viewOf(r.when) === view);
+}
+
 export function ruleAt(keymap: Keymap, at: Address): Rule | undefined {
-  const view = viewOf(at.when);
-  return blockOf(keymap, at.match)?.rules.find((r) => r.key === at.key && viewOf(r.when) === view);
+  return blockOf(keymap, at.match)?.rules.find(isAt(at));
 }
 
 /** A new keymap in which `at` does `action`, or nothing special. */
 export function withRule(keymap: Keymap, at: Address, action: Action | null): Keymap {
-  const view = viewOf(at.when);
-  const isIt = (r: Rule) => r.key === at.key && viewOf(r.when) === view;
+  const isIt = isAt(at);
   const edit = (block: Block): Block => {
     if (block.match !== at.match) return block;
     if (!action) return { ...block, rules: block.rules.filter((r) => !isIt(r)) };
     if (block.rules.some(isIt)) return { ...block, rules: block.rules.map((r) => (isIt(r) ? { ...r, action } : r)) };
-    return { ...block, rules: [...block.rules, { key: at.key, when: at.when, action, line: 0 }] };
+    return { ...block, rules: [...block.rules, { key: at.key, with: at.with, when: at.when, action, line: 0 }] };
   };
   return { keyboards: keymap.keyboards.map(edit) };
 }
@@ -95,9 +141,9 @@ export function withRule(keymap: Keymap, at: Address, action: Action | null): Ke
 /** Gives the keyboards called `match` rules of their own, copied from `from`. */
 export function withOwnBlock(keymap: Keymap, match: string, from: string): Keymap {
   if (blockOf(keymap, match)) return keymap;
-  const rules = structuredClone(blockOf(keymap, from)?.rules ?? []);
+  const like = blockOf(keymap, from) ?? emptyKeymap().keyboards[0];
   // The first block that fits a keyboard is the one it gets.
-  return { keyboards: [{ match, rules }, ...keymap.keyboards] };
+  return like ? { keyboards: [{ ...structuredClone(like), match }, ...keymap.keyboards] } : keymap;
 }
 
 export const withoutBlock = (keymap: Keymap, match: string): Keymap => ({
@@ -112,12 +158,19 @@ export function switches(action: Action): { layer: string; how: 'held' | 'toggle
   return null;
 }
 
+/** A key or a chord that switches a layer. */
+export interface Switcher {
+  key: KeyName;
+  with: KeyName[];
+  how: 'held' | 'toggled';
+}
+
 /** Every key that switches `layer`. */
-export function switchers(keymap: Keymap, layer: string): { key: KeyName; how: 'held' | 'toggled' }[] {
-  const found = new Map<string, { key: KeyName; how: 'held' | 'toggled' }>();
+export function switchers(keymap: Keymap, layer: string): Switcher[] {
+  const found = new Map<string, Switcher>();
   for (const rule of keymap.keyboards.flatMap((b) => b.rules)) {
     const switched = switches(rule.action);
-    if (switched?.layer === layer) found.set(`${rule.key} ${switched.how}`, { key: rule.key, how: switched.how });
+    if (switched?.layer === layer) found.set(`${pressedId(rule)} ${switched.how}`, { key: rule.key, with: rule.with, how: switched.how });
   }
   return [...found.values()];
 }
@@ -155,7 +208,7 @@ export function viewsOf(keymap: Keymap, match: string): Term[][] {
 export function layerNameFor(keymap: Keymap, key: KeyName): string {
   for (let n = 1; ; n += 1) {
     const name = n === 1 ? `hold_${key}` : `hold_${key}_${n}`;
-    if (switchers(keymap, name).every((s) => s.key === key)) return name;
+    if (switchers(keymap, name).every((s) => s.key === key && !isChord(s))) return name;
   }
 }
 
@@ -166,8 +219,8 @@ export function changesBetween(was: Keymap, now: Keymap): Change[] {
   return matches.flatMap((match) => {
     const seen = new Map<string, Address>();
     for (const keymap of [after, before]) {
-      for (const { key, when } of blockOf(keymap, match)?.rules ?? []) {
-        const at = { match, when, key };
+      for (const rule of blockOf(keymap, match)?.rules ?? []) {
+        const at = addressIn(match, rule);
         if (!seen.has(addressId(at))) seen.set(addressId(at), at);
       }
     }
@@ -186,8 +239,10 @@ export function blocksChanged(was: Keymap, now: Keymap): { added: string[]; remo
   };
 }
 
+export const addressIn = (match: string, rule: Rule): Address => ({ match, when: rule.when, key: rule.key, with: rule.with });
+
 /** Every rule in the order the engine numbers them (from 1). */
 export const numbered = (keymap: Keymap): Address[] =>
-  keymap.keyboards.flatMap((b) => b.rules.map(({ key, when }) => ({ match: b.match, when, key })));
+  keymap.keyboards.flatMap((b) => b.rules.map((r) => addressIn(b.match, r)));
 
 export const countRules = (keymap: Keymap): number => numbered(keymap).length;

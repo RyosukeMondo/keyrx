@@ -4,20 +4,29 @@ import type { Card } from '../backend/types.ts';
 import type { Address, Keymap } from '../model/keymap.ts';
 import { numbered } from '../model/keymap.ts';
 
+/** What a key was judged by. */
+export interface Setting {
+  /** The name of the profile. */
+  profile: string;
+  /** With changes that were not applied then. */
+  changed: boolean;
+}
+
 export interface Entry {
   id: number;
   /** What happened. */
   card: Card;
   /** The same key under today's rules. */
   now: Card;
-  /** The rules it happened under. */
+  /** What it happened under: a profile, and its rules at that time. */
+  setting: Setting;
   keymap: Keymap;
   rules: Record<number, Address>;
   /** When the first key of its try went down. */
   start: number;
 }
 
-type Kept = Pick<Entry, 'card' | 'keymap' | 'rules'>;
+type Kept = Pick<Entry, 'card' | 'keymap' | 'rules' | 'setting'>;
 
 export const rulesByNumber = (keymap: Keymap): Record<number, Address> =>
   Object.fromEntries(numbered(keymap).map((at, i) => [i + 1, at]));
@@ -34,7 +43,7 @@ export function startsOf(cards: Card[]): number[] {
 }
 
 export interface Log {
-  see: (cards: Card[], keymap: Keymap) => Entry[];
+  see: (cards: Card[], keymap: Keymap, setting: Setting) => Entry[];
   /** The same verdicts with their reasons in another language. */
   retell: (judge: (keymap: Keymap) => Card[]) => void;
   clear: () => void;
@@ -43,12 +52,12 @@ export interface Log {
 export function createLog(): Log {
   const kept = new Map<number, Kept>();
   return {
-    see(cards, keymap) {
+    see(cards, keymap, setting) {
       const rules = rulesByNumber(keymap);
       const starts = startsOf(cards);
       return cards.map((now, id) => {
         const before = kept.get(id);
-        const entry: Kept = before ?? { card: now, keymap, rules };
+        const entry: Kept = before ?? { card: now, keymap, rules, setting };
         if (!before && now.released !== null && now.kind !== 'undecided') kept.set(id, entry);
         return { id, now, start: starts[id] ?? 0, ...entry };
       });

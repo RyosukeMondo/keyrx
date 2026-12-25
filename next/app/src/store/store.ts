@@ -1,13 +1,13 @@
 // The one store: the state, and everything that can be done to it.
 import { BackendError, type Backend, type Card, type LoadedProfile, type Place, type Status, type Trial } from '../backend/types.ts';
 import { effective, numbered, addressId, ruleAt, withRule, type Address, type Change, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
-import { createAdvisor, type Offer } from '../typing/advice.ts';
-import { createLog, startsOf, type Entry } from '../typing/log.ts';
+import { adviceFor, type Offer } from '../typing/advice.ts';
+import { createLog, startsOf, type Entry, type Setting } from '../typing/log.ts';
 import { startSession, type Clock, type Session, realClock } from '../typing/session.ts';
 import { createWords, type Words } from '../words/words.ts';
 import type { Kind, SlotName, Value } from '../words/sentence.ts';
 import * as edit from './edit.ts';
-import { canEdit, docOf, draftOf, firstState, inUse, pendingIn, type DialogName, type Doc, type Prefs, type State } from './state.ts';
+import { canEdit, docOf, draftOf, firstState, inUse, isSafe, pendingIn, runningNow, type DialogName, type Doc, type Prefs, type State } from './state.ts';
 
 export interface StoreParts {
   backend: Backend;
@@ -22,9 +22,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   let state = firstState(prefs);
   const listeners = new Set<() => void>();
   const log = createLog();
-  const advisor = createAdvisor();
   let session: Session | null = null;
-  let trying: { keymap: Keymap; match: string } | null = null;
+  let trying: { keymap: Keymap; match: string; setting: Setting } | null = null;
 
   const words = (): Words => createWords(state.prefs.language, state.prefs.layout);
 
@@ -37,7 +36,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
 
   /** Gives the try-it field the rules on the screen, applied or not. */
   function follow() {
-    const next = { keymap: effective(draftOf(state)), match: state.match };
+    const setting = { profile: state.open ?? '', changed: pendingIn(docOf(state)).count > 0 };
+    const next = { keymap: effective(draftOf(state)), match: state.match, setting };
     const start = { keymap: next.keymap, keyboard: next.match, language: state.prefs.language };
     if (!docOf(state)) return;
     if (!session) {
@@ -52,7 +52,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   }
 
   function heard(cards: Card[], down: KeyName[]) {
-    const entries = log.see(cards, trying?.keymap ?? draftOf(state));
+    const entries = trying ? log.see(cards, trying.keymap, trying.setting) : [];
     state = { ...state, entries, down, offer: offerFor(entries) };
     listeners.forEach((l) => l());
   }
@@ -60,14 +60,20 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
   /** Help for the latest tap-hold key, if a little more time changes it. */
   function offerFor(entries: Entry[]): Offer | null {
     if (!canEdit(state) || !session || !trying) return null;
-    const { keymap } = trying;
-    const last = entries.findLast((e) => e.now.kind === 'tap' || e.now.kind === 'hold');
+    const { keymap, setting } = trying;
+    // What was typed under another profile says nothing about this one, and an
+    // old verdict that has changed since is no news.
+    const mine = entries.filter((e) => e.setting.profile === setting.profile);
+    const last = mine.findLast((e) => e.now.kind === 'tap' || e.now.kind === 'hold');
     const at = last?.now.line ? numbered(keymap)[last.now.line - 1] : undefined;
     const rule = at && ruleAt(keymap, at);
     if (!last || !at || rule?.action.do !== 'tap_hold') return null;
     const { action } = rule;
     const judge = (after: number) => session?.compare(withRule(keymap, at, { ...action, after })) ?? [];
-    return advisor.offer(entries.map((e) => e.now), at.key, action.after, judge);
+    const presses = mine.map((e) => ({ id: e.id, card: e.now, start: e.start }));
+    const offer = adviceFor(presses, { key: at.key, tap: action.tap, after: action.after, judge });
+    const about = mine.find((e) => e.id === offer?.id);
+    return about?.card.kind === about?.now.kind ? offer : null;
   }
 
   function fail(error: unknown) {
@@ -95,9 +101,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     delete bad[loaded.name];
     const old = docs[loaded.name];
     const changed = old && pendingIn(old).count > 0 && loaded.form === 'toml';
-    const doc: Doc = changed
-      ? { ...old, loaded, applied: loaded.keymap }
-      : { loaded, applied: loaded.keymap, draft: loaded.keymap, past: old?.past ?? [] };
+    const { running, proven, past } = old ?? { running: loaded.keymap, proven: [], past: [] };
+    const doc: Doc = { loaded, applied: loaded.keymap, draft: changed ? old.draft : loaded.keymap, running, proven, past };
     docs[loaded.name] = doc;
     put({ docs, bad });
   }
@@ -111,16 +116,27 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
 
   const refresh = async () => put({ profiles: await backend.profiles() });
 
-  async function runTrial(begin: () => Promise<Trial>, name: string, applied: Keymap | null) {
+  /** `written`: the file of the profile gets this text. */
+  async function runTrial(begin: () => Promise<Trial>, name: string, keymap: Keymap, written: boolean) {
+    const before = state.docs[name];
+    const safe = before !== undefined && isSafe(before, keymap);
     put({ busy: true, note: null, dialog: null });
     const trial = await begin();
-    put({ busy: false });
+    put({ onTrial: keymap });
+    // Nobody is asked to keep what is known to be livable. Should that fail,
+    // the question appears after all.
+    if (safe) await doing(() => backend.keep());
+    else put({ busy: false });
     await refresh();
     const how = await trial.ended;
+    put({ onTrial: null, busy: false });
     const { t } = words();
     if (how === 'kept') {
-      if (applied) take(await reloaded(name, applied));
-      put({ note: { text: t.trial.kept, bad: false } });
+      if (written) take(await reloaded(name, keymap));
+      const doc = state.docs[name];
+      if (doc) put({ docs: { ...state.docs, [name]: { ...doc, running: keymap, proven: [...doc.proven, keymap] } } });
+      const text = !safe ? t.trial.kept : numbered(keymap).length ? t.trial.safeAgain : t.trial.safePlain;
+      put({ note: { text, bad: false } });
     } else {
       put({ note: { text: how === 'time' || how === 'asked' ? t.trial.ended[how] : t.trial.ended.other, bad: false } });
     }
@@ -139,22 +155,26 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     const name = state.open;
     if (!doc || name === null) return;
     if (doc.loaded.form !== 'toml' || !pendingIn(doc).count) {
-      if (!inUse(state)) await runTrial(() => backend.use(name), name, null);
+      if (!inUse(state) || runningNow(state) === 'file') await runTrial(() => backend.use(name), name, effective(doc.applied), false);
       return;
     }
     const keymap = effective(doc.draft);
-    await runTrial(() => backend.apply({ name, form: 'toml' }, keymap), name, keymap);
+    await runTrial(() => backend.apply({ name, form: 'toml' }, keymap), name, keymap, true);
   }
 
   async function lookBack() {
     const { cards, rules, keymap, inTheMiddle } = await backend.recorded(state.prefs.language);
     const starts = startsOf(cards);
-    const recorded = cards.map((card, id) => ({ id, card, now: card, keymap, rules: rules[id] ?? {}, start: starts[id] ?? 0 }));
+    const setting = { profile: state.status.profile ?? '', changed: false };
+    const recorded = cards.map((card, id) => ({ id, setting, card, now: card, keymap, rules: rules[id] ?? {}, start: starts[id] ?? 0 }));
     put({ recorded, inTheMiddle });
   }
 
   function onStatus(status: Status) {
+    const before = state.status;
     put({ status });
+    if (state.dialog === 'record' && status.recording !== null) put({ dialog: null, recorded: [], openRow: null, source: 'record' });
+    else if (state.dialog === 'record' && before.confirming !== null && status.confirming === null) put({ unconfirmed: true });
     // Also without a new key: the last one may have been released.
     if (status.recording !== null) void doing(lookBack);
   }
@@ -221,7 +241,6 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
       const rule = at && ruleAt(draftOf(state), at);
       if (!at || rule?.action.do !== 'tap_hold') return;
       const { action } = rule;
-      advisor.accept(offer);
       change((s) => {
         const step = edit.withDraft(s, withRule(draftOf(s), at, { ...action, after: offer.to }));
         return { ...step, ...edit.settled({ ...s, ...step }) };
@@ -265,20 +284,23 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock }: St
     plainKeys: (wanted: boolean) => doing(async () => put({ plain: await backend.plainKeys(wanted) })),
     forget: () => {
       log.clear();
-      advisor.clear();
-      put({ openRow: null, lit: null });
+      put({ openRow: null, lit: [] });
       session?.forget();
     },
     toggleRow: (id: number) => {
       const row = (state.source === 'try' ? state.entries : state.recorded).find((e) => e.id === id);
       const closing = state.openRow === id;
-      put({ openRow: closing ? null : id, lit: closing ? null : row?.card.key ?? null });
+      put({ openRow: closing ? null : id, lit: closing || !row ? [] : [row.card.key] });
     },
-    source: (source: State['source']) => put({ source, openRow: null, lit: null }),
+    source: (source: State['source']) => put({ source, openRow: null, lit: [] }),
     record: (on: boolean) =>
       doing(async () => {
-        await backend.record(on);
-        put({ dialog: null, recorded: [], openRow: null, source: on ? 'record' : 'try' });
+        put({ unconfirmed: false });
+        // `onStatus` closes the dialog when the recording really runs.
+        if (on) return backend.record(true);
+        put({ dialog: null });
+        await backend.record(false);
+        put({ recorded: [], openRow: null, source: 'try' });
       }),
     saveRecording: () =>
       doing(async () => {
