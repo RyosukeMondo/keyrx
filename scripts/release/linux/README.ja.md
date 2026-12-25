@@ -35,12 +35,8 @@ tar の場合は、service の書庫にある system/README.md を見てくだ�
        echo 'KEYRX_KEYBOARD="正確な名前"' | sudo tee /etc/keyrx/$USER.conf
        sudo systemctl start keyrx@$USER
 
-3. `keyrx` コマンドにサービスの場所を教えます（画面のほうは自動で見つけます）。
-
-       export KEYRX_SOCKET=/run/keyrx-$USER/control.sock
-
-   毎回設定するには、`export` を外し、ユーザー名をそのまま書いた行を
-   `~/.config/environment.d/keyrx.conf` に入れて、ログインし直します。
+`keyrx` コマンドも画面も、サービスを自動で見つけます。`keyrx status` で状態を確認
+できます。
 
 ## 最初の設定ファイル
 
@@ -70,8 +66,18 @@ tar の場合は、service の書庫にある system/README.md を見てくだ�
 
 キーボードを読むのはサービスだけです。自分を `input` や `keyrx` グループに入れないで
 ください。入れると、あなたのすべてのプログラムがキーを読み書きできるようになります。
-記録（`keyrx why` 用）は、Enter と Space を押し続けたときだけ始まります。記録中は、
-あなたのどのプログラムもその内容を取り出せます。
+
+記録（`keyrx why` 用）が勝手に始まることはありません。キーボードで Enter と Space を
+1 秒間押し続ける必要があります。始まるときは、keyrx が記録するプログラム名を画面に
+通知します。**別のウィンドウに言われたからといって、この 2 つのキーを押し続けないで
+ください。** 記録を読めるのはそのプログラムだけで、プログラムが終了するか 10 分たつと
+記録も終わります。誰が記録しているかは `keyrx status` で分かります。`keyrx record off`、
+Pause キー、画面ロック、別のユーザーへの切り替えで、記録は終わり、内容は消えます。
+
+通知には、通知サービスのあるデスクトップ（GNOME、KDE、dunst など）が必要です。ない
+場合、`keyrx record` は何も表示できなかったと知らせます。画面ロックは GNOME と KDE なら
+keyrx に伝わります。小さなスクリーンロッカーは伝えないことが多いので、
+`loginctl lock-session` で起動するか、ロック時に `keyrx lock` を実行させてください。
 
 ## 以前の keyrx_daemon
 
@@ -79,14 +85,10 @@ tar の場合は、service の書庫にある system/README.md を見てくだ�
 ソケットの名前はすべて別です。
 
 - 同じキーボードで両方を動かさないでください。
-- 以前のものが `/etc/udev/rules.d/99-keyrx.rules` を入れている場合、その規則が
-  `/dev/uinput` を `uinput` グループにするため、新しいサービスは開けません。古い規則は
-  そのままにして、サービスにもそのグループを与えます。
-
-      sudo systemctl edit keyrx@$USER
-      # 次を追加:
-      #   [Service]
-      #   SupplementaryGroups=uinput
+- 以前のものが入れた `/etc/udev/rules.d/99-keyrx.rules` は、そのままで構いません。この
+  規則は `/dev/uinput` を `uinput` グループにしますが、サービスはそのグループにも入って
+  います。別の規則が第 3 のグループにしている場合は、起動時のエラーがそのファイルと
+  追加すべき行を表示します。
 
 ## アンインストール
 
