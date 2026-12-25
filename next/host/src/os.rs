@@ -164,6 +164,12 @@ pub trait Os {
         None
     }
 
+    /// Keys that change others, that nobody holds and that the system does not
+    /// let keyrx release now. Pressing and releasing the real key helps.
+    fn stuck(&self) -> Vec<Key> {
+        Vec::new()
+    }
+
     /// What the user should know at this moment, in English.
     fn notes(&self) -> Vec<String> {
         Vec::new()
