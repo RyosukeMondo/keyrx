@@ -63,6 +63,10 @@ test('saved in the same lines: what is not back is said and offered', async ({ u
   await page.locator('#unreturned').scrollIntoViewIfNeeded();
   await shot(page, '5-not-back');
   await page.click('#put-back');
+  // The rules are in the window; the comments are told of until they are read.
+  await expect(page.locator('#put-back')).toHaveCount(0);
+  await expect(page.locator('#unreturned')).toContainText('# why A');
+  await page.click('#leave-file');
   await expect(page.locator('#unreturned')).toHaveCount(0);
   await page.click('#apply');
   await page.click('#keep');
