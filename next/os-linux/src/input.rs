@@ -121,10 +121,7 @@ impl Input {
 
     fn try_to_take(&mut self) -> std::io::Result<Grab> {
         self.try_again = false;
-        let mut before = Vec::new();
-        self.witness.read_all(&mut before)?;
-        let released = |code: &u16| before.iter().any(|e| is_key(e) && e.code() == *code);
-        self.stuck.retain(|code| !released(code));
+        self.forget_released()?;
         if !self.device.keys_down()?.is_empty() {
             return Ok(Grab::KeysDown);
         }
@@ -216,14 +213,18 @@ impl Input {
     /// Gives it back. Closing the file would do it as well, but the kernel
     /// takes its time with that. What was typed until this moment and not read
     /// yet goes to `last`: nobody else got it.
-    pub fn let_go(&mut self, last: &mut Vec<(Micros, Raw)>) {
+    ///
+    /// One that is not taken may still have keys to put right. Returns those
+    /// that were pressed meanwhile and have to be typed for the others.
+    pub fn let_go(&mut self, last: &mut Vec<(Micros, Raw)>) -> Vec<u16> {
         if !std::mem::take(&mut self.taken) {
-            return;
+            return self.put_right();
         }
         let mut missed = std::mem::take(&mut self.early);
         // It may be gone. What was read before that counts.
         missed.extend(self.ungrab(&[]).0);
         self.understand(&missed, last);
+        Vec::new()
     }
 }
 

@@ -93,6 +93,14 @@ impl Linux {
         })
     }
 
+    /// Types keys that were pressed while nobody but we saw the keyboard, as
+    /// plain as the keyboard is.
+    fn type_plain(&mut self, codes: &[u16]) -> Result<(), OsError> {
+        let tap = |&code: &u16| [1, 0].map(|value| Raw::Key { code, value });
+        let taps = codes.iter().flat_map(tap).filter_map(signal);
+        self.send(&taps.collect::<Vec<_>>())
+    }
+
     fn id_of(&mut self, found: &Found) -> KeyboardId {
         let mut known = self.known.iter();
         if let Some(known) = known.find(|k| k.device == found.device) {
@@ -200,12 +208,8 @@ impl Os for Linux {
         match grab {
             Grab::Yes => return Ok(Taken::Yes),
             Grab::KeysDown => {}
-            Grab::Missed(codes) => {
-                // As plain as the keyboard is. The others see the releases.
-                let tap = |&code: &u16| [1, 0].map(|value| Raw::Key { code, value });
-                let taps = codes.iter().flat_map(tap).filter_map(signal);
-                self.send(&taps.collect::<Vec<_>>())?;
-            }
+            // The others see the releases.
+            Grab::Missed(codes) => self.type_plain(&codes)?,
         }
         Ok(Taken::KeysDown)
     }
@@ -215,7 +219,9 @@ impl Os for Linux {
         self.taken.forget_unless(|taken| taken != id);
         if let Some(at) = self.inputs.iter().position(|i| i.id == id) {
             let mut input = self.inputs.swap_remove(at);
-            input.let_go(&mut last);
+            let missed = input.let_go(&mut last);
+            // If the keys cannot be sent, the next call that sends says it.
+            let _ = self.type_plain(&missed);
             // Each of its files takes the kernel milliseconds to close, and the
             // keys that are held have to be released now. If there is no
             // thread, they are closed here.

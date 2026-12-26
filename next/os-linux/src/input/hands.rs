@@ -87,6 +87,37 @@ impl Input {
         nobodys.into_iter().map(|(_, code)| code).collect()
     }
 
+    /// Puts right what a taken keyboard cannot wait with: keys that are down for
+    /// the others while it is free. Without this a pause before the next try
+    /// would forget them. Returns the keys that nobody else got meanwhile.
+    pub(super) fn put_right(&mut self) -> Vec<u16> {
+        let read = self.forget_released();
+        if read.is_err() || self.stuck.is_empty() || self.mute {
+            return Vec::new();
+        }
+        let (mut mine, mut theirs) = (Vec::new(), Vec::new());
+        // A key that is held now can come up while the keyboard is ours.
+        let mut down = self.device.keys_down().unwrap_or_default();
+        down.retain(|code| !self.stuck.contains(code));
+        down.extend(&self.stuck);
+        // What was typed until now, the others got.
+        let _ = self.device.read_all(&mut Vec::new());
+        if self.grab(&mut mine, &mut theirs).is_err() {
+            return Vec::new();
+        }
+        stuck::note(&mut down, &theirs, &mine);
+        self.give_back(mine, theirs, down)
+    }
+
+    /// Those that came up for the others are not stuck any more.
+    pub(super) fn forget_released(&mut self) -> std::io::Result<()> {
+        let mut before = Vec::new();
+        self.witness.read_all(&mut before)?;
+        let released = |code: &u16| before.iter().any(|e| is_key(e) && e.code() == *code);
+        self.stuck.retain(|code| !released(code));
+        Ok(())
+    }
+
     /// Lets `codes` go down in the name of the keyboard, for us alone. Returns
     /// those that have to come up when it is free, and when they were said.
     fn press(&mut self, codes: &[u16], mine: &mut Vec<InputEvent>) -> (Vec<u16>, Micros) {

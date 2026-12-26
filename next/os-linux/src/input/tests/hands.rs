@@ -275,6 +275,30 @@ fn a_press_that_is_still_held_when_ours_ends_is_gone_without_a_trace() {
     assert_eq!(player.theirs(), []);
 }
 
+/// A pause can come before the next try. The keys that are down for the others
+/// are not forgotten with it, and neither is a key that is held just then.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh keyrx_os_linux"]
+fn letting_go_puts_the_keys_right_first() {
+    let _limit = Limit::new();
+    let mut desk = Desk::new();
+    let key = |code, value| InputEvent::new(evdev::EventType::KEY, code, value);
+    desk.keyboard.emit(&[key(K, 1)]).unwrap();
+    crate::handover::grab(desk.input.device.fd()).unwrap();
+    desk.keyboard.emit(&[key(K, 0)]).unwrap();
+    crate::handover::ungrab(desk.input.device.fd());
+    // As `give_back` leaves it: all that the witness got is read.
+    desk.input.witness.read_all(&mut Vec::new()).unwrap();
+    desk.input.stuck = vec![K];
+    desk.input.let_go(&mut Vec::new());
+    let mut theirs = Vec::new();
+    desk.others.settle();
+    desk.others.read_all(&mut theirs).unwrap();
+    let theirs: Vec<_> = keys(theirs.iter()).iter().map(|k| (k.1, k.2)).collect();
+    assert_eq!(theirs, [(K, 1), (K, 0)]);
+    assert_eq!(desk.input.stuck, [0_u16; 0]);
+}
+
 /// Without the right to write, the keyboard is taken all the same, and the key
 /// is told until the others see it come up.
 #[test]
