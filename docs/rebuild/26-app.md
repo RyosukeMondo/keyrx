@@ -496,6 +496,12 @@ The walk of this round (12 jobs): 0 blocking. It found that applying with Enter 
 answer: the new keeper of the focus and the question ran against each other. Now what the keeper gave is nobody's choice
 (`kept.spec.ts`, `chord.spec.ts` and `access.spec.ts` 8 times each). Before, these failed in some of the runs.
 
+A fifth Claude ran 2,808 random sequences with 35,756 actions (rules, undo, trials, saves by others also during a trial, broken files, answers)
+and asked after each what was gone without a word: **0 blocking, 0 important**, 2 minor. The same test finds the faults of the
+versions before. One minor was repaired: typing into a field that got the focus by itself counts as choosing it (from reading, no walk).
+Left: in the demo a file that was broken unseen is refused as another kind of error than by the service. Not in that test: chords, several
+keyboards, several profiles, recordings, a real window.
+
 The random test of what the window says (`truth.test.ts`) runs seeds 1 to 60. With more seeds two wrong pictures are known; both were
 there before these repairs (same seeds on 5785873f), nothing is lost by them, and they are **not repaired**:
 

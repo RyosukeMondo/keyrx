@@ -54,6 +54,8 @@ export function keepFocus(): () => void {
   // A screen reader presses a button without a pointer and without a key.
   document.addEventListener('click', (e) => { if (e.detail === 0) byPointer = false; }, listen);
   document.addEventListener('focusin', ({ target }) => { given = null; if (target instanceof HTMLElement) place = placeOf(target, place); }, listen);
+  // Who types into it has chosen it.
+  document.addEventListener('input', () => { given = null; }, listen);
   const look = () => {
     asked = false;
     const now = document.activeElement;
