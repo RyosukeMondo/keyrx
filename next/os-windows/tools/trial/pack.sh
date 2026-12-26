@@ -10,4 +10,6 @@ if [ -e "$out" ] || [ -e "$out.zip" ]; then echo "$out is there already"; exit 1
 mkdir -p "$out"
 cp "$programs/keyrx.exe" "$programs/keyrx-background.exe" "$here"/*.cmd "$here/trial.ps1" \
   "$here/trial.toml" "$here/README.ja.md" "$out/"
-(cd "$2" && python3 -m zipfile -c keyrx-trial.zip keyrx-trial && shasum -a 256 keyrx-trial.zip)
+# By name: a Mac puts files of its own (._*) beside them on some disks.
+(cd "$2" && python3 -m zipfile -c keyrx-trial.zip keyrx-trial/[!.]* && shasum -a 256 keyrx-trial.zip)
+python3 -m zipfile -l "$out.zip"

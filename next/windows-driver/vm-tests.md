@@ -28,3 +28,5 @@ Everything is installed and removed with `vm/keyrx-vm.ps1`. After each test look
 | 10a | make the spare a mouse with a keyboard collection; unplug the spare, start keyrx | refused as a spare; warning |
 | 11 | open the interface of the driver as a normal user | same refusal as for Windows' own keyboard interface |
 | 12 | real laptop, not the daily one: Bluetooth, PS/2 built-in, sleep | as 1, 5, 6 |
+
+Parts of 5, 6, 8, 9 and a crash of keyrx run by themselves: `test/vm/faults.sh`. A draft for a real PC (Japanese): `real-pc.ja.md`.
