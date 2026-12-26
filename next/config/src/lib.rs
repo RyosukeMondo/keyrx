@@ -20,7 +20,8 @@
 //!
 //! A screen does not write a file again to change it: [`edit`] changes only the
 //! lines concerned, by [`Changes`] that [`changes`] finds between two keymaps
-//! and [`rebase`] fits to a file that changed meanwhile.
+//! and [`rebase`] fits to a file that changed meanwhile. [`take_back`] undoes
+//! a write in a file that was saved again since, comments and all.
 //!
 //! [`check`] and [`notes`] look at the keymap alone, so they are right for any
 //! form.
@@ -32,6 +33,7 @@
 #![forbid(unsafe_code)]
 
 mod action;
+mod back;
 mod change;
 mod check;
 mod edit;
@@ -43,6 +45,7 @@ mod suggest;
 mod syntax;
 mod write;
 
+pub use back::take_back;
 pub use change::{
     apply, changes, rebase, Change, Changes, Conflict, KeyboardIs, Place, Rebased, RuleIs, There,
     Unfit,

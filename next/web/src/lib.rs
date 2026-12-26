@@ -10,7 +10,7 @@ mod keeper;
 pub mod script;
 pub mod shape;
 
-pub use edit::{apply, changes, edit, inverse, rebase};
+pub use edit::{apply, changes, edit, inverse, rebase, take_back};
 pub use files::{
     action_kinds, fits, key_names, keymap_of, notes, problems, readable_keys, text_of,
 };
@@ -200,6 +200,21 @@ impl Lab {
         let typed = Recording::from_text(recording).map_err(|e| e.to_string())?;
         let keyboards = self.names.clone();
         self.play(Recording { keyboards, ..typed }, now);
+        Ok(())
+    }
+
+    /// To look at a file as it was after `until` microseconds: a key that still
+    /// waited then is not decided, as in the answer of the service to `why`.
+    /// Nothing can be typed after it.
+    ///
+    /// # Errors
+    ///
+    /// Where the file is wrong.
+    pub fn look_at(&mut self, recording: &str, until: f64) -> Result<(), String> {
+        self.recording = Recording::from_text(recording).map_err(|e| e.to_string())?;
+        self.restart();
+        let last = self.recording.events.last().map_or(0, |e| e.at);
+        self.now = last.max(u64::try_from(micros(until)).unwrap_or(0));
         Ok(())
     }
 

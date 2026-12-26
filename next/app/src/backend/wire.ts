@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Place, RawCard, RecordEnd, RulesOff, ScriptResult } from './types.ts';
+import type { Reason } from './reason.ts';
 import type { Fact } from './facts.ts';
 
 export interface HostProblem {
@@ -36,20 +37,27 @@ export interface HostStatus {
   /** The program that records, and the seconds until that ends. */
   recording_for: string | null;
   recording_seconds_left: number | null;
-  /** These three are left out when there is nothing to tell. */
+  /** These are left out when there is nothing to tell. */
   other_remappers?: string[];
   stuck_keys?: string[];
   rules_off?: RulesOff[];
+  /** `everywhere`: those for all programs but some, if they are counted apart. */
+  app_rules_off?: { rules: number; everywhere?: number; because: string; reason?: Reason };
+  notes?: string[];
+  /** The same as `notes`, in the same order. */
+  reasons?: Reason[];
 }
 
 export interface HostDevice {
   name: string;
   state: 'not_chosen' | 'untouched' | 'waiting_for_keys_up' | 'held' | 'failed';
   problem: string | null;
+  reason?: Reason;
 }
 
 export type Ask =
   | { ask: 'news' | 'rules' | 'profiles' | 'keep' | 'back' | 'pause' | 'resume' }
+  | { ask: 'rules_of'; fingerprint: string }
   | { ask: 'use'; profile: string }
   | { ask: 'record'; on: boolean; japanese: boolean }
   | { ask: 'why'; all_keys: boolean; japanese: boolean }
@@ -63,9 +71,22 @@ export type Answer =
   | { is: 'record_began'; seconds: number }
   | { is: 'profiles'; profiles: { name: string; form: string; in_use: boolean }[] }
   | { is: 'trial'; profile: string; seconds: number }
-  | { is: 'why'; fingerprint: string; cards: Omit<RawCard, 'facts'>[]; facts: Fact[][]; in_the_middle: boolean }
-  | { is: 'saved'; recording: string; masked: boolean; readable: string[] }
+  /** `before`: what was typed under other rules, oldest first. */
+  | ({ is: 'why'; before?: HostPart[] } & HostPart)
+  | { is: 'saved'; before?: { recording: string }[]; recording: string; masked: boolean; readable: string[] }
   | { is: 'confirm'; readable: string[] };
+
+/** Keys typed under one set of rules. */
+export interface HostPart {
+  /** Microseconds from the beginning of the oldest part. */
+  begins: number;
+  /** Null, and no fingerprint: there were no rules. */
+  profile: string | null;
+  fingerprint: string;
+  cards: Omit<RawCard, 'facts'>[];
+  facts: Fact[][];
+  in_the_middle: boolean;
+}
 
 export interface News {
   is: 'news';
@@ -94,6 +115,7 @@ export interface Refusal {
   kind: string;
   message: string;
   problems?: HostProblem[];
+  reason?: Reason | null;
 }
 
 /** The commands of the shell. It writes `.toml` files of the profile folder
@@ -111,13 +133,15 @@ export interface Wire {
   /** Runs a script in a process of its own and says what came out. */
   readScript: (profile: string) => Promise<ScriptResult>;
   /** Writes a profile that exists and asks the service to try it. If the
-   * service refuses, the old text is back before the answer. */
-  tryText: (profile: string, text: string) => Promise<Answer>;
+   * service refuses, the old text is back before the answer. `was`: the text
+   * that this one was made of; if the file has another, `changed` is refused. */
+  tryText: (profile: string, text: string, was: string) => Promise<Answer>;
   create: (profile: string, text: string) => Promise<void>;
   /** `place` can be in another script that this one loads. */
   openEditor: (profile: string, place: Place | null) => Promise<void>;
-  /** Writes a recording into the folder for downloads; answers where. */
-  saveRecording: (text: string) => Promise<string>;
+  /** Writes a recording into the folder for downloads, and beside it what was
+   * typed under other rules before; answers where the first one is. */
+  saveRecording: (text: string, before: string[]) => Promise<string>;
   onFileChanged: (tell: (profile: string) => void) => () => void;
 }
 
@@ -132,10 +156,10 @@ export const tauriWire: Wire = {
   onHeard: (tell) => events('service', tell),
   read: (profile) => invoke('read_profile', { profile }),
   readScript: (profile) => invoke('read_script', { profile }),
-  tryText: (profile, text) => invoke('try_text', { profile, text }),
+  tryText: (profile, text, was) => invoke('try_text', { profile, text, was }),
   create: (profile, text) => invoke('create_profile', { profile, text }),
   openEditor: (profile, place) => invoke('open_in_editor', { profile, file: place?.file ?? null, line: place?.line ?? 0 }),
-  saveRecording: (text) => invoke('save_recording', { text }),
+  saveRecording: (text, before) => invoke('save_recording', { text, before }),
   onFileChanged: (tell) => events('profile-changed', tell),
 };
 

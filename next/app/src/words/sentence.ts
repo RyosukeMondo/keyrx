@@ -160,15 +160,15 @@ export function fill(template: string, values: Values): Part[] {
 const said = (t: Texts, of: Subject, lines: Line[], values: Values): Part[][] =>
   lines.map((line) => fill(t.sentence[line.say], { ...values, key: { keys: pressed(of) } }));
 
-/** The lines of a sentence about a key with some blanks filled. */
-export const linesFor = (t: Texts, key: KeyName, kind: Kind, values: Values): Part[][] =>
-  said(t, { key, with: [] }, FORMS[kind].lines, values);
+const wholeOf = (of: Subject, form: Form): Line[] => (isChord(of) && form.chord ? [{ say: form.chord }] : form.lines);
+
+/** The lines of a sentence about a key or a chord with some blanks filled. */
+export const linesFor = (t: Texts, of: Subject, kind: Kind, values: Values): Part[][] => said(t, of, wholeOf(of, FORMS[kind]), values);
 
 /** The sentence for reading: what is as usual is left out. */
 export function sentence(t: Texts, of: Subject, action: Action | null): Part[] {
   if (!action) return fill(t.sentence.none, { key: { keys: pressed(of) } });
   const [form, values] = [FORMS[kindOf(action)], valuesOf(action)];
-  const whole: Line[] = isChord(of) && form.chord ? [{ say: form.chord }] : form.lines;
-  const lines = said(t, of, whole.filter((line) => !line.usual?.(values)), values);
+  const lines = said(t, of, wholeOf(of, form).filter((line) => !line.usual?.(values)), values);
   return lines.flatMap((line, i) => (i ? [{ text: t.andThen }, ...line] : line));
 }

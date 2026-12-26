@@ -1,6 +1,9 @@
 // What a backend tells, and a recording begun as a user begins it.
 import { expect, vi } from 'vitest';
-import type { Backend, Status } from '../../src/backend/types.ts';
+import type { Backend, RecordedPart, Status } from '../../src/backend/types.ts';
+
+/** For a recording that has no part. */
+export const NONE: RecordedPart = { cards: [], keymap: { keyboards: [] }, profile: null, inTheMiddle: false };
 
 export function watching(backend: Backend) {
   const seen: Status[] = [];

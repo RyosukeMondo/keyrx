@@ -44,6 +44,8 @@ struct Trial {
 pub struct Begun {
     path: PathBuf,
     text: String,
+    /// What was written.
+    new: String,
     before: Option<Trial>,
 }
 
@@ -72,6 +74,31 @@ fn stamp(path: &Path) -> Stamp {
 
 fn replace(path: &Path, text: &str) -> Result<(), Refusal> {
     replace::replace(path, text).map_err(|e| said(path, e))
+}
+
+/// Only over the text `was`; `false`: the file is somebody else's by now.
+fn replace_text(path: &Path, was: &str, text: &str) -> Result<bool, Refusal> {
+    let put = replace::ready(path, text).and_then(|new| new.put_over(was));
+    put.map_err(|e| said(path, e))
+}
+
+/// Takes a trial out of the file: `old` again, or, if somebody else saved it
+/// meanwhile, theirs without what the trial had changed. `true`: it is `old`,
+/// so nobody has to look at it anew. Where both wrote the same, it stays.
+fn take_out(path: &Path, new: &str, old: &str) -> Result<bool, Refusal> {
+    if replace_text(path, new, old)? {
+        return Ok(true);
+    }
+    let here = std::fs::read_to_string(path).map_err(|e| said(path, e))?;
+    if let Some(text) = keyrx_web::take_back(&here, new, old) {
+        // Saved again in this very moment, it stays as it is.
+        replace_text(path, &here, &text)?;
+    }
+    Ok(false)
+}
+
+fn changed() -> Refusal {
+    Refusal::new("changed", "the file says something else by now")
 }
 
 fn editable(path: &Path) -> bool {
@@ -203,24 +230,28 @@ impl Files {
         Ok(())
     }
 
-    /// Writes `text` for the trial that request `id` will begin.
+    /// Writes `text` for the trial that request `id` will begin. It was made of
+    /// the text `was`: whatever else the file says by now belongs to somebody
+    /// else and is not written over.
     ///
     /// # Errors
     ///
-    /// When the profile is a script or cannot be written.
-    pub fn begin(&self, name: &str, text: &str, id: u64) -> Result<Begun, Refusal> {
+    /// When the profile is a script or cannot be written, and `changed` if the
+    /// file says something else than `was`.
+    pub fn begin(&self, name: &str, text: &str, was: &str, id: u64) -> Result<Begun, Refusal> {
         let path = self.writable(name)?;
         let mut now = lock(&self.now);
         if now.trial.as_ref().is_some_and(|t| t.path != path) {
             now.end(&self.memory, false);
         }
         let here = std::fs::read_to_string(&path).map_err(|e| said(&path, e))?;
-        let before = now.trial.take();
         // Still on trial: what to go back to is older than what is there now.
-        let old = before
-            .as_ref()
-            .filter(|t| t.new == here)
-            .map_or_else(|| here.clone(), |t| t.old.clone());
+        let on_trial = now.trial.as_ref().filter(|t| t.new == here);
+        let old = on_trial.map_or_else(|| here.clone(), |t| t.old.clone());
+        if old != was {
+            return Err(changed());
+        }
+        let before = now.trial.take();
         let trial = Trial {
             path: path.clone(),
             old,
@@ -228,12 +259,18 @@ impl Files {
             id,
         };
         self.remember(&trial)?;
-        replace(&path, text)?;
+        let put = replace_text(&path, &here, text);
+        if !matches!(put, Ok(true)) {
+            self.remember_only(before.as_ref());
+            now.trial = before;
+            return Err(put.err().unwrap_or_else(changed));
+        }
         now.trial = Some(trial);
         now.saw(&path);
         Ok(Begun {
             path,
             text: here,
+            new: text.to_owned(),
             before,
         })
     }
@@ -245,16 +282,22 @@ impl Files {
         replace(&self.memory, &text)
     }
 
-    /// The service refused: everything is as before [`Files::begin`].
-    pub fn refused(&self, begun: Begun) {
-        let mut now = lock(&self.now);
-        let _ = replace(&begun.path, &begun.text);
-        now.saw(&begun.path);
-        now.trial = begun.before;
-        match &now.trial {
+    fn remember_only(&self, trial: Option<&Trial>) {
+        match trial {
             Some(trial) => drop(self.remember(trial)),
             None => drop(std::fs::remove_file(&self.memory)),
         }
+    }
+
+    /// The service refused: everything is as before [`Files::begin`], but for a
+    /// file that somebody else has saved since.
+    pub fn refused(&self, begun: Begun) {
+        let mut now = lock(&self.now);
+        if matches!(take_out(&begun.path, &begun.new, &begun.text), Ok(true)) {
+            now.saw(&begun.path);
+        }
+        now.trial = begun.before;
+        self.remember_only(now.trial.as_ref());
     }
 
     /// The trial that request `id` began has ended.
@@ -304,12 +347,17 @@ impl Now {
         let Some(trial) = self.trial.take() else {
             return;
         };
-        // A file that was saved elsewhere meanwhile belongs to whoever did.
-        let same = std::fs::read_to_string(&trial.path).is_ok_and(|text| text == trial.new);
-        if !kept && same && replace(&trial.path, &trial.old).is_err() {
-            // Not written: the memory stays for the next start.
-            return;
-        }
+        // What somebody else saved meanwhile stays, and then it is news.
+        let same = if kept {
+            std::fs::read_to_string(&trial.path).is_ok_and(|text| text == trial.new)
+        } else {
+            let put = take_out(&trial.path, &trial.new, &trial.old);
+            if put.is_err() && trial.path.exists() {
+                // Not written: the memory stays for the next start.
+                return;
+            }
+            matches!(put, Ok(true))
+        };
         if same {
             self.saw(&trial.path);
         }

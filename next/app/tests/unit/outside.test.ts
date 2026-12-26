@@ -1,0 +1,212 @@
+// What others write into the file is never taken away without a word: neither
+// by what a change of this window drags along, nor by the end of a trial. And
+// "undo" does what it says, comments included.
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { draftOf } from '../../src/store/state.ts';
+import { pendingOf } from '../../src/store/pending.ts';
+import { createStore, type Store } from '../../src/store/store.ts';
+import { screenOf } from './spoken.ts';
+import { pass, prepare } from './worker.ts';
+import { WORLDS, type World } from './world.ts';
+
+beforeAll(prepare);
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+const NAME = 'はじめて';
+const LAYERS = `version = 1
+[[keyboard]]
+match = "*"
+
+[keyboard.keys]
+CapsLock = { tap = "Escape", hold_layer = "nav" }
+A = "B"
+
+# my arrows
+[[keyboard.when]]
+layer = "nav"
+[keyboard.when.keys]
+H = "Left" # vim
+`;
+const ADDED = `${LAYERS}J = "Down" # by hand\n`;
+const PLAIN = `version = 1
+[[keyboard]]
+[keyboard.keys]
+# why A
+A = "B" # mine
+C = "D"
+`;
+
+async function windowOn(name: 'demo' | 'service', text: string) {
+  const world = (WORLDS[name] as (stays: boolean) => World)(true);
+  world.editOutside(NAME, text);
+  await pass(50);
+  const store = createStore({ backend: world.backend, prefs: { language: 'en', theme: 'auto', layout: 'jis' } });
+  void store.start();
+  await pass(100);
+  const file = () => world.file(NAME)?.text ?? '';
+  const outside = async (now: string, seen = true) => {
+    // Unseen: written, and the window has not looked yet.
+    if (seen) { world.editOutside(NAME, now); await pass(60); } else quietly(world, now);
+  };
+  return { world, store, file, outside, html: () => screenOf(store).html };
+}
+
+/** Saved, but the news of it has not arrived. */
+function quietly(world: World, now: string) {
+  if (world.service) world.service.wire.files.set(NAME, { ...world.service.wire.files.get(NAME)!, text: now });
+  else (world.backend as unknown as { files: Map<string, { text: string }> }).files.get(NAME)!.text = now;
+}
+
+const remove = (store: Store, key: string) => { store.select(key); store.backToPrinted(); };
+const set = (store: Store, key: string, out: string) => { store.select(key); store.kind('swap'); store.fill('out', { keys: [out] }); };
+const listed = (store: Store) => pendingOf(store.get()).changes.map((c) => `${c.key}:${c.was?.do ?? '-'}>${c.now?.do ?? '-'}`);
+const conflicts = (store: Store) => store.get().docs[NAME]?.conflicts ?? [];
+const rules = (store: Store) => draftOf(store.get()).keyboards[0]?.rules.map((r) => r.key) ?? [];
+
+async function apply(store: Store, then: 'keep' | 'back' | 'time', during?: () => Promise<void>) {
+  void store.apply();
+  await pass(100);
+  await during?.();
+  if (then === 'keep') void store.keep();
+  if (then === 'back') void store.back();
+  await pass(then === 'time' ? 900 : 100);
+}
+
+describe.each(['demo', 'service'] as const)('what others wrote stays: %s', (name) => {
+  describe.each([['seen', true], ['not yet seen', false]] as const)('a rule added to a set of keys whose switch goes here, %s', (_, seen) => {
+    it.each([['removed', (s: Store) => remove(s, 'CapsLock')], ['made plain', (s: Store) => set(s, 'CapsLock', 'Escape')]] as const)('asks, when the switch is %s', async (__, change) => {
+      const { store, file, outside, html } = await windowOn(name, LAYERS);
+      change(store);
+      await outside(ADDED, seen);
+      await apply(store, 'keep');
+      expect(file()).toBe(ADDED);
+      expect(conflicts(store)).toHaveLength(1);
+      expect(html()).toContain('pressing J gives ↓');
+      // The file's side: the key keeps switching, and nothing is lost.
+      store.settle(conflicts(store)[0]!, false);
+      expect(listed(store)).toEqual([]);
+      expect(file()).toBe(ADDED);
+    });
+
+    it('takes them all out when somebody says so, and the list says which', async () => {
+      const { store, file, outside } = await windowOn(name, LAYERS);
+      remove(store, 'CapsLock');
+      await outside(ADDED, seen);
+      await apply(store, 'keep');
+      store.settle(conflicts(store)[0]!, true);
+      expect(listed(store).sort()).toEqual(['CapsLock:tap_hold>-', 'H:keys>-', 'J:keys>-']);
+      await apply(store, 'keep');
+      expect(file()).not.toContain('J = ');
+      expect(file()).not.toContain('CapsLock');
+    });
+  });
+
+  it('asks, too, when a rule that goes along was changed', async () => {
+    const { store, file, outside } = await windowOn(name, LAYERS);
+    remove(store, 'CapsLock');
+    const theirs = LAYERS.replace('"Left"', '"Home"');
+    await outside(theirs);
+    expect(conflicts(store)).toHaveLength(1);
+    await apply(store, 'keep');
+    expect(file()).toBe(theirs);
+  });
+
+  it('keeps asking when the file is saved again', async () => {
+    const { store, outside } = await windowOn(name, LAYERS);
+    remove(store, 'CapsLock');
+    await outside(ADDED);
+    await outside(ADDED.replace('A = "B"', 'A = "C"'));
+    expect(conflicts(store)).toHaveLength(1);
+  });
+
+  it('does not remove a comment that was not in the list', async () => {
+    const { store, file, outside, html } = await windowOn(name, PLAIN);
+    remove(store, 'A');
+    const theirs = PLAIN.replace('# why A', '# do not remove: the foot pedal');
+    await outside(theirs, false);
+    await apply(store, 'keep');
+    expect(file()).toBe(theirs);
+    expect(html()).toContain('changed elsewhere just before');
+    store.list(true);
+    expect(html()).toContain('# do not remove: the foot pedal');
+    await apply(store, 'keep');
+    expect(file()).not.toContain('foot pedal');
+  });
+
+  describe.each(['back', 'time'] as const)('a file saved during a trial that ends by %s', (how) => {
+    it.each([['seen', true], ['not yet seen', false]] as const)('has the rule, its comments and what was saved, %s', async (_, seen) => {
+      const { store, file, outside } = await windowOn(name, PLAIN);
+      remove(store, 'A');
+      await apply(store, how, () => outside(`${file()}H = "I"\n`, seen));
+      expect(file()).toBe(`${PLAIN}H = "I"\n`);
+      // The change stays on the screen, not applied, and can be undone.
+      expect(listed(store)).toEqual(['A:keys>-']);
+      expect(store.get().docs[NAME]?.news?.keymap.keyboards[0]?.rules.map((r) => r.key)).toEqual(['A', 'C']);
+      await store.undo();
+      expect(listed(store)).toEqual([]);
+      expect(rules(store)).toEqual(['A', 'C', 'H']);
+    });
+  });
+
+  it('says what is not back when the same line was written, and offers it', async () => {
+    const { store, file, outside, html } = await windowOn(name, PLAIN);
+    set(store, 'C', 'E');
+    remove(store, 'A');
+    let theirs = '';
+    await apply(store, 'back', () => { theirs = file().replace('C = "E"', 'C = "F"'); return outside(theirs); });
+    expect(file()).toBe(theirs);
+    expect(html()).toContain('not put back');
+    expect(html()).toContain('# why A');
+    // Nothing is claimed that undo cannot do.
+    const before = JSON.stringify(rules(store));
+    if (store.get().docs[NAME]?.past.length) await store.undo();
+    else expect(html()).toMatch(/id="undo"[^>]*disabled/);
+    store.putBack();
+    expect(listed(store).join()).toContain('A:->keys');
+    expect(before).toBeDefined();
+    await apply(store, 'keep');
+    expect(file()).toContain('A = "B"');
+  });
+
+  it('has no step to undo once the file says the same as the window', async () => {
+    const { store, outside, html } = await windowOn(name, PLAIN);
+    set(store, 'C', 'E');
+    await outside(PLAIN.replace('C = "D"', 'C = "E"'));
+    expect(listed(store)).toEqual([]);
+    expect(html()).toMatch(/id="undo"[^>]*disabled/);
+  });
+
+  it('brings the comments back when an applied removal is undone', async () => {
+    const { store, file } = await windowOn(name, PLAIN);
+    remove(store, 'A');
+    await apply(store, 'keep');
+    expect(file()).not.toContain('why A');
+    await store.undo();
+    await apply(store, 'keep');
+    expect(file()).toBe(PLAIN);
+  });
+
+  it('brings back those of a whole set of keys', async () => {
+    const { store, file } = await windowOn(name, LAYERS);
+    remove(store, 'CapsLock');
+    await apply(store, 'keep');
+    await store.undo();
+    await apply(store, 'keep');
+    expect(file()).toBe(LAYERS);
+  });
+
+  it('brings back one of two removals, with its comments only', async () => {
+    const two = `${PLAIN}# why E\nE = "F"\n`;
+    const { store, file, outside } = await windowOn(name, two);
+    remove(store, 'A');
+    remove(store, 'E');
+    await apply(store, 'keep');
+    await outside(`${file()}H = "I"\n`);
+    await store.undo();
+    await apply(store, 'keep');
+    expect(file()).toContain('# why E\nE = "F"');
+    expect(file()).toContain('H = "I"');
+    expect(file()).not.toContain('why A');
+  });
+});

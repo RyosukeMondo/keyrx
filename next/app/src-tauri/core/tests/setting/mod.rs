@@ -16,6 +16,7 @@ use keyrx_host::orders::Desk;
 use keyrx_host::os::KeyboardId;
 use keyrx_host::others::Others;
 use keyrx_host::profiles::{Kept, Profiles};
+use keyrx_host::protocol::Reason;
 use keyrx_host::{control, Os, Service, Setup};
 use serde_json::Value;
 use tempfile::TempDir;
@@ -38,6 +39,9 @@ pub struct Setting {
 pub fn with(rule: &str) -> String {
     format!("{EMPTY}{rule}\n")
 }
+
+/// Why this service does not know the program in front.
+pub const NOT_ASKED: Reason = Reason::NotAskedYet;
 
 /// A service with the empty profile "work"; a trial lasts 0.6 s.
 pub fn setting() -> Setting {
@@ -65,7 +69,9 @@ pub fn setting() -> Setting {
         record_without_session: true,
         others: Others::default(),
     };
-    let mut service = Service::new(computer.clone(), Unwatched, orders, setup).unwrap();
+    let mut service = Service::new(computer.clone(), Unwatched, orders, setup)
+        .unwrap()
+        .with_in_front(NOT_ASKED);
     let listener = control::open(&folders.sockets[0]).unwrap();
     let profiles = Profiles::new(folders.profiles.clone(), loader(), Duration::from_secs(5));
     let kept = Mutex::new(Kept::new(&at("host"), loader()));
@@ -91,6 +97,11 @@ pub fn setting() -> Setting {
 }
 
 impl Setting {
+    /// Puts a change of the empty profile on trial.
+    pub fn tries(&self, text: &str) -> Result<Value, keyrx_app_core::Refusal> {
+        self.shell.try_text("work".into(), text, EMPTY)
+    }
+
     pub fn file(&self) -> String {
         fs::read_to_string(self.folder.path().join("p/work.toml")).unwrap()
     }
@@ -143,15 +154,17 @@ impl Setting {
     }
     /// What the computer gets for one press and release of `key`.
     pub fn press(&self, key: &str) -> String {
-        let before = self.computer.typed_keys().len();
+        // Asking takes away what was typed so far.
+        drop(self.computer.typed_keys());
+        let mut all = Vec::new();
         for press in [true, false] {
             self.computer
                 .key(self.keyboard, Key::from_name(key).unwrap(), press);
         }
         let start = Instant::now();
         loop {
-            let all = self.computer.typed_keys();
-            if let [.., (key, false)] = all.get(before..).unwrap_or_default() {
+            all.extend(self.computer.typed_keys());
+            if let [.., (key, false)] = all.as_slice() {
                 return key.name().unwrap().to_owned();
             }
             assert!(start.elapsed() < Duration::from_secs(5), "nothing came");

@@ -28,8 +28,7 @@ type Of =
   | { what: 'waits'; key: KeyName; press: boolean; behind: KeyName; keyboard: number; chord: boolean }
   | { what: 'still_counts'; key: KeyName; keyboard: number; chord_of: KeyName | null }
   | { what: 'in_time_for'; modifier: KeyName; keyboard: number }
-  /** `unknown`: nobody knew whether the condition holds. */
-  | { what: 'skipped'; rule: RuleRef; term: number; unknown: boolean }
+  | { what: 'skipped'; rule: RuleRef; term: number }
   | { what: 'matched'; rule: RuleRef }
   | { what: 'released_as_pressed'; key: KeyName; rule: RuleRef | null }
   | { what: 'gathers'; key: KeyName; within: number }
@@ -43,8 +42,10 @@ type Of =
   | { what: 'not_latched'; modifier: KeyName; why: 'used' | 'used_elsewhere' | 'held' | 'pressed_again'; after: number | null; limit: number | null }
   | { what: 'outlasts'; modifier: KeyName; behind: KeyName; keyboard: number }
   | { what: 'unlatched'; modifier: KeyName; why: 'used' | 'cancelled' | 'pressed_again' | 'time_up' }
-  | { what: 'unplugged' };
+  | { what: 'unplugged' }
+  /** Other rules came while it was down: from the service, not from the engine. */
+  | { what: 'rules_changed' };
 
 /** `at`: microseconds since the start, like `pressed` of a card; `n` counts
- * the facts of all keys in the order they happened. */
+ * the facts of all keys in the order they happened (not `rules_changed`). */
 export type Fact = Of & { at: number; n: number };

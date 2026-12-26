@@ -8,10 +8,10 @@ import { useApp, useStore, useWords } from './context.ts';
 
 /** What the keyboard does meanwhile. */
 function meanwhile(s: State, { problems }: Texts): string {
-  const { status: { mode, running }, open } = s;
+  const { status: { mode, running, others }, open } = s;
   if (mode === 'offline' || mode === 'unknown') return '';
   if (mode === 'standing_by') return problems.standingBy;
-  if (mode !== 'remapping') return problems.printed;
+  if (mode !== 'remapping') return problems.printed(others);
   if (!running) return '';
   if (!works(s)) return problems.noKeyboard;
   return running.profile === open ? problems.itself : problems.others(running.profile);

@@ -34,7 +34,7 @@ describe('a sentence for every kind of action', () => {
 
   it.each(ACTIONS)('is made again from the blanks on the screen: $do', (action) => {
     const { t } = createWords('ja', 'jis');
-    const shown = linesFor(t, 'Space', kindOf(action), valuesOf(action)).flat();
+    const shown = linesFor(t, { key: 'Space', with: [] }, kindOf(action), valuesOf(action)).flat();
     const blanks = Object.fromEntries(shown.flatMap((p) => ('slot' in p && p.slot !== 'key' ? [[p.slot, p.value ?? undefined]] : [])));
     expect(actionFrom(kindOf(action), blanks)).toEqual(action);
   });

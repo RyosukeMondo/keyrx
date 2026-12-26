@@ -64,6 +64,27 @@ test('recording is off, shows while on, asks before saving and hides letters', a
   await expect(page.locator('#rows')).toHaveCount(0);
 });
 
+test('a recording goes on when the rules change and when a trial goes back', async ({ page }) => {
+  await page.goto('./?trial=6');
+  await page.waitForSelector('body[data-ready="yes"]');
+  await page.click('#record');
+  await startRecording(page);
+  await page.keyboard.press('KeyF');
+  await expect(page.locator('#rows > li')).toHaveCount(1);
+  await page.click('.cap[data-key="CapsLock"]');
+  await page.click('.chooser [data-out="Escape"]');
+  await page.click('#apply');
+  await expect(page.locator('#running')).toHaveAttribute('data-running', 'trial');
+  await page.locator('body').press('KeyJ');
+  await expect(page.locator('#rows > li')).toHaveCount(2);
+  await expect(page.locator('.judged', { hasText: 'ここでルールが変わりました' })).toHaveCount(1);
+  await expect(page.locator('.trial')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator('.recording')).toBeVisible();
+  await expect(page.locator('#rows > li')).toHaveCount(2);
+  await page.click('#stop');
+  await expect(page.locator('#rows')).toHaveCount(0);
+});
+
 test('the keys that are held press no button, before and after the recording begins', async ({ user: { page } }) => {
   await page.focus('#record');
   await page.keyboard.press('Enter');
@@ -137,13 +158,11 @@ test('chords, hands, pauses and applications are read, and what can be changed c
   await open(page, '同時押し');
   const chord = page.locator('[data-rule="J+K"]');
   await expect(chord).toContainText('一緒に押すと');
-  await expect(chord).toContainText('9行目');
   await expect(page.locator('.cap[data-key="K"]')).toContainText('+J');
   await chord.click();
-  await expect(page.locator('#chords')).toContainText('同時押し.toml の 9行目');
-  await expect(page.locator('#chords')).toContainText('ここではまだ変えられません');
-  await expect(page.locator('#chords')).toContainText('60 ミリ秒以内');
-  await expect(page.locator('.cap.lit')).toHaveCount(2);
+  await expect(page.locator('#within')).toContainText('60 ミリ秒以内');
+  await expect(page.locator('#within')).toContainText('J・K は、1つだけ押した時も、残りのキーを最大 60 ミリ秒待ってから届きます');
+  await expect(page.locator('.cap.selected')).toHaveCount(2);
   await page.click('#pad');
   await pace(page, [['+J', 0], ['+K', 10], ['-J', 60], ['-K', 10]]);
   await expect(page.locator('#rows > li[data-key="K"] .why')).toContainText('J との同時押し。働いたルール: 「J + K を一緒に押すと Esc になる」');
@@ -162,7 +181,7 @@ test('chords, hands, pauses and applications are read, and what can be changed c
   const text = await page.evaluate(() => window.keyrxDemo?.lab.files.get('同時押し')?.text ?? '');
   for (const kept of ['pause = 120', 'pause = 150', 'after = 400', 'chord_within = 60', '"J+K" = "Escape"', 'left = ["B"]']) expect(text).toContain(kept);
   await page.locator('[data-view*="code"]').click();
-  await expect(page.locator('[data-app-note]').first()).toContainText('まだ見分けられません');
+  await expect(page.locator('[data-app-note]').first()).toContainText('ほかのアプリが見えないためです');
 });
 
 test('the line at the top never wraps or cuts a name', async ({ user: { page } }) => {

@@ -44,7 +44,7 @@ Henkan = { tap = "Henkan", hold_layer = "nav" }
 RShift = { once = "LShift", within = 1000 }
 F = { tap = "F", hold = "LCtrl", after = 220 }
 J = { tap = "J", hold = "RCtrl", after = 220 }
-F12 = { toggle = "numbers" }
+F12 = { toggle = "numbers" } # a number pad under the right hand
 Yen = { type = ["Num0", "Num0", "Num0"] }
 
 [[keyboard.when]]

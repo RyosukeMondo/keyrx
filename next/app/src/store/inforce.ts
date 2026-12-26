@@ -6,7 +6,8 @@
 // block that fits its name, so a block is about the connected keyboards that
 // get it, and about nobody if each of them has rules of its own.
 import { fits } from '../backend/engine.ts';
-import { effective, emptyKeymap, ruleAt, sameBlock, sameKeymap, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
+import type { AppRulesOff } from '../backend/types.ts';
+import { blockOf, chordsOf, effective, emptyKeymap, ruleAt, sameBlock, sameKeymap, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import type { Setting } from '../typing/log.ts';
 import { baseOf, docOf, draftOf, failedOf, usedOf, type State } from './state.ts';
 
@@ -46,7 +47,7 @@ export type Standing =
   | { is: 'other'; profile: string }
   /** No connected keyboard gets these rules. */
   | { is: 'unused' }
-  /** Rules for an application, which nobody can tell the service yet. */
+  /** Rules for an application, and nobody knows which one is in front. */
   | { is: 'blind' }
   /** The picture is right; `trial`: for as long as the trial lasts. */
   | { is: 'same' | 'trial'; who: string[] }
@@ -54,7 +55,21 @@ export type Standing =
    * the trial began, or a file that was saved elsewhere. */
   | { is: 'changes' | 'trialOther' | 'file'; who: string[] };
 
-const forAnApp = (when: Term[]) => when.some((term) => term.is === 'app');
+export type Apps = { is: 'known' | 'depends' } | { is: 'unknown'; off: AppRulesOff };
+
+/** Whether rules for one application work now. The service says it only of the
+ * rules that run. */
+export function appsOf(s: State): Apps {
+  const { running, profile, appRulesOff } = s.status;
+  // Also in a pause, and while a field listens: nothing runs then, but this is known.
+  if (profile !== s.open) return { is: 'depends' };
+  if (appRulesOff) return { is: 'unknown', off: appRulesOff };
+  const asked = (running?.keymap ?? docOf(s)?.applied)?.keyboards.some((b) => b.rules.some((r) => r.when.some((term) => term.is === 'app')));
+  return { is: asked ? 'known' : 'depends' };
+}
+
+/** Also for all but some: nobody knows whether this is one of them. */
+export const asksForApp = (when: Term[]): boolean => when.some((term) => term.is === 'app');
 
 export function standing(s: State): Standing {
   const { mode, running } = s.status;
@@ -68,7 +83,7 @@ export function standing(s: State): Standing {
   const users = usersOf(s);
   if (!users.length) return { is: failingOf(s).length ? 'failing' : 'unused' };
   const wrong = users.filter((name) => !sameFor(s, running.keymap, draftOf(s), name));
-  if (!wrong.length) return forAnApp(s.when) ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
+  if (!wrong.length) return asksForApp(s.when) && s.status.appRulesOff ? { is: 'blind' } : { is: running.trial ? 'trial' : 'same', who: users };
   if (running.trial) return { is: 'trialOther', who: wrong };
   const applied = docOf(s)?.applied ?? emptyKeymap();
   return { is: wrong.some((name) => !sameFor(s, applied, draftOf(s), name)) ? 'changes' : 'file', who: wrong };
@@ -101,14 +116,28 @@ export function getsOf(s: State, keyboard: string): Gets {
   };
 }
 
-/** What the key does on the desk now, where the picture is wrong about it. */
-export function runningAction(s: State, key: KeyName): { action: Action | null } | null {
+/** The rules on the desk now, where the picture is wrong about them. */
+function otherRules(s: State): Block | 'none' | null {
   const how = standing(s);
   const { running } = s.status;
   if (!running || !('who' in how) || how.is === 'same' || how.is === 'trial') return null;
-  const block = blockFor(effective(live(s, running.keymap)), how.who[0] ?? s.match);
-  const at = { match: block?.match ?? s.match, when: s.when, key, with: [] };
-  return { action: (block && ruleAt({ keyboards: [block] }, at)?.action) ?? null };
+  return blockFor(effective(live(s, running.keymap)), how.who[0] ?? s.match) ?? 'none';
+}
+
+/** What the key does there. */
+export function runningAction(s: State, key: KeyName): { action: Action | null } | null {
+  const block = otherRules(s);
+  if (!block || block === 'none') return block && { action: null };
+  return { action: ruleAt({ keyboards: [block] }, { match: block.match, when: s.when, key, with: [] })?.action ?? null };
+}
+
+/** Whether the key is in other chords there, or has another time for them. */
+export function chordsWait(s: State, key: KeyName): boolean {
+  const other = otherRules(s);
+  if (!other) return false;
+  const now = other === 'none' ? undefined : other;
+  const own = (of: Block | undefined) => of && { ...of, hands: [], rules: chordsOf({ keyboards: [of] }, of.match, s.when, key) };
+  return !sameBlock(own(now), own(blockOf(effective(draftOf(s)), s.match)));
 }
 
 /** Whether the keyboards do what the file of the open profile says. */
@@ -135,7 +164,8 @@ export function tryingOf(s: State): Trying {
   // What this keyboard gets now, whichever block that is in; without one, the
   // block itself, also if it cannot work here.
   const base = effective(baseOf(s) ?? emptyKeymap());
-  const applied = user === undefined ? base.keyboards.find((b) => b.match === match) : blockFor(live(s, base), user);
+  // One that is new here goes on from what its keyboard had.
+  const applied = user === undefined ? base.keyboards.find((b) => b.match === match) ?? blockFor(base, match) : blockFor(live(s, base), user);
   return {
     keymap: { keyboards: block ? [block] : [] },
     keyboard,

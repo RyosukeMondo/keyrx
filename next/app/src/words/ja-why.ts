@@ -40,6 +40,9 @@ export const jaWhy = {
     still_chord: '先に離された {other} も、{first} との同時押しがこのキーより前に始まったので有効です。',
     resumes: '待ち終わり。',
     unplugged: '決まらないまま、キーボードが外されました。',
+    /** The service says these two itself (`next/host/src/explained.rs`). */
+    never_rules: '決まらないまま、ルールが変わりました。',
+    rules_changed: 'ここでルールが変わった。',
     undecided: 'まだ決まっていません。待っています。',
     released: '離された。',
     repeat: 'キーボードの自動の繰り返し。',
@@ -69,8 +72,6 @@ export const jaWhy = {
   layer: (set: string, on: boolean) => (on ? `「${set}」に切り替わっていた` : `「${set}」に切り替わっていなかった`),
   ime: (on: boolean): string => (on ? '日本語入力がオンだった' : '日本語入力がオフだった'),
   language: (tag: string, is: boolean) => (is ? `入力の言語が ${tag} だった` : `入力の言語が ${tag} 以外だった`),
-  app: (names: string, is: boolean) => (is ? `前面のアプリが${names}だった` : `前面のアプリが${names}以外だった`),
-  appUnknown: '前面のアプリが不明だった',
   device: (name: string) => `キーボードが「${name}」以外だった`,
 
   set: (set: string) => `「${set}」`,

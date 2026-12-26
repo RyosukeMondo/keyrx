@@ -126,6 +126,9 @@ const SAID: [RegExp, Say][] = [
   [/^Windows does not say which keyboard a key is from;/, 'Windows は、どのキーボードのキーかを教えません。キーボードごとのルールには、追加のドライバーが要ります。ほかは全部使えます。'],
   [/^the driver that says which keyboard a key is from is there, but it marks no keyboard;/, 'どのキーボードのキーかを教えるドライバーはありますが、どのキーボードにも印を付けていません。ほかは全部使えます。'],
   [/^two keyboards have the same number,/, '2台のキーボードの番号が同じなので、どちらのキーか決められません。'],
+  // next/os-linux, next/os-windows: what they say of the program in front without a kind
+  [/^this is no desktop session:/, 'デスクトップのセッションではありません（WAYLAND_DISPLAY も DISPLAY もありません）。'],
+  [/^(Wayland|X11) \((.*?)\): (.*)$/, (desktop, name, why) => problemInJapanese(why) ?? `${desktop}（${name}）に聞けませんでした: ${why}`],
   // syntax.rs
   [/^the text that begins here with three quotation marks never ends$/, 'ここで始まる、3つの引用符で囲んだ文字列が、終わっていません'],
   // parse.rs

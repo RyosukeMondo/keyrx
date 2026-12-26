@@ -1,17 +1,19 @@
 // The backend of the demo page: the real engine, files in memory, two made-up
 // keyboards. "Recording" sees only what is typed into this page, but not into a
 // field that listens: like the service, it gets no keys then.
-import type { Keymap } from '../model/keymap.ts';
+import type { Keymap, KeyName } from '../model/keymap.ts';
 import { emptyKeymap } from '../model/keymap.ts';
 import { shownLeft } from '../model/time.ts';
 import { keyFromCode, type Layout } from '../model/keys.ts';
 import { demoFiles, type DemoFile } from './demo-files.ts';
 import type { RunScript } from './scripts.ts';
 import { waitForKeys, type HeldKeys } from './held-keys.ts';
-import { cardsIn, keepTyping, readableKeys, readFile, writeFile, type Kept } from './engine.ts';
+import { cardsIn, readableKeys, readFile, writeFile } from './engine.ts';
+import { takenBack } from './changes.ts';
+import { hasKeys, keepParts, type Parts } from './parts.ts';
 import {
   BackendError, goodName, mustBeEditable,
-  type Backend, type EditableProfile, type LoadedProfile, type RecordEnd, type Refused, type Status, type Trial, type TrialEnd,
+  type AppRulesOff, type Backend, type EditableProfile, type LoadedProfile, type RecordEnd, type Refused, type Status, type Trial, type TrialEnd,
 } from './types.ts';
 
 export interface LabOptions {
@@ -37,6 +39,8 @@ export interface Remembered {
   /** What keys go through; the file can say something else by now. */
   rules: Keymap | null;
   paused: boolean;
+  /** Was on trial then: it is not in the files above. */
+  tried?: { name: string; keymap: Keymap; from: Keymap } | null;
 }
 
 export interface Memory {
@@ -58,8 +62,9 @@ export interface Truth {
   standsBy: boolean;
   /** When the trial ends, by `performance.now()`. */
   until: number | null;
-  recording: string | null;
-  /** When it began to keep them: anew with each other set of rules. */
+  /** A part for each set of rules, oldest first. */
+  recording: { text: string; rules: Keymap; profile: string | null }[] | null;
+  /** When it began to keep them. */
   since: number | null;
   /** When it ends by itself, and who else records. */
   recordUntil: number | null;
@@ -68,6 +73,9 @@ export interface Truth {
   waits: boolean;
   /** A field of the window has the keys. */
   plain: boolean;
+  /** What a key gives at last with every program that changes keys: `sent` is
+   * what keyrx makes of it, or the key itself. */
+  others: (sent: KeyName) => KeyName;
   /** What a new start begins with; null: nothing is written down. */
   next: { active: string | null; rules: Keymap | null } | null;
 }
@@ -99,6 +107,12 @@ const CONFIRM = ['Enter', 'Space'];
 /** And ends a recording after so many seconds. */
 const RECORD = 600;
 
+/** A page sees no other application. */
+function withoutApps(keymap: Keymap): AppRulesOff | null {
+  const rules = keymap.keyboards.flatMap((b) => b.rules).filter((r) => r.when.some((term) => term.is === 'app')).length;
+  return rules ? { rules, because: 'a page sees no other application' } : null;
+}
+
 const micros = () => Math.round(performance.now() * 1000);
 
 export function createLab(options: LabOptions): LabBackend {
@@ -112,7 +126,7 @@ export function createLab(options: LabOptions): LabBackend {
   /** What every key goes through, whatever the file says by now. */
   let rules: Keymap | null = null;
   let trial: OnTrial | null = null;
-  let recorder: Kept | null = null;
+  let recorder: Parts<string | null> | null = null;
   let forgetting: ReturnType<typeof setInterval> | undefined;
   let count = 0;
   let since = 0;
@@ -127,7 +141,6 @@ export function createLab(options: LabOptions): LabBackend {
   let confirming: HeldKeys | null = null;
   let refused: Refused | null = null;
   const down = new Set<string>();
-  let recordedWith: Keymap = emptyKeymap();
 
   const fileOf = (name: string): DemoFile => {
     const file = files.get(name);
@@ -141,7 +154,7 @@ export function createLab(options: LabOptions): LabBackend {
       const others = [...files.values()].filter((f) => f.form === 'script').map((f) => [f.file, f.text]);
       try {
         const result = await options.runScript(file, text, Object.fromEntries(others) as Record<string, string>);
-        return { good: true, name, form, file, text, ...result, handWritten: true };
+        return { good: true, name, form, file, text, ...result };
       } catch (error) {
         if (!(error instanceof BackendError)) throw error;
         return { good: false, name, form, file, problems: error.problems };
@@ -152,7 +165,7 @@ export function createLab(options: LabOptions): LabBackend {
       list.map((p) => ({ place: { file, line: p.line }, message: p.message }));
     if (!read.good) return { good: false, name, form, file, problems: placed(read.problems) };
     const places = read.keymap.keyboards.flatMap((b) => b.rules.map((r) => ({ file, line: r.line })));
-    return { good: true, name, form, file, text, keymap: read.keymap, places, notes: placed(read.notes), handWritten: read.handWritten, copy: null };
+    return { good: true, name, form, file, text, keymap: read.keymap, places, notes: placed(read.notes), copy: null };
   }
 
   const status = (): Status => ({
@@ -168,7 +181,7 @@ export function createLab(options: LabOptions): LabBackend {
     recording: recorder ? count : null, recordingFor: null, ended,
     recordingLeft: recorder && Math.max(0, (recordUntil - performance.now()) / 1000),
     confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left(), notice: false },
-    refused, others: [], stuck: [], rulesOff: [],
+    refused, refusedBecause: null, others: [], stuck: [], rulesOff: [], notes: [], appRulesOff: rules && withoutApps(rules),
   });
   const tell = () => watchers.forEach((w) => w(status()));
 
@@ -176,8 +189,10 @@ export function createLab(options: LabOptions): LabBackend {
   function remember() {
     const text = trial?.before.text;
     const now = trial ? trial.before : { active, rules, paused };
-    const old = [...files].map(([name, f]): [string, DemoFile] => [name, text !== undefined && name === trial?.before.name && f.text === trial.wrote ? { ...f, text } : f]);
-    lasts = options.memory?.write({ files: old, active: now.active, rules: now.rules, paused: now.paused }) ?? false;
+    const wrote = trial?.wrote;
+    const old = [...files].map(([name, f]): [string, DemoFile] => [name, text !== undefined && wrote !== undefined && name === trial?.before.name ? { ...f, text: takenBack(f.text, wrote, text) ?? f.text } : f]);
+    const before = text === undefined ? null : readFile(text);
+    lasts = options.memory?.write({ files: old, active: now.active, rules: now.rules, paused: now.paused, tried: trial && rules && before?.good ? { name: trial.before.name, keymap: rules, from: before.keymap } : null }) ?? false;
   }
   const ready = (async () => {
     if (options.active === undefined) rules = remembered?.rules ?? null;
@@ -199,11 +214,9 @@ export function createLab(options: LabOptions): LabBackend {
     count = 0;
   }
 
-  function startRecorder(keymap: Keymap) {
-    recorder?.free();
-    recordedWith = keymap;
+  function startRecorder() {
     since = performance.now();
-    recorder = keepTyping(recordedWith, 'Desk Keyboard', micros());
+    recorder = keepParts('Desk Keyboard', micros(), rules ?? emptyKeymap(), active);
     count = 0;
     clearInterval(forgetting);
     // The screen says how long it still goes on: the last minute in seconds.
@@ -238,7 +251,7 @@ export function createLab(options: LabOptions): LabBackend {
       refused = held ? null : 'time';
       if (held) recordUntil = performance.now() + RECORD * 1000;
       // One that runs goes on, with all it has.
-      if (held && !recorder) startRecorder(rules ?? emptyKeymap());
+      if (held && !recorder) startRecorder();
       tell();
     };
     confirming = waitForKeys({ keys: CONFIRM, hold, wait }, [...down], tell, over);
@@ -247,33 +260,41 @@ export function createLab(options: LabOptions): LabBackend {
   function endTrial(how: TrialEnd) {
     if (!trial) return;
     const { before, wrote, timer, ticking, end } = trial;
+    let merged: string | null = null;
     clearTimeout(timer);
     clearInterval(ticking);
     trial = null;
     if (how !== 'kept') {
       const file = files.get(before.name);
-      // One that was saved elsewhere meanwhile belongs to whoever did that.
-      if (file && before.text !== undefined && file.text === wrote) files.set(before.name, { ...file, text: before.text });
+      // What somebody else saved meanwhile stays, as the shell does it.
+      const back = file && before.text !== undefined && wrote !== undefined ? takenBack(file.text, wrote, before.text) : null;
+      if (file && back !== null) files.set(before.name, { ...file, text: back });
+      merged = back !== null && file?.text !== wrote ? before.name : null;
       active = before.active;
       rules = before.rules;
       paused ||= before.paused;
-      if (recorder) startRecorder(rules ?? emptyKeymap());
+      recorder?.rulesChanged(micros(), rules ?? emptyKeymap(), active);
     }
     remember();
     end(how);
     tell();
+    if (merged !== null) fileWatchers.forEach((w) => w(merged ?? ''));
   }
 
-  async function beginTrial(name: string, text?: string): Promise<Trial> {
+  async function beginTrial(name: string, text?: string, was = text): Promise<Trial> {
     await ready;
+    if (text !== undefined) {
+      mustBeEditable({ name, form: fileOf(name).form });
+      const { text: here } = fileOf(name);
+      // The text of a trial goes away with it.
+      const stays = trial?.before.name === name && trial.wrote === here ? trial.before.text : here;
+      if (stays !== was) throw new BackendError('the file says something else by now', [], 'changed');
+    }
     // First: it puts the old text of the file back.
     endTrial('other');
     const file = fileOf(name);
     const before = { active, name, text: text === undefined ? undefined : file.text, rules, paused };
-    if (text !== undefined) {
-      mustBeEditable({ name, form: file.form });
-      files.set(name, { ...file, text });
-    }
+    if (text !== undefined) files.set(name, { ...file, text });
     const found = await load(name);
     if (!found.good) {
       files.set(name, file);
@@ -282,11 +303,12 @@ export function createLab(options: LabOptions): LabBackend {
     active = name;
     rules = found.keymap;
     paused = false;
-    if (recorder) startRecorder(found.keymap);
+    recorder?.rulesChanged(micros(), rules, active);
     const ended = new Promise<TrialEnd>((end) => {
       const length = seconds * 1000;
       trial = { before, wrote: text, until: performance.now() + length, timer: setTimeout(() => endTrial('time'), length), ticking: setInterval(tell, 200), end };
     });
+    remember();
     tell();
     return { seconds, ended };
   }
@@ -304,6 +326,7 @@ export function createLab(options: LabOptions): LabBackend {
   return {
     kind: 'lab',
     hasEditor: false,
+    leftover: remembered?.tried ?? null,
     get keeps() { return lasts ? 'page' as const : 'nothing' as const; },
     files,
     watch: (w) => {
@@ -317,10 +340,10 @@ export function createLab(options: LabOptions): LabBackend {
     },
     profiles: () => later(() => [...files].map(([name, { form }]) => ({ name, form, inUse: name === active }))),
     load: (name) => later(() => load(name)),
-    apply: (profile, keymap) =>
+    apply: (profile, text, was) =>
       later(() => {
         mustBeEditable(profile);
-        return beginTrial(profile.name, writeFile(keymap));
+        return beginTrial(profile.name, text, was);
       }),
     use: (name) => later(() => beginTrial(name)),
     keep: () => later(() => endTrial('kept')),
@@ -347,17 +370,21 @@ export function createLab(options: LabOptions): LabBackend {
       }),
     recorded: () =>
       later(() => {
-        if (!recorder) return { cards: [], keymap: emptyKeymap(), inTheMiddle: false };
         counted();
-        return { cards: cardsIn(recorder.recording(false), recordedWith, 'Desk Keyboard', micros()), keymap: recordedWith, inTheMiddle: recorder.inTheMiddle() };
+        const parts = recorder?.parts() ?? [];
+        return parts.map((part) => ({ cards: cardsIn(part, 'Desk Keyboard', parts[0]?.began ?? 0), keymap: part.keymap, profile: part.of, inTheMiddle: part.inTheMiddle }));
       }),
-    readable: () => later(() => readableKeys(recordedWith)),
+    readable: () => later(() => [...new Set(recorder?.parts().flatMap((part) => readableKeys(part.keymap)))]),
     saveRecording: () =>
       later(() => {
         if (!recorder) throw new BackendError('nothing is recorded');
         const name = 'keyrx-recording.jsonl';
-        options.give?.(name, recorder.recording(true));
-        return name;
+        // The last one has the plain name, as the service and the shell do it.
+        const parts = recorder.parts().map((part) => part.recording(true));
+        while (parts.length > 1 && !hasKeys(parts.at(-1) ?? '')) parts.pop();
+        const before = parts.length - 1;
+        parts.forEach((text, i) => options.give?.(i === before ? name : `keyrx-recording.before-${i + 1}.jsonl`, text));
+        return { where: name, before };
       }),
     typed: (code, press) => {
       if (press) down.add(code);
@@ -385,7 +412,7 @@ export function createLab(options: LabOptions): LabBackend {
     },
     truth: () => ({
       rules: active !== null && !paused ? rules : null, set: rules ?? emptyKeymap(), active, paused, standsBy: false, until: trial?.until ?? null,
-      recording: recorder?.recording(false) ?? null, since: recorder && since, recordUntil: recorder && recordUntil, recordingFor: null, waits: confirming !== null, plain, next: options.memory?.read() ?? null,
+      recording: recorder?.parts().map(({ recording, keymap, of }) => ({ text: recording(false), rules: keymap, profile: of })) ?? null, since: recorder && since, recordUntil: recorder && recordUntil, recordingFor: null, waits: confirming !== null, plain, others: (sent) => sent, next: options.memory?.read() ?? null,
     }),
   };
 }

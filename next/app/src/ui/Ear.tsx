@@ -13,11 +13,12 @@ import { useKeys } from './useKeys.ts';
 function question(s: State, words: Words): string {
   const { ear } = words.t;
   if (!canEdit(s)) return ear.readOnly;
+  if (s.gathering) return ear.askTogether;
   if (s.selected === null || !s.editing?.slot) {
     if (s.selected !== null) return ear.askPickOther;
     return s.when.length ? ear.askPickIn(words.phrase(draftOf(s), s.when)) : ear.askPick;
   }
-  const key = words.key(s.selected);
+  const key = words.chord([s.selected, ...s.mates]);
   switch (s.editing.slot) {
     case 'out': return s.editing.kind === 'swap' ? ear.askOut(key) : ear.askShortcut;
     case 'tap': return ear.askTap(key);
@@ -67,7 +68,7 @@ export function Ear() {
       alone.current = null;
     },
   );
-  const deciding = s.selected !== null && s.editing?.slot != null;
+  const deciding = !s.gathering && s.selected !== null && s.editing?.slot != null;
   const asks = question(s, words);
   return (
     <div id={EAR} className="field ear" role="application" aria-label={asks} aria-describedby="ear-hint" data-on={field.listening} {...field.props}>

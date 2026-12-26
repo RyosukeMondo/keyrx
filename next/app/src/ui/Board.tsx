@@ -3,8 +3,8 @@ import type { KeyboardEvent, MouseEvent } from 'react';
 import { useState } from 'react';
 import { chordsOf, pressed, sameAction, switchers, type Action, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import { LAYOUTS, neighbour, placeOf, type Cap } from '../model/keys.ts';
-import { runningAction } from '../store/inforce.ts';
-import { actionAt, canEdit, draftOf, type State } from '../store/state.ts';
+import { chordsWait, runningAction } from '../store/inforce.ts';
+import { actionAt, canEdit, chosenKeys, draftOf, type State } from '../store/state.ts';
 import { named, type Words } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { byKeyboard, EAR, focusField, focusOn } from './focus.ts';
@@ -75,9 +75,9 @@ function lookOf(cap: Cap & { key: KeyName }, s: State, words: Words): KeyLook {
   const chord = chords.length > 1 ? `${t.chords.mark} ${chords.length}` : others.length ? `+${others.join('+')}` : null;
   const says = here || !same ? words.rule(keymap, { key, with: [], when: [] }, here) : `${words.spokenKey(key)}: ${t.board.sameAsUsual}`;
   const main = shown.main || cap.print;
-  const notYet = runningOf(cap, { main }, s, words);
+  const notYet = runningOf(cap, { main }, s, words) ?? (chordsWait(s, key) ? t.board.notYet : null);
   const className = [
-    'cap', here && 'changed', same && 'same', owner && 'owner', key === s.selected && 'selected', s.lit.includes(key) && 'lit', notYet && 'pending', s.down.includes(key) && 'down',
+    'cap', here && 'changed', same && 'same', owner && 'owner', chosenKeys(s).includes(key) && 'selected', s.lit.includes(key) && 'lit', notYet && 'pending', s.down.includes(key) && 'down',
     main.length > 4 * cap.width && 'long', main.length > 8 * cap.width && 'longer',
   ];
   const was = notYet ?? (action && main !== cap.print ? t.board.was(cap.print) : null);
@@ -107,7 +107,9 @@ export function Board() {
 
   function pick(event: MouseEvent, key: KeyName) {
     setAt(key);
-    store.select(key);
+    const gathers = s.gathering !== null;
+    store.pick(key);
+    if (gathers && byKeyboard(event)) return;
     if (byKeyboard(event)) focusOn(canEdit(s) ? '#panel [data-first]' : '#panel h2');
     else focusField(EAR);
   }
@@ -122,27 +124,30 @@ export function Board() {
   }
 
   return (
-    <div className="plate">
-      <div id="board" role="group" aria-label={words.t.board.label}>
-        {LAYOUTS[layout].map((row, i) => (
-          <div className="row" key={i}>
-            {row.map((cap, j) => {
-              const { key } = cap;
-              if (key === null) return <span key={j} className="gap" style={{ '--w': cap.width }} />;
-              const { className, says, shown, was, chord } = lookOf({ ...cap, key }, s, words);
-              return (
-                <button key={key} type="button" className={className} style={{ '--w': cap.width }} data-key={key} aria-label={says}
-                  aria-pressed={key === s.selected} tabIndex={key === stop ? 0 : -1} onClick={(e) => pick(e, key)} onKeyDown={(e) => move(e, key)}>
-                  {was && <span className="was">{was}</span>}{' '}
-                  <span className="legend">{shown.main}</span>{' '}
-                  {shown.front && <span className="front">{shown.front}</span>}{' '}
-                  {chord && <span className="chord">{chord}</span>}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+    <>
+      <p className="slide hint">{words.t.board.slide}</p>
+      <div className="plate">
+        <div id="board" role="group" aria-label={words.t.board.label}>
+          {LAYOUTS[layout].map((row, i) => (
+            <div className="row" key={i}>
+              {row.map((cap, j) => {
+                const { key } = cap;
+                if (key === null) return <span key={j} className="gap" style={{ '--w': cap.width }} />;
+                const { className, says, shown, was, chord } = lookOf({ ...cap, key }, s, words);
+                return (
+                  <button key={key} type="button" className={className} style={{ '--w': cap.width }} data-key={key} aria-label={says}
+                    aria-pressed={chosenKeys(s).includes(key)} tabIndex={key === stop ? 0 : -1} onClick={(e) => pick(e, key)} onKeyDown={(e) => move(e, key)}>
+                    {was && <span className="was">{was}</span>}{' '}
+                    <span className="legend">{shown.main}</span>{' '}
+                    {shown.front && <span className="front">{shown.front}</span>}{' '}
+                    {chord && <span className="chord">{chord}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -9,15 +9,16 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use keyrx_app_core::{Ask, Link};
+use keyrx_engine::Key;
 use serde_json::Value;
 
-use setting::{setting, with, Setting, EMPTY, RECORD};
+use setting::{setting, with, Setting, EMPTY, NOT_ASKED, RECORD};
 
 #[test]
 fn a_change_works_at_once_and_stays_when_it_is_kept() {
     let s = setting();
     let text = with("CapsLock = \"Escape\"");
-    let trial = s.shell.try_text("work".into(), &text).unwrap();
+    let trial = s.tries(&text).unwrap();
     assert_eq!(trial["is"], "trial");
     s.holds(true);
     assert_eq!(s.press("CapsLock"), "Escape");
@@ -55,11 +56,26 @@ fn a_window_too_many_is_told_so_and_gets_the_next_place() {
     }
 }
 
+/// The page has words for why it is not known (`words/ja-problems.ts`).
+#[test]
+fn rules_for_an_application_come_with_the_reason_why_they_are_off() {
+    let s = setting();
+    let text = with("B = \"C\"\n[[keyboard.when]]\napp = \"code*\"\n[keyboard.when.keys]\nA = \"Escape\"\n[[keyboard.when]]\napp = \"!code*\"\n[keyboard.when.keys]\nD = \"Escape\"");
+    s.tries(&text).unwrap();
+    let off = s.ask(&Ask::Status)["app_rules_off"].take();
+    assert_eq!((&off["rules"], &off["everywhere"]), (&1.into(), &1.into()));
+    assert_eq!(off["because"], NOT_ASKED.to_string());
+    assert_eq!(off["reason"]["kind"], "not_asked_yet");
+    s.ask(&Ask::Back);
+    s.ended();
+    assert!(s.ask(&Ask::Status)["app_rules_off"].is_null());
+}
+
 /// Asked again and confirmed, a recording has all its time anew and all it had.
 #[test]
 fn a_recording_goes_on_with_what_it_has() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.holds(true);
     s.ask(&Ask::Keep);
     s.record();
@@ -77,9 +93,7 @@ fn a_recording_goes_on_with_what_it_has() {
 #[test]
 fn a_change_nobody_keeps_is_gone_from_the_file_too() {
     let s = setting();
-    s.shell
-        .try_text("work".into(), &with("CapsLock = \"Escape\""))
-        .unwrap();
+    s.tries(&with("CapsLock = \"Escape\"")).unwrap();
     let end = s.ended();
     assert_eq!(
         (&end["kept"], &end["because"]),
@@ -95,7 +109,7 @@ fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
     let s = setting();
     s.ask(&Ask::Pause);
     let text = with("CapsLock = \"Escape\"");
-    s.shell.try_text("work".into(), &text).unwrap();
+    s.tries(&text).unwrap();
     s.holds(true);
     assert_eq!(s.press("CapsLock"), "Escape");
     s.ask(&Ask::Back);
@@ -103,7 +117,7 @@ fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
     s.holds(false);
     assert_eq!(s.ask(&Ask::Status)["mode"], "paused");
     // Kept, it is over.
-    s.shell.try_text("work".into(), &text).unwrap();
+    s.tries(&text).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     assert_eq!(s.ask(&Ask::Status)["mode"], "remapping");
@@ -112,8 +126,8 @@ fn a_pause_ends_for_a_trial_and_comes_back_with_the_old_rules() {
 #[test]
 fn a_second_change_during_a_trial_takes_its_place() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
-    s.shell.try_text("work".into(), &with("A = \"C\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"C\"")).unwrap();
     assert_eq!(s.ended()["because"], "replaced");
     assert_eq!(s.file(), with("A = \"C\""));
     assert_eq!(s.ended()["kept"], false);
@@ -123,19 +137,18 @@ fn a_second_change_during_a_trial_takes_its_place() {
 #[test]
 fn a_refusal_says_where_and_changes_nothing() {
     let s = setting();
-    let refusal = s
-        .shell
-        .try_text("work".into(), &with("CapsLock = \"Escpae\""))
-        .unwrap_err();
+    let refusal = s.tries(&with("CapsLock = \"Escpae\"")).unwrap_err();
     let place = &refusal.problems.first().unwrap()["place"];
     assert_eq!(place["line"], 4, "{refusal:?}");
+    let reason = refusal.reason.unwrap();
+    assert_eq!(reason["kind"], "profile_has_problems", "{reason}");
     assert_eq!(s.file(), EMPTY);
 }
 
 #[test]
 fn a_listening_field_gets_plain_keys_until_the_window_closes() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     s.shell.plain_keys(true).unwrap();
@@ -148,7 +161,7 @@ fn a_listening_field_gets_plain_keys_until_the_window_closes() {
 #[test]
 fn a_window_that_dies_or_falls_silent_leaves_no_pause_behind() {
     let mut s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     // The page is stuck, the program is not.
@@ -176,7 +189,7 @@ fn a_window_that_dies_or_falls_silent_leaves_no_pause_behind() {
 #[test]
 fn a_recording_ends_with_the_window_that_shows_it() {
     let s = setting();
-    s.shell.try_text("work".into(), &with("A = \"B\"")).unwrap();
+    s.tries(&with("A = \"B\"")).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     s.record();
@@ -193,7 +206,7 @@ fn a_recording_ends_with_the_window_that_shows_it() {
 fn a_recording_explains_and_asks_before_it_is_saved() {
     let s = setting();
     let text = with("F = { tap = \"F\", hold = \"LCtrl\" }");
-    s.shell.try_text("work".into(), &text).unwrap();
+    s.tries(&text).unwrap();
     s.ask(&Ask::Keep);
     s.holds(true);
     s.record();
@@ -224,9 +237,19 @@ fn the_page_and_the_service_mean_the_same_messages() {
     let s = setting();
     let mut told = serde_json::Map::new();
     let mut keep = |name: &str, value: Value| drop(told.insert(name.into(), value));
-    keep("news", s.ask(&Ask::News));
+    // A service that has just begun does not know its keyboards yet.
+    let start = Instant::now();
+    let first = loop {
+        let news = s.ask(&Ask::News);
+        if news["status"]["keyboards"][0].is_object() {
+            break news;
+        }
+        assert!(start.elapsed() < Duration::from_secs(5), "{news}");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    keep("news", first);
     let text = with("F = { tap = \"F\", hold = \"LCtrl\" }\nCapsLock = \"Escape\"");
-    keep("trial", s.shell.try_text("work".into(), &text).unwrap());
+    keep("trial", s.tries(&text).unwrap());
     keep("news_on_trial", s.news(|n| n["keyboards_held"] == 1));
     keep("rules", s.ask(&Ask::Rules));
     s.ask(&Ask::Keep);
@@ -258,6 +281,27 @@ fn the_page_and_the_service_mean_the_same_messages() {
     assert_eq!(why["facts"][0][1]["rule"], why["rules"][0], "{why}");
     assert_eq!(why["fingerprint"], again["running"]["fingerprint"]);
     keep("why", why);
+    // Other rules are tried while A is down, and taken back.
+    let a = Key::from_name("A").unwrap();
+    s.computer.key(s.keyboard, a, true);
+    let tab = with("CapsLock = \"Tab\"");
+    s.shell.try_text("work".into(), &tab, &s.file()).unwrap();
+    keep("rules_after", s.ask(&Ask::Rules));
+    s.computer.key(s.keyboard, a, false);
+    s.holds(true);
+    s.press("CapsLock");
+    s.ask(&Ask::Back);
+    s.ended();
+    s.holds(true);
+    s.press("CapsLock");
+    let across = s.ask(&ask);
+    let of = |part: &Value| Ask::RulesOf {
+        fingerprint: part["fingerprint"].as_str().unwrap().into(),
+    };
+    assert_eq!(across["before"].as_array().unwrap().len(), 2, "{across}");
+    keep("rules_before", s.ask(&of(&across["before"][0])));
+    assert_eq!(s.ask(&of(&across["before"][1]))["is"], "rules");
+    keep("why_across", across);
     s.ask(&Ask::Pause);
     keep("record_ended", s.hears("record_ended"));
     s.shell.ask(&Ask::News).unwrap();

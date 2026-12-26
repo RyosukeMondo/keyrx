@@ -40,6 +40,8 @@ export const enWhy: typeof jaWhy = {
     still_chord: '{other} was released first, but still counts: its chord with {first} began before this key.',
     resumes: 'The wait is over.',
     unplugged: 'Never decided: the keyboard was unplugged.',
+    never_rules: 'Never decided: the rules changed.',
+    rules_changed: 'The rules changed here.',
     undecided: 'Not decided yet: this key is still waiting.',
     released: 'Released.',
     repeat: 'Repeated by the keyboard.',
@@ -68,8 +70,6 @@ export const enWhy: typeof jaWhy = {
   layer: (set, on) => (on ? `“${set}” was on` : `“${set}” was not on`),
   ime: (on) => (on ? 'input method on' : 'input method off'),
   language: (tag, is) => (is ? `language ${tag}` : `language not ${tag}`),
-  app: (names, is) => (is ? `application ${names}` : `application not ${names}`),
-  appUnknown: 'application not known',
   device: (name) => `keyboard not “${name}”`,
 
   set: (set) => `“${set}”`,
