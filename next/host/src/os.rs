@@ -18,6 +18,7 @@ use std::sync::Arc;
 use keyrx_engine::{Key, Micros};
 
 use crate::last_look::LastLook;
+use crate::protocol::Reason;
 
 /// One keyboard while it is plugged in. An id is not used again.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -101,6 +102,12 @@ impl fmt::Display for OsError {
 
 impl std::error::Error for OsError {}
 
+impl From<OsError> for Reason {
+    fn from(OsError(detail): OsError) -> Self {
+        Self::Other { detail }
+    }
+}
+
 /// Ends a running [`Os::wait`] early, from any thread.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -127,7 +134,7 @@ pub trait Os {
     /// # Errors
     ///
     /// When it is not allowed to ask.
-    fn claim(&mut self, keyboard: KeyboardId) -> Result<bool, OsError>;
+    fn claim(&mut self, keyboard: KeyboardId) -> Result<bool, Reason>;
 
     /// Takes a keyboard away from all other programs. A key the others saw go
     /// down must have gone up before that.
@@ -135,7 +142,7 @@ pub trait Os {
     /// # Errors
     ///
     /// When it is not allowed, or another program holds it.
-    fn take(&mut self, keyboard: KeyboardId) -> Result<Taken, OsError>;
+    fn take(&mut self, keyboard: KeyboardId) -> Result<Taken, Reason>;
 
     /// Gives it back, or stops waiting for its keys to go up. Unknown ids are
     /// ignored.
@@ -174,10 +181,10 @@ pub trait Os {
         None
     }
 
-    /// Why rules for the keyboards that fit `pattern` cannot apply now, in
-    /// words for the user. `None`: they can, or no such keyboard is there.
+    /// Why rules for the keyboards that fit `pattern` cannot apply now. `None`:
+    /// they can, or no such keyboard is there.
     /// Asked again after [`Event::KeyboardsChanged`].
-    fn why_off(&self, _pattern: &str) -> Option<String> {
+    fn why_off(&self, _pattern: &str) -> Option<Reason> {
         None
     }
 
@@ -187,8 +194,8 @@ pub trait Os {
         Vec::new()
     }
 
-    /// What the user should know at this moment, in English.
-    fn notes(&self) -> Vec<String> {
+    /// What the user should know at this moment.
+    fn notes(&self) -> Vec<Reason> {
         Vec::new()
     }
 }

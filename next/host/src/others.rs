@@ -1,6 +1,8 @@
 //! Other programs that change keys. On a system where every program with a hook
 //! gets the keys of the others, only one of them works, or neither as meant.
 
+use crate::protocol::Reason;
+
 /// Which of them run, and which the user wants beside keyrx.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Others {
@@ -30,18 +32,12 @@ impl Others {
 
     /// For people.
     #[must_use]
-    pub fn note(&self) -> Option<String> {
-        let names = self.running.join(", ");
-        if self.running.is_empty() {
-            return None;
-        }
-        Some(if self.stands_by() {
-            format!(
-                "{names} is running and changes keys, too, so keyrx stands by. End it to use \
-                 keyrx, or `keyrx resume` uses both: then some rules of one of them do not work"
-            )
-        } else {
-            format!("{names} is running and changes keys, too: some rules may not work")
+    pub fn note(&self) -> Option<Reason> {
+        let programs = self.running.clone();
+        Some(match programs.is_empty() {
+            true => return None,
+            false if self.stands_by() => Reason::StandsBy { programs },
+            false => Reason::Beside { programs },
         })
     }
 }

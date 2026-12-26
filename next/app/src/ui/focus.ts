@@ -1,7 +1,6 @@
 // Where the keyboard goes after a choice. With a mouse or a real key, the next
 // thing is a field that listens; with Tab and Enter the focus stays near.
 import type { MouseEvent } from 'react';
-import { isChord, type Address } from '../model/keymap.ts';
 
 export const EAR = 'ear';
 export const PAD = 'pad';
@@ -22,7 +21,7 @@ export function focusOn(selector: string): void {
   });
 }
 
-/** What the panel says of a rule: chords have a part of their own there. */
-export const focusRule = (at: Pick<Address, 'with'>): void => focusOn(isChord(at) ? '#chords h3' : '#panel h2');
+/** What the panel says of a rule. */
+export const focusRule = (): void => focusOn('#panel h2');
 
 export const focusField = (id: typeof EAR | typeof PAD): void => focusOn(`#${id}`);

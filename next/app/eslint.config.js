@@ -12,7 +12,7 @@ export default ts.config(
   { files: ['src/**/*.tsx'], ...a11y.flatConfigs.recommended },
   { files: ['src/**/*.tsx'], plugins: { 'react-hooks': hooks }, rules: hooks.configs.recommended.rules },
   {
-    files: ['src/**/*.{ts,tsx}', 'tests/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],
     rules: {
       'max-lines': ['error', 420],
       '@typescript-eslint/no-explicit-any': 'error',

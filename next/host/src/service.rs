@@ -15,11 +15,11 @@ use crate::choice::Choice;
 use crate::confirm::{Confirm, Press, Rest};
 use crate::emergency::Emergency;
 use crate::notice::Notices;
-use crate::off::{app_rules, rules_off};
+use crate::off::{app_rules, rules_off, AppRules};
 use crate::orders::{Order, Owner, Profile, TellNews, TellTrial, TrialNews};
 use crate::os::{Event, KeyboardId, Os, OsError, Signal, State};
 use crate::others::Others;
-use crate::protocol::{AppRulesOff, Ended, Mode, Refused, RulesOff, Status};
+use crate::protocol::{Changed, Ended, Mode, Reason, Refused, RulesOff, Status};
 use crate::remap::Remap;
 use crate::session::Presence;
 use crate::trial::{Block, Trial};
@@ -40,9 +40,9 @@ pub struct Setup {
     /// Touch no keyboard until somebody asks for it.
     pub block: Option<Block>,
     /// Things the user should know.
-    pub notes: Vec<String>,
+    pub notes: Vec<Reason>,
     /// Why it is blocked, as long as it is.
-    pub why_blocked: Vec<String>,
+    pub why_blocked: Vec<Reason>,
     /// Other programs that change keys.
     pub others: Others,
     /// Record although nobody can say whether the screen is locked.
@@ -70,8 +70,8 @@ pub struct Service<O, B> {
     trial_time: Micros,
     emergency: Emergency,
     crashes: u32,
-    notes: Vec<String>,
-    why_blocked: Vec<String>,
+    notes: Vec<Reason>,
+    why_blocked: Vec<Reason>,
     session: Presence,
     others: Others,
     record_without_session: bool,
@@ -88,8 +88,8 @@ pub struct Service<O, B> {
     /// Who wants to see keys as they are printed.
     plain: Vec<Owner>,
     in_front: in_front::Source,
-    /// Rules of the profile that ask for a program; the reason is empty.
-    app_rules: Option<AppRulesOff>,
+    /// Rules of the profile that ask for a program.
+    app_rules: Option<AppRules>,
     news: Vec<(Owner, TellNews)>,
     /// What the listeners know.
     told: Option<Status>,
@@ -137,7 +137,8 @@ impl<O: Os, B: Beat> Service<O, B> {
             look_again: true,
             events: Vec::new(),
         };
-        service.use_keymap()?;
+        // Nothing is recorded yet, so nobody asks how they changed.
+        service.use_rules(Changed::TrialBegan)?;
         Ok(service)
     }
 
@@ -320,12 +321,11 @@ impl<O: Os, B: Beat> Service<O, B> {
     }
 
     /// The profile changed: its rules apply from now on.
-    fn use_keymap(&mut self) -> Result<(), OsError> {
+    fn use_rules(&mut self, how: Changed) -> Result<(), OsError> {
         self.refuse(Refused::Stopped)?;
         self.look_again = true;
         self.look_at_rules();
-        let keymap = self.profile.as_ref().map(|p| p.loaded.keymap.clone());
-        self.remap.set_keymap(keymap.unwrap_or_default())
+        self.remap.set_rules(self.profile.clone(), how)
     }
 
     /// Which rules cannot apply depends on the keyboards that are there.
@@ -356,7 +356,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             until: self.remap.os.now().saturating_add(self.trial_time),
             tell,
         });
-        self.use_keymap()
+        self.use_rules(Changed::TrialBegan)
     }
 
     fn end_trial(&mut self, how: Ended) -> Option<Trial> {
@@ -372,7 +372,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         };
         self.profile = trial.before;
         self.block = self.block.or(trial.block_before);
-        self.use_keymap()
+        self.use_rules(Changed::TrialEnded)
     }
 
     fn keep(&mut self) -> Option<Profile> {

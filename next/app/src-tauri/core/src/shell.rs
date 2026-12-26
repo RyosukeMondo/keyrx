@@ -110,15 +110,16 @@ impl Shell {
         self.link.close();
     }
 
-    /// Writes `text` into the file of `profile` and tries it.
+    /// Writes `text` into the file of `profile` and tries it, if the file still
+    /// says what `text` was made of.
     ///
     /// # Errors
     ///
     /// When it cannot be written or the service refuses it. The file is as
     /// before then.
-    pub fn try_text(&self, profile: String, text: &str) -> Result<Value, Refusal> {
+    pub fn try_text(&self, profile: String, text: &str, was: &str) -> Result<Value, Refusal> {
         let id = self.link.reserve();
-        let begun = self.files.begin(&profile, text, id)?;
+        let begun = self.files.begin(&profile, text, was, id)?;
         let answer = self.link.ask_as(id, &Ask::Use { profile });
         if answer.is_err() {
             self.files.refused(begun);

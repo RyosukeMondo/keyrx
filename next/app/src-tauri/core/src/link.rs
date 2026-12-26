@@ -28,6 +28,11 @@ pub enum Ask {
     News,
     /// The rules that are running.
     Rules,
+    /// The rules with this fingerprint, also those of earlier keys in the
+    /// recording of this connection.
+    RulesOf {
+        fingerprint: String,
+    },
     Devices,
     Profiles,
     Use {

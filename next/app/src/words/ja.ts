@@ -4,7 +4,9 @@
 // The reasons ("why") are in `ja-why.ts`, the dialogs in `ja-more.ts`.
 
 import type { Typing } from '../model/keymap.ts';
+import { jaFile } from './ja-file.ts';
 import { jaMore } from './ja-more.ts';
+import { withoutJa as without } from './without.ts';
 import { jaWhy } from './ja-why.ts';
 
 export const ja = {
@@ -72,8 +74,6 @@ export const ja = {
     device: (name: string) => `キーボードが「${name}」の間`,
     app: (names: string, on: boolean) => `${names}${on ? '' : '以外'}のアプリを使っている間`,
     quote: (name: string) => `「${name}」`,
-    notYet: 'まだ働きません',
-    appNote: 'アプリごとのルールは、まだ働きません。いまの keyrx 本体（Linux）は、どのアプリを使っているかをまだ見分けられません。そのため「…のアプリを使っている間」のルールは働かず、「…以外のアプリ」のルールはいつも働きます。「ためす」でも同じです。',
     orNamed: 'か',
     or: ' か ',
     and: '、しかも',
@@ -89,10 +89,12 @@ export const ja = {
     Henkan: '変換', Muhenkan: '無変換', Mute: '消音', VolumeUp: '音量＋', VolumeDown: '音量－', MediaPlayPause: '再生/停止', MediaPrevious: '前の曲', MediaNext: '次の曲',
     CapsLock: 'Caps', Menu: 'メニュー',
   } as Record<string, string>,
+  /** Where the Japanese keyboard has another sign than the American one. */
+  spokenJis: { Equal: 'キャレット', LeftBracket: 'アットマーク', RightBracket: '左かっこ', Backslash: '右かっこ', Quote: 'コロン', Ro: 'バックスラッシュ' } as Record<string, string>,
   shortModifier: { LShift: 'Shift', LCtrl: 'Ctrl', LAlt: 'Alt', LMeta: 'Win' } as Record<string, string>,
   spoken: {
     Left: '左矢印', Right: '右矢印', Up: '上矢印', Down: '下矢印', Minus: 'マイナス', Equal: 'イコールのキー', Backspace: 'バックスペース',
-    Comma: 'カンマ', Period: 'ピリオド', Slash: 'スラッシュ', Semicolon: 'セミコロン', Quote: 'コロンのキー', LeftBracket: '左かっこのキー', RightBracket: '右かっこのキー',
+    Comma: 'カンマ', Period: 'ピリオド', Slash: 'スラッシュ', Semicolon: 'セミコロン', Quote: 'アポストロフィ', LeftBracket: '左かっこのキー', RightBracket: '右かっこのキー',
     Backslash: 'バックスラッシュのキー', Ro: 'ろ のキー', Yen: '円記号', Grave: 'バッククォート', LMeta: '左ウィンドウズ', RMeta: '右ウィンドウズ',
   } as Record<string, string>,
 
@@ -109,11 +111,12 @@ export const ja = {
     /** There are some, but keyrx cannot use them. */
     failed: 'キーボードを使えません',
     leftAlone: 'keyrx が使うキーボードが、つながっていません',
-    paused: '一時停止中: どのキーも刻印どおり',
-    emergency: '非常キーで止まっています: どのキーも刻印どおり',
-    unused: 'まだ使う設定がありません: どのキーも刻印どおり',
-    plainKeys: '別のプログラムがキーを調べているので、いまはどのキーも刻印どおり',
-    crashed: '何度も異常終了したので止めています: どのキーも刻印どおり',
+    paused: (others: string[]) => `一時停止中: ${without(others)}`,
+    emergency: (others: string[]) => `非常キーで止まっています: ${without(others)}`,
+    unused: (others: string[]) => `まだ使う設定がありません: ${without(others)}`,
+    plainKeys: (others: string[]) => `別のプログラムがキーを調べているので、いまは${without(others)}`,
+    crashed: (others: string[]) => `何度も異常終了したので止めています: ${without(others)}`,
+    notCounted: (others: string[]) => `異常終了の回数を数えられないので、念のため止めています: ${without(others)}`,
     offline: 'keyrx 本体につながりません',
     full: 'keyrx 本体に、この画面をつなぐ空きがありません',
     pause: '一時停止する',
@@ -138,6 +141,7 @@ export const ja = {
     askTap: (key: string) => `${key} を軽く押した時に出すキーを押してください`,
     askHold: (key: string) => `${key} を押し続けた時のキーを押すか、一覧から選んでください`,
     askList: '打ちたい順に、1つずつ押してください',
+    askTogether: '一緒に押すキーを押してください',
     askModifier: 'Shift・Ctrl・Alt・Win のどれかを押してください',
     idle: 'ここをクリックすると、実物のキーで選べます',
     on: 'この欄で受付中。Tab で次へ',
@@ -147,6 +151,8 @@ export const ja = {
 
   board: {
     label: 'キーボードの絵。矢印キーで動き、Enter で選びます',
+    /** Only where the window is narrower than the picture. */
+    slide: 'この絵は、横に動かすと続きが見えます →',
     was: (print: string) => `元 ${print}`,
     /** What works on the keyboard now, on a key with a change. */
     runs: (legend: string) => `今 ${legend}`,
@@ -235,30 +241,25 @@ export const ja = {
     anyway: (does: string) => `それでも、${does}`,
   },
 
-  chords: {
-    title: '一緒に押すルール',
-    within: (ms: number) => `最初のキーから ${ms} ミリ秒以内に全部を押した時に働きます。`,
-    fixed: 'ここではまだ変えられません。',
-    written: (where: string) => `書いてある所: ${where}`,
-    open: 'ファイルを開く',
-    mark: '同時',
-  },
-
   running: {
-    nothing: 'いま、この絵のルールは動いていません。どのキーも刻印どおりです。',
+    nothing: (others: string[]) => `いま、この絵のルールは動いていません。${without(others)}${others.length ? '' : 'です'}。`,
+    /** Beside keyrx, and nobody here knows its rules. */
+    also: (others: string[]) => `${others.join('、')} もキーを変えます。その分は、この絵にも「ためす」にも入っていません。`,
+    /** Other rules began while the field that listens keeps the service quiet. */
+    unknown: 'いまどのルールで動いているかは、欄から出ると（Tab）分かります。',
     standingBy: (names: string[]) => `いま、この絵のルールは動いていません。${names.join('、') || 'ほかのプログラム'} もキーを変えるので、keyrx は待っています。`,
     /** Whose rules; `null` if there is only one set of them. */
     who: (names: string[] | null) => (names ? names.map((n) => `「${n}」`).join('と') : 'キーボード'),
     same: (who: string) => `${who}は、この絵のとおりに動いています。`,
     trial: (who: string) => `${who}は、この絵のとおりに試しに動いています。`,
-    trialOther: (who: string) => `${who}は、反映したルールを試しに動いています。この絵は、そのあと変えたので違います。`,
+    trialOther: (who: string) => `${who}は、反映したルールを試しに動いています。この絵は、そのあと変わったので違います。`,
     changes: (who: string) => `${who}は、まだ前のルールで動いています（この絵の変更は未反映）。`,
     file: (who: string) => `設定ファイルが書き換わりました。${who}は、まだ前のルールで動いています。`,
     offline: 'keyrx 本体につながらないので、キーボードがいまどう動いているかは分かりません。',
     unused: 'いまつながっているキーボードは、この割り当てを使っていません。',
     noKeyboard: 'いま keyrx が使えるキーボードがないので、どのルールも動いていません。',
     failing: 'この割り当てのキーボードを、keyrx はいま使えません。',
-    blind: 'この割り当ては、まだ働きません。',
+    blind: '前面のアプリが分からないので、この割り当てはいま働きません。',
     own: '個別設定のあるキーボード:',
     other: (name: string) => `この絵は見ているだけです。キーボードは「${name}」で動いています。`,
     show: (name: string) => `「${name}」を見る`,
@@ -267,6 +268,7 @@ export const ja = {
   bar: {
     label: '変更と反映',
     nothing: '変更はありません',
+    toChoose: (n: number) => `どちらにするか選ぶ所が ${n}か所`,
     count: (n: number) => `未反映の変更 ${n}件`,
     /** The file was saved elsewhere. */
     file: 'ファイルの変更が未反映',
@@ -293,10 +295,7 @@ export const ja = {
     inBlock: (whose: string) => `${whose}: `,
     addedBlock: (name: string) => `「${name}」だけの割り当てを作る`,
     removedBlock: (name: string) => `「${name}」だけの割り当てをやめる`,
-    comments: 'この設定ファイルは書き直されます。手で書いた注釈と並び方は残りません。',
     canTry: '下の「ためす」で試せます',
-    /** The recorder begins anew with other rules. */
-    recordGoes: '反映すると、それまでの記録は消えます',
     redoOne: 'やり直す',
     undone: 'ひとつ戻しました',
     redone: 'やり直しました',
@@ -312,12 +311,16 @@ export const ja = {
     keep: 'これで使う',
     back: '前に戻す',
     kept: '試していたルールを使い続けます',
-    safePlain: 'どのキーも刻印どおりです',
+    safePlain: (others: string[]) => (others.length ? without(others) : 'どのキーも刻印どおりです'),
     safeAgain: '反映しました（前に確認済みのルールなので、確認は省きました）',
     /** How long they stay: only said when it is known to be written down. */
     lasts: { service: '。keyrx を始め直しても、このルールのままです', page: '。ページを読み込み直しても、このルールのままです', nothing: '。このページを閉じると消えます' },
-    ended: { time: '時間が来たので、前の設定に戻しました', asked: '前の設定に戻しました' },
+    ended: { time: '時間が来たので、前の設定に戻しました', asked: '前の設定に戻しました',
+      /** The service went, or somebody else applied something. */
+      other: '試している間に、keyrx 本体が止まったか、ほかの画面がルールを変えたので、試していたルールは終わりました。前の設定に戻っています' },
     stoppedAgain: '。一時停止も、前のとおりです',
+    /** The page was read again in a trial. */
+    reloaded: (n: number) => `読み込み直したので、試していたルールは終わり、前の設定に戻っています。試していた変更 ${n}件は、未反映の変更としてここに残っています`,
     stays: (n: number) => `。変更 ${n}件はここに残っています`,
     takenBack: '。取り消した変更は「やり直す」で戻せます',
   },
@@ -330,10 +333,12 @@ export const ja = {
   },
   start: {
     title: 'すべて刻印どおりに戻す',
-    lead: 'どのキーも刻印どおりになります。次のルールがなくなります。',
+    lead: (others: string[]) => `${others.length ? `keyrx は何も変えなくなります（${others.join('、')} は動いたままです）` : 'どのキーも刻印どおりになります'}。次のルールがなくなります。`,
     leadNone: 'この設定にはルールがありません。',
     apply: '戻して反映する',
     resumes: '一時停止は終わります。',
+    /** The rules of another profile work until then. */
+    switches: (to: string, from: string | null) => (from === null ? `使う設定は「${to}」になります。` : `使う設定も、「${from}」から「${to}」に切り替わります。「ひとつ戻す」では「${from}」に戻りません。戻すには、上の「設定」で「${from}」を選んで切り替えます。`),
     undoLater: 'すぐに反映し、使い続けるかは聞きません。まちがえた時は「ひとつ戻す」と「キーボードに反映する」で、上のルールに戻せます。',
   },
 
@@ -351,10 +356,11 @@ export const ja = {
     heads: { key: '押したキー', got: '届いたキー', why: '理由', time: '時間' },
     empty: 'まだ何も打っていません。',
     emptyRecord: '記録を始めてから打つと、ここに出ます。',
-    emptyAgain: 'そのあとは、まだ何も打っていません。',
     stopped: 'いま、keyrx のルールは働いていません。ここには、働いている時に届くキーを出しています。',
     kind: { tap: '軽く', hold: '押し続け', nothing: '軽く' } as Record<string, string>,
     undecided: '判定中…',
+    /** The keyboard was pulled out, or other rules came. */
+    never: '（決まらなかった）',
     onlySwitch: '（切り替えだけ）',
     nothingSent: '（何も届かない）',
     /** `whose`: which of its keyboards, if they differ. */
@@ -367,6 +373,8 @@ export const ja = {
     whyClose: 'とじる',
     steps: 'この組で最初のキーを押してからの、判定の順番（ミリ秒）',
     toRule: 'このルールを見る',
+    /** Down until other rules came. */
+    cut: 'ルールが変わるまで',
     down: '押しています',
     ms: (n: number) => `${n} ミリ秒`,
     forget: '消す',
@@ -375,6 +383,7 @@ export const ja = {
     sourceRecord: 'さっき打ったキー',
   },
 
+  ...jaFile,
   ...jaMore,
 };
 

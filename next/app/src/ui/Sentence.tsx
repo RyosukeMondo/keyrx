@@ -67,15 +67,16 @@ interface BlanksProps {
   onPick: (slot: SlotName, event: MouseEvent) => void;
 }
 
-/** Every blank is a button; the subject of the sentence is not. */
+/** Every blank is a button; of the subject only that of a chord. */
 export function Blanks({ parts, about, active, onPick }: BlanksProps) {
   const { t } = useWords();
   return (
     <span className="sentence">
       {withMarks(parts).map(({ part, mark }, i) => {
         if ('text' in part) return <span key={i}>{part.text}</span>;
-        if (part.slot === 'key') return <span key={i} className="kept"><Filled {...part} about={about} />{mark}</span>;
-        const label = t.panel.choose[part.slot];
+        const chord = part.slot === 'key' && part.value !== null && 'keys' in part.value && part.value.keys.length > 1;
+        if (part.slot === 'key' && !chord) return <span key={i} className="kept"><Filled {...part} about={about} />{mark}</span>;
+        const label = part.slot === 'key' ? t.chords.change : t.panel.choose[part.slot];
         return (
           <span key={i} className={mark ? 'kept' : undefined}>
             <button type="button" className={part.value ? 'blank' : 'blank empty'} data-slot={part.slot} aria-pressed={active === part.slot} title={label} onClick={(e) => onPick(part.slot, e)}>

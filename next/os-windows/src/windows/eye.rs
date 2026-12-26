@@ -5,7 +5,8 @@ use std::io::{Error, Result};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use keyrx_host::in_front::{Eye, Seen};
+use keyrx_host::in_front::{Eye, May, Seen};
+use keyrx_host::protocol::Reason;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -43,7 +44,7 @@ struct Desktop {
 /// # Errors
 ///
 /// Never: every program of the user may ask this.
-pub fn open() -> std::result::Result<Box<dyn Eye>, String> {
+pub fn open(_may: May) -> std::result::Result<Box<dyn Eye>, Reason> {
     Ok(Box::new(Desktop {
         known: None,
         window: 0,
@@ -94,9 +95,9 @@ fn in_front() -> Seen {
         Ok((false, name)) => Seen::Program(name),
         // A program of the store is inside the window of another one.
         Ok((true, frame)) => Seen::Program(inside(window).unwrap_or(frame)),
-        Err(e) => Seen::Unknown(format!(
+        Err(e) => Seen::Unknown(Reason::other(format!(
             "Windows does not say which program is in front: {e}"
-        )),
+        ))),
     }
 }
 

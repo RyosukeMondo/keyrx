@@ -115,6 +115,6 @@ describe('a recording that runs', () => {
     // Going on after a pause brings nothing back.
     await Promise.all([store.resume(), wait(50)]);
     const [kept] = await Promise.all([lab.recorded(), wait(50)]);
-    expect(kept.cards).toEqual([]);
+    expect(kept).toEqual([]);
   });
 });

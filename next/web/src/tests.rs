@@ -157,7 +157,7 @@ fn every_card_has_what_the_engine_decided() {
 
 #[test]
 fn the_page_forgets_when_the_service_does() {
-    let service = include_str!("../../host/src/remap.rs");
+    let service = include_str!("../../host/src/memory.rs");
     let number = |name: &str| {
         let line = service.lines().find(|l| l.starts_with(name)).unwrap();
         let digits: String = line
@@ -272,4 +272,23 @@ fn a_draft_is_kept_as_changes() {
     let list = changes(&one, &other).unwrap();
     assert!(list.contains("_before"), "{list}");
     assert_eq!(changes(&apply(&one, &list).unwrap(), &other).unwrap(), "[]");
+}
+
+#[test]
+fn a_file_is_looked_at_as_it_was_then() {
+    let config = "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { tap = \"B\", hold = \"LCtrl\", after = 200 }\n";
+    let mut typed = Lab::new(config, "x", false).unwrap();
+    typed.key(5_000.0, "A", true).unwrap();
+    let file = typed.recording(false).unwrap();
+    let kind = |until: f64| {
+        let mut lab = Lab::new(config, "x", false).unwrap();
+        lab.look_at(&file, until).unwrap();
+        let cards: serde_json::Value = serde_json::from_str(&lab.cards().unwrap()).unwrap();
+        cards[0]["kind"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(
+        (kind(0.0), kind(199_999.0)),
+        ("undecided".into(), "undecided".into())
+    );
+    assert_eq!(kind(200_000.0), "hold");
 }

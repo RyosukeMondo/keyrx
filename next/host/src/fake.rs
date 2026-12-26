@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use keyrx_engine::{Key, Micros};
 
 use crate::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, State, Taken, Waker};
+use crate::protocol::Reason;
 
 #[derive(Debug)]
 struct Plugged {
@@ -291,17 +292,17 @@ impl Os for Computer {
         Ok(world.plugged.iter().map(|p| p.keyboard.clone()).collect())
     }
 
-    fn claim(&mut self, _: KeyboardId) -> Result<bool, OsError> {
+    fn claim(&mut self, _: KeyboardId) -> Result<bool, Reason> {
         Ok(!self.world().another)
     }
 
-    fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {
+    fn take(&mut self, id: KeyboardId) -> Result<Taken, Reason> {
         let mut world = self.world();
         if let Some(why) = &world.refuse {
-            return Err(OsError(why.clone()));
+            return Err(Reason::other(why.as_str()));
         }
         let plugged = world.plugged.iter_mut().find(|p| p.keyboard.id == id);
-        let plugged = plugged.ok_or_else(|| OsError("it is gone".into()))?;
+        let plugged = plugged.ok_or(Reason::Gone)?;
         plugged.taken = plugged.down.is_empty();
         plugged.awaited = !plugged.taken;
         Ok(if plugged.taken {

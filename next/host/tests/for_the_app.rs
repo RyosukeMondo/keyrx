@@ -56,17 +56,12 @@ fn ids_of_rules_are_the_same_everywhere() {
     r.tap("A");
     r.press("Space", false);
     let (all_keys, japanese) = (true, true);
-    let Answer::Why {
-        cards,
-        places,
-        rules,
-        facts,
-        fingerprint: of_why,
-        ..
-    } = r.ok(Ask::Why { all_keys, japanese })
-    else {
+    let Answer::Why { now, before } = r.ok(Ask::Why { all_keys, japanese }) else {
         panic!("no why");
     };
+    assert_eq!(before, []);
+    let (cards, places, rules, facts) = (now.cards, now.places, now.rules, now.facts);
+    let of_why = now.fingerprint;
     assert_eq!((of_why, cards.len()), (fingerprint, 2));
     for (at, key) in ["Space", "A"].into_iter().enumerate() {
         let id = rules[at].unwrap();
@@ -177,6 +172,7 @@ fn what_a_connection_began_ends_with_it() {
     let app = |name: &str| Ask::SetApp {
         names: vec![name.to_owned()],
         because: None,
+        reason: None,
     };
     let mut other = r.other_client();
     for ask in [app("editor"), Ask::PlainKeys { on: true }] {
@@ -214,11 +210,11 @@ fn a_key_whose_keyboard_is_pulled_out_does_not_wait_any_more() {
     std::thread::sleep(Duration::from_millis(50));
     let (all_keys, japanese) = (true, false);
     let last = |r: &mut Running| {
-        let Answer::Why { cards, facts, .. } = r.ok(Ask::Why { all_keys, japanese }) else {
+        let Answer::Why { now, .. } = r.ok(Ask::Why { all_keys, japanese }) else {
             panic!("no answer");
         };
-        let what = facts[0].last().unwrap()["what"].clone();
-        (cards[0]["kind"].clone(), what)
+        let what = now.facts[0].last().unwrap()["what"].clone();
+        (now.cards[0]["kind"].clone(), what)
     };
     assert_ne!(last(&mut r).1, "unplugged");
     r.computer.unplug(r.keyboard);

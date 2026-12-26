@@ -9,9 +9,11 @@ import { useApp, useStore, useWords } from './context.ts';
 import { focusOn } from './focus.ts';
 
 function said(how: Standing, s: State, { running }: Texts): string {
-  if (how.is === 'unknown') return '';
+  const { mode, others } = s.status;
+  if (how.is === 'unknown') return mode === 'remapping' && s.listening ? running.unknown : '';
+  if (how.is === 'nothing') return running.nothing(others);
   if (how.is === 'other') return running.other(how.profile);
-  if (how.is === 'standingBy') return running.standingBy(s.status.others);
+  if (how.is === 'standingBy') return running.standingBy(others);
   if (!('who' in how)) return running[how.is];
   // Names only where not all keyboards are meant.
   const some = isSplit(s) || how.who.length < usersOf(s).length || failingOf(s).length > 0;
@@ -41,6 +43,7 @@ export function Running() {
   const { t } = useWords();
   if (!docOf(s)) return null;
   const how = standing(s);
+  const { others } = s.status;
   return (
     <>
       <p id="running" className="running" data-running={how.is} role="status" tabIndex={-1}>
@@ -48,6 +51,8 @@ export function Running() {
         <span>{said(how, s, t)}</span>
         {how.is === 'other' && <button type="button" className="link" onClick={() => void store.open(how.profile)}>{t.running.show(how.profile)}</button>}
       </p>
+      {/* What it does nobody here knows, but that it does something. */}
+      {others.length > 0 && s.status.mode === 'remapping' && <p id="also" className="running">{t.running.also(others)}</p>}
       <OwnOnes />
       <AppNote when={s.when} />
     </>

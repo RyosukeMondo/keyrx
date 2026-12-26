@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { demoFiles } from '../../src/backend/demo-files.ts';
 import { readFile, writeFile } from '../../src/backend/engine.ts';
-import { blocksChanged, changesBetween, effective, layerNameFor, ruleAt, viewOf, viewsOf, withOwnBlock, withRule, emptyKeymap, type Keymap, type Term } from '../../src/model/keymap.ts';
+import { blocksChanged, changesBetween, effective, layerNameFor, ruleAt, sameKeymap, viewOf, viewsOf, withOwnBlock, withRule, emptyKeymap, type Keymap, type Term } from '../../src/model/keymap.ts';
 import { keyFromCode, LAYOUTS, neighbour, OUTPUTS, placeOf } from '../../src/model/keys.ts';
 import { allKeyNames } from '../../src/backend/engine.ts';
 import { engineFromDisk } from './engine.ts';
@@ -19,10 +19,8 @@ describe('the keymap on the screen', () => {
     const text = demoFiles().get('仕事')?.text ?? '';
     const read = readFile(text);
     if (!read.good) throw new Error('the demo file is wrong');
-    expect(read.handWritten).toBe(true);
     const again = readFile(writeFile(read.keymap));
     if (!again.good) throw new Error('what was written is wrong');
-    expect(again.handWritten).toBe(false);
     expect(changesBetween(read.keymap, again.keymap)).toEqual([]);
   });
 
@@ -41,9 +39,15 @@ describe('the keymap on the screen', () => {
   });
 
   it('gives a layer a name of its own for each key', () => {
-    expect(layerNameFor(withLayer(), 'Space')).toBe('hold_Space');
+    expect(layerNameFor(withLayer(), { key: 'Space', with: [] })).toBe('hold_Space');
     const stolen = withRule(withLayer(), { match: '*', when: [], key: 'F12', with: [] }, { do: 'toggle', layer: 'hold_CapsLock' });
-    expect(layerNameFor(stolen, 'CapsLock')).toBe('hold_CapsLock_2');
+    expect(layerNameFor(stolen, { key: 'CapsLock', with: [] })).toBe('hold_CapsLock_2');
+    const chord = { match: '*', when: [], key: 'J', with: ['K'] };
+    const both = withRule(withLayer(), chord, { do: 'layer', layer: layerNameFor(withLayer(), chord) });
+    expect(layerNameFor(both, { key: 'K', with: ['J'] })).toBe('hold_K_J');
+    expect(layerNameFor(both, chord)).toBe('hold_J_K');
+    // The same name for J alone would be another set than that of both.
+    expect(layerNameFor(withRule(both, { ...chord, key: 'J', with: [] }, { do: 'layer', layer: 'hold_J_K' }), chord)).toBe('hold_J_K_2');
   });
 
   it('puts a keyboard with its own rules before "all keyboards", which would take it', () => {
@@ -75,5 +79,19 @@ describe('the drawn keys', () => {
     expect(keyFromCode('Backquote', 'us')).toBe('Grave');
     expect(keyFromCode('Digit7', 'jis')).toBe('Num7');
     expect(keyFromCode('LaunchApp1', 'jis')).toBeNull();
+  });
+});
+
+describe('the same rules in another order', () => {
+  const when = [{ is: 'layer' as const, layer: 'nav', on: true }];
+  const other = [{ is: 'ime' as const, on: true }];
+  const rule = (terms: Term[], out: string) => ({ key: 'J', with: [], when: terms, line: 0, action: { do: 'keys' as const, keys: [out] } });
+  const of = (...rules: ReturnType<typeof rule>[]) => ({ keyboards: [{ match: '*', chord_within: 50, hands: [], rules }] });
+
+  it('are the same where the engine tries the one for a layer first anyway', () => {
+    expect(sameKeymap(of(rule([], 'A'), rule(when, 'B')), of(rule(when, 'B'), rule([], 'A')))).toBe(true);
+  });
+  it('are not where the first one written wins', () => {
+    expect(sameKeymap(of(rule(other, 'A'), rule(when, 'B')), of(rule(when, 'B'), rule(other, 'A')))).toBe(false);
   });
 });

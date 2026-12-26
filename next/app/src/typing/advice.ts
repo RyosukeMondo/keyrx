@@ -8,9 +8,9 @@ export const SHORTEST = 80;
 export const LONGEST = 500;
 const MARGIN = 80;
 /** So many presses back an offer is still about "just now". */
-const RECENT = 12;
+export const RECENT = 12;
 /** Milliseconds after another key in which a press belongs to typed text. */
-const FLOW = 300;
+export const FLOW = 300;
 /** Not more ways than can be read. */
 const MOST = 3;
 
@@ -66,7 +66,7 @@ export function withSetting(action: TapHold, set: Setting): TapHold {
 }
 
 /** Milliseconds since the key before went down; null: there was none. */
-function sinceLast(presses: Press[], { card }: Press): number | null {
+export function sinceLast(presses: Press[], { card }: Press): number | null {
   const before = presses.filter((o) => o.card.pressed < card.pressed).map((o) => o.card.pressed);
   return before.length ? ms(card.pressed - Math.max(...before)) : null;
 }
@@ -117,9 +117,9 @@ function settingsFor({ want, flow }: Slip, held: number, action: TapHold): Setti
   return [[{ is: 'pause', ms: pause }], ...typing, limits];
 }
 
-const differs = (a: Card, b: Card | undefined) => b !== undefined && (a.kind !== b.kind || a.sent.join() !== b.sent.join());
+export const differs = (a: Card, b: Card | undefined) => b !== undefined && (a.kind !== b.kind || a.sent.join() !== b.sent.join());
 
-function effectOn(presses: Press[], then: Card[], start: number, key: KeyName): Effect {
+export function effectOn(presses: Press[], then: Card[], start: number, key: KeyName | null): Effect {
   const tried = presses.filter((p) => p.start === start);
   const own = tried.find((p) => p.card.key === key);
   return {

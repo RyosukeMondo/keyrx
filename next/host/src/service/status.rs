@@ -1,10 +1,9 @@
 //! What the loop says about itself.
 
 use crate::beat::Beat;
-use crate::off::{app_sentence, sentence};
 use crate::orders::{Owner, TellNews};
 use crate::os::Os;
-use crate::protocol::{Mode, Running, Status};
+use crate::protocol::{Mode, Reason, Running, Status};
 use crate::trial::{Block, Trial};
 
 use super::{seconds, Service};
@@ -26,6 +25,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         let now = self.remap.os.now();
         let left = |until: u64| seconds(until.saturating_sub(now));
         let trial = self.trial.as_ref().map(|t: &Trial| left(t.until));
+        let reasons = self.notes();
         Status {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             mode: self.mode(),
@@ -47,7 +47,8 @@ impl<O: Os, B: Beat> Service<O, B> {
             stuck_keys: self.stuck_keys(),
             rules_off: self.rules_off.clone(),
             app_rules_off: self.app_rules_off(),
-            notes: self.notes(),
+            notes: reasons.iter().map(Reason::to_string).collect(),
+            reasons,
         }
     }
 
@@ -71,16 +72,24 @@ impl<O: Os, B: Beat> Service<O, B> {
         names.map(str::to_owned).collect()
     }
 
-    fn notes(&self) -> Vec<String> {
-        let emergency = "the emergency keys were pressed, so no keyboard is used; \
-                         `keyrx resume` uses them again";
+    fn notes(&self) -> Vec<Reason> {
         let pressed = self.block == Some(Block::Emergency);
         let mut notes = self.notes.clone();
         notes.extend(self.why_blocked.iter().cloned());
-        notes.extend(pressed.then(|| emergency.to_owned()));
+        notes.extend(pressed.then_some(Reason::EmergencyKeys));
         notes.extend(self.others.note());
-        notes.extend(self.rules_off.iter().map(sentence));
-        notes.extend(self.app_rules_off().as_ref().map(app_sentence));
+        notes.extend(self.rules_off.iter().map(|off| Reason::RulesOff {
+            pattern: off.pattern.clone(),
+            rules: off.rules,
+            places: off.places.clone(),
+            because: Box::new(off.reason.clone()),
+        }));
+        notes.extend(self.app_rules_off().map(|off| Reason::ProgramUnknown {
+            rules: off.rules,
+            places: off.places,
+            everywhere: off.everywhere,
+            because: Box::new(off.reason),
+        }));
         notes.extend(self.remap.os.notes());
         notes
     }

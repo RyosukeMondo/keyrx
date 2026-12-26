@@ -42,6 +42,7 @@ pub fn read(program: &Path, folder: &Path, path: &Path) -> Result<Value, Refusal
         Refusal {
             kind: "bad_profile".into(),
             message: format!("{name} has mistakes"),
+            reason: None,
             problems: problems.map(|p| place(p, folder)).collect(),
         }
     })?;

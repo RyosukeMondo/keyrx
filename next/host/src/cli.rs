@@ -13,7 +13,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 use crate::client::Client;
 use crate::files::lock;
-use crate::in_front::Where;
+use crate::in_front::{May, Where};
 use crate::load::{read_for_another, Loader, ProfileFiles, READER};
 use crate::notice::Showing;
 use crate::options::{Folders, RunOptions};
@@ -119,6 +119,11 @@ enum Command {
         /// Only print the names here, to see what to write into a rule.
         #[arg(long)]
         show: bool,
+        /// Do not ask KDE on Wayland. Its protocol is meant for its own programs
+        /// and can change with an update of KDE. Rules for single programs are
+        /// off there then.
+        #[arg(long, env = "KEYRX_WITHOUT_KDE", value_parser = clap::builder::FalseyValueParser::new())]
+        without_kde: bool,
     },
     /// The screen was locked: stop recording and forget.
     Lock,
@@ -291,7 +296,10 @@ impl<O> Asking<'_, O> {
                 japanese: *ja,
             },
             Command::Autostart { switch } => return self.autostart(*switch),
-            Command::Apps { show } => return self.apps(*show),
+            Command::Apps { show, without_kde } => {
+                let ask_kde = !without_kde;
+                return self.apps(*show, May { ask_kde });
+            }
             Command::Lock => Ask::Lock,
             Command::Stop
             | Command::Run(_)
@@ -355,6 +363,7 @@ impl<O> Asking<'_, O> {
             name: keyboard.name,
             state: DeviceState::NoService,
             problem: None,
+            reason: None,
         };
         let devices = found.into_iter().map(device).collect();
         Ok(self.show(Answer::Devices { devices }))

@@ -1,12 +1,13 @@
 // Changes to the configuration, as pure functions from one state to the next.
 import {
-  addressId, blockOf, effective, EVERY_KEYBOARD, isChord, layerNameFor, pressed, ruleAt, sameAction, viewOf, withOwnBlock, withoutBlock, withoutRules, withRule,
+  addressId, blockOf, effective, EVERY_KEYBOARD, isChord, layerNameFor, ruleAt, sameAction, viewOf, withOwnBlock, withoutBlock, withoutRules, withRule,
   type Action, type Address, type Change, type Keymap, type KeyName, type Term,
 } from '../model/keymap.ts';
 import { isModifier } from '../model/keys.ts';
 import { actionFrom, FORMS, kindOf, valuesOf, type Kind, type SlotName, type Value, type Values } from '../words/sentence.ts';
+import { drawn, undrawn, type Doc } from './doc.ts';
 import { blockFor } from './inforce.ts';
-import { actionAt, addressOf, baseOf, canEdit, docOf, draftOf, type Doc, type Editing, type State } from './state.ts';
+import { actionAt, baseOf, canEdit, docOf, draftOf, subjectAction, subjectOf, type Editing, type State } from './state.ts';
 
 export type Step = Partial<State>;
 
@@ -15,16 +16,21 @@ const MOST_PAST = 200;
 /** The blank to fill first when a kind of rule is chosen. */
 const FIRST: Record<Kind, SlotName> = { swap: 'out', shortcut: 'out', tap_hold: 'hold', once: 'modifier', type: 'list', layer: 'layer', toggle: 'layer' };
 
-function editingFor(action: Action | null): Editing {
+/** A key without a rule that nobody is about to change. */
+const CALM: Editing = { kind: 'swap', values: {}, slot: null };
+
+export function editingFor(action: Action | null): Editing {
   if (!action) return { kind: 'swap', values: {}, slot: 'out' };
   return { kind: kindOf(action), values: valuesOf(action), slot: null };
 }
+
+const calmly = (action: Action | null): Editing => (action ? editingFor(action) : CALM);
 
 export function withDraft(s: State, draft: Keymap): Step {
   const doc = docOf(s);
   if (!doc || s.open === null || !canEdit(s)) return {};
   const past = [...doc.past, doc.draft].slice(-MOST_PAST);
-  return { docs: { ...s.docs, [s.open]: { ...doc, draft, past, future: [] } } };
+  return { docs: { ...s.docs, [s.open]: { ...drawn(doc, draft), past, future: [] } } };
 }
 
 function setRule(s: State, at: Address, action: Action | null): Step {
@@ -35,20 +41,18 @@ function setRule(s: State, at: Address, action: Action | null): Step {
 
 export function select(s: State, key: KeyName): Step {
   const editing = canEdit(s) ? editingFor(actionAt(s, key)) : null;
-  return { selected: key, editing, lit: [], note: null };
+  return { selected: key, mates: [], gathering: null, editing, lit: [], note: null };
 }
 
-export const unselect = (): Step => ({ selected: null, editing: null, lit: [] });
+export const unselect = (): Step => ({ selected: null, mates: [], gathering: null, editing: null, lit: [] });
 
 /** Shows other conditions; the panel lists all rules again. */
 export const look = (when: Term[]): Step => ({ when, ...unselect(), note: null });
 
 export const lookAt = (s: State, at: Address): Step => {
-  const there = { ...s, match: at.match, when: at.when };
-  const step = select(there, at.key);
-  // A chord is no rule of its first key: nothing begins to change there.
-  const calm = isChord(at) && step.editing ? { editing: { ...step.editing, slot: null }, lit: pressed(at) } : {};
-  return { match: at.match, when: at.when, ...step, ...calm };
+  const there = { ...s, match: at.match, when: at.when, selected: at.key, mates: at.with };
+  const editing = canEdit(s) ? editingFor(subjectAction(there)) : null;
+  return { match: at.match, when: at.when, ...select(there, at.key), mates: at.with, editing };
 };
 
 /** What was chosen so far and still makes sense for the other kind. */
@@ -61,7 +65,7 @@ function carried(from: Editing, kind: Kind, key: KeyName): Values {
 
 export function chooseKind(s: State, kind: Kind): Step {
   if (s.selected === null || !s.editing) return {};
-  const now = actionAt(s, s.selected);
+  const now = subjectAction(s);
   if (now && kindOf(now) === kind) return { editing: { kind, values: valuesOf(now), slot: FIRST[kind] } };
   return { editing: { kind, values: carried(s.editing, kind, s.selected), slot: FIRST[kind] }, note: null };
 }
@@ -70,27 +74,32 @@ export const chooseSlot = (s: State, slot: SlotName | null): Step => (s.editing 
 
 /** Fills a blank. The rule changes as soon as no blank is left. */
 export function fillSlot(s: State, slot: SlotName, value: Value, stay = false): Step {
-  const { selected, editing } = s;
-  if (selected === null || !editing || !canEdit(s)) return {};
+  const { editing } = s;
+  const at = subjectOf(s);
+  if (!at || !editing || !canEdit(s)) return {};
   const values = { ...editing.values, [slot]: value };
   const action = actionFrom(editing.kind, values);
   const next = action || stay ? (stay ? slot : null) : FIRST[editing.kind];
-  return { ...(action ? setRule(s, addressOf(s, selected), action) : {}), editing: { ...editing, values, slot: next } };
+  return { ...(action ? setRule(s, at, action) : {}), editing: { ...editing, values, slot: next } };
 }
 
 /** Lets the selected key switch to a set of keys, a new one by default. */
 export function switchTo(s: State, layer?: string): Step {
-  const { selected, editing } = s;
-  if (selected === null || !editing) return {};
-  const name = layer ?? layerNameFor(draftOf(s), selected);
+  const { editing } = s;
+  const at = subjectOf(s);
+  if (!at || !editing) return {};
+  const name = layer ?? layerNameFor(draftOf(s), at);
   const step = fillSlot(s, editing.kind === 'tap_hold' ? 'hold' : 'layer', { layer: name });
   // A new set is empty, so its keys are what to choose next.
   return layer === undefined && step.docs ? { ...step, ...look([{ is: 'layer', layer: name, on: true }]) } : step;
 }
 
+/** Without its rule; after that of a chord, its first key is what is left. */
 export function backToPrinted(s: State): Step {
-  if (s.selected === null) return {};
-  return { ...setRule(s, addressOf(s, s.selected), null), editing: canEdit(s) ? { kind: 'swap', values: {}, slot: null } : null };
+  const at = subjectOf(s);
+  if (!at) return {};
+  const step = setRule(s, at, null);
+  return { ...step, mates: [], editing: canEdit(s) ? calmly(isChord(at) ? actionAt({ ...s, ...step }, at.key) : null) : null };
 }
 
 /** A real key while the field above the picture listens. */
@@ -102,7 +111,7 @@ export function hear(s: State, key: KeyName, heldModifiers: KeyName[]): Step {
     case 'out':
       if (kind === 'swap') {
         // The key itself: it stays as it is.
-        if (key === selected && !actionAt(s, key)) return { editing: { ...editing, slot: null } };
+        if (key === selected && !s.mates.length && !actionAt(s, key)) return { editing: { ...editing, slot: null } };
         return fillSlot(s, 'out', { keys: [key] });
       }
       return isModifier(key) ? {} : fillSlot(s, 'out', { keys: [...heldModifiers, key] });
@@ -133,7 +142,11 @@ export function settled(s: State): Step {
   const when = alive ? s.when : [];
   const at = { ...s, match, when };
   if (!alive) return { match, when, ...unselect() };
-  return { match, when, ...(s.selected === null ? {} : { editing: canEdit(s) ? editingFor(actionAt(at, s.selected)) : null }) };
+  if (s.selected === null) return { match, when, gathering: null };
+  // A chord that is no more leaves its first key.
+  const gone = s.mates.length > 0 && !subjectAction(at);
+  const editing = gone ? calmly(actionAt(at, s.selected)) : editingFor(subjectAction(at));
+  return { match, when, gathering: null, ...(gone ? { mates: [] } : {}), editing: canEdit(s) ? editing : null };
 }
 
 function stillLed(keymap: Keymap, when: Term[]): boolean {
@@ -141,7 +154,7 @@ function stillLed(keymap: Keymap, when: Term[]): boolean {
   return effective(probe).keyboards.some((b) => b.rules.some((r) => viewOf(r.when) === viewOf(when)));
 }
 
-function changed(s: State, step: Step): Step {
+export function changed(s: State, step: Step): Step {
   return { ...step, ...settled({ ...s, ...step }) };
 }
 
@@ -151,7 +164,7 @@ export function undo(s: State): Step {
   const doc = docOf(s);
   const draft = doc?.past.at(-1);
   if (!doc || !draft || s.open === null) return {};
-  const back: Doc = { ...doc, draft, past: doc.past.slice(0, -1), future: [...doc.future, doc.draft] };
+  const back: Doc = { ...drawn(doc, draft), past: doc.past.slice(0, -1), future: [...doc.future, doc.draft] };
   return changed(s, { docs: { ...s.docs, [s.open]: back } });
 }
 
@@ -159,16 +172,23 @@ export function redo(s: State): Step {
   const doc = docOf(s);
   const draft = doc?.future.at(-1);
   if (!doc || !draft || s.open === null) return {};
-  const again: Doc = { ...doc, draft, past: [...doc.past, doc.draft], future: doc.future.slice(0, -1) };
+  const again: Doc = { ...drawn(doc, draft), past: [...doc.past, doc.draft], future: doc.future.slice(0, -1) };
   return changed(s, { docs: { ...s.docs, [s.open]: again } });
 }
 
 export function dropChanges(s: State): Step {
   const base = baseOf(s);
-  return base ? changed(s, withDraft(s, base)) : {};
+  return base ? alone(s, base) : {};
 }
 
-export const toStart = (s: State): Step => changed(s, withDraft(s, withoutRules(draftOf(s))));
+/** The whole picture is decided, and with it every question that was open. */
+function alone(s: State, draft: Keymap): Step {
+  const { docs } = withDraft(s, draft);
+  const doc = s.open === null ? undefined : docs?.[s.open];
+  return doc ? changed(s, { docs: { ...docs, [doc.loaded.name]: undrawn(doc, draft) } }) : {};
+}
+
+export const toStart = (s: State): Step => alone(s, withoutRules(draftOf(s)));
 
 export const ownKeyboard = (s: State, name: string): Step => {
   if (!canEdit(s)) return {};

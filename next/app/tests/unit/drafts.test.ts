@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
 import { actionAt } from '../../src/store/state.ts';
+import { keyOffer } from '../../src/store/offers.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import type { TapHold } from '../../src/typing/advice.ts';
 import { handClock } from './clock.ts';
@@ -113,7 +114,7 @@ describe('advice', () => {
 
   it('is there for what was recorded, and changes the rule it was typed with', async () => {
     await rollOnDesk(155);
-    const offer = now().recordedOffer;
+    const offer = keyOffer(now().recordedOffer);
     expect(offer).toMatchObject({ key: 'Space', want: 'hold', held: 155 });
     expect(html()).toContain('data-offer');
     const way = offer?.ways.find(({ set }) => set.is === 'after');
@@ -134,15 +135,54 @@ describe('advice', () => {
     expect(now().recordedOffer).toBeNull();
   });
 
-  it('of a recording that began anew: it says so', async () => {
+  it('is about what was typed since the rules changed, and the rest is still there', async () => {
     await rollOnDesk(155);
-    expect(html()).not.toContain('id="restarted"');
+    expect(now().recordedOffer).not.toBeNull();
+    const { recorded } = now();
     escape();
-    expect(html()).toContain('反映すると、それまでの記録は消えます');
     void store.apply();
     await wait();
-    expect(html()).toContain('ルールが変わった時に、それまでの記録は消えました');
-    expect(html()).toContain('id="record-goes"');
+    expect(now().recorded.map((e) => e.card.key)).toEqual(['Space', 'H']);
+    expect(now().recorded[0]?.keymap).toEqual(recorded[0]?.keymap);
+    expect(html()).not.toContain('ここでルールが変わりました');
+    await rollOnDesk(300);
+    const at = now().recorded.map((e) => e.card.pressed);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(at).toHaveLength(4);
+    expect(html()).toContain('ここでルールが変わりました。ここから「はじめて」のルールで判定');
+    // Back to those from before: a third part, and nothing is gone.
+    await store.back();
+    await rollOnDesk(155);
+    expect(now().recorded).toHaveLength(6);
+    expect(html().split('ここでルールが変わりました')).toHaveLength(3);
+    expect(now().recorded.map((e) => e.card.kind).filter((k) => k !== 'unchanged' && k !== 'rule')).toHaveLength(3);
+  });
+
+  it('a key that was down when the rules changed: it says so, and waits for nothing', async () => {
+    lab.typed('Space', true);
+    await wait(50);
+    escape();
+    void store.apply();
+    await wait();
+    expect(html()).toContain('（決まらなかった）');
+    expect(html()).toContain('決まらないまま、ルールが変わりました。');
+    expect(html()).toContain('ルールが変わるまで');
+    expect(html()).not.toContain('判定中');
+    lab.typed('Space', false);
+  });
+
+  it('after eight changes the oldest keys go, as in the service', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await rollOnDesk(155);
+      store.select('CapsLock');
+      store.kind('swap');
+      store.fill('out', { keys: [i % 2 ? 'Escape' : 'Tab'] });
+      void store.apply();
+      await wait();
+      void store.keep();
+      await wait();
+    }
+    expect(now().recorded).toHaveLength(16);
   });
 });
 
@@ -158,7 +198,7 @@ it('a pause that was accepted has a way back: a hold on purpose offers a shorter
   store.select('Space');
   store.fill('pause', { ms: 150 });
   inText(400);
-  const { offer } = now();
+  const offer = keyOffer(now().offer);
   expect(offer).toMatchObject({ key: 'Space', want: 'hold', ways: [{ set: { is: 'pause' } }, { set: { is: 'pause' } }] });
   const none = offer?.ways.find(({ set }) => set.is === 'pause' && set.ms === 0);
   if (!offer || !none) throw new Error('no way back');

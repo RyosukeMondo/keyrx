@@ -11,7 +11,6 @@ use keyrx_host::orders::{Order, TrialNews};
 use keyrx_host::os::{Signal, State};
 use keyrx_host::protocol::{DeviceState, Ended, Mode, Presence};
 use keyrx_host::trial::Block;
-use keyrx_journal::Reveals;
 
 const SPACE: &str = r#"Space = { tap = "Space", hold = "LCtrl", after = 200 }"#;
 
@@ -345,16 +344,9 @@ fn a_recording_is_forgotten_on_pause_lock_pause_key_and_emergency() {
         b.record(k);
         b.key(k, "A", true);
         b.key(k, "A", false);
-        let (reply, taken) = channel();
-        b.give(Order::Take(1, Reveals::AllKeys, reply.clone()));
-        let (recording, _) = taken.recv_timeout(common::LIMIT).unwrap().unwrap();
-        assert_eq!(recording.events.len(), 2);
+        assert_eq!(b.take(1).unwrap().events.len(), 2);
         act(&mut b, k);
         assert!(!b.status().recording, "{name}");
-        b.give(Order::Take(1, Reveals::AllKeys, reply));
-        assert!(
-            taken.recv_timeout(common::LIMIT).unwrap().is_none(),
-            "{name}"
-        );
+        assert!(b.recorded(1).is_none(), "{name}");
     }
 }

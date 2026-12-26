@@ -103,7 +103,7 @@ impl<O: Os> Remap<O> {
             self.engine.detach(at, device, &mut out, &mut Silent);
             let keyboard = device.0;
             let what = What::Unplugged { keyboard };
-            self.recorder.see(Kept { at, what });
+            self.memory.see(Kept { at, what });
             signals.extend(out.into_iter().map(signal_of));
         }
         self.send(&signals)

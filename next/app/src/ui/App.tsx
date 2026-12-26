@@ -1,11 +1,13 @@
 import { useEffect } from 'react';
-import { noteOf } from '../store/notes.ts';
+import { notesOf } from '../store/notes.ts';
 import { wouldLose } from '../store/leaving.ts';
 import { badOf, docOf } from '../store/state.ts';
+import { Above } from './Above.tsx';
 import { Bar } from './Bar.tsx';
 import { Board } from './Board.tsx';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialogs } from './Dialogs.tsx';
+import { Elsewhere } from './Elsewhere.tsx';
 import { Ear } from './Ear.tsx';
 import { EAR, focusField } from './focus.ts';
 import { Foot } from './Foot.tsx';
@@ -20,7 +22,8 @@ import { Views } from './Views.tsx';
 
 export function App() {
   const s = useApp();
-  const { t } = useWords();
+  const words = useWords();
+  const { t } = words;
   const { keeps } = useStore().backend;
   const { theme, language } = s.prefs;
   const unsaved = wouldLose(s);
@@ -46,6 +49,7 @@ export function App() {
       <main>
         <div className="work">
           <Notices />
+          <Elsewhere />
           {bad ? <><Trial /><Problems /></> : (
             <>
               <div className="ear-line"><div inert={s.status.trialLeft !== null}><Ear /></div><Trial /></div>
@@ -56,10 +60,11 @@ export function App() {
               <TryIt />
             </>
           )}
-          {!s.ready && <p className="sr" role="status">{noteOf(s, t, keeps)?.text ?? t.loading}</p>}
+          {!s.ready && <p className="sr" role="status">{notesOf(s, words, keeps)[0]?.text ?? t.loading}</p>}
         </div>
         {!bad && docOf(s) && <Panel />}
       </main>
+      <Above />
       <Foot />
       <Dialogs />
     </>

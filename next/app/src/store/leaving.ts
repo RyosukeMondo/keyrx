@@ -5,6 +5,6 @@ import type { State } from './state.ts';
 
 /** The profiles with changes that are nowhere else. */
 export const unsavedIn = (s: State): string[] =>
-  Object.values(s.docs).filter((doc) => doc.loaded.form === 'toml' && pendingBetween(doc.applied, doc.draft).count > 0).map((doc) => doc.loaded.name);
+  Object.values(s.docs).filter((doc) => doc.loaded.form === 'toml' && (doc.conflicts.length > 0 || pendingBetween(doc.applied, doc.draft).count > 0)).map((doc) => doc.loaded.name);
 
 export const wouldLose = (s: State): boolean => unsavedIn(s).length > 0;

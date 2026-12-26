@@ -49,7 +49,7 @@ const entriesOf = (cards: Card[], keymap: Keymap): Entry[] => {
 function typed(language: Language, keys: Typing): string[] {
   const words = createWords(language, 'jis');
   return entriesOf(play(KEYMAP, keys).cards(), KEYMAP).flatMap((entry) =>
-    [entry.card.because, ...entry.card.steps.map((s) => [s.said])].map((said) => reasonText(said, entry, words)));
+    [entry.card.because, ...entry.card.steps.map((s) => [s.said])].map((said) => reasonText(said, entry, words, 'known')));
 }
 
 const EVERYTHING: Typing = [
@@ -152,7 +152,7 @@ describe('what is made of the decisions of the engine', () => {
       const own = JSON.parse(raw.cards()) as { because: string; line: number | null; steps: { at: number; text: string }[] }[];
       raw.free();
       entriesOf(engine.cards(), MIXED).forEach((entry, i) => {
-        const here = { because: reasonText(entry.card.because, entry, words), steps: entry.card.steps.map((s) => `${s.at} ${reasonText([s.said], entry, words)}`) };
+        const here = { because: reasonText(entry.card.because, entry, words, 'known'), steps: entry.card.steps.map((s) => `${s.at} ${reasonText([s.said], entry, words, 'known')}`) };
         const there = { because: journalText(own[i]?.because ?? '', entry, words), steps: own[i]?.steps.map((s) => `${s.at} ${journalText(s.text, entry, words)}`) };
         expect(here, `seed ${seed}, key ${i}: ${typing.map(([at, k, p]) => `${at}${p ? '+' : '-'}${k}`).join(' ')}`).toEqual(there);
         expect(entry.card.rule && entry.card.rule.rule + 1).toBe(own[i]?.line);
@@ -162,8 +162,8 @@ describe('what is made of the decisions of the engine', () => {
     }
     // Another keyboard, one that is unplugged, a key without a name, more than
     // 32 keys at once, another program in front, or too rare: the words of these
-    // are compared in `reason-table.test.ts`.
-    const never = ['hidden', 'unplugged', 'waits_other', 'once_elsewhere', 'alone_elsewhere', 'repeat', 'hold_many', 'alone_many', 'latch_cancelled', 'still_chord', 'alone_taken', 'alone_unfit', 'was_tap_soon', 'was_tap_hand'];
+    // are compared in `reason-table.test.ts`. And other rules are not of the engine.
+    const never = ['never_rules', 'rules_changed', 'hidden', 'unplugged', 'waits_other', 'once_elsewhere', 'alone_elsewhere', 'repeat', 'hold_many', 'alone_many', 'latch_cancelled', 'still_chord', 'alone_taken', 'alone_unfit', 'was_tap_soon', 'was_tap_hand'];
     expect(Object.keys(words.t.why.said).filter((s) => !seen.has(s)).sort()).toEqual(never.sort());
   }, 60_000);
 
