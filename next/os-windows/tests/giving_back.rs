@@ -160,3 +160,19 @@ fn a_repeat_that_went_past_ends_what_the_rule_holds() {
     assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
     assert!(b.board.held().is_empty());
 }
+
+/// The programs have the press, so they need the release, too, although Windows
+/// waits for the hook again.
+#[test]
+fn a_press_that_went_past_gets_its_release() {
+    let mut b = Bench::new("A = \"B\"");
+    b.pc.slow(true);
+    b.key("A", true);
+    b.pc.slow(false);
+    b.key("A", true);
+    b.key("A", false);
+    assert_eq!(b.typed(), "+A +A -A");
+    b.key("A", true);
+    b.key("A", false);
+    assert_eq!(b.typed(), "+B -B");
+}

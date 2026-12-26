@@ -119,7 +119,7 @@ impl Pc {
         if self.world().slow {
             self.world().arrive(arrives, raw);
             // A hook that is slower still is not asked at all for a release.
-            let is_heard = raw.down || self.world().used % 2 == 0;
+            let is_heard = raw.down || self.world().used.is_multiple_of(2);
             if hooked && is_heard {
                 let late = Raw { late: true, ..*raw };
                 self.front.see(&late, || now, ask);
