@@ -3,7 +3,9 @@
 import { BackendError, type Backend, type LoadedProfile, type Trial } from '../backend/types.ts';
 import type { Comment } from '../backend/changes.ts';
 import { effective, type Keymap } from '../model/keymap.ts';
-import { writingOf, type Doc, type Wrote } from './doc.ts';
+import { unreturnedOf, writingOf, type Doc, type Wrote } from './doc.ts';
+import { remembered } from './returned.ts';
+import { changesOf } from '../backend/changes.ts';
 import { refusedWriting } from './failure.ts';
 import { fileRuns } from './inforce.ts';
 import { beforeOf } from './notes.ts';
@@ -18,8 +20,17 @@ interface Parts {
   get: () => State;
   put: (step: Partial<State>) => void;
   fail: (error: unknown) => void;
-  take: (loaded: LoadedProfile, kept?: OnTrial) => void;
+  take: (loaded: LoadedProfile, kept?: OnTrial | null, over?: boolean) => void;
 }
+
+const unlisted = (shown: Comment[], will: Comment[]): boolean => {
+  const known = shown.map((c) => c.text);
+  return will.some(({ text }) => {
+    const at = known.indexOf(text);
+    if (at >= 0) known.splice(at, 1);
+    return at < 0;
+  });
+};
 
 export function createApplying({ backend, get, put, fail, take }: Parts) {
   /** Whether the rules kept last are written down for the next start. */
@@ -51,16 +62,41 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
     else put({ busy: false });
     await refresh();
     const how = await trial.ended;
+    // Read while the trial is still this window's: it knows what it wrote.
+    if (how !== 'kept' && wrote && get().trial === onTrial) await rereadBack(name, onTrial);
     put(get().trial === onTrial ? { busy: false, trial: null } : { busy: false });
     if (how === 'kept') {
       // Somebody else can keep it, too: then nobody here knows the rest.
       const lasts = await ((written as Promise<boolean> | null) ?? false);
       if (wrote) await rereadKept(name, onTrial);
       const doc = get().docs[name];
-      if (doc) put({ docs: { ...get().docs, [name]: { ...doc, proven: [...doc.proven, keymap] } } });
+      const writes = doc && wrote ? remembered(doc.writes, wrote) : doc?.writes ?? [];
+      if (doc) put({ docs: { ...get().docs, [name]: { ...doc, proven: [...doc.proven, keymap], writes, unreturned: null } } });
       put({ note: { is: 'kept', profile: name, keymap, asked: !safe, lasts, removed } });
     } else if (get().trial === null) put({ note: { is: 'back', how, profile: name, before: onTrial.before } });
     await refresh();
+  }
+
+  /** After a trial that nobody kept: the file is what it is now, and what of
+   * the trial is still in it is told. */
+  async function rereadBack(name: string, onTrial: OnTrial) {
+    const { wrote, removed } = onTrial;
+    if (!wrote) return;
+    put({ busy: true });
+    try {
+      take(await backend.load(name), null, true);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    const doc = get().docs[name];
+    if (!doc) return;
+    const bad = Boolean(get().bad[name]);
+    const unreturned = { back: changesOf(wrote.keymap, wrote.wasKeymap), comments: removed };
+    const next = { ...doc, unreturned };
+    // A file with mistakes was not put back either.
+    const left = bad || unreturnedOf(next) !== null;
+    put({ docs: { ...get().docs, [name]: left ? { ...next, writes: remembered(doc.writes, wrote) } : { ...doc, unreturned: null } } });
   }
 
   /** The profile as it is on disk now, with its new lines. */
@@ -97,9 +133,11 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
       if (!fileRuns(get())) await runTrial(() => backend.use(name), name, effective(doc.applied), null);
       return;
     }
+    const will = writingOf(doc);
+    const shown = will.good ? will.removed : [];
     put({ busy: true });
     try {
-      for (let i = 0; i < TRIES; i += 1) if (await writeOver(name)) return;
+      for (let i = 0; i < TRIES; i += 1) if (await writeOver(name, shown)) return;
       put({ note: { is: 'overtaken', profile: name, draft: draftOf(get()) } });
     } finally {
       put({ busy: false });
@@ -108,7 +146,7 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
 
   /** The changes in the file as it is at this moment. `false`: there is
    * something to choose now, or it was saved elsewhere just then. */
-  async function writeOver(name: string): Promise<boolean> {
+  async function writeOver(name: string, shown: Comment[]): Promise<boolean> {
     take(await backend.load(name));
     const doc = get().docs[name];
     if (!doc || get().bad[name]) return true;
@@ -119,9 +157,14 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
       return true;
     }
     const { text, keymap, removed } = will;
-    const was = doc.loaded.text;
+    // A comment that nobody was shown is not taken out: the list has it now.
+    if (unlisted(shown, removed)) {
+      put({ note: { is: 'overtaken', profile: name, draft: draftOf(get()) } });
+      return true;
+    }
+    const { text: was, keymap: wasKeymap } = doc.loaded;
     try {
-      await runTrial(() => backend.apply({ name, form: 'toml' }, text, was), name, keymap, { text, keymap, was }, removed);
+      await runTrial(() => backend.apply({ name, form: 'toml' }, text, was), name, keymap, { text, keymap, was, wasKeymap }, removed);
       return true;
     } catch (error) {
       if (error instanceof BackendError && error.kind === 'changed') return false;

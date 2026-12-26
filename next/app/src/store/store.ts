@@ -1,7 +1,7 @@
 // The one store: the state, and everything that can be done to it.
 import type { Closing } from '../backend/wire.ts';
 import type { Backend, Card, LoadedProfile, Place, Status } from '../backend/types.ts';
-import type { Conflict } from '../backend/changes.ts';
+import { changesOf, forced, type Conflict } from '../backend/changes.ts';
 import { effective, emptyKeymap, ruleAt, sameKeymap, withRule, type Address, type Change, type KeyName, type Term } from '../model/keymap.ts';
 import { withSetting, type Setting } from '../typing/advice.ts';
 import { createLog, startsOf } from '../typing/log.ts';
@@ -11,7 +11,7 @@ import type { Kind, SlotName, Value } from '../words/sentence.ts';
 import * as edit from './edit.ts';
 import { tryingOf, type Trying } from './inforce.ts';
 import { createApplying } from './applying.ts';
-import { chosen, newDoc, reread, type Doc } from './doc.ts';
+import { chosen, newDoc, putBack, reread, type Doc } from './doc.ts';
 import { failureOf, matters } from './failure.ts';
 import { wouldLose } from './leaving.ts';
 import { beforeOf } from './notes.ts';
@@ -87,7 +87,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
   }
 
   /** `kept`: the trial of this window that has just been kept. */
-  function take(loaded: LoadedProfile, kept: OnTrial | null = null) {
+  function take(loaded: LoadedProfile, kept: OnTrial | null = null, over = false) {
     const docs = { ...state.docs };
     const bad = { ...state.bad };
     if (!loaded.good) {
@@ -98,7 +98,7 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     delete bad[loaded.name];
     const old = docs[loaded.name];
     const mine = kept ?? state.trial;
-    docs[loaded.name] = old ? reread(old, loaded, mine?.profile === loaded.name ? mine.wrote : null, kept !== null) : newDoc(loaded);
+    docs[loaded.name] = old ? reread(old, loaded, mine?.profile === loaded.name ? mine.wrote : null, kept !== null, over) : newDoc(loaded);
     put({ docs, bad });
     // The rules on view can be gone with the file of before.
     if (loaded.name === state.open) put(edit.settled(state));
@@ -168,7 +168,8 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
       put({ ready: true });
       if (leftover && canEdit(state) && first?.name === leftover.name) {
         // What was tried goes on as changes that are not applied.
-        put(edit.changed(state, edit.withDraft(state, leftover.keymap)));
+        // Only what was tried: what others saved meanwhile stays.
+        put(edit.changed(state, edit.withDraft(state, forced(changesOf(leftover.from, leftover.keymap), draftOf(state)))));
         put({ note: { is: 'reloaded', profile: leftover.name, draft: draftOf(state) } });
       }
       beginning = 'over';
@@ -268,6 +269,9 @@ export function createStore({ backend, prefs, savePrefs, clock = realClock, clos
     list: (listed: boolean) => put({ listed }),
     /** Both sides changed the same place: this window's counts, or the file's. */
     settle: (conflict: Conflict, mine: boolean) => inDoc((doc) => chosen(doc, conflict, mine)),
+    /** What a trial left in the file goes into the picture, or stays there. */
+    putBack: () => inDoc(putBack),
+    leaveFile: () => inDoc((doc) => ({ ...doc, unreturned: null })),
     /** Somebody has read what changed in the file. */
     seen: () => inDoc((doc) => ({ ...doc, news: null })),
     revert: (c: Change) => change((s) => edit.revertChange(s, c)),

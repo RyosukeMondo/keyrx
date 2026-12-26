@@ -83,3 +83,6 @@ export function keepParts<T>(name: string, at: number, keymap: Keymap, of: T): P
     free: () => all().forEach((part) => part.keeper.free()),
   };
 }
+
+/** Whether a recording has a key: its first line is none. */
+export const hasKeys = (recording: string): boolean => recording.split('\n').filter(Boolean).length > 1;

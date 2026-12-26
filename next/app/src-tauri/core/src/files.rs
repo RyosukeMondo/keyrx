@@ -82,6 +82,21 @@ fn replace_text(path: &Path, was: &str, text: &str) -> Result<bool, Refusal> {
     put.map_err(|e| said(path, e))
 }
 
+/// Takes a trial out of the file: `old` again, or, if somebody else saved it
+/// meanwhile, theirs without what the trial had changed. `true`: it is `old`,
+/// so nobody has to look at it anew. Where both wrote the same, it stays.
+fn take_out(path: &Path, new: &str, old: &str) -> Result<bool, Refusal> {
+    if replace_text(path, new, old)? {
+        return Ok(true);
+    }
+    let here = std::fs::read_to_string(path).map_err(|e| said(path, e))?;
+    if let Some(text) = keyrx_web::take_back(&here, new, old) {
+        // Saved again in this very moment, it stays as it is.
+        replace_text(path, &here, &text)?;
+    }
+    Ok(false)
+}
+
 fn changed() -> Refusal {
     Refusal::new("changed", "the file says something else by now")
 }
@@ -278,7 +293,7 @@ impl Files {
     /// file that somebody else has saved since.
     pub fn refused(&self, begun: Begun) {
         let mut now = lock(&self.now);
-        if matches!(replace_text(&begun.path, &begun.new, &begun.text), Ok(true)) {
+        if matches!(take_out(&begun.path, &begun.new, &begun.text), Ok(true)) {
             now.saw(&begun.path);
         }
         now.trial = begun.before;
@@ -332,11 +347,11 @@ impl Now {
         let Some(trial) = self.trial.take() else {
             return;
         };
-        // A file that was saved elsewhere meanwhile belongs to whoever did.
+        // What somebody else saved meanwhile stays, and then it is news.
         let same = if kept {
             std::fs::read_to_string(&trial.path).is_ok_and(|text| text == trial.new)
         } else {
-            let put = replace_text(&trial.path, &trial.new, &trial.old);
+            let put = take_out(&trial.path, &trial.new, &trial.old);
             if put.is_err() && trial.path.exists() {
                 // Not written: the memory stays for the next start.
                 return;

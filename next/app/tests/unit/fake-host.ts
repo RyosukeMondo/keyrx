@@ -1,70 +1,18 @@
 // The service and the shell as `protocol.rs` and `src-tauri` describe them,
 // with files in memory. Answers are plain JSON, as they come over the socket.
+import { takenBack } from '../../src/backend/changes.ts';
 import { demoFiles } from '../../src/backend/demo-files.ts';
 import { readFile } from '../../src/backend/engine.ts';
 import { keepParts, type Parts } from '../../src/backend/parts.ts';
-import type { Reason, Sentence } from '../../src/backend/reason.ts';
+import type { Reason } from '../../src/backend/reason.ts';
 import { waitForKeys, type HeldKeys } from '../../src/backend/held-keys.ts';
-import type { Truth } from '../../src/backend/lab.ts';
 import type { BackendError } from '../../src/backend/types.ts';
 import { runScript } from './engine.ts';
 import { printOf, saveIn, whyIn, type Ran } from './fake-recording.ts';
-import type { Answer, Ask, Heard, HostStatus, Refusal, Wire } from '../../src/backend/wire.ts';
+import type { Answer, Ask, Heard, HostStatus, Refusal } from '../../src/backend/wire.ts';
+import type { FakeHost, PlugState } from './fake-host-types.ts';
 
-export interface FakeHost extends Wire {
-  files: Map<string, { form: string; file: string; text: string }>;
-  asked: Ask[];
-  /** What the app asked the shell to write. */
-  written: string[];
-  /** The service is gone: nothing answers, and its connection is closed. */
-  die: () => void;
-  live: () => void;
-  /** Too many programs are connected: this one loses its place. */
-  fill: () => void;
-  type: (key: string, press: boolean) => void;
-  mode: () => HostStatus['mode'];
-  session: HostStatus['session'];
-  /** What is plugged in, and whether the service can use it. */
-  desk: PlugState[];
-  plug: (desk: PlugState[]) => void;
-  note: (notes: Reason[]) => void;
-  /** It cannot count its crashes, so it touches nothing. */
-  uncounted: () => void;
-  /** Stopped by the emergency keys, or after too many crashes. */
-  block: (how: 'emergency' | 'pass_through') => void;
-  /** Another window has applied and kept these rules. */
-  runs: (name: string, text: string) => void;
-  /** Another window tries them; nobody keeps them there. */
-  tries: (name: string, text: string) => void;
-  /** How the last trial ended. */
-  trialEnded: string | null;
-  /** It began without a profile. */
-  bare: () => void;
-  lock: (away: boolean) => void;
-  /** Rules for one keyboard only cannot work on this computer. */
-  alike: (on: boolean) => void;
-  offNow: () => string[];
-  /** A mode of a newer service. */
-  word: string | null;
-  /** Another program wants plain keys. */
-  other: (on: boolean) => void;
-  /** Programs that change keys run, too. */
-  remappers: (names: string[]) => void;
-  /** Another program records: somebody has confirmed it. */
-  theirs: (program: string | null) => void;
-  /** Keys that Windows does not let go of. */
-  stuck: (keys: string[]) => void;
-  /** Another program waits for the keys that confirm a recording. */
-  busy: boolean;
-  /** Why it is not known which program is in front; null: it is. */
-  front: Sentence | null;
-  /** What it wants its user to know; the page has other words for the rest. */
-  notes: Reason[];
-  /** How often plain keys were asked for. */
-  wished: number;
-  save: (name: string, text: string) => void;
-  truth: () => Truth;
-}
+export type { FakeHost, PlugState };
 
 /** What some programs make of keys. Two in a row are one after the other. */
 export const REMAPPERS: Record<string, Record<string, string>> = {
@@ -73,11 +21,6 @@ export const REMAPPERS: Record<string, Record<string, string>> = {
 };
 
 type Block = 'paused' | 'emergency' | 'pass_through' | null;
-
-export interface PlugState {
-  name: string;
-  state: 'ok' | 'failed' | 'not_chosen';
-}
 
 export const DESK: PlugState[] = [{ name: 'Desk Keyboard', state: 'ok' }, { name: 'Travel Keyboard', state: 'ok' }, { name: 'Pad', state: 'not_chosen' }];
 /** As the service says it. */
@@ -220,7 +163,14 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
 
   /** The shell does this when it hears the end of a trial. */
   function settle(keep: boolean) {
-    if (!keep && kept && fileOf(kept.name).text === kept.wrote) files.set(kept.name, { ...fileOf(kept.name), text: kept.text });
+    const file = !keep && kept ? fileOf(kept.name) : null;
+    const back = file && kept ? takenBack(file.text, kept.wrote, kept.text) : null;
+    if (kept && file && back !== null) {
+      files.set(kept.name, { ...file, text: back });
+      // What it merged is news: the watcher of the shell finds it.
+      const { name } = kept;
+      if (file.text !== kept.wrote) queueMicrotask(() => changes.forEach((tell) => tell(name)));
+    }
     kept = null;
   }
 

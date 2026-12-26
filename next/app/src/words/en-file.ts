@@ -24,7 +24,17 @@ export const enFile: typeof jaFile = {
     takeFile: 'Take the file’s',
     onlyFile: 'The change made here does not fit into the file as it is now.',
     first: 'First choose above which one counts',
+    unknown: (list) => `This key stays, because the file has rules that were not here when you changed it (taking this window’s removes them, too): ${list}`,
     overtaken: 'The file was changed elsewhere just before this, so nothing was applied yet. Look above at what changed, and apply again',
+  },
+
+  unreturned: {
+    title: 'The keyboard has the settings before, but the file was not put back: the same lines were saved elsewhere during the trial',
+    rules: 'Not back in the file:',
+    comments: 'Comments not back (copy them by hand if you want them):',
+    put: 'Put the old ones into this window',
+    leave: 'Leave the file as it is',
+    note: ' (on the keyboard only: the file was not put back)',
   },
 
   comments: {

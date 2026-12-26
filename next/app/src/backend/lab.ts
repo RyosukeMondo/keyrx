@@ -9,7 +9,8 @@ import { demoFiles, type DemoFile } from './demo-files.ts';
 import type { RunScript } from './scripts.ts';
 import { waitForKeys, type HeldKeys } from './held-keys.ts';
 import { cardsIn, readableKeys, readFile, writeFile } from './engine.ts';
-import { keepParts, type Parts } from './parts.ts';
+import { takenBack } from './changes.ts';
+import { hasKeys, keepParts, type Parts } from './parts.ts';
 import {
   BackendError, goodName, mustBeEditable,
   type AppRulesOff, type Backend, type EditableProfile, type LoadedProfile, type RecordEnd, type Refused, type Status, type Trial, type TrialEnd,
@@ -39,7 +40,7 @@ export interface Remembered {
   rules: Keymap | null;
   paused: boolean;
   /** Was on trial then: it is not in the files above. */
-  tried?: { name: string; keymap: Keymap } | null;
+  tried?: { name: string; keymap: Keymap; from: Keymap } | null;
 }
 
 export interface Memory {
@@ -111,9 +112,6 @@ function withoutApps(keymap: Keymap): AppRulesOff | null {
   const rules = keymap.keyboards.flatMap((b) => b.rules).filter((r) => r.when.some((term) => term.is === 'app')).length;
   return rules ? { rules, because: 'a page sees no other application' } : null;
 }
-
-/** The first line is no key. */
-const hasKeys = (recording: string) => recording.split('\n').filter(Boolean).length > 1;
 
 const micros = () => Math.round(performance.now() * 1000);
 
@@ -191,8 +189,10 @@ export function createLab(options: LabOptions): LabBackend {
   function remember() {
     const text = trial?.before.text;
     const now = trial ? trial.before : { active, rules, paused };
-    const old = [...files].map(([name, f]): [string, DemoFile] => [name, text !== undefined && name === trial?.before.name && f.text === trial.wrote ? { ...f, text } : f]);
-    lasts = options.memory?.write({ files: old, active: now.active, rules: now.rules, paused: now.paused, tried: trial && trial.wrote !== undefined && rules ? { name: trial.before.name, keymap: rules } : null }) ?? false;
+    const wrote = trial?.wrote;
+    const old = [...files].map(([name, f]): [string, DemoFile] => [name, text !== undefined && wrote !== undefined && name === trial?.before.name ? { ...f, text: takenBack(f.text, wrote, text) ?? f.text } : f]);
+    const before = text === undefined ? null : readFile(text);
+    lasts = options.memory?.write({ files: old, active: now.active, rules: now.rules, paused: now.paused, tried: trial && rules && before?.good ? { name: trial.before.name, keymap: rules, from: before.keymap } : null }) ?? false;
   }
   const ready = (async () => {
     if (options.active === undefined) rules = remembered?.rules ?? null;
@@ -260,13 +260,16 @@ export function createLab(options: LabOptions): LabBackend {
   function endTrial(how: TrialEnd) {
     if (!trial) return;
     const { before, wrote, timer, ticking, end } = trial;
+    let merged: string | null = null;
     clearTimeout(timer);
     clearInterval(ticking);
     trial = null;
     if (how !== 'kept') {
       const file = files.get(before.name);
-      // One that was saved elsewhere meanwhile belongs to whoever did that.
-      if (file && before.text !== undefined && file.text === wrote) files.set(before.name, { ...file, text: before.text });
+      // What somebody else saved meanwhile stays, as the shell does it.
+      const back = file && before.text !== undefined && wrote !== undefined ? takenBack(file.text, wrote, before.text) : null;
+      if (file && back !== null) files.set(before.name, { ...file, text: back });
+      merged = back !== null && file?.text !== wrote ? before.name : null;
       active = before.active;
       rules = before.rules;
       paused ||= before.paused;
@@ -275,6 +278,7 @@ export function createLab(options: LabOptions): LabBackend {
     remember();
     end(how);
     tell();
+    if (merged !== null) fileWatchers.forEach((w) => w(merged ?? ''));
   }
 
   async function beginTrial(name: string, text?: string, was = text): Promise<Trial> {

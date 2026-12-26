@@ -262,6 +262,14 @@ pub fn rebase(changes: &str, base: &str) -> Result<String, String> {
     .to_string())
 }
 
+/// `now` without what `wrote` changed in `was`, the lines that went back in
+/// their places; nothing if both wrote the same. See [`keyrx_config::take_back`].
+#[wasm_bindgen]
+#[must_use]
+pub fn take_back(now: &str, wrote: &str, was: &str) -> Option<String> {
+    keyrx_config::take_back(now, wrote, was)
+}
+
 /// Makes `changes` in the text of a file: `{ "text", "removed": [{ "line",
 /// "text", "match", "rule": { "key", "with", "when" } or null }] }`. `removed`
 /// are the comments that are gone.

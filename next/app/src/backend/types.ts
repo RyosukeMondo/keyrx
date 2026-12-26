@@ -237,7 +237,7 @@ export interface Backend {
   readonly hasEditor: boolean;
   /** What was on trial when this page was read again: it is on no keyboard and
    * in no file any more. */
-  readonly leftover: { name: string; keymap: Keymap } | null;
+  readonly leftover: { name: string; keymap: Keymap; from: Keymap } | null;
   /** How long rules stay that were kept: the service writes them down for its
    * next start, the demo for the next look at this page, if it can. */
   readonly keeps: 'service' | 'page' | 'nothing';

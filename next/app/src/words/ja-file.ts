@@ -26,7 +26,20 @@ export const jaFile = {
     /** The other side took away what it was about. */
     onlyFile: 'この画面の変更は、いまのファイルには入れられません。',
     first: '先に、上でどちらにするか選んでください',
+    /** Rules that would go along, and that nobody here has seen. */
+    unknown: (list: string) => `このキーは残ります。ここで変えた時にはなかったルールがファイルにあるためです（この画面のほうにすると、これも消えます）: ${list}`,
     overtaken: '反映する直前に、ファイルがほかで変わったので、まだ反映していません。変わった所を上で確かめて、もう一度反映してください',
+  },
+
+  /** A trial that could not be taken out of the file. */
+  unreturned: {
+    title: 'キーボードは前の設定に戻しましたが、ファイルは戻していません。試している間に、同じ所がほかで書き換わったためです',
+    rules: 'ファイルに戻っていないもの:',
+    comments: '戻っていない注釈（必要なら手で書き足してください）:',
+    put: '前の内容を画面に入れる',
+    leave: 'ファイルはそのままにする',
+    /** Behind what is said of the end of the trial. */
+    note: '（キーボードだけです。ファイルは戻していません）',
   },
 
   /** Comments in the file that go with a rule. */
