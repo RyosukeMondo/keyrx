@@ -266,6 +266,21 @@ The first repair lost keys. Three causes, each with a test that failed before:
 Only the third was seen as such (in the code); no traced run had it. The first was behind every
 lost tap traced, the second is shown by the test on the events as the kernel would hand them out.
 
+**A modifier is never typed from a release alone** (Control, Shift, Alt, Meta). All that is left of
+a dropped tap is a release, and a keyboard that says "up" again for a key that is up already leaves
+the same: the kernel drops such an "up", but not while our press is on. Typing it opened a menu that
+nobody asked for (tests `a_modifier_that_is_said_up_twice_is_not_typed`,
+`a_release_alone_is_never_a_tap_of_a_modifier`). The events do not tell the two apart. So a lost tap
+of a modifier stays lost. Who can say "up" twice (`drivers/hid`, v7.0, read, not tried on a device):
+
+- **A plain USB or Bluetooth keyboard cannot.** Its reports name every key or modifier each time, but
+  `hidinput_hid_event` passes a variable field on only when its value changed (also in v5.15, v6.1
+  and v6.8). That holds for NKRO.
+- **A driver with a way of its own can**: `hid-apple` passes every report of a key that it translates
+  (Fn, swapped Option and Command, and the like). A virtual keyboard that another program feeds can.
+- **Left open for letters:** on such a keyboard, a key other than a modifier whose release fell into
+  the grab can be typed once more. Other vendor drivers were not read.
+
 **Two limits stay, both set by the kernel** (`drivers/input/input.c`, v7.0):
 
 - `input_get_disposition` passes a key event only if it changes the state of the key, and
@@ -286,18 +301,21 @@ rounds of 40 pauses and resumes each (1,440 of them):
 
 | | before (`cc4b9f80^`) | first repair (`56c29ca5`) | now |
 |---|---|---|---|
-| taps | 3,802 | 4,253 | 3,935 |
-| pressed again while down | 62 | 20 | 9 |
-| down at the end | 5 | 0 | 0 |
+| taps | 3,828 | 4,190 | 4,022 |
+| pressed again while down | 73 | 16 | 6 |
+| down at the end | 4 | 0 | 0 |
 | typed twice | 0 | 0 | 0 |
-| lost | 0 | 37 | 6 |
+| lost | 0 | 28 | 9 |
 
-A second, traced run of "now" (3,945 taps): 12 lost, all 12 of the first limit; 4 pressed again,
+The keys of this measurement are not modifiers. "Now" with no dropped tap typed at all, as if every
+key were one: 4,024 taps, **19 lost**, 9 pressed again, none down.
+
+An earlier, traced run of the repair (3,945 taps): 12 lost, all 12 of the first limit; 4 pressed again,
 all 4 of the second; none down at the end. Without the delays all three versions have nothing
 stuck, twice or lost (about 2,500 taps each). The added delay of a key is as before
 (`tests/latency.rs`, release, two turns each: p50 95 to 115 µs before, 108 to 114 µs now). Lost keys are not zero: the old code lost none and
 left keys down, which a desktop repeats for ever. Repairing only modifiers was not chosen: the
-limits are the same for them.
+limits are the same for them, and a modifier now loses more (above).
 
 Not tried: libinput, X11, a Wayland desktop and the console; a real keyboard. A process that ends
 between two tries leaves its stuck keys. The window (`Notices.tsx`) still says "Windows holds it"
