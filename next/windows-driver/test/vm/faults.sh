@@ -38,11 +38,12 @@ rules_for_one() {
 
 # Unplugged and plugged in while its own key is held and the others type.
 plug() {
-  keys play ps2 $(for ((i = 0; i < rounds * 20; i++)); do echo "+b 60 -b 60"; done) > /dev/null 2>&1 & typing=$!
-  for ((i = 0; i < rounds; i++)); do
-    keys down kbd1 a; keys unplug kbd1; sleep ".$((RANDOM % 9))"; keys plug kbd1; sleep "1.$((RANDOM % 9))"
-  done
-  wait $typing; keys up kbd1 a; sleep 5
+  window
+  local sent came
+  sent=$(ssh "$KEYRX_VM_HOST" "docker exec -i -e PYTHONPATH=/vm keyrx-winvm python3 - $rounds ${KEYRX_SEED:-1}" < "$(dirname "$0")/plugs.py")
+  need "it was done $rounds times, the others pressed B $sent times" '[ "${sent:-0}" -gt $rounds ]'
+  sleep 5; came=$(lines | grep -c '^-30'); check "their keys came: $came of $sent" '[ "$came" = "$sent" ]'
+  check "the A it held is not down: $(held)" '[ -z "$(held)" ]'
   healthy "$rounds times out and in while keys were down"; all_type "after it" ps2 kbd1 kbd2 kbd3
 }
 
