@@ -93,6 +93,22 @@ is the only place that calls it. What the app does with it:
   service: what was saved meanwhile stays. Between the last look and the new name are two calls
   of the system; who saves in just that moment is lost. No system here closes that gap without a
   lock that editors would have to respect.
+- **What a change drags along.** Rules of a set of keys that no key switches to go with the
+  switch. The list names them, and `src/store/fit.ts` remembers them as part of the change. If the
+  file then has one there that was not in it (added or changed elsewhere), the switch stays and
+  somebody is asked: take this window's (they go, and the list says which) or the file's.
+- **A comment that was not listed is not removed.** If the file is saved between the list and
+  "apply" with another comment on a line that goes, nothing is applied; the list shows it then.
+- **The end of a trial** that nobody keeps takes out only what the trial put in
+  (`keyrx_config::take_back`, used by the shell, the demo and the made-up service). If somebody
+  saved the file meanwhile, it is a merge of three texts by lines, given out only if it means what
+  the old file means with their changes. The change is then in the window again, not applied.
+  If both wrote the same lines, the file is left as saved: the window says that only the keyboard
+  is back, lists what the file still has and the comments that are not back, and offers to put
+  the old rules into the picture.
+- **Undo brings comments back.** The window remembers the last 20 texts it wrote. When rules of
+  one of them are back, as they were, that write is taken back in the text first and the other
+  changes are made in that (`src/store/returned.ts`).
 - **If the change cannot be made in place**, the reason is said and the draft stays: the whole
   file is never written anew. Only a new profile is written as a whole.
 - **Limits**: if both sides changed the *order* of rules for one key, that of this window is made
@@ -349,7 +365,8 @@ into a script.
 
 The shell puts the text of a trial back when the service refuses it, when nobody
 keeps it, when the service goes away, and at the next start if the window died. A
-file saved by somebody else meanwhile is left alone.
+file saved by somebody else meanwhile keeps what they wrote and loses only what the trial had
+put in; see "The file".
 
 ## Counted, not judged
 
@@ -415,6 +432,11 @@ sentences of the service (`pnpm check`, `pnpm walk`):
 | shell without a window, some with the real service on a pretend computer | all passed, clippy clean; not run again after the merge of the newest service |
 | the real window (`tests/shell/close.sh`) | asks before it closes with a change, stays, closes when told so, and at once with nothing to lose |
 | parts broken on purpose, one at a time | 5 of 5 in the shell noticed. In the page 43: 14 were missed at first and 6 not tried by the long run (4 texts to break had changed, 2 came after its end); with new tests each of these 20 was noticed when tried alone |
+
+Not covered: a window that dies, or a page that is read again, during a trial whose file cannot
+be taken back does not say so afterwards. What the window wrote is forgotten when it closes, so
+undo cannot bring comments back across a restart. A rule that comes back with another action does
+not get its old comment.
 
 ## Needed from others
 
