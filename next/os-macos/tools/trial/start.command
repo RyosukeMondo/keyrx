@@ -34,8 +34,14 @@ until keyrx --json status | grep -q '"mode":"remapping"'; do
     echo "   「Keep it?」と出たら、15 秒のあいだに y と Enter を押すと、試す設定が残ります。押さなければ元に戻ります。"
     keyrx profiles use trial || true
     keyrx --json status | grep -q '"mode":"remapping"' && break
-    echo "   残りませんでした。もう一度始めるには Enter、やめるには control + C。"
+    echo "   残りませんでした。もう一度始めるには Enter、やめるには control + C のあと、stop.command。"
     read -r _
+done
+# The rules can be on while macOS gives no keyboard: its permission is missing.
+n=0
+until keyrx devices | grep -q " in use"; do
+    n=$((n + 1)); [ $n -lt 25 ] || { echo "まだ、どのキーボードも使えていません。アクセシビリティの「keyrx service」がオンかを見てください。"; break; }
+    sleep 0.2
 done
 echo
 echo "2. 手順書のとおりにキーを試します。10分たつと、ひとりでに終わります。"

@@ -113,8 +113,8 @@ permission belongs to the terminal and so to everything in it: use the app.
 
 ## The trial with real keys
 
-`tools/trial`, with the steps in `README.ja.md`: `start.command`, `status.command`, `stop.command`; it ends by itself after 10 minutes. `bundle.sh` puts
-the app beside them. It answers what
+`tools/trial`, with the steps in `README.ja.md`: `start.command`, `status.command`, `stop.command`; it ends by itself after 10 minutes. `tools/trial/pack.sh FOLDER`
+puts all of it, the app and the guide as a page (`scripts/guide.py`) into one folder. It answers what
 nothing here can:
 
 - [ ] that `keyrx devices` lists the keyboard by its name
