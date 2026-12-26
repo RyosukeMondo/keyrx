@@ -202,3 +202,34 @@ fn a_file_at_the_limit_is_changed_in_place() {
     let with = text.replace("A = \"X\" # 450\n", "A = \"Y\" # 450\n");
     assert!(done.text == with);
 }
+
+/// Two keyboards with the same keys and layers, one behind the other without
+/// anything that ends the first; and a rule for two layers beside one for a
+/// single layer. (Finding 5 of the outside look at the old engine.)
+#[test]
+fn a_change_meets_only_its_own_keyboard_and_layer() {
+    let part = |name: &str| {
+        format!(
+            "[[keyboard]]\nmatch = \"{name}\"\n[keyboard.keys]\nA = \"B\"\n\
+             F1 = {{ layer = \"one\" }}\nF2 = {{ layer = \"two\" }}\n\
+             [[keyboard.when]]\nlayer = [\"one\", \"two\"]\n[keyboard.when.keys]\nH = \"Up\"\n\
+             [[keyboard.when]]\nlayer = \"one\"\n[keyboard.when.keys]\nH = \"Left\"\n"
+        )
+    };
+    let (left, right) = (part("left"), part("right"));
+    let file = format!("version = 1\n{left}{right}");
+    for (old, new) in [
+        ("A = \"B\"", "A = \"C\""),
+        ("\"Up\"", "\"Down\""),
+        ("\"Left\"", "\"Home\""),
+    ] {
+        for (l, r) in [
+            (left.replace(old, new), right.clone()),
+            (left.clone(), right.replace(old, new)),
+        ] {
+            let wanted = format!("version = 1\n{l}{r}");
+            let list = changes(&parse(&file).unwrap(), &parse(&wanted).unwrap());
+            assert_eq!(edit(&file, &list).unwrap().text, wanted);
+        }
+    }
+}
