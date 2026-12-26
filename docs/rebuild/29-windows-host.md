@@ -2,21 +2,23 @@
 
 Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI and protocol as on Linux
 (`21-linux-host.md`). Only what follows differs. Facts marked *(probe)* were measured, see `24-windows-keyboards.md`;
-*(VM)* waits for a test on real Windows.
+*(real)* was seen on real Windows 11 in the test VM, see "Results on real Windows".
 
 ## Processes and threads
 
 ```
- keyrx run            watchdog: no hook, no window
+ keyrx run            watchdog: no hook; a hidden window that hears the end of the session
    |  life: a byte in every round, on a pipe      ^ memory both can see:
    |  start, stop, kill                           | which keys keyrx holds down
    v                                              v
  keyrx worker         no visible window, ever
    +- hook thread     only the hook: queue the key, answer. Highest priority
    +- loop            Os trait: queue -> engine -> SendInput
-   +- eyes            hidden window: lock, user switch, sleep, sign-out, desktop, window in front, keyboards come and go
+   +- eyes            hidden window: lock, user switch, sleep, desktop, window in front, keyboards come and go
+   +- eye             the name of the program in front, for rules that ask for one
    +- drivers         asks the drivers that mark keys, if there are any
    +- parent          waits for the end of the watchdog
+   +- ending          hidden window: the user signs out, the computer is switched off
    +- pipe threads    \\.\pipe\keyrx-next-SESSION-USER  <- CLI, app
         +- keyrx read-profile   (a script, in a process of its own with 1 GB at most)
 ```
@@ -28,13 +30,18 @@ Crate `next/os-windows`: the same host, engine, profiles, trials, recorder, CLI 
 - **Repeat** comes from the keyboard: when it repeats a key, keyrx presses the key again that it pressed last and still holds, as
   the Linux kernel does for its output.
 - **A key pressed before keyrx took over** keeps its release: the hook only stops the release of a press it stopped.
+- **A release ends the open press of that key**, whichever keyboard the press was counted to (`gate.rs`). A keyboard can get its number, or lose it, while a
+  key is held; then press and release come from two keyboards. The host hears both from the one that had the press. If two keyboards hold the same
+  key and the release has no sure owner, it ends both: a hold that ends too early begins again, one that nobody ends stays for ever.
+  A press that the programs saw stays theirs until it is released, however long it takes; so a release that was missed costs one stroke without rules.
 - **Out of sight** (lock, Win+L, Ctrl+Alt+Del, UAC, user switch, sleep, an administrator window in front): releases can be missed there. The
   loop then acts as if the keyboard were unplugged and plugged in again: layers held by a key end, and keyrx sends the release of everything it
   held. **Windows does not take these releases there.** They arrive when the ordinary desktop is back; until then see "A modifier that stays down".
-  keyrx hears of the window in front from Windows, and the loop also looks itself 4 times a second.
+  keyrx hears of the window in front from Windows, and the loop also looks itself 4 times a second. A new worker looks before anything
+  else: `Output::new` cannot be called without the answer.
 - **Win+L made by a rule**: Win goes up in the same call as the L, because on the lock screen it is too late. If the hand still holds it, it comes
-  down again before the next key. Only by place: on a layout where another key types L (Dvorak) this does not help. *(VM: whether Windows locks
-  at a sent Win+L at all, and whether it takes a real L before the hook.)*
+  down again before the next key. Only by place: on a layout where another key types L (Dvorak) this does not help. Windows does lock at a
+  Win+L that keyrx sends for the real keys; Win made by a rule (Alt = Win) with L did not lock and left nothing down *(real)*.
 
 ## A modifier that stays down
 
@@ -46,6 +53,51 @@ ordinary desktop is back, keyrx releases it by itself.
 
 It cannot be repaired fully: Windows takes nothing from an ordinary program there. keyrx does not ask for the rights of an administrator and
 does not go around that wall.
+
+## Rules for one program
+
+`[[keyboard.when]] app = "firefox"` works. A thread of the worker looks (`Where::Inside`); no second program is needed.
+
+- **The name** is that of the program file without `.exe`; capitals do not matter. `keyrx apps --show` prints it for each window that comes to the front.
+  Never the title of a window, and it is written nowhere.
+- A program of the Microsoft Store runs in a window of `ApplicationFrameHost`; keyrx gives the name of the program inside (`CalculatorApp`) *(real)*.
+- **Windows does not tell of every change** *(real)*: a program that starts and is not let to the front causes the notice then; when the user clicks its window later, no
+  notice comes, not of the window, the focus or the mouse. So keyrx takes the notices and also asks 10 times a second. A key within 0.1 s after such a
+  click can still get the rules of the program before.
+- On the lock screen and in the question for rights no program is in front.
+
+## CapsLock on a Japanese layout
+
+*(real)* The Japanese layout tells a hook that `CapsLock` (英数) went down, as code `F0`, and never that it went up; Raw Input is told nothing either. So a rule
+CapsLock = Ctrl could only be a tap. But the layout decides at the press: with Shift it makes an ordinary key of it (code `14`) and **does tell the release**, unless
+Ctrl or Alt is down at that moment. It looks at what keyboards and programs send, before any hook.
+
+**How keyrx knows that it is still held** (`caps.rs`): when the hook gets the press, and before Windows goes on, it sends "Ctrl and Alt up, Shift down, CapsLock
+down, Shift up". Its own hook stops all of these, so no program gets one and the lamp does not change. If the layout answers with the ordinary code, it has
+promised the release, and only then the key counts as held. Whenever a Ctrl or Alt goes down, or another keyboard's CapsLock goes up, keyrx asks again.
+Without the promise the key is a tap. **So Ctrl lasts exactly as long as there is a promise**; if one is lost, the press ends at once.
+
+When keyrx sends CapsLock itself (no rule for it, or a rule that gives it), the layout first gets a release, so that programs get 英数 as without keyrx.
+
+| When the release is missed | Ctrl stays down | What ends it |
+|---|---|---|
+| let go in a window of an administrator | as long as that window is in front | another window in front; or one press of the real Ctrl |
+| let go behind the lock screen, Ctrl+Alt+Del, another user | until the desktop is back | the desktop; or one press of the real Ctrl |
+| let go while keyrx hangs | until the watchdog ends the worker, 1 to 2 s | the watchdog |
+| two keyboards hold it, one lets go | not at all, it can end too early | - |
+| anything not thought of | - | the next press of CapsLock |
+
+半角/全角 and ひらがな/カタカナ never tell a release, with no modifier *(real)*: they stay taps.
+
+**CapsLock at the lock screen.** If CapsLock is still held, as the last key pressed, when the screen locks or a window of an administrator comes to the front, it goes on repeating there, where no program can stop it,
+and switches CapsLock on. The password is then refused *(real)*; Windows writes "CapsLock is on" below the field. The notice of the lock comes after the
+fact and nothing can be sent to that screen, so keyrx cannot prevent it. What helps: press CapsLock (Shift+CapsLock on a Japanese keyboard) once. With Win+L from the
+same keyboard it does not happen, because L is the last key then.
+
+## Shift with the number pad
+
+*(real)* With `NumLock` on, Windows lets Shift go up around a key of the number pad and gives an arrow. It does that once, for the real key, which the hook stops; the key that
+keyrx sends would be Shift with an arrow and select text. `sent.rs` therefore lets Shift go up itself, sends the arrow, and presses Shift again.
 
 ## Layers of safety
 
@@ -64,6 +116,8 @@ does not go around that wall.
 **A frozen watchdog.** Until the worker notices (it was 7.8 s, now 3.3 s in Wine), keys and rules work as always. What is lost in that time is the second
 guard only: if the worker froze too, nobody would end it; Windows itself then passes over the hook that does not answer. After it the keyboard is
 plain, and keyrx has to be started again. It is not shorter because a busy PC can hold a process up for a second or two.
+
+**Started again.** `keyrx status` says how often since `keyrx run`, and why the last time.
 
 **A slow hook of another program.** Windows gives a key to one hook after the other, and keyrx waits inside that chain. That time is not counted against the
 hook thread; if the whole worker is held up for 1.5 s it is ended and started again, and that is not a crash.
@@ -100,19 +154,19 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
   they are printed.
 - Win+L and Ctrl+Alt+Del cannot be changed: Windows takes them before the hook.
 - Programs that refuse injected keys (some games) see no key at all while keyrx is on: pause it there.
-- **Some keys on a Japanese layout** (半角/全角, 英数, ひらがな): a hook gets the press but not the release (reported, `28-yamy.md`). They work as a
-  tap, not as a key to hold. *(VM)*
+- **半角/全角 and ひらがな/カタカナ on a Japanese layout** work as a tap, not as a key to hold: Windows never tells that they went up *(real)*.
 
 ## Known limits
 
+- **A recording of keys shows no notice of Windows.** The app and `keyrx status` say that one runs; nothing appears on the screen without them (`notice::nowhere`).
 - 半角/全角 held for longer than half a second arrives twice, not more: nothing tells a repeat from a second press.
-- If a Japanese key goes down as an ordinary one and Windows never says that it went up, what a rule holds for it stays down until the next press
-  of that key. A release with the other code is understood. Whether Windows sends such pairs is not known; `vm-tests/11-raw-japanese.sh` shows it.
+- CapsLock held while the screen locks can switch CapsLock on: see above.
 - If keyrx is stopped while a window of an administrator is in front and a key is held, nobody releases it later: press the real key once.
 - With a driver: whether the Ctrl that Windows makes up for AltGr has the mark of the keyboard is not known. If not, a Ctrl could be seen too much
   or too little when only some keyboards have rules.
 - A remapper that is not in the list and is no script of AutoHotkey is not noticed.
-- Three times without power, and never a key used in between, counts like three crashes.
+- Three times without power, and never a key used in between, counts like three crashes. Signing out and switching off do not: each process has a hidden
+  window for that, because Windows does not tell it to the console of a process that uses keys. Without it three restarts switched keyrx off *(real)*.
 
 ## Tests
 
@@ -120,16 +174,96 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
 |---|---|---|
 | Linux | all that decides: gate, keys (against the Linux table), output, checks, the whole service on a pretend Windows | `cargo test -p keyrx-os-windows` |
 | Wine | the real program: hook, SendInput, pipe, two processes, killed and frozen ones, other remappers, sign-in value | `next/os-windows/tools/wine/run.sh` |
-| Windows VM | what Wine cannot show: a hook that Windows removes; windows of an administrator and the refusal to run as one; lock screen, sleep, user switch; rights, label and
+| Windows VM | what Wine cannot show: a hook that Windows removes; windows of an administrator and the refusal to run as one; lock screen, hibernation, user switch; rights, label and
 first instance of a pipe; which releases a Japanese layout swallows; real times; any driver.
 
-Every VM test proves its own situation first (locked, administrator in front, NumLock on, processor busy ...) and else says WRONG or SKIP. The password goes in only
-when Windows says that the screen is locked, and into no log. 03, 18, 19 and 20 need `KEYRX_VM_PASSWORD`. `16-load.sh` takes an hour (`KEYRX_LOAD_MINUTES`).
+Every VM test proves its own situation first (keyrx runs, locked, administrator in front, NumLock on, processor busy ...) and else says WRONG or SKIP. It ends with 0
+(all right), 1 (a fault) or 3 (something was not tried); `run.sh` shows that and the seconds of each, and ends with 0 only if everything was tried and is right.
+
+`vm-tests/without-keyrx/run.sh` runs all of them against a pretend VM (`vm.py`) in which keyrx does nothing: it is missing, or says "remapping" and changes no key, or
+is there and says nothing. **None may pass**; it is part of `cargo test`. It needs no Windows.
+
+The password: 03, 18, 19, 20 and 26 need `KEYRX_VM_PASSWORD`. It is typed only while the sign-in screen itself (`LogonUI.exe`) has the session and none of our
+programs that write keys down runs. It goes by standard input, so it is in no list of processes, and into no log. `trial.exe --watch` writes held modifiers only, never another key.
+
+The order in `run.sh`: quick and basic first, then those with a password, those that restart Windows, the hour of load last. All take 33 minutes and the hour.
+Seconds of each: next section.
 
 The scripts were compared by reading with `scripts/windows-vm.sh` of `rebuild/2026-12-vm` (e7172add): `copy`, `run`, `run --desktop`, `run --admin-desktop`,
 `keys press|down|up|type`, `screenshot`, the keyboards `ps2 kbd1 kbd2 kbd3` and the mark `C:\keyrx-test-vm` are the same there.
 
-**Not tried and without a script**: Remote Desktop, Modern Standby (the VM can at most do S3), a keyboard pulled out and put in again, a game.
+**Not tried and without a script**: Remote Desktop, Modern Standby, a keyboard pulled out and put in again, a game.
+
+## Results on real Windows
+
+2026-12-26, Windows 11 Enterprise evaluation, Japanese, **build 26300.10251** in the VM of `vagrant/windows` (KVM on a PC that has other work). Programs built from `ad5da42d`,
+all tests one after the other; 16 and 26 after them, on the same programs, because 16 had a fault in the script and 26 was new. The first trials ran on build 26300.9457; Windows updated itself in between.
+
+| Test | Result | s |
+|---|---|---|
+| 10 unit tests in Windows | ok | 21 |
+| 01 basics | ok | 36 |
+| 22 the first key of 30 starts | ok | 204 |
+| 21 CapsLock held in five ways | ok | 69 |
+| 06 safety | ok | 52 |
+| 04 window of an administrator | ok | 51 |
+| 13 number pad | ok | 31 |
+| 11 what a Japanese keyboard sends | ok | 65 |
+| 02 Japanese layout | ok | 35 |
+| 05 AltGr, German layout | ok | 23 |
+| 14 sticky keys | ok | 38 |
+| 15 slow hook of another program | ok | 37 |
+| 07 times of the hook | ok | 63 |
+| 09 rights of the pipe | ok | 14 |
+| 17 a program of low trust takes the name | ok | 43 |
+| 23 added delay | ok | 143 |
+| 24 no key lost at pause and resume | ok | 54 |
+| 25 rules for one program | ok | 46 |
+| 03 lock, Win+L, Ctrl+Alt+Del, disconnect | ok | 120 |
+| 20 second user | ok | 90 |
+| 19 sleep | **skip** | 49 |
+| 12 hook lost | ok | 111 |
+| 08 sign-in, another remapper | ok | 88 |
+| 18 three restarts, three sign-outs | ok | 403 |
+| 26 hibernation with a key held | ok | 120 |
+| 16 an hour of load | ok | 3659 |
+
+**19 sleep, 26 hibernation.** This VM offers hibernation only, no sleep (S3) and no Modern Standby. Hibernation works: CapsLock held, off, on, signed in: nothing stays down, the
+same worker goes on, no crash is counted. For the user that leaves closing the lid of a notebook: **not tried**, and to be tried on a real PC before a release.
+
+**16 load.** All processors at 100 % and the disk busy for 60 minutes: the worker was started again 0 times, 0 of 317 rounds with wrong keys. So the 3 s after which a worker leaves a watchdog
+that stands still (`life.rs`) are not too short here.
+
+**Times. The VM is no real PC**: it shares its processors, and its keyboard is made by QEMU.
+
+| | |
+|---|---|
+| the hook, 4000 events | all within 1 ms, the longest 0.58 ms (earlier runs: 99.6 % and 2.4 to 7.3 ms while the PC was busy) |
+| press to window, 600 each in turns, half of the keys within: keyrx off / on without a rule / with a rule | 1.20 / 1.40 / 1.31 ms |
+| the same, 90 % within | 1.69 / 1.91 / 1.71 ms |
+| the same, the longest | 4.4 / 49 / 16 ms |
+| worker killed: its key released | 4 ms |
+| loop, hook or hook thread hangs: the keyboard works again | at most 2.5 s |
+
+So keyrx adds 0.1 to 0.2 ms to an ordinary key here; an earlier run gave -0.1 to 0.0 ms, so it is near what this VM can measure. Single keys took up to 49 ms with keyrx and 4.4 ms without; whether that
+comes from keyrx or the VM is not known.
+
+**What real Windows showed, and Wine and the pretend Windows had not.** Each is a case of the pretend Windows or a VM test now.
+
+- Three restarts of Windows counted as three crashes, and keyrx switched itself off. Repaired; 18 proves it.
+- CapsLock as a key to hold did not work at all on the Japanese layout. Repaired, see its section.
+- Shift with the number pad selected text. Repaired.
+- A click on a window that had started behind the others is told to nobody, and the first keys got the rules of the program before. Repaired; 25 proves it.
+- When the pipe name was taken and busy, the message did not say so. Repaired.
+- CapsLock held at the lock makes the password fail. **A limit.**
+
+**Assumptions that are answered**: Windows does report a window of an administrator that comes to the front by itself. A Win+L that keyrx sends again for the real keys locks; Win made by a rule does not.
+At the lock screen a program still sees "its" desktop (`desktop=true`) with a window of low trust in front, so the lock must be asked for by itself; after a disconnect there is no desktop.
+This Windows did not take a slow hook away; when the hook is removed on purpose, it is back after 4 s of use, and status says so.
+
+**Starts.** 30 starts with the first press at a random time from 0 to 5 s: none lost, and status never said "remapping" too early. It says so after 0.4 to 0.6 s (in an earlier run up to 2.6 s); a key before that arrives plain.
+
+**`let_go`.** With the loop slowed on purpose, 30 keys typed over a pause: the version before the repair lost 4 to 8 in each round; now 0 in 10 rounds.
 
 ## Before a release
 
@@ -161,6 +295,10 @@ Both facts that only Windows tells are on the screen (`next/app/src/ui/Top.tsx`,
   It does not say that every key is as printed: NAME changes them. The names are those of `other_remappers`.
 - **`stuck_keys`** (names such as `LCtrl`): "キーボードの本物の 左Ctrl を一度押して離してください。Windows の中で押されたままです。" / "Press and release the real left Ctrl once: Windows still holds it."
 
+**Wish**: a sentence beside a rule that makes CapsLock a key to hold, only on Windows. "画面をロックするときは、先に CapsLock を離してください。押したままだと CapsLock がオンになり、パスワードが通らないことがあります。そのときは
+Shift+CapsLock を一度押します。" / "Let go of CapsLock before the screen locks. If it is held, it can switch CapsLock on, and the password is refused. Then press CapsLock once
+(Shift+CapsLock on a Japanese keyboard)."
+
 ## Keyboard numbers
 
 Supported source: `kbdaddid`; our driver only in the test Windows (`17-decisions.md`, table in `24-windows-keyboards.md`). Nothing of kbdaddid was downloaded,
@@ -179,10 +317,10 @@ built or run: **all of this is tried with pretend drivers only.**
 
 ## Progress
 
-2026-12-25: stages 1 to 5, the Wine trials, keyboard numbers, and the repairs after the first outside review. Not run on real Windows. Next: `vm-tests/run.sh` as soon as the
-VM is up. Open: the two programs in the release list, a sign in the tray.
+2026-12-26: all of `vm-tests` ran on real Windows, see "Results on real Windows"; rules for one program. Before: stages 1 to 5, the Wine trials, keyboard numbers, the
+repairs after two outside reviews. Open: the two programs in the release list, a sign in the tray, a real PC, the text about CapsLock in the app.
 
-Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 70 checks):
+Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 74 checks):
 
 | | |
 |---|---|

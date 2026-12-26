@@ -1,9 +1,10 @@
 # Shift with the number pad: Windows lifts Shift around such a key itself.
 . "$(dirname "$0")/lib.sh"
 profile vm 'A = "B"'
-window; watch
-numlock() { is "numlock=$1" || keys press kbd1 num_lock; sleep 1; need "NumLock is $1" 'is "numlock=$1"'; }
-round() { clear; keys press kbd1 shift+kp_4 shift+kp_7 kp_4 a; lines | cut -d' ' -f1,2 | paste -sd' '; }
+watch; window
+numlock() { lamp=$1; is "numlock=$lamp" || keys press kbd1 num_lock; sleep 1; need "NumLock is $lamp" 'is "numlock=$lamp"'; }
+# One repeat of Shift more or less means nothing to a program, so repeats count once.
+round() { clear; keys press kbd1 shift+kp_4 shift+kp_7 kp_4 a; lines | cut -d' ' -f1,2 | uniq | paste -sd' '; }
 for on in 1 0; do
   numlock $on; plain[on]=$(round); echo "NumLock $on without keyrx: ${plain[on]}"
 done

@@ -71,6 +71,10 @@ pub struct Start {
     pub crashes: u32,
     /// Why crashes cannot be counted in the file, if so.
     pub uncounted: Option<String>,
+    /// How often a worker had to be started again since `keyrx run`, and why
+    /// the last time.
+    #[serde(default)]
+    pub again: Option<(u32, String)>,
     /// What the worker before it was told to do.
     pub block: Option<Block>,
 }
@@ -171,6 +175,7 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
         let mut start = Start {
             crashes: self.crashes.read().parse().unwrap_or(0),
             uncounted: None,
+            again: None,
             block: letter.and_then(Block::of_letter).flatten(),
         };
         let mut excuses = 0;
@@ -196,18 +201,28 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
                 Ended::Crashed => say("the service crashed; the keyboard is free"),
                 Ended::Frozen => say("the service was frozen and is ended; the keyboard is free"),
             }
+            let mut why = match ended {
+                Ended::Frozen => "it was frozen",
+                _ => "it crashed",
+            };
             excuses = if good { 0 } else { excuses };
             let excused = excuses < TOO_MANY_EXCUSES && self.platform.held_up_by_another();
             if excused {
                 excuses += 1;
+                why = "another program with a keyboard hook was too slow";
                 say("another program that listens to all keys was too slow; this is not counted as a crash");
             }
+            let before_it = start.crashes;
             start.crashes = match (good, excused) {
                 (true, excused) => u32::from(!excused),
                 (false, true) => start.crashes,
                 (false, false) => after,
             };
+            let before = start.again.take().map_or(0, |(times, _)| times);
+            start.again = Some((before.saturating_add(1), why.to_owned()));
             if asked_to_stop(&self.news, REST) {
+                // Everything ends, and the worker was the first: no crash.
+                self.remember(if good { 0 } else { before_it });
                 return Ok(0);
             }
         }

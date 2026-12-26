@@ -3,6 +3,8 @@
 profile vm 'A = "B"
 CapsLock = "LCtrl"
 Space = { tap = "Space", hold = "LShift", after = 200 }'
+# Else PrintScreen opens the Snipping Tool, which takes the front.
+desk "Set-ItemProperty 'HKCU:\\Control Panel\\Keyboard' PrintScreenKeyForSnippingEnabled 0 -Type DWord"
 start vm; window
 check "it remaps: $(mode)" '[ "$(mode)" = remapping ]'
 for keyboard in ps2 kbd1 kbd2 kbd3; do

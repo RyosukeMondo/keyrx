@@ -20,9 +20,11 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use super::hook::HookThread;
 use super::{last_error, now, why, wide, Handle};
 use crate::board::Board;
-use crate::front::{Front, OURS, QUESTION};
-use crate::keys::{Place, Raw};
+use crate::caps::ASK_FOR_RELEASE;
+use crate::front::{Front, ASKS_FOR_RELEASE, QUESTION};
+use crate::keys::{never_ends, Place, Raw};
 use crate::machine::{Machine, Press};
+use crate::sent::Event;
 
 /// One keyrx for each session: two would stop each other's keys.
 const ONLY_ONE: &str = "Local\\keyrx-next-keyboard";
@@ -83,8 +85,20 @@ fn ring(bell: &Arc<Bell>) -> Waker {
 /// too.
 #[must_use]
 pub fn send(presses: &[Press]) -> usize {
-    let inputs: Vec<INPUT> = presses.iter().map(|p| input(*p, OURS)).collect();
-    send_inputs(&inputs)
+    let events: Vec<Event> = presses.iter().map(|press| Event::of(*press)).collect();
+    send_events(&events)
+}
+
+fn send_events(events: &[Event]) -> usize {
+    let inputs: Vec<INPUT> = events.iter().map(input).collect();
+    let taken = send_inputs(&inputs);
+    let taken = events.iter().take(taken);
+    taken.filter(|event| event.asked_for).count()
+}
+
+/// For the hook, while Windows waits for its answer to `CapsLock`.
+pub fn ask_for_release() {
+    send_inputs(&ASK_FOR_RELEASE.map(|press| input(&Event::hidden(press, ASKS_FOR_RELEASE))));
 }
 
 fn send_inputs(inputs: &[INPUT]) -> usize {
@@ -94,8 +108,10 @@ fn send_inputs(inputs: &[INPUT]) -> usize {
     taken as usize
 }
 
-fn input(press: Press, extra: usize) -> INPUT {
-    let send = press.place.send();
+fn input(event: &Event) -> INPUT {
+    let press = event.press;
+    let mut send = press.place.send();
+    send.vk = event.vk.unwrap_or(send.vk);
     let mut flags = if send.vk == 0 { KEYEVENTF_SCANCODE } else { 0 };
     if send.extended {
         flags |= KEYEVENTF_EXTENDEDKEY;
@@ -108,7 +124,7 @@ fn input(press: Press, extra: usize) -> INPUT {
         wScan: send.scan,
         dwFlags: flags,
         time: 0,
-        dwExtraInfo: extra,
+        dwExtraInfo: event.extra,
     };
     INPUT {
         r#type: INPUT_KEYBOARD,
@@ -127,7 +143,7 @@ pub fn down() -> Vec<Place> {
     let is_down = |vk: &u32| {
         // SAFETY: only asks for a number.
         let state = unsafe { GetAsyncKeyState(i32::try_from(*vk).unwrap_or(0)) };
-        !BOTH_SIDES.contains(vk) && state < 0
+        !BOTH_SIDES.contains(vk) && !never_ends(*vk) && state < 0
     };
     let place = |vk| {
         // SAFETY: only asks for a number.
@@ -184,12 +200,12 @@ impl Machine for Real {
         self.hook.set(on)
     }
 
-    fn look_around(&mut self) {
-        super::eyes::look(&[]);
+    fn look_around(&mut self) -> bool {
+        super::eyes::look(&[])
     }
 
     fn send(&mut self, presses: &[Press]) -> usize {
-        self.front.while_sending(presses, || send(presses))
+        self.front.while_sending(presses, send_events)
     }
 
     fn used(&self) -> u32 {
@@ -208,7 +224,7 @@ impl Machine for Real {
             place: NOBODY,
             down: false,
         };
-        send_inputs(&[input(press, QUESTION)]) == 1
+        send_inputs(&[input(&Event::hidden(press, QUESTION))]) == 1
     }
 
     fn down(&self) -> Vec<Place> {

@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 pub mod board;
+pub mod caps;
 pub mod check;
 pub mod drivers;
 pub mod fake;
@@ -17,8 +18,10 @@ pub mod machine;
 pub mod marks;
 pub mod os;
 pub mod output;
+pub mod program;
 pub mod remappers;
 pub mod roster;
+pub mod sent;
 pub mod sight;
 pub mod times;
 #[cfg(windows)]
