@@ -60,6 +60,22 @@ test('a click on a blank, and the next real key fills it', async ({ user: { page
   await expect(page.locator('.chooser')).toContainText('「きめる」の欄をクリック');
 });
 
+// A screen reader moves the focus without a click and without Tab.
+test('on a slow computer nothing takes the focus from where somebody went', async ({ user: { page } }) => {
+  await page.keyboard.press('CapsLock');
+  await page.keyboard.press('Escape');
+  await page.click('[data-slot="out"]');
+  await expect(page.locator('#ear')).toBeFocused();
+  await page.evaluate(() => {
+    const draw = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (then) => window.setTimeout(() => draw(then), 400);
+  });
+  await page.keyboard.press('KeyB');
+  await page.focus('[data-slot="out"]');
+  await page.waitForTimeout(800);
+  await expect(page.locator('[data-slot="out"]')).toBeFocused();
+});
+
 test('a number that cannot be is refused with a word, a long one is explained', async ({ user: { page } }) => {
   await tapHold(page);
   const at = page.locator('#after');

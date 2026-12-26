@@ -12,11 +12,14 @@ export const byKeyboard = (event: MouseEvent): boolean => event.detail === 0;
  * computer that takes a moment: who has gone elsewhere by then stays there. */
 export function focusOn(selector: string): void {
   const gone = new AbortController();
+  const from = document.activeElement;
+  // What had the focus may be gone with the drawing; then the page has it.
+  const isStill = () => [from, document.body, null].includes(document.activeElement);
   const leave = () => gone.abort();
   document.addEventListener('pointerdown', leave, { capture: true, signal: gone.signal });
   document.addEventListener('keydown', (e) => { if (e.key === 'Tab') leave(); }, { capture: true, signal: gone.signal });
   requestAnimationFrame(() => {
-    if (!gone.signal.aborted) document.querySelector<HTMLElement>(selector)?.focus();
+    if (!gone.signal.aborted && isStill()) document.querySelector<HTMLElement>(selector)?.focus();
     leave();
   });
 }
