@@ -280,3 +280,33 @@ fn each_of_two_keyboards_ends_its_own_caps_lock() {
     b.key("CapsLock", false);
     assert!(b.pc.held().is_empty() && b.board.held().is_empty());
 }
+
+/// The layout that promised the release is gone, and the new one says nothing.
+#[test]
+fn a_held_caps_lock_ends_when_the_layout_changes() {
+    for (before, after) in [(false, true), (true, false)] {
+        let mut b = Bench::new("CapsLock = \"LCtrl\"");
+        b.pc.layout(before);
+        b.pass(300_000);
+        b.key("CapsLock", true);
+        assert_eq!(b.pc.held(), [place("LCtrl")], "{before}");
+        b.pc.layout(after);
+        b.pass(300_000);
+        assert!(b.pc.held().is_empty(), "{before}: {:?}", b.pc.held());
+        b.key("CapsLock", false);
+        b.pass(300_000);
+        assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+    }
+}
+
+/// Its release takes the promise away from the key that a hand still holds.
+#[test]
+fn a_release_of_caps_lock_by_another_program_does_not_leave_ctrl_down() {
+    let mut b = holding();
+    b.pc.foreign(place("CapsLock"), false);
+    b.turn();
+    b.key("CapsLock", false);
+    b.pass(1_000_000);
+    assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+    assert!(b.board.held().is_empty());
+}

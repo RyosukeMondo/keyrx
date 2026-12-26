@@ -204,7 +204,7 @@ macro_rules! nothing_stays {
     ($($name:ident: $allowed:expr;)*) => { proptest! {
         #![proptest_config(ProptestConfig {
             // PROPTEST_CASES=1000000 for a long search.
-            cases: ProptestConfig::default().cases.max(5_000),
+            cases: ProptestConfig::default().cases.max(40_000),
             failure_persistence: None,
             max_shrink_iters: 20_000,
             ..ProptestConfig::default()
