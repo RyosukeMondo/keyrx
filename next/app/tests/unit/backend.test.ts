@@ -7,7 +7,7 @@ import type { Backend, EditableProfile, GoodProfile, Refused } from '../../src/b
 import { addressAt, numbered, withRule } from '../../src/model/keymap.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 import { fakeHost } from './fake-host.ts';
-import type { FakeHost } from './fake-types.ts';
+import type { FakeHost } from './fake-host-types.ts';
 import { NONE, startRecording, watching } from './watching.ts';
 
 beforeAll(engineFromDisk);

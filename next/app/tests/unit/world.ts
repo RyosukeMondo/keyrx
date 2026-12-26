@@ -7,7 +7,7 @@ import type { Backend } from '../../src/backend/types.ts';
 import { addressId, withRule, type Keymap, type KeyName } from '../../src/model/keymap.ts';
 import { runScript } from './engine.ts';
 import { DESK, fakeHost } from './fake-host.ts';
-import type { FakeHost, PlugState } from './fake-types.ts';
+import type { FakeHost, PlugState } from './fake-host-types.ts';
 
 export const KEYBOARDS = ['Desk Keyboard', 'Travel Keyboard'];
 /** Only these are changed, and only these are typed into "try". */

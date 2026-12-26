@@ -9,7 +9,7 @@ import { createStore, type Store } from '../../../src/store/store.ts';
 import { App } from '../../../src/ui/App.tsx';
 import { StoreContext } from '../../../src/ui/context.ts';
 import { fakeHost } from '../../unit/fake-host.ts';
-import type { FakeHost } from '../../unit/fake-types.ts';
+import type { FakeHost } from '../../unit/fake-host-types.ts';
 import '../../../src/ui/base.css';
 import '../../../src/ui/parts.css';
 import '../../../src/ui/narrow.css';
