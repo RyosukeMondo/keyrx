@@ -7,6 +7,8 @@
 #   D=20000               the longest sleep in microseconds (0: none)
 #   SEEDS="1 2 3"         one run for each
 #   ROUNDS=6              of each run
+#   LOAD=32               so many endless loops beside it
+#   SHOWN=.               all lines, not only the numbers
 #   MORE=FILE             a python file that changes the copy further (tracing)
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
@@ -72,13 +74,14 @@ else:
         back,
     ])
 sub('next/os-linux/tests/attack.rs', [('        stuck += sa + sb;', '        if !da.is_empty() || !db.is_empty() { println!("LEFT plain {da:?} out {db:?}"); }\n        stuck += sa + sb;')])
-sub('scripts/uinput-tests.sh', [('-e "SEED=${SEED:-}")', '-e "SEED=${SEED:-}" -e "D=${D:-0}" -e "TOGGLES=${TOGGLES:-40}" ${MORE_MOUNT:+-v "$MORE_MOUNT:/more"})')])
+sub('scripts/uinput-tests.sh', [('-e "SEED=${SEED:-}")', '-e "SEED=${SEED:-}" -e "D=${D:-0}" -e "TOGGLES=${TOGGLES:-40}" -e "LOAD=${LOAD:-0}" ${MORE_MOUNT:+-v "$MORE_MOUNT:/more"})')])
 P
 [ -z "${MORE:-}" ] || python3 "$MORE" "$snap"
 export CARGO_TARGET_DIR=$PWD/target/snapt
 cd "$snap"
 export SHOW=1 THREADS=1
 for seed in ${SEEDS:-1 2 3}; do
+  echo "START $seed"
   SEED=$seed ROUNDS=${ROUNDS:-6} D=${D:-20000} timeout 170 scripts/uinput-tests.sh attack a_handover |
-    grep -E "HANDOVER|LEFT|round|panick" || echo "seed $seed: no result"
+    grep -E "${SHOWN:-HANDOVER|LEFT|round|panick}" || echo "seed $seed: no result"
 done
