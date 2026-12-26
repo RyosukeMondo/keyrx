@@ -206,6 +206,8 @@ pub struct Raw {
     pub injected: bool,
     /// `dwExtraInfo`.
     pub extra: usize,
+    /// The hook is asked so late that Windows did not wait: the programs have it.
+    pub late: bool,
 }
 
 impl Raw {

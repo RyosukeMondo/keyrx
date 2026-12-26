@@ -124,3 +124,55 @@ fn a_shift_that_was_due_before_a_pause_is_not_waited_for() {
     held.retain(|key| *key != place("CapsLock"));
     assert!(held.is_empty(), "{held:?}");
 }
+
+/// Seen in Windows 11 (`vm-tests/30-skipped.sh`): the hook of another program is
+/// slow, so Windows gives the key to the programs and tells keyrx afterwards, or
+/// never.
+#[test]
+fn a_key_that_went_past_a_slow_hook_is_not_typed_again() {
+    let mut b = Bench::new("A = \"B\"\nC = \"LCtrl\"");
+    b.pc.slow(true);
+    for _ in 0..2 {
+        for key in ["B", "C", "A"] {
+            b.key(key, true);
+            b.key(key, false);
+        }
+        assert_eq!(b.typed(), "+B -B +C -C +A -A");
+        b.key("LShift", true); // so that other releases are lost
+        b.key("LShift", true);
+        b.key("LShift", false);
+        drop(b.pc.typed());
+    }
+    b.pc.slow(false);
+    assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}
+
+/// The same while the key was held already.
+#[test]
+fn a_repeat_that_went_past_ends_what_the_rule_holds() {
+    let mut b = Bench::new("C = \"LCtrl\"");
+    b.key("C", true);
+    assert_eq!(b.typed(), "+LCtrl");
+    b.pc.slow(true);
+    b.key("C", true);
+    b.pc.slow(false);
+    b.key("C", false);
+    assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+    assert!(b.board.held().is_empty());
+}
+
+/// The programs have the press, so they need the release, too, although Windows
+/// waits for the hook again.
+#[test]
+fn a_press_that_went_past_gets_its_release() {
+    let mut b = Bench::new("A = \"B\"");
+    b.pc.slow(true);
+    b.key("A", true);
+    b.pc.slow(false);
+    b.key("A", true);
+    b.key("A", false);
+    assert_eq!(b.typed(), "+A +A -A");
+    b.key("A", true);
+    b.key("A", false);
+    assert_eq!(b.typed(), "+B -B");
+}
