@@ -208,6 +208,14 @@ pub fn ticks() -> u32 {
     (unsafe { GetTickCount64() } & 0xFFFF_FFFF) as u32
 }
 
+/// Windows waits 300 ms for all hooks together (seen in Windows 11,
+/// `docs/rebuild/29-windows-host.md`), then the programs get the key, and a hook
+/// that was not asked yet hears of it later or never. Saying so a little too
+/// early does no harm: the key passes then. More than a minute is no real time.
+fn is_late(age: u32) -> bool {
+    (250..60_000).contains(&age)
+}
+
 fn look(key: &KBDLLHOOKSTRUCT, message: WPARAM) -> Verdict {
     let Some(shared) = SHARED.get() else {
         return Verdict::Pass;
@@ -220,6 +228,7 @@ fn look(key: &KBDLLHOOKSTRUCT, message: WPARAM) -> Verdict {
         down: matches!(u32::try_from(message), Ok(WM_KEYDOWN | WM_SYSKEYDOWN)),
         injected: key.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) != 0,
         extra: key.dwExtraInfo,
+        late: is_late(ticks().wrapping_sub(key.time)),
     };
     let verdict = shared.front.see(&raw, now, super::machine::ask_for_release);
     if verdict == Verdict::Stop {

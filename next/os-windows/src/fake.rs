@@ -46,6 +46,8 @@ struct World {
     /// Not 0: how Windows gives Shift back is left to chance, see [`Pc::fickle`].
     chance: u64,
     seen: Vec<Seen>,
+    /// The hook of another program is asked first and is slow, see [`Pc::slow`].
+    slow: bool,
     /// What a hand does while keyrx sends, one after each call.
     meanwhile: std::collections::VecDeque<(Place, bool)>,
 }
@@ -114,6 +116,16 @@ impl Pc {
             (sees, world.now)
         };
         let ask = || self.ask_for_release();
+        if self.world().slow {
+            self.world().arrive(arrives, raw);
+            // A hook that is slower still is not asked at all for a release.
+            let is_heard = raw.down || self.world().used % 2 == 0;
+            if hooked && is_heard {
+                let late = Raw { late: true, ..*raw };
+                self.front.see(&late, || now, ask);
+            }
+            return;
+        }
         if !hooked || self.front.see(raw, || now, ask) == Verdict::Pass {
             self.world().arrive(arrives, raw);
         }
@@ -171,6 +183,7 @@ impl Pc {
             down,
             injected: [OURS, OURS_ON_THE_PAD, ASKS_FOR_RELEASE, FOREIGN].contains(&extra),
             extra,
+            late: false,
         })
     }
 
@@ -261,6 +274,12 @@ impl Pc {
     /// The same, but Windows does not report it.
     pub fn elevated_silently(&self, on: bool) {
         self.world().elevated = on;
+    }
+
+    /// Windows does not wait for the hooks any more: the programs get each key,
+    /// and keyrx hears of it later or not at all (seen in Windows 11).
+    pub fn slow(&self, on: bool) {
+        self.world().slow = on;
     }
 
     pub fn lose_the_hook(&self) {

@@ -102,7 +102,8 @@ impl Front {
         let is_wanted = |inner: &mut Inner| {
             let held = inner.gate.holds(CAPS_LOCK);
             let from = inner.roster.slot_of(raw);
-            let begins = !raw.injected && raw.down && inner.gate.stops(from, CAPS_LOCK);
+            let begins =
+                !raw.injected && raw.down && !raw.late && inner.gate.stops(from, CAPS_LOCK);
             (held || begins || raw.place() != CAPS_LOCK, held)
         };
         // A release is handled first: another keyboard may still hold the key.

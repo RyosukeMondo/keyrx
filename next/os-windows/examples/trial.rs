@@ -53,6 +53,7 @@ mod windows {
     use windows_sys::Win32::System::RemoteDesktop::{
         ProcessIdToSessionId, WTSGetActiveConsoleSessionId,
     };
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
     use windows_sys::Win32::UI::Accessibility::{FILTERKEYS, STICKYKEYS};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -65,10 +66,10 @@ mod windows {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetClassNameW,
-        GetForegroundWindow, GetMessageW, PostThreadMessageW, RegisterClassW, SetWindowsHookExW,
-        SystemParametersInfoW, HWND_MESSAGE, KBDLLHOOKSTRUCT, MSG, SPI_GETFILTERKEYS,
-        SPI_GETSTICKYKEYS, SPI_SETFILTERKEYS, SPI_SETSTICKYKEYS, WH_KEYBOARD_LL, WM_APP, WM_INPUT,
-        WNDCLASSW,
+        GetForegroundWindow, GetMessageTime, GetMessageW, PostThreadMessageW, RegisterClassW,
+        SetWindowsHookExW, SystemParametersInfoW, HWND_MESSAGE, KBDLLHOOKSTRUCT, MSG,
+        SPI_GETFILTERKEYS, SPI_GETSTICKYKEYS, SPI_SETFILTERKEYS, SPI_SETSTICKYKEYS, WH_KEYBOARD_LL,
+        WM_APP, WM_INPUT, WNDCLASSW,
     };
 
     const CHANGE_OTHERS: [&str; 8] = [
@@ -265,10 +266,27 @@ mod windows {
             let up = if key.Flags & 1 == 0 { '+' } else { '-' };
             let (scan, vk, flags) = (key.MakeCode, key.VKey, key.Flags);
             let mut file = FILE.get().unwrap().lock().unwrap();
-            writeln!(file, "raw {up} scan{scan:x} vk{vk:02x} flags{flags:02x}").unwrap();
+            // SAFETY: only asks for a number.
+            let then = unsafe { GetMessageTime() } as u32;
+            let late = late(then);
+            writeln!(
+                file,
+                "raw {up} scan{scan:x} vk{vk:02x} flags{flags:02x}{late}"
+            )
+            .unwrap();
         }
         // SAFETY: hands on exactly what was received.
         unsafe { DefWindowProcW(window, message, a, b) }
+    }
+
+    /// With `KEYRX_LATE` set: when Windows says that it was, and how long ago.
+    fn late(then: u32) -> String {
+        if std::env::var_os("KEYRX_LATE").is_none() {
+            return String::new();
+        }
+        // SAFETY: only asks for a number.
+        let now = unsafe { GetTickCount() };
+        format!(" at{then} late{}", now.wrapping_sub(then) as i32)
     }
 
     fn hook() {
@@ -291,9 +309,10 @@ mod windows {
                     0 => String::new(),
                     extra => format!(" extra{extra:x}"),
                 };
+                let late = late(key.time);
                 writeln!(
                     file.lock().unwrap(),
-                    "{up} scan{scan:x} vk{vk:02x} flags{flags:02x}{from}"
+                    "{up} scan{scan:x} vk{vk:02x} flags{flags:02x}{from}{late}"
                 )
                 .unwrap();
             }
