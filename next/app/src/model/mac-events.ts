@@ -13,9 +13,9 @@ export function movesOnMac(down: Set<string>, code: string, press: boolean): Mov
     down.add(code);
     return [[code, true]];
   }
-  // Told already when Command came up.
-  if (!down.delete(code)) return [];
-  if (!isCommand(code)) return [[code, false]];
+  const wasDown = down.delete(code);
+  // Else it was told already when Command came up.
+  if (!isCommand(code)) return wasDown ? [[code, false]] : [];
   const forgotten = [...down].filter((c) => !/^(Meta|Shift|Control|Alt)/.test(c));
   forgotten.forEach((c) => down.delete(c));
   return [...forgotten.map((c): Move => [c, false]), [code, false]];

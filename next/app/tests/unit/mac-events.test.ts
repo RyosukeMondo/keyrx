@@ -14,6 +14,10 @@ test('keys pressed with Command come up with it, and other modifiers stay', () =
   expect(all(['ShiftLeft', true], ['MetaLeft', true], ['KeyA', true], ['MetaLeft', false], ['KeyA', false], ['ShiftLeft', false])).toBe('+ShiftLeft +MetaLeft +KeyA -KeyA -MetaLeft -ShiftLeft');
 });
 
+test('Command can be down before the field listens', () => {
+  expect(all(['KeyC', true], ['MetaLeft', false])).toBe('+KeyC -KeyC -MetaLeft');
+});
+
 test('without Command all is as it was', () => {
   expect(all(['KeyA', true], ['KeyA', false])).toBe('+KeyA -KeyA');
 });
