@@ -2,7 +2,8 @@
 // watch.exe hook|raw|window FILE SECONDS [--stop all | --stop NUMBER]
 // What the low-level hook, Raw Input or a window in front gets for each key: only for the test VM, it writes keys down.
 // Three processes: Windows calls no hook of a process that has Raw Input and the window in front (document 24).
-//   hook TIME CODE FLAGS MARK STOPPED     raw TIME CODE FLAGS MARK DEVICE     window TIME CODE UP
+//   hook TIME CODE FLAGS MARK STOPPED     raw TIME CODE FLAGS MARK DEVICE     window TIME CODE UP TIMES
+// TIMES: Windows makes one message of presses of one key that wait together, and says how many.
 // TIME in microseconds, CODE as in the hook, FLAGS and MARK in hexadecimal; DEVICE 0: injected.
 // --stop: the hook stops the keys of all real keyboards, or of the one with this number, as keyrx does.
 // Built in the VM by the compiler that every Windows has: csc.exe of .NET Framework 4.
@@ -51,7 +52,7 @@ static class Watch {
         protected override void WndProc(ref Message m) {
             if (m.Msg == 0xFF) Raw(m.LParam);
             if (m.Msg >= 0x100 && m.Msg <= 0x105 && m.Msg != 0x102)
-                told.Add(string.Format("window {0} {1:X2} {2}", Now(), ((long)m.LParam >> 16) & 0xFF, m.Msg % 2));
+                told.Add(string.Format("window {0} {1:X2} {2} {3}", Now(), ((long)m.LParam >> 16) & 0xFF, m.Msg % 2, (long)m.LParam & 0xFFFF));
             if (m.Msg != 0x112) base.WndProc(ref m); // no menu, whatever is typed
         }
         static void Raw(IntPtr input) {

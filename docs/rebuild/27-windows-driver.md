@@ -10,7 +10,7 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
 ## Answer
 
 - **Needed:** measured on the owner's PC, Raw Input never came in time (document 24, second run). **Possible:** `next/windows-driver/`
-  (driver 351 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **On Windows it never handled a key: see "First load".**
+  (driver 351 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **In the test Windows it works: see "0.1.3.0 in the test Windows".**
 - **Only on external keyboards the user chose.** The built-in one is never marked. This makes a lock-out unlikely, not impossible.
 - **Windows can take the driver off a keyboard again** (driver update, another USB port). The keyboard then types, its own rules stop,
   keyrx says so and offers one click to repair.
@@ -258,7 +258,7 @@ after the second: the name twice (5a), low resources (5b), removal while typing 
 ## First load in the test Windows, 2026-12-26
 
 Windows 11 Enterprise evaluation, Japanese, **build 26300.9457**, VM of `vagrant/windows`. **Result: 0.1.2.0 cannot be loaded.** Cause found, repaired
-in 0.1.3.0; that build was **never loaded**, because a bug check came first and the rule is: stop and report.
+in 0.1.3.0 (next section).
 
 | Step | Seen |
 |---|---|
@@ -280,11 +280,39 @@ stopping (200 presses): hook 400, Raw Input 400, window 399 (the missing one is 
 The tools for the marks are ready: `test/vm/Watch.cs` and `test/vm/many.py`; `many.py check` was only seen to refuse events without marks.
 This says nothing about kbdaddid, except that rules for one keyboard need some driver.
 
+## 0.1.3.0 in the test Windows, 2026-12-26
+
+Build 26300.9457, each start from a snapshot. **It loads and works with Memory Integrity and Driver Verifier (standard) on.** No bug check with it
+(0 minidumps in all runs). `driver.c` is unchanged since the review. Raw files: `~/.local/share/keyrx-rebuild/driver-build/results-0.1.3.0`.
+
+| Question | Seen |
+|---|---|
+| One keyboard first | `kbd1` marked, number 1; the 300 events of the other three had no mark |
+| 10,000 presses, `ps2`, `kbd1`, `kbd2`, `kbd3` at once | 20,000 of 20,000 events in the hook, in order, each with the number of its keyboard |
+| `dwExtraInfo` before the decision | yes: the hook stopped only the keyboard with number 2 (100 of 400 events), decided by the mark |
+| Keys that the hook stops | not in Raw Input: 0 of 400; with one keyboard stopped, 300 of 400. Keys let through carry the mark there, too |
+| The missing window event of 400 | Windows joins presses of one key that wait in the queue; the message says how many. 19,935 messages, their counts add up to 20,000; 65 stood for more than one |
+| Number after plugging in again, or after a restart | **another number**, always the right keyboard. So a number may never be stored, only the path of the keyboard |
+| Other port | with a serial number (`kbd1`, port 8): marked. Without (`kbd3`, port 7): a new device, types, no mark; back in its port: marked |
+| keyrx, rules for `kbd1` only (`test/vm/rules.sh`) | A = B and CapsLock = Ctrl there; `kbd2`, `kbd3`, `ps2` plain; A on both at once is kept apart; works again after `kbd1` was pulled out and put in |
+| `remove` while B was held on `kbd1` and 1,500 presses ran on the others | every event of the others arrived; `kbd1` types after plugging in; no `UpperFilters` value left; `ServiceLeaving` true |
+| `install` without a restart | refused with the right text, exit 1 |
+| After the restart | no service, no numbers; all four keyboards plain; keyrx says that the 2 rules are off and why |
+| `install` again | numbers 1, 2, 3 again |
+
+`ps2` counts as built in, so `install` refuses it; for this test its name was written by hand with `Write-Names`.
+
+**Not tried:** hibernation with a key held (this VM has no sleep), broken start and the way back, the 20 tests of `vm-tests.md` not named here, `verifier /query` at
+the end, and of `next/os-windows/vm-tests` all but 01 (passed with four marked keyboards, 16 checks).
+
+**Slow VM.** With Memory Integrity a new PowerShell takes 5 s here. Online, with all processors at 100 %, the watchdog of keyrx ended its worker once as frozen
+(loop late by 1.2 s); offline this was not seen again in two runs. Whether only the VM is to blame is not known.
+
 ## Progress
 
 - Done: facts, design, driver, tests on Linux, two reviews (the second: "a throw-away VM: yes; a real PC: no", repaired since), licence, test signature and scripts for the VM (tried on Linux only).
 - Next: the VM; its tests; then the helper and the comparison in `next/os-windows`.
-- Weakest points: the way of the mark to the hook is only reported; `driver.c` never handled a key on Windows;
+- Weakest points: the way of the mark to the hook is only reported; hibernation and a broken start were never tried;
   whether WHCP accepts a filter that a program attaches.
 
 [cls]: https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-class-drivers
