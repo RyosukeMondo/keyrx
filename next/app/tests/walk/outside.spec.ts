@@ -60,6 +60,7 @@ test('saved in the same lines: what is not back is said and offered', async ({ u
   await saveOutside(page, (await text(page)).replace('C = "Delete"', 'C = "Tab"'));
   await page.click('#back');
   await expect(page.locator('#unreturned')).toContainText('# why A');
+  await page.locator('#unreturned').scrollIntoViewIfNeeded();
   await shot(page, '5-not-back');
   await page.click('#put-back');
   await expect(page.locator('#unreturned')).toHaveCount(0);
