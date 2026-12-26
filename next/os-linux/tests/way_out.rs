@@ -99,7 +99,10 @@ fn a_hang_alone_is_no_emergency() {
         k.up("LCtrl");
         chord_without_escape(k);
     });
-    assert_eq!((mode.as_str(), notes.as_str()), ("remapping", "[]"));
+    assert_eq!(mode, "remapping");
+    // It was started again, which it says; nothing about emergency keys.
+    assert!(notes.contains("had to start again 1 time"), "{notes}");
+    assert!(!notes.contains("emergency"), "{notes}");
 }
 
 /// Somebody pressed a lot, and nobody can know what: the plain keyboard stays.

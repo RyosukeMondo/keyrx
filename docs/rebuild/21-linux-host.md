@@ -303,9 +303,8 @@ Not tried: libinput, X11, a Wayland desktop and the console; a real keyboard. A 
 between two tries leaves its stuck keys. The window (`Notices.tsx`) still says "Windows holds it"
 for `stuck_keys`, also on Linux.
 
-Open beside this: `way_out::a_hang_alone_is_no_emergency` fails since the merge with the Windows
-version (`56c29ca5`; 8 of 8 also without this repair): `status` now notes that keyrx was started
-again "because it crashed", and the test expects no note.
+Open beside this: after a hang `status` says that keyrx was started again "because it crashed".
+It hung; the sentence should say so.
 
 To measure again: `next/os-linux/tests/stall/measure.sh [COMMIT]`.
 Do not print from the worker for it: when its output is closed, it panics.
