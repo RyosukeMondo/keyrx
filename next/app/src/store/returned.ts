@@ -71,4 +71,7 @@ export function lacking({ back, comments }: Unreturned, file: Keymap, text: stri
   return { back: [...applies, ...conflicts.map((c) => c.change)], comments: comments.filter((c) => !text.includes(c.text)) };
 }
 
+/** Only its comments: the rules are decided. */
+export const commentsOf = (left: Unreturned | null): Unreturned | null => (left?.comments.length ? { back: [], comments: left.comments } : null);
+
 export const nothingLacks = ({ back, comments }: Unreturned): boolean => !back.length && !comments.length;

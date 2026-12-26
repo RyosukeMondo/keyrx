@@ -68,6 +68,8 @@ export const ELSEWHERE: Record<string, string> = {
   'script.openList': 'unit/told.test.ts',
   'script.copyNone': 'unit/told.test.ts',
   'running.blind': 'walk/found.spec.ts',
+  'running.idle': 'unit/drafts.test.ts',
+  'bar.idle*': 'unit/drafts.test.ts',
   'top.unknown': 'unit/told.test.ts',
   'notices.lines': 'unit/told.test.ts',
   'notices.hidden': 'unit/told.test.ts',

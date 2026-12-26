@@ -81,14 +81,14 @@ function NotBack({ doc }: { doc: Doc }) {
   const act = (run: () => void) => () => { run(); focusOn('#running'); };
   return (
     <div id="unreturned">
-      <h2>{t.title}</h2>
+      <h2>{left.back.length ? t.title : t.titleComments}</h2>
       {left.back.length > 0 && <p>{t.rules}</p>}
       <ul>{left.back.map((change) => <li key={spotOf(change)}>{whoseText(words, split, change.match)}{changeText(words, doc.applied, change, true)}</li>)}</ul>
       {left.comments.length > 0 && <p>{t.comments}</p>}
       <ul>{left.comments.map(({ line, text }) => <li key={line}><code>{comments.line(line, text)}</code></li>)}</ul>
       <p className="ways">
-        <button type="button" id="put-back" disabled={!left.back.length} onClick={act(() => store.putBack())}>{t.put}</button>
-        <button type="button" id="leave-file" onClick={act(() => store.leaveFile())}>{t.leave}</button>
+        {left.back.length > 0 && <button type="button" id="put-back" onClick={act(() => store.putBack())}>{t.put}</button>}
+        <button type="button" id="leave-file" onClick={act(() => store.leaveFile())}>{left.back.length ? t.leave : t.read}</button>
       </p>
     </div>
   );

@@ -149,7 +149,8 @@ export function settled(s: State): Step {
   return { match, when, gathering: null, ...(gone ? { mates: [] } : {}), editing: canEdit(s) ? editing : null };
 }
 
-function stillLed(keymap: Keymap, when: Term[]): boolean {
+/** Whether some key leads to where these conditions hold. */
+export function stillLed(keymap: Keymap, when: Term[]): boolean {
   const probe = withRule(keymap, { match: keymap.keyboards[0]?.match ?? '*', when, key: 'F24', with: [] }, { do: 'keys', keys: ['F24'] });
   return effective(probe).keyboards.some((b) => b.rules.some((r) => viewOf(r.when) === viewOf(when)));
 }

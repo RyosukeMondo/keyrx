@@ -73,17 +73,34 @@ function held(base: Keymap, goes: EditChange[]): { switchers: EditChange[]; alon
   }
 }
 
+/** One question for each key that switches, so that no answer decides about a key
+ * that it does not name. A switch inside the keys of another goes with that. */
+function questions({ switchers, along, unknown }: ReturnType<typeof held>): Conflict[] {
+  const inside = (c: EditChange, layer: string | null) => c.what === 'rule' && layersOf(c).some((l) => l === layer);
+  const under = (c: EditChange) => switchers.find((s) => s !== c && inside(c, takenFrom(s)));
+  const outer = (c: EditChange, left = switchers.length): EditChange => {
+    const next = left > 0 ? under(c) : undefined;
+    return next ? outer(next, left - 1) : c;
+  };
+  return [...new Set(switchers.map((c) => outer(c)))].map((change) => {
+    const others = switchers.filter((c) => c !== change && outer(c) === change);
+    const layers = [change, ...others].map(takenFrom);
+    const of = <T extends EditChange>(all: T[]) => all.filter((c) => layers.some((l) => inside(c, l)));
+    const mine = of(unknown);
+    return { change, there: { unknown: mine.length ? mine : unknown }, mine: change, along: others, goes: of(along) };
+  });
+}
+
 export function fit({ own, goes }: Wish, base: Keymap): Fitted {
   const mine = rebaseOn(own, base);
   const going = rebaseOn(oncePerSpot([...goes, ...own.filter((c) => takenFrom(c) !== null)]), base);
-  const { switchers, along, unknown } = held(base, going.applies);
+  const asked = held(base, going.applies);
+  const { switchers } = asked;
   const stays = new Set(switchers.map(spotOf));
-  const [first, ...others] = switchers;
-  const question: Conflict[] = first ? [{ change: first, there: { unknown }, mine: first, along: others, goes: along }] : [];
   const draft = withChanges(base, mine.applies.filter((c) => !stays.has(spotOf(c))));
   return {
     draft,
-    conflicts: [...mine.conflicts.filter((c) => !stays.has(spotOf(c.change))), ...question],
+    conflicts: [...mine.conflicts.filter((c) => !stays.has(spotOf(c.change))), ...questions(asked)],
     shared: mine.already_there,
     sharedGoes: going.already_there,
   };

@@ -4,7 +4,7 @@ import { BackendError, type Backend, type LoadedProfile, type Trial } from '../b
 import type { Comment } from '../backend/changes.ts';
 import { effective, type Keymap } from '../model/keymap.ts';
 import { unreturnedOf, writingOf, type Doc, type Wrote } from './doc.ts';
-import { remembered } from './returned.ts';
+import { commentsOf, remembered } from './returned.ts';
 import { changesOf } from '../backend/changes.ts';
 import { refusedWriting } from './failure.ts';
 import { fileRuns } from './inforce.ts';
@@ -71,7 +71,7 @@ export function createApplying({ backend, get, put, fail, take }: Parts) {
       if (wrote) await rereadKept(name, onTrial);
       const doc = get().docs[name];
       const writes = doc && wrote ? remembered(doc.writes, wrote) : doc?.writes ?? [];
-      if (doc) put({ docs: { ...get().docs, [name]: { ...doc, proven: [...doc.proven, keymap], writes, unreturned: null } } });
+      if (doc) put({ docs: { ...get().docs, [name]: { ...doc, proven: [...doc.proven, keymap], writes, unreturned: commentsOf(unreturnedOf(doc)) } } });
       put({ note: { is: 'kept', profile: name, keymap, asked: !safe, lasts, removed } });
     } else if (get().trial === null) put({ note: { is: 'back', how, profile: name, before: onTrial.before } });
     await refresh();

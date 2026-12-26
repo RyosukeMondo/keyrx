@@ -5,8 +5,8 @@
 import type { GoodProfile } from '../backend/types.ts';
 import { changesOf, forced, rebaseOn, spotOf, withChanges, write, type Conflict, type EditChange, type Written } from '../backend/changes.ts';
 import { fit, oncePerSpot, wishOf, type Wish } from './fit.ts';
-import { lacking, nothingLacks, withComments, type Unreturned, type Write } from './returned.ts';
-import { effective, sameKeymap, withoutRules, type Keymap } from '../model/keymap.ts';
+import { commentsOf, lacking, nothingLacks, withComments, type Unreturned, type Write } from './returned.ts';
+import { addressId, addressIn, effective, numbered, sameKeymap, withoutRules, type Keymap } from '../model/keymap.ts';
 
 export interface Doc {
   loaded: GoodProfile;
@@ -84,6 +84,15 @@ function steps(entries: Keymap[], draft: Keymap): Keymap[] {
   return kept;
 }
 
+/** Without the rules that no key leads to and that `file` had: the list of changes
+ * said that they go, and they went. */
+function gone(draft: Keymap, file: Keymap): Keymap {
+  const among = (keymap: Keymap) => new Set(numbered(keymap).map(addressId));
+  const [works, had] = [among(effective(draft)), among(file)];
+  const stays = (id: string) => works.has(id) || !had.has(id);
+  return { keyboards: draft.keyboards.map((b) => ({ ...b, rules: b.rules.filter((r) => stays(addressId(addressIn(b.match, r)))) })) };
+}
+
 /** Whether the file still says something of what a trial changed. */
 const stillTried = (wrote: Wrote, file: Keymap): boolean =>
   rebaseOn(changesOf(wrote.keymap, wrote.wasKeymap), file).already_there.length < changesOf(wrote.keymap, wrote.wasKeymap).length;
@@ -95,7 +104,7 @@ export function reread(doc: Doc, loaded: GoodProfile, wrote: Wrote | null, kept:
   if (wrote?.text === loaded.text && !over) {
     // Its own work is no news; and while it is only tried, the file of before is what counts.
     if (!kept) return doc;
-    if (wrote.was === doc.loaded.text) return { ...doc, loaded, applied: loaded.keymap, conflicts: [], shared: [], sharedGoes: [], news: newsLeft(doc, loaded.keymap) };
+    if (wrote.was === doc.loaded.text) return { ...doc, loaded, applied: loaded.keymap, draft: gone(doc.draft, doc.applied), conflicts: [], shared: [], sharedGoes: [], news: newsLeft(doc, loaded.keymap) };
   }
   if (loaded.text === doc.loaded.text) return { ...doc, loaded };
   const tried = wrote !== null && stillTried(wrote, loaded.keymap);
@@ -154,10 +163,11 @@ export function unreturnedOf(doc: Doc | null): Unreturned | null {
   return nothingLacks(left) ? null : left;
 }
 
-/** Puts it into the picture, to be applied like any change. */
+/** Puts it into the picture, to be applied like any change. Comments cannot be:
+ * they stay in sight until the file has them or somebody has read them. */
 export function putBack(doc: Doc): Doc {
   const left = unreturnedOf(doc);
   if (!left) return doc;
   const draft = forced(left.back, doc.draft);
-  return { ...drawn(doc, draft), unreturned: null, past: [...doc.past, doc.draft], future: [] };
+  return { ...drawn(doc, draft), unreturned: commentsOf(left), past: [...doc.past, doc.draft], future: [] };
 }

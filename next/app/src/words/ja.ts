@@ -206,7 +206,7 @@ export const ja = {
     hand: { left: '左', right: '右', either: 'どちらでも' },
     openSet: (phrase: string) => `${phrase}のキーを決める`,
     openSetCount: (n: number) => (n ? `${n}個決めてあります` : 'まだ1つも決めていません。このままでは何も起きません'),
-    orphans: (n: number) => `この変更で、使えなくなるルールが ${n}個あります。「変更」の一覧で見られます。`,
+    orphans: (n: number) => `ここに入るキーがなくなり、使えないルールが ${n}個あります。「キーボードに反映する」の隣のボタンで見られます。`,
     meterIdle: '「ためす」で押すと、押している時間がここに伸びます。',
     meterTap: (ms: number) => `${ms} ミリ秒 — 今離すと「軽く」`,
     meterHold: (ms: number) => `${ms} ミリ秒 — 「押し続け」になりました`,
@@ -261,6 +261,7 @@ export const ja = {
     unused: 'いまつながっているキーボードは、この割り当てを使っていません。',
     noKeyboard: 'いま keyrx が使えるキーボードがないので、どのルールも動いていません。',
     failing: 'この割り当てのキーボードを、keyrx はいま使えません。',
+    idle: 'この割り当てに入るキーがないので、ここのルールは働きません。',
     blind: '前面のアプリが分からないので、この割り当てはいま働きません。',
     own: '個別設定のあるキーボード:',
     other: (name: string) => `この絵は見ているだけです。キーボードは「${name}」で動いています。`,
@@ -272,6 +273,10 @@ export const ja = {
     nothing: '変更はありません',
     toChoose: (n: number) => `どちらにするか選ぶ所が ${n}か所`,
     count: (n: number) => `未反映の変更 ${n}件`,
+    /** Rules that no key leads to, and that no file has. */
+    idle: (n: number) => `使えないルール ${n}個`,
+    idleWhy: 'ここに入るキーがないので働かず、反映もされません。この画面を閉じると消えます',
+    idleDrop: '消す',
     /** The file was saved elsewhere. */
     file: 'ファイルの変更が未反映',
     trying: '反映した変更を試しています',

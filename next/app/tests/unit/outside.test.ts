@@ -209,4 +209,40 @@ describe.each(['demo', 'service'] as const)('what others wrote stays: %s', (name
     expect(file()).toContain('H = "I"');
     expect(file()).not.toContain('why A');
   });
+
+  it('comments survive "Put the old ones into this window"', async () => {
+    const { store, file, outside, html } = await windowOn(name, PLAIN);
+    set(store, 'C', 'E');
+    remove(store, 'A');
+    await apply(store, 'back', () => outside(file().replace('C = "E"', 'C = "F"')));
+    expect(html()).toContain('# why A');
+    store.putBack();
+    await apply(store, 'keep');
+    expect(file()).toContain('A = "B"');
+    expect(file() + html()).toContain('# why A');
+    // The rules are there: only the comments are told of, until they are read.
+    expect(html()).toContain('Comments are still gone from the file');
+    expect(html()).not.toContain('id="put-back"');
+    store.leaveFile();
+    expect(html()).not.toContain('# why A');
+  });
+
+  it('two switches: the question names both, the file side drops nothing unnamed', async () => {
+    const TWO = 'version = 1\n[[keyboard]]\nmatch = "*"\n\n[keyboard.keys]\nCapsLock = { tap = "Escape", hold_layer = "nav" }\nTab = { tap = "Tab", hold_layer = "num" }\n\n[[keyboard.when]]\nlayer = "nav"\n[keyboard.when.keys]\nH = "Left"\n\n[[keyboard.when]]\nlayer = "num"\n[keyboard.when.keys]\nU = "Num7"\n';
+    const { store, outside, html } = await windowOn(name, TWO);
+    remove(store, 'CapsLock');
+    remove(store, 'Tab');
+    await outside(TWO.replace('H = "Left"\n', 'H = "Left"\nJ = "Down"\n').replace('U = "Num7"\n', 'U = "Num7"\nI = "Num8"\n'));
+    const asked = /<div id="conflicts".*?<\/ul>/s.exec(html())?.[0] ?? '';
+    expect.soft(asked).toContain('Caps is as printed');
+    expect.soft(asked).toContain('Tab is as printed');
+    // Each answer is about its own key.
+    const [first] = conflicts(store);
+    if (!first || !('key' in first.change)) throw new Error('nothing asked');
+    const [gone, stays] = first.change.key === 'Tab' ? ['Tab', 'CapsLock'] : ['CapsLock', 'Tab'];
+    store.settle(first, true);
+    expect(conflicts(store)).toHaveLength(1);
+    expect(rules(store)).not.toContain(gone);
+    expect(rules(store)).toContain(stays);
+  });
 });

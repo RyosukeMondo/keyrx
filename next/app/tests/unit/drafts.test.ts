@@ -2,7 +2,7 @@
 // everything that was typed: also for what was recorded, and for a script.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLab, type LabBackend } from '../../src/backend/lab.ts';
-import { actionAt } from '../../src/store/state.ts';
+import { actionAt, docOf, idleOf } from '../../src/store/state.ts';
 import { keyOffer } from '../../src/store/offers.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import type { TapHold } from '../../src/typing/advice.ts';
@@ -40,6 +40,69 @@ beforeEach(async () => {
 const escape = () => { store.select('CapsLock'); store.kind('swap'); store.fill('out', { keys: ['Escape'] }); };
 const caps = () => actionAt(now(), 'CapsLock', []);
 const ESCAPE = { do: 'keys', keys: ['Escape'] };
+
+/** Space held, then H: left. */
+const layer = () => {
+  store.select('Space');
+  store.kind('tap_hold');
+  store.switchTo();
+  store.hear('H', []);
+  store.hear('Left', []);
+  store.look([]);
+};
+const spaceBack = () => { store.select('Space'); store.backToPrinted(); };
+const list = () => html().split('id="changes"')[1] ?? '';
+
+describe('a rule that no key leads to', () => {
+  it('is listed, and the window does not close without a question', async () => {
+    layer();
+    spaceBack();
+    await wait();
+    // Nothing else is changed: before, the button said so and could not be pressed.
+    expect(html()).toContain('使えないルール 1個');
+    store.list(true);
+    expect(list()).toContain('data-idle');
+    expect(list()).toContain('ここに入るキーがないので働かず、反映もされません');
+    expect(window.held.at(-1)).toBe(true);
+    window.ask();
+    expect(window.left).toBe(0);
+    const [at] = idleOf(docOf(now()));
+    if (!at) throw new Error('no such rule');
+    store.revert({ ...at, was: null, now: null });
+    await wait();
+    expect(html()).toContain('変更はありません');
+    expect(window.held.at(-1)).toBe(false);
+  });
+
+  it('is no picture of what the keyboard does', () => {
+    layer();
+    spaceBack();
+    expect(html()).toContain('data-running="same"');
+    store.look([{ is: 'layer', layer: 'hold_Space', on: true }]);
+    expect(html()).toContain('data-running="idle"');
+    expect(html()).toContain('この割り当てに入るキーがないので、ここのルールは働きません');
+  });
+
+  it('goes with its key when that was listed, applied and kept, and comes back by undo', async () => {
+    layer();
+    void store.apply();
+    await wait();
+    await store.keep();
+    await wait();
+    spaceBack();
+    expect(html()).toContain('未反映の変更 2件');
+    void store.apply();
+    await wait();
+    if (now().status.trialLeft !== null) await store.keep();
+    await wait();
+    expect(html()).toContain('変更はありません');
+    expect(html()).not.toContain('どのキーでも入らない割り当て');
+    expect(window.held.at(-1)).toBe(false);
+    await store.undo();
+    await wait();
+    expect(actionAt(now(), 'H', [{ is: 'layer', layer: 'hold_Space', on: true }])).toEqual({ do: 'keys', keys: ['Left'] });
+  });
+});
 
 describe('a change that is not applied', () => {
   it('waits while the file has mistakes, and is there with its way back when they are mended', async () => {

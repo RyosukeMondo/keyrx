@@ -3,6 +3,7 @@
 import { EVERY_KEYBOARD } from '../model/keymap.ts';
 import { docOf, draftOf, type State } from '../store/state.ts';
 import { failingOf, isSplit, standing, usersOf, type Standing } from '../store/inforce.ts';
+import { stillLed } from '../store/edit.ts';
 import type { Texts } from '../words/ja.ts';
 import { AppNote } from './AppNote.tsx';
 import { useApp, useStore, useWords } from './context.ts';
@@ -43,12 +44,13 @@ export function Running() {
   const { t } = useWords();
   if (!docOf(s)) return null;
   const how = standing(s);
+  const dead = !stillLed(draftOf(s), s.when);
   const { others } = s.status;
   return (
     <>
-      <p id="running" className="running" data-running={how.is} role="status" tabIndex={-1}>
-        <i className={how.is === 'same' || how.is === 'trial' ? 'lamp on' : 'lamp'} aria-hidden="true" />
-        <span>{said(how, s, t)}</span>
+      <p id="running" className="running" data-running={dead ? 'idle' : how.is} role="status" tabIndex={-1}>
+        <i className={!dead && (how.is === 'same' || how.is === 'trial') ? 'lamp on' : 'lamp'} aria-hidden="true" />
+        <span>{dead ? t.running.idle : said(how, s, t)}</span>
         {how.is === 'other' && <button type="button" className="link" onClick={() => void store.open(how.profile)}>{t.running.show(how.profile)}</button>}
       </p>
       {/* What it does nobody here knows, but that it does something. */}

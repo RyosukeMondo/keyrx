@@ -158,6 +158,15 @@ export function orphansOf(doc: Doc | null): number {
   return Math.max(0, lost(doc.draft) - lost(doc.applied));
 }
 
+/** Those of them that the file does not have either: applying cannot write them,
+ * so they are only in this window, and no change of the file tells of them. */
+export function idleOf(doc: Doc | null): Address[] {
+  if (!doc) return [];
+  const among = (keymap: Keymap) => new Set(numbered(keymap).map(addressId));
+  const [works, file] = [among(effective(doc.draft)), among(doc.applied)];
+  return numbered(doc.draft).filter((at) => !works.has(addressId(at)) && !file.has(addressId(at)));
+}
+
 /** Where the file or script says it; nothing for what is only on the screen. */
 export function placeOf(doc: Doc | null, at: Address): Place | null {
   if (!doc) return null;

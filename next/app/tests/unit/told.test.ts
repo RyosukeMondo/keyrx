@@ -50,6 +50,17 @@ describe('what the window tells', () => {
     expect(await told({}, () => null)).not.toContain(text);
   });
 
+  it('one thing is said once: what the service says of it is left out, or is all there is', async () => {
+    const stuck = ['LCtrl'];
+    const linux = { text: 'for other programs LCtrl is still down', reason: { kind: 'keys_stay_down', keys: stuck } } as const;
+    const html = await told({ stuck, notes: [{ ...linux, reason: { kind: 'keys_stay_down', keys: stuck } }] });
+    expect(html).not.toContain('data-notice="stuck"');
+    expect(html).toContain('data-notice="note"');
+    const mac = { text: 'Login asks for a password (Secure Input): macOS hides all keys', reason: null };
+    expect(await told({ hiddenBy: 'Login', notes: [mac] })).not.toContain('data-notice="note"');
+    expect(await told({ notes: [mac] })).toContain('data-notice="note"');
+  });
+
   it('why a recording ended, if nobody here ended it', async () => {
     for (const [ended, text] of [['away', '画面がロックされたか、使う人が替わったので、記録を止めて'], ['stopped', '>記録を止めて'], ['asked', '>記録を止めて']] as const) {
       const html = await told({ ended }, async (store) => {
@@ -176,10 +187,10 @@ describe('what the window tells', () => {
     expect(html()).toContain('（何も届かない）');
     s.select('Space');
     s.backToPrinted();
-    expect(html()).toContain('使えなくなるルールが 1個あります');
+    expect(html()).toContain('使えないルールが 1個あります');
     s.list(true);
-    // It is in the list, as the text says: it does not work any more.
-    expect(screenOf(s).html.split('id="changes"')[1]).not.toBeUndefined();
+    // It is in the list, as the text says, beside what will be applied.
+    expect(html().split('id="changes"')[1]).toContain('data-idle');
   });
 
   it.each([true, false])('a recording that began while a key was down: %s', async (inTheMiddle) => {
