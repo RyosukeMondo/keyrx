@@ -142,6 +142,13 @@ type_password() { # [another one than that of the test user]
   no_window > /dev/null
   sign_in_screen || refuse "the screen does not ask for a password"
   keys press ps2 esc; sleep 3
+  # The picture with the clock lies over it and swallows what is typed. It comes
+  # back by Esc, or late after a hibernation.
+  local try; for try in 1 2 3 4 5; do
+    is desktop=true || break
+    keys press ps2 ctrl; sleep 2
+  done
+  ! is desktop=true || refuse "the picture with the clock does not go away"
   ! writes_keys || refuse "something writes keys down"
   sign_in_screen || refuse "the screen does not ask for a password any more"
   printf %s "$secret" | "$vm" keys type ps2 - > /dev/null 2>&1 ||
