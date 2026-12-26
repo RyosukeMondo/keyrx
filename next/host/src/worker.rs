@@ -121,7 +121,7 @@ fn run<O: Os>(
     let (profile, mut notes) = kept.read(&profiles);
     notes.extend(start.again.as_ref().map(|(times, why)| {
         let word = if *times == 1 { "time" } else { "times" };
-        format!("keyrx had to start again {times} {word} since `keyrx run`; the last time because {why}")
+        Reason::other(format!("keyrx had to start again {times} {word} since `keyrx run`; the last time because {why}"))
     }));
     let mut why_blocked = Vec::new();
     if start.crashes >= TOO_MANY {
