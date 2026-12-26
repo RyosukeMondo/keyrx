@@ -275,6 +275,11 @@ fn a_press_that_is_still_held_when_ours_ends_is_gone_without_a_trace() {
     assert_eq!(came.typed, [0_u16; 0]);
     player.key(K, 0);
     assert_eq!(player.theirs(), []);
+    // Only that one tap: nothing stays down, and the next one arrives.
+    assert_eq!(player.input.stuck, [0_u16; 0]);
+    player.key(K, 1);
+    player.key(K, 0);
+    assert_eq!(player.theirs(), [(K, 1), (K, 0)]);
 }
 
 /// The other limit, and no order of calls removes it: a release that fell into
