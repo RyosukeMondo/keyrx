@@ -2,6 +2,8 @@
 // by what a change of this window drags along, nor by the end of a trial. And
 // "undo" does what it says, comments included.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFile } from '../../src/backend/engine.ts';
+import { newDoc, reread } from '../../src/store/doc.ts';
 import { draftOf } from '../../src/store/state.ts';
 import { pendingOf } from '../../src/store/pending.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
@@ -244,5 +246,61 @@ describe.each(['demo', 'service'] as const)('what others wrote stays: %s', (name
     expect(conflicts(store)).toHaveLength(1);
     expect(rules(store)).not.toContain(gone);
     expect(rules(store)).toContain(stays);
+  });
+
+  it('the comment of a removed rule does not come back to a rule that does something else', async () => {
+    const { store, file } = await windowOn(name, PLAIN);
+    remove(store, 'A');
+    await apply(store, 'keep');
+    set(store, 'A', 'Z');
+    await apply(store, 'keep');
+    expect(file()).toContain('A = "Z"');
+    expect(file()).not.toContain('why A');
+  });
+
+  describe('after a trial that could not be put back', () => {
+    async function notBack() {
+      const all = await windowOn(name, PLAIN);
+      set(all.store, 'C', 'E');
+      remove(all.store, 'A');
+      let tried = '';
+      await apply(all.store, 'back', () => {
+        tried = all.file();
+        return all.outside(tried.replace('C = "E"', 'C = "F"'));
+      });
+      expect(all.html()).toContain('id="unreturned"');
+      return { ...all, tried };
+    }
+
+    it('says so, but not while the next trial asks', async () => {
+      const { store, html } = await notBack();
+      store.settle(conflicts(store)[0]!, false);
+      set(store, 'G', 'I');
+      await apply(store, 'back', async () => {
+        expect(store.get().status.trialLeft).not.toBeNull();
+        expect(html()).not.toContain('id="unreturned"');
+        await pass(1);
+      });
+    });
+
+    it('its comments come back with their rules, once the lines are free again', async () => {
+      const { store, file, outside, tried } = await notBack();
+      await outside(tried);
+      store.putBack();
+      await apply(store, 'keep');
+      expect(file()).toBe(PLAIN);
+    });
+
+    it('the file counts, also when it says just what was tried', async () => {
+      const { store, tried } = await notBack();
+      const doc = store.get().docs[NAME]!;
+      const [was, now] = [readFile(PLAIN), readFile(tried)];
+      if (!was.good || !now.good || doc.loaded.form !== 'toml') throw new Error('not read');
+      const before = { ...newDoc({ ...doc.loaded, text: PLAIN, keymap: was.keymap }) };
+      const wrote = { text: tried, keymap: now.keymap, was: PLAIN, wasKeymap: was.keymap };
+      const loaded = { ...doc.loaded, text: tried, keymap: now.keymap };
+      expect(reread(before, loaded, wrote, false).applied).toEqual(was.keymap);
+      expect(reread(before, loaded, wrote, false, true).applied).toEqual(now.keymap);
+    });
   });
 });

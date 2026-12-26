@@ -462,5 +462,5 @@ fifth walk and tried to break them. **Blocking: 2, both repaired**, each with a 
 
 On Linux the window said "Windows holds it" of a key that stays down; now the sentence of the service stands alone.
 Left, minor: on a narrow window the choices for a key are below the edge; the text size of the browser
-does nothing; the page begins in Japanese in an English browser. Four mistakes put back together
-in `reread`, `otherwise`, `NotBack` and the memory of writes after going back are noticed by no unit test.
+does nothing; the page begins in Japanese in an English browser. Four mistakes that no test had noticed
+(in `reread`, `otherwise`, `NotBack` and the memory of writes after going back) are now noticed by one each.
