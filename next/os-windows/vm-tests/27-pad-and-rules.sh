@@ -1,10 +1,11 @@
 # Shift made by a rule, with the number pad and NumLock on. First what a hook gets
 # from Windows around it (RAW lines), then what must come of it: nothing stays down.
-#   PAD_KEYS="spc" PAD_WAYS="quick"   only these
+#   PAD_KEYS="spc" PAD_WAYS="quick" PAD_RULES='LShift = "X"'   only these, or with other rules
 . "$(dirname "$0")/lib.sh"
-profile pad 'A = "B"
-Space = { tap = "Space", hold = "LShift", after = 1000 }
+rules='Space = { tap = "Space", hold = "LShift", after = 1000 }
 CapsLock = "RShift"'
+profile pad 'A = "B"'$'\n'"${PAD_RULES:-$rules}"
+no_trial # of a run that was cut off: two of them would write into one file
 raw="$there\\raw.txt"
 raw_of() { # KEYS...: what the hook that was set last got, so before keyrx
   admin "Clear-Content $raw"; keys play ps2 "$@"; sleep .3
