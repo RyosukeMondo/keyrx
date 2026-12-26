@@ -31,6 +31,8 @@ export const ELSEWHERE: Record<string, string> = {
   'elsewhere.removed': 'unit/file.test.ts',
   'elsewhere.hand': 'unit/file.test.ts',
   'elsewhere.more': 'unit/file.test.ts',
+  'elsewhere.unknown': 'unit/outside.test.ts',
+  'unreturned.': 'unit/outside.test.ts',
   'elsewhere.onlyFile': 'unit/file.test.ts',
   'elsewhere.overtaken': 'unit/file.test.ts',
   'trial.reloaded': 'unit/file.test.ts',

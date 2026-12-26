@@ -1,7 +1,7 @@
 // Changes over a file instead of a whole new one: `next/web/src/edit.rs`, with
 // types. What is on the screen is "this file, with these changes"; a file that
 // was saved elsewhere moves the base, and the changes are made in that.
-import { apply, changes, edit, rebase } from '../engine/keyrx_web.js';
+import { apply, changes, edit, rebase, take_back } from '../engine/keyrx_web.js';
 import { viewOf, type Action, type Block, type Keymap, type KeyName, type Term } from '../model/keymap.ts';
 import { readFile } from './engine.ts';
 
@@ -15,13 +15,18 @@ export type EditChange =
   | { what: 'keyboard'; match: string; was: Spot; now: Spot };
 
 /** What a file says now where a change was meant to be made. */
-export type There = { rule: Action | null } | { chord_within: number } | { hand: Hand | null } | { keyboard: boolean } | { more_rules: number };
+export type There = { rule: Action | null } | { chord_within: number } | { hand: Hand | null } | { keyboard: boolean } | { more_rules: number }
+  /** Rules that would go along, and that this window did not know. */
+  | { unknown: (EditChange & { what: 'rule' })[] };
 
 export interface Conflict {
   change: EditChange;
   there: There;
   /** The change for what is there now; null: it cannot be made any more. */
   mine: EditChange | null;
+  /** Made together with `mine`, and what then goes with them. */
+  along?: EditChange[];
+  goes?: EditChange[];
 }
 
 export interface Rebased {
@@ -49,6 +54,9 @@ const json = (value: unknown): string => JSON.stringify(value);
 export const changesOf = (from: Keymap, to: Keymap): EditChange[] => parse(changes(json(from), json(to)));
 
 export const rebaseOn = (mine: EditChange[], base: Keymap): Rebased => parse(rebase(json(mine), json(base)));
+
+/** `now` without what `wrote` changed in `was`; null: both wrote the same. */
+export const takenBack = (now: string, wrote: string, was: string): string | null => take_back(now, wrote, was) ?? null;
 
 /** `keymap` with `mine` made in it. They have to fit: see `rebaseOn`. */
 export const withChanges = (keymap: Keymap, mine: EditChange[]): Keymap => (mine.length ? parse(apply(json(keymap), json(mine))) : keymap);

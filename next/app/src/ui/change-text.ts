@@ -30,5 +30,6 @@ export function thereText(words: Words, keymap: Keymap, change: EditChange, ther
   if ('hand' in there) return change.what === 'hand' ? handText(words, change.key, there.hand) : '';
   if ('keyboard' in there) return there.keyboard ? t.elsewhere.added(change.match) : t.elsewhere.removed(change.match);
   if ('more_rules' in there) return t.elsewhere.more(there.more_rules);
+  if ('unknown' in there) return t.elsewhere.unknown(there.unknown.map((c) => words.rule(keymap, c, c.was)).join(' / '));
   return change.what === 'rule' ? words.rule(keymap, change, there.rule) : '';
 }
