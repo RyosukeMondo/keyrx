@@ -8,10 +8,15 @@ export const PAD = 'pad';
 /** Enter or Space pressed a button, not a pointer. */
 export const byKeyboard = (event: MouseEvent): boolean => event.detail === 0;
 
+let latest = new AbortController();
+
 /** After the next drawing, so that what appears can be reached. On a busy
  * computer that takes a moment: who has gone elsewhere by then stays there. */
 export function focusOn(selector: string): void {
+  // Of two choices before one drawing the second counts.
+  latest.abort();
   const gone = new AbortController();
+  latest = gone;
   const from = document.activeElement;
   // What had the focus may be gone with the drawing; then the page has it.
   const isStill = () => [from, document.body, null].includes(document.activeElement);

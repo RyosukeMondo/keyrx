@@ -446,3 +446,21 @@ not get its old comment.
 2. **`scripts/release/build-app.sh`** was not tried with this app.
 
 Not built: editing hands and conditions on applications.
+
+## The sixth fresh walk, 26 December
+
+Two Claudes that had not made it: one walked ten jobs without a manual, one read the repairs since the
+fifth walk and tried to break them. **Blocking: 2, both repaired**, each with a test that failed before.
+
+| Finding | Now | Test |
+|---|---|---|
+| blocking: a rule in a set of keys whose key was put back was called "in the list of changes"; that list could not be opened, and closing the window lost the rule without a question | listed as a rule without a use, with the reason; closing asks; the picture of such a set does not say that the keyboard works like it | `a rule that no key leads to` |
+| blocking: "Put the old ones into this window" brought the rules back and took the list of their comments away, which are to be copied by hand | the comments stay in sight until the file has them or somebody has read them | `comments survive ...` |
+| with two switches held back, the question named one key and decided both | one question for each key | `two switches: ...` |
+| closing a dialog, and a button that switched itself off, left the focus nowhere | the browser gives it back; else what is beside it gets it (`src/ui/keep-focus.ts`), only for who does not use a mouse | `a dialog gives the focus back ...`, `a button that goes ...` |
+| two moves of the focus before one drawing: the first counted | the second | from reading, no test |
+
+On Linux the window said "Windows holds it" of a key that stays down; now the sentence of the service stands alone.
+Left, minor: on a narrow window the choices for a key are below the edge; the text size of the browser
+does nothing; the page begins in Japanese in an English browser. Four mistakes put back together
+in `reread`, `otherwise`, `NotBack` and the memory of writes after going back are noticed by no unit test.
