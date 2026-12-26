@@ -15,8 +15,10 @@ if [ -n "$password" ]; then
   for round in 1 2 3; do
     desk 'logoff' > /dev/null || true
     need "round $round: signed out" 'within 60 signed_out && within 30 sign_in_screen'
-    type_password; need "round $round: signed in" 'within 120 "! signed_out"'; sleep 15
-    need "round $round: it runs: $(mode)" '[ -n "$(mode)" ]'
+    type_password; need "round $round: signed in" 'within 120 "! signed_out"'; began=$SECONDS
+    # Windows itself decides when it starts the programs of a user.
+    within 90 '[ -n "$(mode)" ]' || true
+    need "round $round: it runs after $((SECONDS - began)) s: $(mode)" '[ -n "$(mode)" ]'
     works "round $round"
   done
   check "three times signed out: $(mode)" '[ "$(mode)" = remapping ]'

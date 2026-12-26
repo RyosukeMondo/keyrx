@@ -26,6 +26,8 @@ enum Step {
     Layout(bool),
     /// Another program sends `CapsLock`.
     Foreign(bool),
+    /// The hook of another program is slow, or not any more.
+    Slow(bool),
 }
 
 const CAPS: usize = 0;
@@ -46,6 +48,7 @@ struct Allowed {
     layout: bool,
     foreign: bool,
     num_lock: bool,
+    slow: bool,
     /// The loop runs after every step.
     prompt: bool,
     /// [`SHIFT_RULES`].
@@ -67,6 +70,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => any::<bool>().prop_map(Step::Pause),
         1 => any::<bool>().prop_map(Step::Layout),
         1 => any::<bool>().prop_map(Step::Foreign),
+        1 => any::<bool>().prop_map(Step::Slow),
     ]
 }
 
@@ -159,6 +163,7 @@ impl Desk {
             Step::Pause(on) if may.pause => b.order(if on { Order::Pause } else { Order::Resume }),
             Step::Layout(japanese) if may.layout => b.pc.layout(japanese),
             Step::Foreign(down) if may.foreign => self.foreign(down),
+            Step::Slow(on) if may.slow => b.pc.slow(on),
             _ => {}
         }
         if may.prompt {
@@ -168,6 +173,7 @@ impl Desk {
 
     /// The ordinary desktop, the rules in use, no hand on any key.
     fn all_is_over(&mut self) {
+        self.b.pc.slow(false);
         self.b.pc.lock(false);
         self.b.pc.elevated(false);
         self.b.turn();
@@ -182,6 +188,11 @@ impl Desk {
             }
         }
         while self.b.pc.hand_moves() {}
+        // A release that nobody told: the next stroke of this key ends it.
+        for key in KEYS.iter().filter(|_| self.allowed.slow) {
+            self.b.key(key, true);
+            self.b.key(key, false);
+        }
         // Each repeat is a round of the loop of its own.
         (0..60).for_each(|_| self.b.pass(100_000));
     }
@@ -260,6 +271,7 @@ const NOTHING: Allowed = Allowed {
     layout: false,
     foreign: false,
     num_lock: false,
+    slow: false,
     prompt: false,
     shift_has_a_rule: false,
 };
@@ -272,6 +284,8 @@ nothing_stays! {
     pause: Allowed { pause: true, num_lock: true, ..NOTHING };
     another_layout: Allowed { layout: true, ..NOTHING };
     other_programs: Allowed { foreign: true, ..NOTHING };
+    a_slow_hook: Allowed { slow: true, ..NOTHING };
+    a_slow_hook_with_num_lock: Allowed { slow: true, num_lock: true, pause: true, ..NOTHING };
     rules_for_shift: Allowed { shift_has_a_rule: true, pause: true, num_lock: true, ..NOTHING };
     everything: Allowed {
         out_of_sight: true, pause: true, layout: true, foreign: true, num_lock: true, ..NOTHING

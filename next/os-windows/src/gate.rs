@@ -232,6 +232,9 @@ impl Gate {
                 return Verdict::Pass;
             }
         }
+        if raw.late && raw.down && !raw.injected && !raw.is_made_up() {
+            return self.went_past(from, raw, at);
+        }
         if let Some(verdict) = self.shift_of_windows(from, raw, at) {
             return verdict;
         }
@@ -286,6 +289,24 @@ impl Gate {
         for held in lost {
             self.say(at, held.to, place, Kind::Up);
         }
+    }
+
+    /// Windows did not wait for the hook, so the programs saw this press, whatever
+    /// the hook says now. It is theirs until its release, and if the loop has the
+    /// key, that is over.
+    fn went_past(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
+        let place = raw.place();
+        self.end(place, at);
+        if self.find(from, place).is_none() && !raw.has_no_release() {
+            self.down.push(Held {
+                to: from,
+                only_there: true,
+                place,
+                at,
+                went: Verdict::Pass,
+            });
+        }
+        Verdict::Pass
     }
 
     fn verdict(&self, from: Slot) -> Verdict {
