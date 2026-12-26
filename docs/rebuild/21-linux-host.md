@@ -313,7 +313,7 @@ key were one: 4,024 taps, **19 lost**, 9 pressed again, none down.
 An earlier, traced run of the repair (3,945 taps): 12 lost, all 12 of the first limit; 4 pressed again,
 all 4 of the second; none down at the end. Without the delays all three versions have nothing
 stuck, twice or lost (about 2,500 taps each). The added delay of a key is as before
-(`tests/latency.rs`, release, two turns each: p50 95 to 115 µs before, 108 to 114 µs now). Lost keys are not zero: the old code lost none and
+(`tests/latency.rs`, release, two turns each: p50 60 to 107 µs before, 54 to 96 µs now). Lost keys are not zero: the old code lost none and
 left keys down, which a desktop repeats for ever. Repairing only modifiers was not chosen: the
 limits are the same for them, and a modifier now loses more (above).
 
