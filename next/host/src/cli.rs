@@ -293,12 +293,21 @@ impl<O> Asking<'_, O> {
             Command::Autostart { switch } => return self.autostart(*switch),
             Command::Apps { show } => return self.apps(*show),
             Command::Lock => Ask::Lock,
-            Command::Stop
-            | Command::Run(_)
-            | Command::Worker { .. }
-            | Command::ReadProfile { .. } => Ask::Stop,
+            Command::Stop => return self.stop(),
+            Command::Run(_) | Command::Worker { .. } | Command::ReadProfile { .. } => Ask::Stop,
         };
         self.ask(ask).map(|answer| self.show(answer))
+    }
+
+    /// The service may be gone before its answer is out, and that is what was
+    /// asked for.
+    fn stop(&self) -> Result<ExitCode, Fault> {
+        use std::io::ErrorKind::{ConnectionReset, UnexpectedEof};
+        let answer = match self.connect()?.ask(Ask::Stop) {
+            Err(e) if matches!(e.kind(), UnexpectedEof | ConnectionReset) => Answer::Done,
+            reply => answer_of(reply)?,
+        };
+        Ok(self.show(answer))
     }
 
     fn autostart(&self, switch: Option<Switch>) -> Result<ExitCode, Fault> {
