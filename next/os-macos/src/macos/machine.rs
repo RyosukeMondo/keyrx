@@ -14,7 +14,7 @@ use super::tap::Tap;
 use super::{event, ffi, hid, look, now};
 use crate::front::Front;
 use crate::keys::{Meaning, Place, CAPS_LOCK};
-use crate::machine::{Machine, Press};
+use crate::machine::{Codes, Machine, Press};
 use crate::roster::Plugged;
 use crate::sight::View;
 
@@ -143,6 +143,20 @@ fn lock(file: &std::path::Path) -> std::io::Result<Option<File>> {
     }
 }
 
+/// `None`: another keyrx of this user has the keyboards.
+fn only_one() -> Result<Option<File>, OsError> {
+    let folder = temporary_folder().ok_or_else(|| OsError("macOS gives no folder".into()))?;
+    lock(&folder.join("keyrx-next.lock")).map_err(|e| OsError(e.to_string()))
+}
+
+/// Gives back what a worker had borrowed that is gone. If another keyrx has the
+/// keyboards, what is borrowed is its own.
+pub fn give_back() {
+    if let Ok(Some(_only_one)) = only_one() {
+        drop(hid::keyboards(Codes::Own));
+    }
+}
+
 impl Machine for Real {
     fn now(&self) -> Micros {
         now()
@@ -173,8 +187,8 @@ impl Machine for Real {
         }
     }
 
-    fn keyboards(&mut self, borrow: bool) -> Vec<Plugged> {
-        hid::keyboards(borrow)
+    fn keyboards(&mut self, codes: Codes) -> Vec<Plugged> {
+        hid::keyboards(codes)
     }
 
     fn send(&mut self, presses: &[Press]) {
@@ -209,12 +223,13 @@ impl Machine for Real {
 
     fn claim(&mut self) -> Result<bool, OsError> {
         if self.only_one.is_none() {
-            let folder = temporary_folder();
-            let folder = folder.ok_or_else(|| OsError("macOS gives no folder".into()))?;
-            let locked = lock(&folder.join("keyrx-next.lock"));
-            self.only_one = locked.map_err(|e| OsError(e.to_string()))?;
+            self.only_one = only_one()?;
         }
         Ok(self.only_one.is_some())
+    }
+
+    fn unclaim(&mut self) {
+        self.only_one = None;
     }
 }
 
@@ -239,7 +254,9 @@ mod tests {
     impl Real {
         fn keyboards_are_borrowed(&self) -> bool {
             let _ = self;
-            hid::list().iter().any(|k| k.meaning.caps_is_borrowed)
+            hid::keyboards(Codes::Untouched)
+                .iter()
+                .any(|k| k.meaning.caps_is_borrowed)
         }
     }
 

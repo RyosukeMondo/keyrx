@@ -15,7 +15,7 @@ use keyrx_host::platform::{Listener, Platform, Stop, Stream};
 use keyrx_host::unix::{self, Processes, Unix};
 
 use super::memory::Shared;
-use super::{hid, look, machine, sign_in};
+use super::{look, machine, sign_in};
 use crate::beat::Watched;
 use crate::board::Board;
 use crate::front::Front;
@@ -35,7 +35,7 @@ pub struct Desktop {
 
 pub const THE_MAC: Desktop = Desktop {
     send: machine::send,
-    give_back: || drop(hid::keyboards(false)),
+    give_back: machine::give_back,
 };
 
 /// What this process shares with the other one of the service.

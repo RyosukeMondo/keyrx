@@ -16,7 +16,7 @@ mod pretend {
     use keyrx_host::os::{Keyboard, OsError, Waker};
     use keyrx_os_macos::fake::Mac;
     use keyrx_os_macos::keys::Place;
-    use keyrx_os_macos::machine::{Machine, Press};
+    use keyrx_os_macos::machine::{Codes, Machine, Press};
     use keyrx_os_macos::macos::{self, process, Desktop};
     use keyrx_os_macos::os::MacOs;
     use keyrx_os_macos::roster::Plugged;
@@ -81,8 +81,8 @@ mod pretend {
         fn look(&mut self) -> View {
             self.mac.look()
         }
-        fn keyboards(&mut self, borrow: bool) -> Vec<Plugged> {
-            self.mac.keyboards(borrow)
+        fn keyboards(&mut self, codes: Codes) -> Vec<Plugged> {
+            self.mac.keyboards(codes)
         }
         fn send(&mut self, presses: &[Press]) {
             self.mac.send(presses);
@@ -100,6 +100,7 @@ mod pretend {
         fn claim(&mut self) -> Result<bool, OsError> {
             Ok(true)
         }
+        fn unclaim(&mut self) {}
     }
 
     fn open() -> Result<MacOs<Live>, OsError> {

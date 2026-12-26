@@ -8,7 +8,6 @@ if [ -d "$app" ]; then
     echo "前の試用が残っています。先に stop.command を開いてください。"; exit 1
 fi
 mkdir -p "$HOME/Applications" "$folder/profiles"
-mapped > "$folder/mapping-before"
 cp -R "$here/keyrx service.app" "$app"
 cp "$here/trial.toml" "$folder/profiles/trial.toml"
 
@@ -32,7 +31,7 @@ echo "   オンにしたら、ここで Enter を押してください。"
 read -r _
 echo
 until keyrx --json status | grep -q '"mode":"remapping"'; do
-    echo "   これから 15 秒のあいだに Enter を押すと、試す設定が残ります。押さなければ元に戻ります。"
+    echo "   「Keep it?」と出たら、15 秒のあいだに y と Enter を押すと、試す設定が残ります。押さなければ元に戻ります。"
     keyrx profiles use trial || true
     keyrx --json status | grep -q '"mode":"remapping"' && break
     echo "   残りませんでした。もう一度始めるには Enter、やめるには control + C。"

@@ -3,7 +3,9 @@
 Crate `next/os-macos`: the same host, engine, profiles, trials, recorder, CLI and protocol as on Linux (`21-linux-host.md`). Only what follows
 differs. Everything here works without a fee, without an application to Apple and without a driver.
 
-*(Mac)* was measured on macOS 26.1, M4, without pressing a real key. *(trial)* waits for real keys: see "The trial with real keys".
+**No real key has gone through this yet, and the Mac it was built on has no keyboard.** So listing, naming and borrowing the keys of a real
+keyboard, the flags and the keyboard number of its events, and the lamp of CapsLock were never seen; the same calls were only tried on the sensors and
+buttons that every Mac has. *(trial)* waits for real keys: see "The trial with real keys".
 
 ## What is used, and why
 
@@ -42,7 +44,10 @@ has to send the keys: the same driver. Nothing of this was bought, asked for or 
 - **Repeat** is made by keyrx with the delay and the speed of the System Settings. Repeats of the hardware are swallowed.
 - **CapsLock** says to nobody how long it is held. While keyrx has the keyboard it is borrowed as F20; a rule that gives CapsLock switches the lamp.
   変換, 無変換 and カタカナひらがな of a Japanese PC keyboard have no code at all and are borrowed as F19, F18 and F17. What the user has set with
-  `hidutil` or under "Modifier Keys" stays. The borrowed keys are given back at pause, stop, crash and the next start; a restart of the Mac clears them, too.
+  `hidutil` or under "Modifier Keys" stays. The borrowed keys are given back at pause, stop, crash, the next start and while macOS hides keys; a restart
+  of the Mac clears them, too. A second keyrx of the same user leaves them alone.
+- **CapsLock is borrowed also if no rule names it.** Then keyrx switches the lamp itself, so the setting of macOS that changes the input source with
+  CapsLock does not work while keyrx is on. Use a rule instead, such as `CapsLock = "Hangeul"`.
 - **Key names.** 英数 is `Hanja` and かな is `Hangeul`: the same USB codes have these names on Linux and Windows.
 - **Out of sight** (locked, another user, sleep, a protected password field): releases can be missed there. The loop then acts as if the keyboards were
   unplugged and plugged in again, releases what it held, and once more when it sees again. It looks 4 times a second.
@@ -51,7 +56,7 @@ has to send the keys: the same driver. Nothing of this was bought, asked for or 
 
 While a program protects what is typed, macOS gives keyrx no keys, and that is right. Rules stop, keys type as they are printed, and `keyrx status`
 and the window say it with the name of the program. Some programs forget to end it: then quit and open that program. Between two looks (at most
-250 ms) a key may already be hidden while status does not say it yet.
+250 ms) a key may already be hidden while status does not say it yet, and for that moment CapsLock does nothing.
 
 ## Layers of safety
 
@@ -63,8 +68,9 @@ and the window say it with the name of the program. Some programs forget to end 
 | 3c | the worker ends when the watchdog ends or stands still for twice as long | the watchdog is killed or hangs |
 | 4 | macOS removes the tap with its process; **the watchdog releases the held keys and gives borrowed keys back** | the worker crashes or is killed |
 | 7 | a tap that macOS switched off is switched on again, and status counts it | macOS found it slow |
-| 8 | the tap goes at once when the permission is taken away | a tap without permission can hold up all typing |
+| 8 | the tap goes when the permission is taken away: at the next look, 250 ms at most after macOS says so | a tap without permission can hold up all typing |
 
+- **Permission taken away while a rule holds a key**: macOS takes no release from keyrx any more. Press and release the real key once *(trial)*.
 - **Nothing asks for a permission.** keyrx only looks whether it has it. Without it no tap is made and no key sent; it starts by itself when it is given.
 - **Nothing is recorded** unless somebody asks and confirms on the keyboard, as on Linux. No part of the service can reach the network.
 - Beside Karabiner-Elements, kanata, KMonad, Keyhac, ⌘英かな, BetterTouchTool or the old keyrx the mode is `standing_by`.
@@ -94,6 +100,7 @@ permission belongs to the terminal and so to everything in it: use the app.
 |---|---|
 | the same settings files give the same keys at the same time as on Linux and Windows | `tests/same_result.rs`: every key of 9 scripts of hands, three pretend computers |
 | left and right modifiers, 英数/かな/JIS signs, repeat, sleep, lock, Secure Input, permission taken away, borrowed keys | `tests/whole.rs`, on a pretend Mac |
+| two keyboards, two keyrx, a keyboard that has just come | `tests/several.rs` |
 | killed and frozen workers and watchdogs | `tests/processes.rs`, real processes, pretend keyboard |
 | key codes, flags | against the tables of macOS itself, `src/macos/event.rs` |
 | the window | `pnpm check`, `cargo test -p keyrx-app-core`; keys in a real WKWebView by hand |
@@ -107,9 +114,11 @@ permission belongs to the terminal and so to everything in it: use the app.
 `tools/trial`: `start.command`, `stop.command`, ends by itself after 10 minutes. Put the folder and the result of `bundle.sh` side by side. It answers what
 nothing here can:
 
+- [ ] that `keyrx devices` lists the keyboard by its name
 - [ ] whether real events carry the number of their keyboard (`keyrx status` says so if not)
 - [ ] CapsLock held and tapped, its lamp; left and right Command
 - [ ] JIS signs, 英数 and かな with an input method
 - [ ] repeat, a password field, lock and unlock, sleep
 - [ ] ⌘Q in the window with a change that is not applied
-- [ ] that the permission given to a running service is noticed
+- [ ] that the permission given to a running service is noticed, and one that is taken away
+- [ ] left Shift held on two keyboards; a keyboard switched on while typing

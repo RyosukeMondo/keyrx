@@ -20,6 +20,16 @@ pub struct Press {
     pub layout: i64,
 }
 
+/// What the keys say that macOS does not tell properly.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Codes {
+    /// Whatever they say now.
+    Untouched,
+    /// Their own, also if a keyrx before this one had borrowed others.
+    Own,
+    Borrowed,
+}
+
 pub trait Machine {
     /// Microseconds on a clock that never goes back; the tap uses it, too.
     fn now(&self) -> Micros;
@@ -40,9 +50,8 @@ pub trait Machine {
 
     fn look(&mut self) -> View;
 
-    /// The keyboards that are plugged in. `borrow`: with other codes for the
-    /// keys that macOS does not tell properly; else they get their own back.
-    fn keyboards(&mut self, borrow: bool) -> Vec<Plugged>;
+    /// The keyboards that are plugged in, after their keys got these codes.
+    fn keyboards(&mut self, codes: Codes) -> Vec<Plugged>;
 
     /// Sends in this order. macOS does not say whether it took them.
     fn send(&mut self, presses: &[Press]);
@@ -57,11 +66,14 @@ pub trait Machine {
     /// How long a key is held until it repeats, and the time between two.
     fn repeats(&self) -> (Micros, Micros);
 
-    /// Whether this is the only keyrx of the user. It stays so as long as the
-    /// process lives.
+    /// Whether this is the only keyrx of the user. It stays so until
+    /// [`Machine::unclaim`] or the end of the process.
     ///
     /// # Errors
     ///
     /// When macOS does not say.
     fn claim(&mut self) -> Result<bool, OsError>;
+
+    /// Another one may be the only one.
+    fn unclaim(&mut self);
 }

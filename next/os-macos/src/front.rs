@@ -1,6 +1,6 @@
 //! Where the thread of the tap and the loop meet.
 
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 
 use keyrx_engine::Micros;
@@ -39,6 +39,8 @@ pub struct Front {
     inner: Mutex<Inner>,
     /// The modifiers that keyrx holds, for the clicks of the mouse.
     held: AtomicU64,
+    /// A key passed that nobody looked at.
+    missed: AtomicBool,
     /// How often macOS had switched the tap off.
     switched_off: AtomicU32,
 }
@@ -49,7 +51,11 @@ const TRIES: u32 = 2_000;
 
 impl Front {
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+        let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.missed.swap(false, Ordering::AcqRel) {
+            inner.lost_sight = true;
+        }
+        inner
     }
 
     fn soon<T>(&self, look: impl FnOnce(&mut Inner) -> T) -> Option<T> {
@@ -67,7 +73,11 @@ impl Front {
     /// before a key that is still missing.
     pub fn see(&self, raw: &Raw, now: impl FnOnce() -> Micros) -> Verdict {
         let verdict = self.soon(|inner| inner.see(raw, now()));
-        verdict.unwrap_or(Verdict::Pass)
+        verdict.unwrap_or_else(|| {
+            // It may have been a release.
+            self.missed.store(true, Ordering::Release);
+            Verdict::Pass
+        })
     }
 
     /// What an event that passes, such as a click, has to say about modifiers:
@@ -101,5 +111,31 @@ impl Front {
 
     pub fn plugged(&self) {
         self.lock().plugged = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::What;
+
+    #[test]
+    fn a_key_that_nobody_could_look_at_is_told_to_the_loop() {
+        let front = Front::default();
+        let release = Raw {
+            sender: 0,
+            what: What::Key {
+                code: 0,
+                down: false,
+                again: false,
+            },
+            flags: 0,
+            layout: 0,
+            by_program: false,
+        };
+        let busy = front.lock();
+        assert_eq!(front.see(&release, || 0), Verdict::Pass);
+        drop(busy);
+        assert!(front.lock().lost_sight);
     }
 }

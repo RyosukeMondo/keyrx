@@ -14,6 +14,7 @@ use objc2_core_foundation::{
 use super::ffi;
 use crate::borrow::{borrowed, returned, Mapped, Pair};
 use crate::keys::Meaning;
+use crate::machine::Codes;
 use crate::roster::Plugged;
 
 const MAPPING: &str = "UserKeyMapping";
@@ -29,7 +30,11 @@ const APPLE: [i64; 3] = [0x05AC, 0x004C, 0];
 
 type Pairs = CFArray<CFDictionary<CFString, CFNumber>>;
 
-struct Service(CFRetained<ffi::Service>);
+/// A service does not keep its client alive, and is of no use without it.
+struct Service {
+    service: CFRetained<ffi::Service>,
+    _client: CFRetained<ffi::Client>,
+}
 
 /// Takes over an object that a function named "Copy" or "Create" gave.
 fn owned<T: objc2_core_foundation::Type>(object: *mut T) -> Option<CFRetained<T>> {
@@ -37,34 +42,44 @@ fn owned<T: objc2_core_foundation::Type>(object: *mut T) -> Option<CFRetained<T>
     NonNull::new(object).map(|object| unsafe { CFRetained::from_raw(object) })
 }
 
-/// Asks for no permission and opens no keyboard.
+/// Every sensor, button and keyboard. Asks for no permission and opens nothing.
 fn services() -> Vec<Service> {
-    // SAFETY: plain calls; the client lives until its answer is read.
-    let services = unsafe {
-        let client = owned(ffi::IOHIDEventSystemClientCreateSimpleClient(null()));
-        client.and_then(|client| owned(ffi::IOHIDEventSystemClientCopyServices(&client)))
+    // SAFETY: a plain call.
+    let client = owned(unsafe { ffi::IOHIDEventSystemClientCreateSimpleClient(null()) });
+    let Some(client) = client else {
+        return Vec::new();
     };
+    // SAFETY: the client lives.
+    let services = owned(unsafe { ffi::IOHIDEventSystemClientCopyServices(&client) });
     let Some(services) = services else {
         return Vec::new();
     };
     // SAFETY: it is a list of service clients.
     let services = unsafe { services.cast_unchecked::<CFType>() }.to_vec();
-    let is_keyboard = |service: &Service| {
-        // SAFETY: a service client, as above.
-        unsafe { ffi::IOHIDServiceClientConformsTo(&service.0, KEYBOARD.0, KEYBOARD.1) != 0 }
+    let service = |service| Service {
+        service,
+        _client: client.clone(),
     };
+    services.into_iter().map(service).collect()
+}
+
+fn attached() -> Vec<Service> {
+    let mut services = services();
+    services.retain(Service::is_keyboard);
     services
-        .into_iter()
-        .map(Service)
-        .filter(is_keyboard)
-        .collect()
 }
 
 impl Service {
+    fn is_keyboard(&self) -> bool {
+        let (page, usage) = KEYBOARD;
+        // SAFETY: a service client, whose client lives.
+        unsafe { ffi::IOHIDServiceClientConformsTo(&self.service, page, usage) != 0 }
+    }
+
     fn property(&self, name: &str) -> Option<CFRetained<CFType>> {
         let name = CFString::from_str(name);
         // SAFETY: a service client and a text, which live until it returns.
-        owned(unsafe { ffi::IOHIDServiceClientCopyProperty(&self.0, &name) })
+        owned(unsafe { ffi::IOHIDServiceClientCopyProperty(&self.service, &name) })
     }
 
     fn text(&self, name: &str) -> Option<String> {
@@ -84,7 +99,7 @@ impl Service {
     /// The number that its events have, too.
     fn id(&self) -> u64 {
         // SAFETY: a service client; the number belongs to it.
-        let id = unsafe { ffi::IOHIDServiceClientGetRegistryID(&self.0).as_ref() };
+        let id = unsafe { ffi::IOHIDServiceClientGetRegistryID(&self.service).as_ref() };
         let id = id.and_then(CFNumber::as_i64);
         id.map_or(0, i64::cast_unsigned)
     }
@@ -126,7 +141,7 @@ impl Service {
         let pairs = list_of(pairs);
         let name = CFString::from_static_str(MAPPING);
         // SAFETY: a service client, and objects that live until it returns.
-        unsafe { ffi::IOHIDServiceClientSetProperty(&self.0, &name, pairs.as_ref()) != 0 }
+        unsafe { ffi::IOHIDServiceClientSetProperty(&self.service, &name, pairs.as_ref()) != 0 }
     }
 
     fn is_apple(&self) -> bool {
@@ -158,32 +173,25 @@ fn list_of(pairs: &[Pair]) -> CFRetained<Pairs> {
     CFArray::from_retained_objects(&all)
 }
 
-/// Changes nothing.
-#[must_use]
-pub fn list() -> Vec<Plugged> {
-    let plugged = |service: &Service| service.plugged(Meaning::default());
-    services().iter().map(plugged).collect()
-}
-
 /// See [`crate::machine::Machine::keyboards`]. A keyboard is only touched if
 /// something is different.
 #[must_use]
-pub fn keyboards(borrow: bool) -> Vec<Plugged> {
+pub fn keyboards(codes: Codes) -> Vec<Plugged> {
     let look = |service: &Service| {
         let (now, pc) = (service.mapped(), !service.is_apple());
         let nothing = Meaning {
             pc,
             ..Meaning::default()
         };
-        let (pairs, meaning) = if borrow {
-            borrowed(&now, pc)
-        } else {
-            (returned(&now), nothing)
+        let (pairs, meaning) = match codes {
+            Codes::Untouched => return service.plugged(nothing),
+            Codes::Own => (returned(&now), nothing),
+            Codes::Borrowed => borrowed(&now, pc),
         };
         let done = pairs == now.pairs || service.map(&pairs);
         service.plugged(if done { meaning } else { nothing })
     };
-    services().iter().map(look).collect()
+    attached().iter().map(look).collect()
 }
 
 /// `plugged` is called on this thread, whose run loop has to run, whenever a
@@ -247,11 +255,21 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
-    /// Only asks: the keyboards of this computer stay as they are.
+    /// Only asks. A Mac without a keyboard has other services (sensors,
+    /// buttons), which answer the same questions.
     #[test]
-    fn asking_for_keyboards_works_without_a_permission() {
-        for keyboard in list() {
-            assert!(keyboard.sender != 0 && !keyboard.names.is_empty());
+    fn services_answer_without_a_permission_as_long_as_they_are_held() {
+        let mut all = services();
+        assert!(!all.is_empty(), "nothing to ask");
+        // Each has to work without the others.
+        while let Some(service) = all.pop() {
+            let said = service.plugged(Meaning::default());
+            assert!(said.sender != 0 && !said.names.is_empty());
+            assert!(service.mapped().pairs.len() < 100);
+            service.is_apple();
+        }
+        for keyboard in keyboards(Codes::Untouched) {
+            assert!(keyboard.sender != 0);
         }
     }
 

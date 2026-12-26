@@ -166,6 +166,10 @@ fn see(context: &Context, kind: CGEventType, event: &CGEvent) -> bool {
         return true;
     }
     if event::MOUSE.contains(&kind) {
+        // Another program knows itself what it wants to be held.
+        if event::is_by_program(event) {
+            return true;
+        }
         let said = CGEvent::flags(Some(event)).0;
         let flags = context.front.flags(said);
         if flags != said {
@@ -255,8 +259,13 @@ mod tests {
         let nowhere = CGPoint { x: 0.0, y: 0.0 };
         let kind = CGEventType::LeftMouseDown;
         let click = CGEvent::new_mouse_event(None, kind, nowhere, CGMouseButton::Left).unwrap();
-        assert!(call(&context, &click));
-        assert_eq!(CGEvent::flags(Some(&click)).0 & 0x1E_207F, 0x10_0008);
+        let shift = CGEventFlags(0x2_0002);
+        for (program, flags) in [(0, 0x10_0008), (4711, shift.0)] {
+            CGEvent::set_integer_value_field(Some(&click), CGEventField(41), program);
+            CGEvent::set_flags(Some(&click), shift);
+            assert!(call(&context, &click));
+            assert_eq!(CGEvent::flags(Some(&click)).0 & 0x1E_207F, flags);
+        }
     }
 
     #[test]

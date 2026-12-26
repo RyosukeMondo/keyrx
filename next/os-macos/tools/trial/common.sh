@@ -6,4 +6,9 @@ keyrx() {
     "$app/Contents/MacOS/keyrx" --socket "$folder/control.sock" \
         --profiles "$folder/profiles" --state "$folder/state" "$@"
 }
-mapped() { hidutil property --get UserKeyMapping; }
+# How many keyboards have CapsLock as F20 (0x70000006F), which keyrx sets.
+borrowed() {
+    hidutil property --matching '{"PrimaryUsagePage":1,"PrimaryUsage":6}' \
+        --get UserKeyMapping | grep -c 30064771183 || true
+}
+runs() { pgrep -f "$app/Contents/MacOS/keyrx" >/dev/null; }

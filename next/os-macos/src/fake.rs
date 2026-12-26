@@ -14,7 +14,7 @@ use crate::keys::{
     Meaning, Place, CAPS_LOCK, CAPS_LOCK_IS_ON, FN, FN_IS_DOWN, HENKAN, KATAKANA_HIRAGANA, MEDIA,
     MUHENKAN,
 };
-use crate::machine::{Machine, Press};
+use crate::machine::{Codes, Machine, Press};
 use crate::roster::Plugged;
 use crate::sight::View;
 
@@ -43,8 +43,8 @@ struct World {
     /// Events do not say which keyboard they are from.
     nameless: bool,
     boards: Vec<Board>,
-    /// Keys that hands hold.
-    hands: Vec<Place>,
+    /// Keys that hands hold, and on which keyboard.
+    hands: Vec<(u64, Place)>,
     typed: Vec<Typed>,
     /// Keys that the programs believe to be down.
     down: Vec<Place>,
@@ -72,13 +72,13 @@ impl World {
     }
 
     fn flags(&self) -> u64 {
-        let hands = self.hands.iter().filter_map(|place| place.modifier());
+        let hands = self.hands.iter().filter_map(|(_, place)| place.modifier());
         let lamp = if self.view.caps_lock {
             CAPS_LOCK_IS_ON
         } else {
             0
         };
-        let fn_key = if self.hands.contains(&FN) {
+        let fn_key = if self.hands.iter().any(|(_, place)| *place == FN) {
             FN_IS_DOWN
         } else {
             0
@@ -141,8 +141,8 @@ impl Mac {
         self.world().nameless = true;
     }
 
-    pub fn another_keyrx(&self) {
-        self.world().another = true;
+    pub fn another_keyrx(&self, is_there: bool) {
+        self.world().another = is_there;
     }
 
     /// What is set for the keys of a keyboard, as the user would find it.
@@ -163,6 +163,12 @@ impl Mac {
         self.stroke(sender, place, down, false);
     }
 
+    /// It is released, but macOS says nothing.
+    pub fn hand_goes_silently(&self, sender: u64, place: Place) {
+        let mut world = self.world();
+        world.hands.retain(|held| *held != (sender, place));
+    }
+
     /// The keyboard repeats a key that is held.
     pub fn repeat(&self, sender: u64, place: Place) {
         self.stroke(sender, place, true, true);
@@ -170,9 +176,9 @@ impl Mac {
 
     fn stroke(&self, sender: u64, place: Place, down: bool, again: bool) {
         let mut world = self.world();
-        world.hands.retain(|held| *held != place);
+        world.hands.retain(|held| *held != (sender, place));
         if down {
-            world.hands.push(place);
+            world.hands.push((sender, place));
         }
         let board = world.boards.iter().find(|b| b.plugged.sender == sender);
         let meaning = board.map_or_else(Meaning::default, |b| b.plugged.meaning);
@@ -288,13 +294,13 @@ impl Machine for Mac {
         self.world().view.clone()
     }
 
-    fn keyboards(&mut self, borrow: bool) -> Vec<Plugged> {
+    fn keyboards(&mut self, codes: Codes) -> Vec<Plugged> {
         let mut world = self.world();
         for board in &mut world.boards {
-            let (pairs, meaning) = if borrow {
-                borrowed(&board.mapped, board.pc)
-            } else {
-                (returned(&board.mapped), Meaning::default())
+            let (pairs, meaning) = match codes {
+                Codes::Untouched => continue,
+                Codes::Own => (returned(&board.mapped), Meaning::default()),
+                Codes::Borrowed => borrowed(&board.mapped, board.pc),
             };
             board.mapped.pairs = pairs;
             board.plugged.meaning = Meaning {
@@ -326,7 +332,7 @@ impl Machine for Mac {
     }
 
     fn down(&self) -> Vec<Place> {
-        self.world().hands.clone()
+        self.world().hands.iter().map(|(_, place)| *place).collect()
     }
 
     fn repeats(&self) -> (Micros, Micros) {
@@ -336,4 +342,6 @@ impl Machine for Mac {
     fn claim(&mut self) -> Result<bool, OsError> {
         Ok(!self.world().another)
     }
+
+    fn unclaim(&mut self) {}
 }

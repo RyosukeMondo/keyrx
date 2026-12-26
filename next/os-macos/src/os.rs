@@ -9,7 +9,7 @@ use crate::board::Board;
 use crate::front::Front;
 use crate::gate::{Around, Stroke};
 use crate::keys::Place;
-use crate::machine::Machine;
+use crate::machine::{Codes, Machine};
 use crate::output::Output;
 use crate::roster::Slot;
 use crate::sight::View;
@@ -24,6 +24,10 @@ pub struct MacOs<M: Machine> {
     front: Arc<Front>,
     output: Output,
     tapped: bool,
+    /// No other keyrx has the keyboards.
+    claimed: bool,
+    /// Keyboards that went, and the host was not told yet.
+    gone: Vec<Slot>,
     view: View,
     look_at: Micros,
 }
@@ -31,13 +35,21 @@ pub struct MacOs<M: Machine> {
 impl<M: Machine> MacOs<M> {
     /// Takes nothing. What a keyrx before this one borrowed goes back.
     pub fn new(mut machine: M, front: Arc<Front>, board: &'static Board) -> Self {
-        let plugged = machine.keyboards(false);
+        let is_alone = machine.claim() == Ok(true);
+        let plugged = machine.keyboards(if is_alone {
+            Codes::Own
+        } else {
+            Codes::Untouched
+        });
+        machine.unclaim();
         front.lock().roster.change(plugged);
         Self {
             machine,
             front,
             output: Output::new(board),
             tapped: false,
+            claimed: false,
+            gone: Vec::new(),
             view: View::default(),
             look_at: 0,
         }
@@ -73,20 +85,42 @@ impl<M: Machine> MacOs<M> {
             self.machine.tap(true)?;
         }
         self.tapped = on;
-        let plugged = self.machine.keyboards(on);
-        self.front.lock().roster.change(plugged);
         if on {
             self.look();
+            self.give_codes();
         } else {
+            self.give_codes();
             self.machine.tap(false)?;
+            // What passes from now on is not seen, releases neither.
+            self.front.lock().gate.forget();
         }
         Ok(())
+    }
+
+    /// Only while keyrx gets the keys: else they have to do what is printed on
+    /// them, also in the field for a password.
+    fn codes(&self) -> Codes {
+        match (self.claimed, self.tapped && !self.view.is_blind()) {
+            (false, _) => Codes::Untouched,
+            (true, false) => Codes::Own,
+            (true, true) => Codes::Borrowed,
+        }
+    }
+
+    /// Looks at the keyboards that are there, too.
+    fn give_codes(&mut self) {
+        let plugged = self.machine.keyboards(self.codes());
+        let mut inner = self.front.lock();
+        let gone = inner.roster.change(plugged);
+        gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
+        self.gone.extend(gone);
     }
 
     fn look(&mut self) {
         let view = self.machine.look();
         let lost = view.lost_sight_since(&self.view);
         let blind = view.is_blind();
+        let changed = blind != self.view.is_blind();
         self.output.caps_lock = view.caps_lock;
         self.output.blind = blind;
         {
@@ -97,6 +131,9 @@ impl<M: Machine> MacOs<M> {
         let every = if blind { LOOK_BLIND } else { LOOK };
         self.look_at = self.machine.now().saturating_add(every);
         self.view = view;
+        if changed {
+            self.give_codes();
+        }
     }
 
     fn look_around(&mut self) -> Result<(), OsError> {
@@ -121,25 +158,21 @@ impl<M: Machine> MacOs<M> {
     /// sends the releases of all it held. `false`: nothing happened.
     fn keyboards_changed(&mut self, now: Micros, events: &mut Vec<Event>) -> bool {
         let mut inner = self.front.lock();
-        let gone = if inner.lost_sight || inner.gate.gave_up() {
+        if inner.lost_sight || inner.gate.gave_up() {
             inner.lost_sight = false;
             inner.gate.forget();
             // Perhaps the tap is off: it is looked at before the next key.
             self.look_at = 0;
-            inner.roster.renew()
+            self.gone.extend(inner.roster.renew());
+            drop(inner);
         } else if inner.plugged && !inner.gate.has_strokes() {
             inner.plugged = false;
             drop(inner);
-            let plugged = self.machine.keyboards(self.tapped);
-            inner = self.front.lock();
-            let gone = inner.roster.change(plugged);
-            gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
-            gone
-        } else {
+            self.give_codes();
+        } else if self.gone.is_empty() {
             return false;
-        };
-        drop(inner);
-        let ids = gone.into_iter().map(|slot| KeyboardId(slot.0));
+        }
+        let ids = self.gone.drain(..).map(|slot| KeyboardId(slot.0));
         events.extend(ids.map(|keyboard| Event::Unplugged { at: now, keyboard }));
         events.push(Event::KeyboardsChanged);
         true
@@ -147,7 +180,11 @@ impl<M: Machine> MacOs<M> {
 
     fn is_news(&self) -> bool {
         let inner = self.front.lock();
-        inner.gate.has_strokes() || inner.lost_sight || inner.gate.gave_up() || inner.plugged
+        !self.gone.is_empty()
+            || inner.gate.has_strokes()
+            || inner.lost_sight
+            || inner.gate.gave_up()
+            || inner.plugged
     }
 }
 
@@ -172,7 +209,8 @@ impl<M: Machine> Os for MacOs<M> {
     }
 
     fn claim(&mut self, _: KeyboardId) -> Result<bool, OsError> {
-        self.machine.claim()
+        self.claimed = self.machine.claim()?;
+        Ok(self.claimed)
     }
 
     fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {

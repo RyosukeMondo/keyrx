@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 use keyrx_engine::Micros;
 
-use crate::events::{Kind, Raw};
+use crate::events::{Kind, Raw, What};
 use crate::keys::{Meaning, Place, FN_IS_DOWN};
 use crate::roster::Slot;
 
@@ -162,10 +162,13 @@ impl Gate {
             self.queue.clear();
             self.gave_up = true;
         }
+        if matches!(raw.what, What::Modifier { .. }) {
+            return self.modifier(from, place, kind, at);
+        }
         match kind {
             Kind::Down => self.down(from, place, at),
             // keyrx repeats what it sent, by itself.
-            Kind::Again => match self.find(from, place) {
+            Kind::Again => match self.find_anywhere(from, place) {
                 Some(held) => held.went,
                 None => self.down(from, place, at),
             },
@@ -199,6 +202,35 @@ impl Gate {
         known.or_else(|| self.down.iter().find(of(None))).copied()
     }
 
+    /// Where a release belongs. A keyboard gets its own number a moment after
+    /// its first key, so the press may be under another one.
+    fn find_anywhere(&self, from: Slot, place: Place) -> Option<Held> {
+        let same = |held: &&Held| held.place == place;
+        let found = self.find(from, place);
+        found.or_else(|| self.down.iter().find(same).copied())
+    }
+
+    /// The flags of an event are those of all keyboards together, and of keys
+    /// that programs hold. So "up" is true for every keyboard, and "down" may
+    /// only mean that somebody else still holds the same key.
+    fn modifier(&mut self, from: Slot, place: Place, kind: Kind, at: Micros) -> Verdict {
+        if kind != Kind::Up {
+            return if self.find(from, place).is_some() {
+                self.up(from, place, at)
+            } else {
+                self.down(from, place, at)
+            };
+        }
+        let mut verdict = self.up(from, place, at);
+        while self.find_anywhere(from, place).is_some() {
+            // If a program saw one of the presses, it needs the release.
+            if self.up(from, place, at) == Verdict::Pass {
+                verdict = Verdict::Pass;
+            }
+        }
+        verdict
+    }
+
     fn remove(&mut self, held: &Held) {
         let is_it = |one: &Held| (one.from, one.place) == (held.from, held.place);
         self.down.retain(|one| !is_it(one));
@@ -220,12 +252,12 @@ impl Gate {
     }
 
     fn up(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
-        let Some(held) = self.find(from, place) else {
+        let Some(held) = self.find_anywhere(from, place) else {
             return Verdict::Pass;
         };
         self.remove(&held);
         if held.went == Verdict::Stop {
-            self.say(at, from, place, false);
+            self.say(at, held.from.unwrap_or(from), place, false);
         }
         held.went
     }

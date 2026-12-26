@@ -58,6 +58,11 @@ fn number(event: &CGEvent, field: CGEventField) -> i64 {
     CGEvent::integer_value_field(Some(event), field)
 }
 
+/// Not from a device: this program made it, or another one.
+pub fn is_by_program(event: &CGEvent) -> bool {
+    number(event, MARK) == OURS || number(event, PROGRAM) != 0
+}
+
 /// `None`: it is no key.
 #[must_use]
 pub fn read(kind: CGEventType, event: &CGEvent) -> Option<Raw> {
@@ -77,7 +82,7 @@ pub fn read(kind: CGEventType, event: &CGEvent) -> Option<Raw> {
         what,
         flags: CGEvent::flags(Some(event)).0,
         layout: number(event, LAYOUT),
-        by_program: number(event, MARK) == OURS || number(event, PROGRAM) != 0,
+        by_program: is_by_program(event),
     })
 }
 
