@@ -317,6 +317,8 @@ built or run: **all of this is tried with pretend drivers only.**
 
 ## Progress
 
+**Open: the third outside review, with one blocking finding: `next/os-windows/review3/README.md`.**
+
 2026-12-26: all of `vm-tests` ran on real Windows, see "Results on real Windows"; rules for one program. Before: stages 1 to 5, the Wine trials, keyboard numbers, the
 repairs after two outside reviews. Open: the two programs in the release list, a sign in the tray, a real PC, the text about CapsLock in the app.
 
