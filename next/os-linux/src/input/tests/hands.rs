@@ -1,6 +1,8 @@
 //! Somebody types in the very moments in which a keyboard changes hands, and no
 //! key stays down for the other programs.
 
+#![allow(clippy::panic)]
+
 use std::sync::PoisonError;
 
 use nix::sys::stat::{makedev, mknod, stat, Mode, SFlag};

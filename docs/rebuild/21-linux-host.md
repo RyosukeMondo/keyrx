@@ -245,17 +245,35 @@ Of `3ebe18df`; nothing blocking.
 | the loop could wake up and take back what the last look told | the last look keeps the line to the watchdog | `what_the_last_look_tells_is_not_taken_back` |
 | four mistakes that no test noticed | seen now | `a_stop_that_takes_long_is_no_hang`, `a_key_that_is_kept_gets_...`, `a_mark_as_old_as_the_open_file_...`, `a_keyboard_that_was_given_back_...` |
 
-**What stays: a key can stay down for the other programs** if this process stalls while it takes a
-keyboard, and a key that went down just before the grab comes up within the stall. The
-others saw it go down and never see the release. Measured with delays of up to 20 ms put into
-the hand-over (one place in three), 720 pauses and resumes: 42 such keys in 1,807 taps; without the
-delays none in 1,275 taps and as many hand-overs. **Nothing ends it by itself**: the five that were left at the end were
-still down after 20 s. `compare_when_idle` cannot help, because it compares what the service
-sent, and the service sent nothing wrong. A tap of the same key while keyrx has the
-keyboard does not end it either. **One tap of that key on the plain keyboard does**
-(`keyrx pause`, the key, `keyrx resume`): 5 of 5. It can be a modifier.
-A possible repair, not built: write a press and a release of that key into the keyboard's own
-device after giving it back. All programs would see them, and some could type the key twice.
+**A key could stay down for the other programs** if this process stalled while it took a
+keyboard, and a key that went down just before the grab came up within the stall. The others
+saw it go down and never saw the release. A tap while keyrx has the keyboard does not end it.
+Now the others get the release (`next/os-linux/src/stuck.rs`, `input/hands.rs`): while the
+keyboard is still ours, the key goes down once more in the name of the keyboard (we alone see
+that), and comes up right after the keyboard is free. The kernel throws a release away if the key
+is up already, so the press is needed. The others see **a release and no second press**
+(tests `input::tests::hands`). It needs the right to write: `DeviceAllow=char-input rw` in the unit.
+Without it `stuck_keys` and the sentence `keys_stay_down` name the key and the way out.
+
+Measured with up to 20 ms put into the hand-over (one place in three), 720 pauses and resumes, seeds 1 to 3:
+
+| | before | now |
+|---|---|---|
+| taps | 1,807 | 2,050 |
+| stuck until the next press | 42 | 5 |
+| down at the end | 5 | 1 |
+| typed twice | 0 | 0 |
+| lost | 0 | 13 |
+
+Without the delays: 1,232 taps, nothing stuck, twice or lost. **So it is not finished.** Not
+explained by a test yet: the rest that stays (perhaps a `pause` that comes while a next try is
+due: `let_go` of a keyboard that is not taken drops `Input::stuck`), and the lost ones (perhaps a real press
+of the same key between our press and our release, which the kernel throws away).
+Not tried: libinput, X11, a Wayland desktop and the console. The window (`Notices.tsx`) still says "Windows
+holds it" for `stuck_keys`, also on Linux.
+
+To measure again: `next/os-linux/tests/stall/measure.sh` (the way of the fourth reviewer).
+Do not print from the worker for it: when its output is closed, it panics.
 
 **What the user decides in a trial stays after it.** `fuzz` with seed 9029 failed in 11 of 14 runs: after
 the emergency keys a trial began, `keyrx resume` came during it, and when the trial ended the keyboard was
@@ -872,3 +890,9 @@ page and on Windows, where nothing tells the program yet. A recording says it wi
 (format 3; older files are refused), and `why` says "application not known". `app_rules_off`
 has no `everywhere` any more. Next for the app: show `app_rules_off`, and drop its note
 (`view.appNote`) and the "not working yet" where the program is known.
+
+2026-12-26, evening: work stopped here for a move to another computer. The repair of the key left down
+is built and in part measured (see "A key could stay down"). `rebuild/2026-12` with the Windows version is
+merged; `keyrx-os-windows` was adapted to `Reason` and `May` and only checked by the compiler. On Windows an app of the
+store whose inner window is not found is told as its frame (`next/os-windows/src/windows/eye.rs`, `in_front`);
+for `app = "!x"` it should be unknown.
