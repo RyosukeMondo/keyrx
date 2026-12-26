@@ -67,6 +67,9 @@ fn examples() -> Vec<Reason> {
             places: vec![place(9)],
             because: Box::new(Reason::AppsEnded),
         },
+        Reason::KeysStayDown {
+            keys: vec![text("LCtrl")],
+        },
         Reason::AppsNotRunning,
         Reason::AppsEnded,
         Reason::AppsSilent,

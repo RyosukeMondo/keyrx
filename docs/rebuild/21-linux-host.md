@@ -637,6 +637,7 @@ can come at any time.
 | `kept_unusable` | `profile`, `because` | the same, the file cannot be used; `because` is a reason |
 | `rules_off` | `match`, `rules`, `places`, `because` | rules for one keyboard are off; `because` is a reason |
 | `program_unknown` | `rules`, `places`, `because` | rules that ask for the program are off; `because` is a reason |
+| `keys_stay_down` | `keys` | they are up, but other programs did not see it, and keyrx may not write to the keyboard: `keyrx pause`, tap them, `keyrx resume` |
 | **the program in front is not known** | | |
 | `apps_not_running` | | `keyrx apps` does not run in the desktop session |
 | `apps_ended` | | it has ended |

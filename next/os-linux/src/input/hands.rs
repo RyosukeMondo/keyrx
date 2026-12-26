@@ -1,0 +1,158 @@
+//! How a keyboard changes hands, both ways, without a key that stays down.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use evdev::InputEvent;
+
+use super::{at, held_up, look_at, Input, Moment};
+use crate::clock;
+use crate::handover::{grab, missed_before_return, missed_since_grab, ungrab};
+use crate::stuck;
+
+/// How often a keyboard is read while the kernel gives it back.
+const MEANWHILE: Duration = Duration::from_micros(500);
+
+/// So often in a row the others are given the releases they missed. Each time
+/// takes the kernel milliseconds, in which one more key can be typed.
+const RELEASES: usize = 5;
+
+impl Input {
+    /// Takes it, and reads what was typed until then and after it.
+    pub(super) fn grab(
+        &mut self,
+        mine: &mut Vec<InputEvent>,
+        theirs: &mut Vec<InputEvent>,
+    ) -> std::io::Result<()> {
+        at(Moment::BeforeGrab);
+        grab(self.device.fd())?;
+        at(Moment::Grabbed);
+        self.device.settle();
+        let read = self.witness.read_all(theirs);
+        let read = read.and_then(|()| self.device.read_all(mine));
+        if read.is_err() {
+            ungrab(self.device.fd());
+        }
+        read
+    }
+
+    /// Gives it back so that no key stays down for the others: `down` are those
+    /// they saw going down. Returns what nobody else got.
+    ///
+    /// A key can come up between the last look and the moment when the keyboard
+    /// is free. Then it is taken once more. If it is gone, the next question to
+    /// it says so.
+    pub(super) fn give_back(
+        &mut self,
+        mut mine: Vec<InputEvent>,
+        mut theirs: Vec<InputEvent>,
+        mut down: Vec<u16>,
+    ) -> Vec<InputEvent> {
+        let mut nobodys = Vec::new();
+        for left in (0..RELEASES).rev() {
+            // Nothing is on its way to the witness, so asking takes nothing.
+            let held = self.witness.keys_down().unwrap_or_default();
+            let pressed = self.press(&without(&down, &held), &mut mine);
+            at(Moment::BeforeReturn);
+            let mut missed = missed_since_grab(std::mem::take(&mut mine), &theirs);
+            let (more, seen) = self.ungrab(&pressed);
+            missed.extend(more);
+            stuck::note(&mut down, &seen, &missed);
+            nobodys.extend(missed);
+
+            // The release of a key that is up now was told, or never will be.
+            let Ok(held) = self.device.keys_down() else {
+                break;
+            };
+            self.witness.settle();
+            theirs.clear();
+            let _ = self.witness.read_all(&mut theirs);
+            stuck::note(&mut down, &theirs, &[]);
+            self.stuck = without(&down, &held);
+            if self.stuck.is_empty() || self.mute || left == 0 {
+                break;
+            }
+            let known = theirs.len();
+            if self.grab(&mut mine, &mut theirs).is_err() {
+                break;
+            }
+            stuck::note(&mut down, theirs.get(known..).unwrap_or_default(), &mine);
+        }
+        nobodys
+    }
+
+    /// Lets `codes` go down in the name of the keyboard, for us alone. Returns
+    /// those that have to come up when it is free.
+    fn press(&mut self, codes: &[u16], mine: &mut Vec<InputEvent>) -> Vec<u16> {
+        if codes.is_empty() {
+            return Vec::new();
+        }
+        at(Moment::BeforePress);
+        let _ = self.device.read_all(mine);
+        self.mute = stuck::press(self.device.fd(), codes).is_err();
+        let mut read = Vec::new();
+        let _ = self.device.read_all(&mut read);
+        let pressed = if self.mute {
+            Vec::new()
+        } else {
+            stuck::take_out(&mut read, codes)
+        };
+        mine.extend(read);
+        pressed
+    }
+
+    /// Keys that are down for all other programs, and nothing can be done
+    /// about it.
+    pub fn stuck(&self) -> &[u16] {
+        if self.mute {
+            &self.stuck
+        } else {
+            &[]
+        }
+    }
+
+    /// The keyboard is free at once, but the call takes the kernel many
+    /// milliseconds, and it keeps only 64 events for each file. So another
+    /// thread reads both meanwhile. The call itself does not wait for a thread:
+    /// a key that others saw go down has to come up for them, too.
+    ///
+    /// The keys in `release` come up for the others as soon as it is free.
+    ///
+    /// Returns what nobody else got, and what the others got.
+    pub(super) fn ungrab(&mut self, release: &[u16]) -> (Vec<InputEvent>, Vec<InputEvent>) {
+        let (mut mine, mut theirs) = (Vec::new(), Vec::new());
+        let (device, witness) = (&mut self.device, &mut self.witness);
+        let (fd, done) = (device.fd(), AtomicBool::new(false));
+        let asked = std::thread::scope(|scope| {
+            let read = || {
+                while !done.load(Ordering::Acquire) {
+                    let read = device.read_all(&mut mine);
+                    held_up();
+                    if read.and_then(|()| witness.read_all(&mut theirs)).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(MEANWHILE);
+                }
+            };
+            // Without it only a flood of keys would get lost.
+            let _ = std::thread::Builder::new().spawn_scoped(scope, read);
+            let asked = clock::now();
+            ungrab(fd);
+            let _ = stuck::release(fd, release);
+            done.store(true, Ordering::Release);
+            asked
+        });
+        at(Moment::Returned);
+        let _ = self.device.read_all(&mut mine);
+        held_up();
+        self.device.settle();
+        let _ = self.witness.read_all(&mut theirs);
+        look_at(&mine, &theirs);
+        (missed_before_return(mine, &theirs, asked), theirs)
+    }
+}
+
+fn without(codes: &[u16], others: &[u16]) -> Vec<u16> {
+    let left = codes.iter().filter(|code| !others.contains(code));
+    left.copied().collect()
+}

@@ -90,24 +90,6 @@ pub fn is_key(event: &InputEvent) -> bool {
     event.event_type() == EventType::KEY
 }
 
-/// The keys that are down for somebody who saw this and knew of none before.
-/// `None`: the kernel had more to say than it could keep.
-pub fn left_down(seen: &[InputEvent]) -> Option<Vec<u16>> {
-    let mut down: Vec<u16> = Vec::new();
-    for event in seen {
-        if is_loss(event) {
-            return None;
-        }
-        if is_key(event) {
-            down.retain(|code| *code != event.code());
-            if event.value() != 0 {
-                down.push(event.code());
-            }
-        }
-    }
-    Some(down)
-}
-
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing)]
@@ -182,17 +164,5 @@ mod tests {
         let seen = [key(1, 31, 1)];
         assert_eq!(codes(missed_since_grab(all.clone(), &seen)), [(30, 0)]);
         assert_eq!(codes(missed_before_return(all, &seen, 0)), [(30, 1)]);
-    }
-
-    #[test]
-    fn what_is_left_down_for_the_others() {
-        let down = |seen: &[InputEvent]| left_down(seen);
-        assert_eq!(
-            down(&[key(1, 30, 1), key(2, 31, 1), key(3, 30, 0)]),
-            Some(vec![31])
-        );
-        assert_eq!(down(&[key(1, 30, 0)]), Some(vec![]));
-        let lost = InputEvent::new(evdev::EventType::SYNCHRONIZATION, 3, 0);
-        assert_eq!(down(&[lost]), None);
     }
 }

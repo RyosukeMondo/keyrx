@@ -74,6 +74,12 @@ pub enum Reason {
         because: Box<Reason>,
     },
 
+    /// Other programs did not see these keys come up. Only Linux: there a tap
+    /// helps while keyrx leaves the keyboard alone.
+    KeysStayDown {
+        keys: Vec<String>,
+    },
+
     // Why it is not known which program is in front.
     AppsNotRunning,
     AppsEnded,
@@ -249,6 +255,13 @@ impl Reason {
                 places,
                 because,
             } => off::app_sentence(f, *rules, places, because),
+            Self::KeysStayDown { keys } => write!(
+                f,
+                "for other programs {keys} is still down, and keyrx has no right to write to the \
+                 keyboard, which would end it. `keyrx pause`, press and release {keys}, then \
+                 `keyrx resume`",
+                keys = keys.join(" and ")
+            ),
             _ => self.of_program(f),
         }
     }

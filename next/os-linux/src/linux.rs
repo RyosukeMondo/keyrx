@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use keyrx_engine::Micros;
+use keyrx_engine::{Key, Micros};
 use keyrx_host::last_look::LastLook;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use keyrx_host::protocol::Reason;
@@ -20,6 +20,7 @@ use crate::claim::Claims;
 use crate::clock;
 use crate::find::{find, Found};
 use crate::input::{signal, Grab, Input, Read};
+use crate::keys::key_of;
 use crate::last_look;
 use crate::output::Output;
 use crate::sync::Raw;
@@ -273,6 +274,21 @@ impl Os for Linux {
             events.push(Event::KeyboardsChanged);
         }
         Ok(read_up_to)
+    }
+
+    fn stuck(&self) -> Vec<Key> {
+        let codes = self.inputs.iter().flat_map(Input::stuck);
+        codes.filter_map(|&code| key_of(code)).collect()
+    }
+
+    fn notes(&self) -> Vec<Reason> {
+        let keys = self.stuck();
+        let names = keys.iter().filter_map(|key| key.name());
+        let keys: Vec<_> = names.map(str::to_owned).collect();
+        let any = !keys.is_empty();
+        any.then_some(Reason::KeysStayDown { keys })
+            .into_iter()
+            .collect()
     }
 
     fn last_look(&self) -> Option<Box<dyn LastLook>> {
