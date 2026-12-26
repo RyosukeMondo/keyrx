@@ -6,6 +6,12 @@
 //! *is* up it throws away. So the key goes down once more while the keyboard is
 //! still ours, which nobody else sees, and comes up when it is not. The others
 //! get the release that they miss, and no press.
+//!
+//! This has a price that the kernel sets (`input_get_disposition`): it drops a
+//! press of a key that is down, so a key that somebody presses between our
+//! press and our release is gone. Its release is not: see [`swallowed`].
+
+use std::ops::Range;
 use std::os::fd::{BorrowedFd, RawFd};
 
 use evdev::{EventType, InputEvent, Synchronization};
@@ -43,9 +49,12 @@ pub fn press(fd: RawFd, codes: &[u16]) -> std::io::Result<Micros> {
     say(fd, codes, 1).map(|()| at)
 }
 
-/// Says that `codes` come up. The keyboard has to be free.
-pub fn release(fd: RawFd, codes: &[u16]) -> std::io::Result<()> {
-    say(fd, codes, 0)
+/// Says that `codes` come up, and returns the time just before. The keyboard has
+/// to be free. If it is gone, nothing has to come up.
+pub fn release(fd: RawFd, codes: &[u16]) -> Micros {
+    let at = clock::now();
+    let _ = say(fd, codes, 0);
+    at
 }
 
 /// Takes our own presses of `codes` out of what the taker read after [`press`]
@@ -77,6 +86,30 @@ pub fn take_out(read: &mut Vec<InputEvent>, codes: &[u16], since: Micros) -> Vec
     } else {
         pressed
     }
+}
+
+/// The taps that the kernel dropped because our press of the same key was on:
+/// all that is left of one is a release that is not ours. `seen` is all that was
+/// said of the keyboard after our presses of `codes`, in order; `on` lasts from
+/// the time they were said to the time we said the releases. Returns when each
+/// tap ended.
+pub fn swallowed<'a>(
+    codes: &[u16],
+    on: Range<Micros>,
+    seen: impl Iterator<Item = &'a InputEvent>,
+) -> Vec<(Micros, u16)> {
+    let mut open = codes.to_vec();
+    let mut taps = Vec::new();
+    for event in seen.filter(|e| is_key(e)) {
+        let at = clock::stamp(event.timestamp());
+        if at >= on.start && open.contains(&event.code()) {
+            open.retain(|code| *code != event.code());
+            if event.value() == 0 && at < on.end {
+                taps.push((at, event.code()));
+            }
+        }
+    }
+    taps
 }
 
 fn say(fd: RawFd, codes: &[u16], value: i32) -> std::io::Result<()> {
@@ -187,5 +220,17 @@ mod tests {
         assert_eq!(keys(&read), [(29, 0), (29, 1)]);
         read.push(lost());
         assert_eq!(take_out(&mut read, &[29], 10), [29], "nobody knows");
+    }
+
+    #[test]
+    fn a_release_that_is_not_ours_shows_a_tap_that_was_dropped() {
+        let after = |seen: &[InputEvent]| swallowed(&[29, 30], 10..20, seen.iter());
+        assert_eq!(after(&[key_at(12, 29, 0)]), [(12, 29)]);
+        // Two taps: the second one was not dropped.
+        let seen = [key_at(12, 29, 0), key_at(13, 29, 1), key_at(14, 29, 0)];
+        assert_eq!(after(&seen), [(12, 29)]);
+        assert_eq!(after(&[key_at(20, 29, 0)]), [], "ours");
+        assert_eq!(after(&[key_at(9, 29, 0)]), [], "before our press");
+        assert_eq!(after(&[key_at(12, 31, 0), key_at(13, 30, 2)]), []);
     }
 }

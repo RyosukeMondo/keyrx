@@ -217,6 +217,64 @@ fn a_key_that_is_held_is_not_released() {
     assert_eq!(player.theirs(), [(K, 0)]);
 }
 
+/// The key is tapped again while our own press of it is on: the kernel drops the
+/// press, but its release shows that there was one.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh keyrx_os_linux"]
+fn a_tap_that_our_own_press_swallowed_is_typed() {
+    use Moment::{BeforeGrab, BeforeReturn, Free, Grabbed};
+    let _limit = Limit::new();
+    let cases: [(&str, Script); 2] = [
+        (
+            "while the keyboard is ours",
+            &[
+                (BeforeGrab, 0, &[(K, 1)]),
+                (Grabbed, 0, &[(K, 0)]),
+                (BeforeReturn, 0, &[(K, 1), (K, 0)]),
+            ],
+        ),
+        (
+            "when it is free already",
+            &[
+                (BeforeGrab, 0, &[(K, 1)]),
+                (Grabbed, 0, &[(K, 0)]),
+                (Free, 0, &[(K, 1), (K, 0)]),
+            ],
+        ),
+    ];
+    for (what, script) in cases {
+        let (came, mut player) = Desk::new().play(script);
+        println!("{what}: {came:?}");
+        assert_eq!(came.theirs, [(K, 1), (K, 0)], "{what}");
+        assert_eq!(came.typed, [K], "{what}");
+        assert_eq!(player.input.stuck, [0_u16; 0], "{what}");
+        assert!(
+            matches!(player.input.take(&player.path).unwrap(), Grab::Yes),
+            "{what}"
+        );
+        assert_eq!(player.theirs(), [], "{what}");
+    }
+}
+
+/// The limit of all this, and it is the kernel's: a key that is pressed while our
+/// own press of it is on, and still held when we release ours, leaves nothing
+/// behind. Not the press and not the release that follows.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh keyrx_os_linux"]
+fn a_press_that_is_still_held_when_ours_ends_is_gone_without_a_trace() {
+    use Moment::{BeforeGrab, Free, Grabbed};
+    let _limit = Limit::new();
+    let (came, mut player) = Desk::new().play(&[
+        (BeforeGrab, 0, &[(K, 1)]),
+        (Grabbed, 0, &[(K, 0)]),
+        (Free, 0, &[(K, 1)]),
+    ]);
+    assert_eq!(came.theirs, [(K, 1), (K, 0)]);
+    assert_eq!(came.typed, [0_u16; 0]);
+    player.key(K, 0);
+    assert_eq!(player.theirs(), []);
+}
+
 /// Without the right to write, the keyboard is taken all the same, and the key
 /// is told until the others see it come up.
 #[test]

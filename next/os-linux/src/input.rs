@@ -147,9 +147,7 @@ impl Input {
             return Ok(Grab::Yes);
         }
         self.try_again = true;
-        let missed = self.give_back(mine, theirs, down);
-        let missed = missed.iter().filter(|e| is_key(e) && e.value() == 1);
-        Ok(Grab::Missed(missed.map(InputEvent::code).collect()))
+        Ok(Grab::Missed(self.give_back(mine, theirs, down)))
     }
 
     /// There is something to do without waiting for it.
@@ -245,6 +243,8 @@ enum Moment {
     Grabbed,
     BeforePress,
     BeforeReturn,
+    /// The keyboard is free, and our own presses are not released yet.
+    Free,
     Returned,
 }
 
