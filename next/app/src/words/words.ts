@@ -2,7 +2,8 @@
 // as the keys that switch to them. A layer's own name is never shown.
 import type { Address, Action, Keymap, KeyName, Term } from '../model/keymap.ts';
 import { EVERY_KEYBOARD, pressed, switchers } from '../model/keymap.ts';
-import { LAYOUTS, type Layout } from '../model/keys.ts';
+import { isApple, LAYOUTS, type Layout } from '../model/keys.ts';
+import { onApple } from './apple.ts';
 import { en } from './en.ts';
 import { ja, type Texts } from './ja.ts';
 import { problemInJapanese } from './ja-problems.ts';
@@ -42,7 +43,7 @@ export interface Words {
 }
 
 export function createWords(language: Language, layout: Layout): Words {
-  const t = TEXTS[language];
+  const t = isApple(layout) ? onApple(TEXTS[language], language) : TEXTS[language];
   const printed = new Map(LAYOUTS[layout].flat().map((c) => [c.key, c.print]));
 
   const key = (name: KeyName) => ARROWS[name] ?? t.key[name] ?? printed.get(name) ?? name.replace(/^Num(?=\d$)/, '');

@@ -13,6 +13,8 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}/`,
     viewport: { width: 1440, height: 900 },
     locale: 'ja-JP',
+    // The walks are on a PC, wherever they run; `mac.spec.ts` is on a Mac.
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
   },
   webServer: {
     command: `pnpm exec vite preview --outDir dist-demo --host 127.0.0.1 --port ${port} --strictPort`,

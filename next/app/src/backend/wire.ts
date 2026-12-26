@@ -47,6 +47,7 @@ export interface HostStatus {
   notes?: string[];
   /** The same as `notes`, in the same order. */
   reasons?: Reason[];
+  keys_hidden_by?: string;
 }
 
 export interface HostDevice {

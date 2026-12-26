@@ -1,6 +1,6 @@
 // What is in use, and whether it works.
 import type { Mode, Status } from '../backend/types.ts';
-import { LAYOUTS, type Layout } from '../model/keys.ts';
+import { onMac, type Layout } from '../model/keys.ts';
 import { EVERY_KEYBOARD } from '../model/keymap.ts';
 import type { Texts } from '../words/ja.ts';
 import { isSplit } from '../store/inforce.ts';
@@ -42,12 +42,16 @@ function State() {
   );
 }
 
+// The others are in the dialog about the look.
+const PC: Layout[] = ['jis', 'us'];
+const MAC: Layout[] = ['mac', 'macus'];
+const PRINTED: Record<Layout, string> = { jis: 'JIS', us: 'US', mac: 'JIS', macus: 'US' };
+
 export function Top() {
   const s = useApp();
   const store = useStore();
   const words = useWords();
   const { t } = words;
-  const layouts = Object.keys(LAYOUTS) as Layout[];
   return (
     <header className="top">
       <h1>{t.title}</h1>
@@ -68,8 +72,8 @@ export function Top() {
       )}
       <State />
       <div className="seg layouts" role="group" aria-label={t.top.layout}>
-        {layouts.map((layout) => (
-          <button key={layout} type="button" aria-pressed={s.prefs.layout === layout} data-layout={layout} onClick={() => store.prefs({ layout })}>{layout.toUpperCase()}</button>
+        {(onMac() ? MAC : PC).map((layout) => (
+          <button key={layout} type="button" aria-pressed={s.prefs.layout === layout} data-layout={layout} onClick={() => store.prefs({ layout })}>{PRINTED[layout]}</button>
         ))}
       </div>
       <button type="button" id="look" onClick={() => store.dialog('look')}>{t.top.look}</button>

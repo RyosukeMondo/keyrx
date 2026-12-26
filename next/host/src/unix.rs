@@ -1,4 +1,5 @@
-//! The [`Platform`] of Linux and macOS: signals, pipes and a Unix socket.
+//! The [`Platform`] of Linux: signals, pipes and a Unix socket. The backend for
+//! macOS takes most of it from here and brings what is different there.
 
 mod beat;
 mod notify;
@@ -18,7 +19,8 @@ use crate::beat::Beat;
 use crate::platform::{Listener, Platform, Stop, Stream};
 use notify::Notify;
 
-pub use socket::{connect, open};
+pub use peer::{program_of, Processes};
+pub use socket::{accept, connect, open};
 
 /// Whoever started the service, if that is systemd.
 static MANAGER: LazyLock<Notify> = LazyLock::new(Notify::from_environment);

@@ -1,0 +1,35 @@
+[package]
+name = "keyrx-os-macos"
+description = "keyrx on macOS: an event tap in, posted events out, and the program itself"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "keyrx-macos"
+path = "src/main.rs"
+
+[dependencies]
+keyrx-engine = { path = "../engine" }
+keyrx-host = { path = "../host" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSGraphicsContext", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFBase", "CFCGTypes", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "bitflags", "libc", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation", "CGSession", "CGWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDate", "NSGeometry"] }
+
+[dev-dependencies]
+keyrx-profile = { path = "../profile" }
+# The same profile has to give the same keys there.
+keyrx-os-windows = { path = "../os-windows" }
+proptest = { workspace = true }
+serde_json = { workspace = true }
+tempfile = "3"
+
+[lints]
+workspace = true

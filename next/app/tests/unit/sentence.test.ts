@@ -91,6 +91,8 @@ describe('names', () => {
   it('prints keys as they are on the keyboard', () => {
     expect(words.key('Quote')).toBe(':');
     expect(createWords('ja', 'us').key('Quote')).toBe("'");
+    expect(createWords('ja', 'mac').key('Hanja')).toBe('英数');
+    expect(createWords('ja', 'macus').chord(['LMeta', 'C'])).toBe('command + C');
     expect(words.key('Num1')).toBe('1');
     expect(words.key('Numpad1')).toBe('Numpad1');
   });

@@ -12,6 +12,7 @@ use crate::beat::{letters, Beat, Sign};
 
 /// Unread bytes that mean: the watchdog does not run. That is five times the
 /// limit after which it would have ended this process.
+#[cfg(target_os = "linux")]
 const UNREAD: u64 = 40;
 
 /// Writes to the pipe of the watchdog.
@@ -44,8 +45,17 @@ impl Pipe {
     }
 
     /// A stopped watchdog (`SIGSTOP`) would not notice if this process froze.
+    #[cfg(target_os = "linux")]
     fn is_read(&self) -> bool {
         rustix::io::ioctl_fionread(&self.pipe).is_ok_and(|unread| unread < UNREAD)
+    }
+
+    /// Other systems do not tell the writer how much waits in a pipe (macOS says
+    /// 0): their backend has to notice a stopped watchdog in another way.
+    #[cfg(not(target_os = "linux"))]
+    #[allow(clippy::unused_self)]
+    fn is_read(&self) -> bool {
+        true
     }
 }
 
@@ -75,8 +85,8 @@ impl Beat for Pipe {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
-    use crate::trial::Block;
-    use std::io::Read;
+    #[cfg(target_os = "linux")]
+    use {crate::trial::Block, std::io::Read};
 
     #[test]
     fn a_watchdog_that_does_not_read_never_stops_the_keys() {
@@ -95,6 +105,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn it_goes_on_while_somebody_reads() {
         let (read, write) = nix::unistd::pipe().unwrap();
         let mut pipe = Pipe::new(write, Duration::from_secs(2)).unwrap();

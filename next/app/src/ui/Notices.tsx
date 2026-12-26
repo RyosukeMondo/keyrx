@@ -1,5 +1,5 @@
-// What stands in the way of keyrx or of this window, and what helps. Only
-// Windows holds keys or turns rules off.
+// What stands in the way of keyrx or of this window, and what helps. Windows
+// holds keys, Windows and macOS turn rules off, macOS hides keys.
 import type { Sentence } from '../backend/reason.ts';
 import type { RulesOff } from '../backend/types.ts';
 import { useApp, useWords } from './context.ts';
@@ -22,7 +22,7 @@ function linesOf({ places }: RulesOff): { file: string; from: number; to: number
 export function Notices() {
   const s = useApp();
   const { ready } = s;
-  const { mode, full, keyboards, stuck, rulesOff, notes } = s.status;
+  const { mode, full, keyboards, stuck, rulesOff, hiddenBy, notes } = s.status;
   const words = useWords();
   const { notices } = words.t;
   return (
@@ -31,6 +31,7 @@ export function Notices() {
       {full && <p data-notice="full">{notices.full}</p>}
       {keyboards?.map((k) => k.is === 'failed' && <p key={k.name} data-notice="failed" data-failed={k.name}>{notices.failed(k.name)}{k.problem !== null && <> <Mistake message={k.problem} reason={k.reason} /></>}</p>)}
       {stuck.length > 0 && <p data-notice="stuck">{notices.stuck(stuck.map(words.key))}</p>}
+      {hiddenBy !== null && <p data-notice="hidden">{notices.hidden(hiddenBy)}</p>}
       {rulesOff.map((off) => {
         const at = linesOf(off);
         return <p key={off.match} data-notice="off">{notices.off(off.match, off.rules, at && notices.lines(at.file, at.from, at.to))} <Mistake message={off.because} reason={off.reason} /></p>;

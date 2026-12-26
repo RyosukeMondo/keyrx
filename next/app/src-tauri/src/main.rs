@@ -2,6 +2,9 @@
 //! `keyrx-app-core` allows. It opens no keyboard, no port and no web page.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod menu;
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,7 +97,12 @@ fn watch(app: AppHandle, shell: Arc<Shell>) {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let folders = Folders::find(|name| std::env::var_os(name)).map_err(|e| e.message)?;
     let _alone = folders.only_one().map_err(|e| e.message)?;
-    let app = tauri::Builder::default()
+    let app = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let app = app
+        .menu(menu::menu)
+        .on_menu_event(|app, event| menu::chosen(app, event.id().as_ref()));
+    let app = app
         .invoke_handler(tauri::generate_handler![
             ask,
             plain_keys,

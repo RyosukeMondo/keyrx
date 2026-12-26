@@ -194,6 +194,13 @@ pub trait Os {
         Vec::new()
     }
 
+    /// The program for which the system hides all keys from keyrx now, so that
+    /// they type as they are printed. Empty: nobody knows which. `notes` says
+    /// it, too.
+    fn hidden_by(&self) -> Option<String> {
+        None
+    }
+
     /// What the user should know at this moment.
     fn notes(&self) -> Vec<Reason> {
         Vec::new()
