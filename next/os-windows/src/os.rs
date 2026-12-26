@@ -35,13 +35,18 @@ pub struct Windows<M> {
 
 impl<M: Machine> Windows<M> {
     /// `seen`: what the drivers say at the start.
-    pub fn new(machine: M, front: Arc<Front>, board: &'static Board, seen: Seen) -> Self {
-        front.lock().roster.change(seen.marked.clone());
+    pub fn new(mut machine: M, front: Arc<Front>, board: &'static Board, seen: Seen) -> Self {
+        let blind = machine.look_around();
+        {
+            let mut inner = front.lock();
+            inner.change(&seen);
+            inner.blind = blind;
+        }
         Self {
             machine,
             front,
             seen,
-            output: Output::new(board),
+            output: Output::new(board, blind),
             hooked: false,
             check: Check::default(),
             look_at: 0,
@@ -49,9 +54,9 @@ impl<M: Machine> Windows<M> {
         }
     }
 
-    fn event(stroke: Stroke) -> Event {
+    fn signal(stroke: Stroke) -> Signal {
         let press = stroke.kind == Kind::Down;
-        let signal = match stroke.place.key() {
+        match stroke.place.key() {
             Some(key) => Signal::Key { key, press },
             None => Signal::Unnamed {
                 code: stroke.place.0.into(),
@@ -61,11 +66,14 @@ impl<M: Machine> Windows<M> {
                     Kind::Again => State::Repeat,
                 },
             },
-        };
+        }
+    }
+
+    fn event(stroke: Stroke) -> Event {
         Event::Input {
             at: stroke.at,
             keyboard: KeyboardId(stroke.from.0),
-            signal,
+            signal: Self::signal(stroke),
         }
     }
 
@@ -86,14 +94,12 @@ impl<M: Machine> Windows<M> {
         let calm = !inner.gate.has_strokes();
         let slots = if inner.lost_sight || inner.gate.gave_up() {
             inner.lost_sight = false;
-            inner.gate.forget();
-            inner.roster.renew()
+            inner.renew()
         } else if let Some(seen) = calm.then(|| inner.seen.take()).flatten() {
             if seen == self.seen {
                 return false;
             }
-            let gone = inner.roster.change(seen.marked.clone());
-            gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
+            let gone = inner.change(&seen);
             self.seen = seen;
             gone
         } else {
@@ -115,10 +121,15 @@ impl<M: Machine> Windows<M> {
     /// it does not depend on news from Windows alone.
     fn look_around(&mut self) {
         let now = self.machine.now();
-        if self.hooked && now >= self.look_at {
+        if self.looks() && now >= self.look_at {
             self.look_at = now.saturating_add(LOOK);
             self.machine.look_around();
         }
+        self.output.blind = self.front.lock().blind;
+    }
+
+    fn looks(&self) -> bool {
+        self.hooked || self.output.has_owed()
     }
 
     /// Safety layer 7.
@@ -172,17 +183,19 @@ impl<M: Machine> Os for Windows<M> {
         // What keyrx itself holds is not held by a hand.
         let ours = self.output.board();
         let down = self.machine.down();
+        self.front.caps.begins(&down);
         let down = down.into_iter().filter(|place| !ours.is_held(*place));
         let now = self.machine.now();
         self.front.lock().gate.take(Slot(id.0), down, now);
         Ok(Taken::Yes)
     }
 
-    /// The strokes that were not fetched yet could be returned here; now they
-    /// are lost: see [`crate::gate::Gate::let_go`].
     fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
-        self.front.lock().gate.let_go(Slot(id.0));
-        Vec::new()
+        let last = self.front.lock().gate.let_go(Slot(id.0));
+        // No key repeats any more: its end comes at once.
+        let typed = last.into_iter().filter(|stroke| stroke.kind != Kind::Again);
+        let named = |stroke: Stroke| (stroke.at, Self::signal(stroke));
+        typed.map(named).collect()
     }
 
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
@@ -198,7 +211,7 @@ impl<M: Machine> Os for Windows<M> {
         if nothing {
             let soon = self.machine.now().saturating_add(AGAIN);
             let soon = self.output.is_owing().then_some(soon);
-            let look = self.hooked.then_some(self.look_at);
+            let look = self.looks().then_some(self.look_at);
             let due = until.into_iter().chain(soon).chain(look);
             let due = due.chain(self.check.next());
             self.machine.sleep(due.min());
@@ -263,7 +276,7 @@ impl<M: Machine> Os for Windows<M> {
         let stuck = stuck.collect::<Vec<_>>().join(" and the ");
         let stuck = (!stuck.is_empty()).then(|| {
             format!(
-                "Windows still holds the {stuck} for keyrx, because it takes no release here; \
+                "Windows may still hold the {stuck} for keyrx, because it takes no release here; \
                  press and release the real {stuck} once"
             )
         });

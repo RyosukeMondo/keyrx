@@ -4,7 +4,7 @@
 //! everybody waits for the answer.
 
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -141,10 +141,21 @@ fn run(orders: &Receiver<Order>, ready: &SyncSender<u32>) {
         while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
             super::fault::at("hook-thread");
             SIGN.store(now(), Ordering::Release);
+            lose(hook);
             while let Ok(order) = orders.try_recv() {
                 let _ = order.done.send(set(&mut hook, order.on));
             }
         }
+    }
+}
+
+/// Only for a trial: the hook goes and nobody is told, as Windows does it. Once.
+fn lose(hook: HHOOK) {
+    static LOST: AtomicBool = AtomicBool::new(false);
+    if !hook.is_null() && super::fault::is_asked("lose-hook") && !LOST.swap(true, Ordering::Relaxed)
+    {
+        // SAFETY: a hook of this thread.
+        unsafe { UnhookWindowsHookEx(hook) };
     }
 }
 
@@ -210,7 +221,7 @@ fn look(key: &KBDLLHOOKSTRUCT, message: WPARAM) -> Verdict {
         injected: key.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) != 0,
         extra: key.dwExtraInfo,
     };
-    let verdict = shared.front.see(&raw, now);
+    let verdict = shared.front.see(&raw, now, super::machine::ask_for_release);
     if verdict == Verdict::Stop {
         (shared.wake)();
     }

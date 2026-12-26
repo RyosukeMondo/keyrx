@@ -52,6 +52,12 @@ impl Roster {
         *known.unwrap_or(&self.rest)
     }
 
+    /// The one for keys without a mark.
+    #[must_use]
+    pub fn rest(&self) -> Slot {
+        self.rest
+    }
+
     /// Every keyboard gets a new number, as if all had been unplugged and
     /// plugged in again. Returns the old ones.
     pub fn renew(&mut self) -> Vec<Slot> {

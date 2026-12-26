@@ -4,11 +4,17 @@
 mod common;
 
 use common::{place, Bench};
+use keyrx_engine::Key;
 use keyrx_host::orders::Order;
+use keyrx_host::os::Signal;
 use keyrx_host::protocol::{Device, DeviceState};
+use keyrx_host::Os;
+use keyrx_os_windows::board::Board;
 use keyrx_os_windows::drivers::{look, Plugged, Seen, Theirs};
-use keyrx_os_windows::fake::Drivers;
+use keyrx_os_windows::fake::{Drivers, Pc};
+use keyrx_os_windows::machine::{Machine, Press};
 use keyrx_os_windows::marks::theirs::number_of;
+use keyrx_os_windows::os::Windows;
 
 const PAD: &str = r"HID\VID_04D9&PID_A02A\7&AAAA&0&0000";
 const DESK: &str = r"HID\VID_046D&PID_C31C\7&BBBB&0&0000";
@@ -309,4 +315,100 @@ fn a_keyboard_gets_its_name_only_if_model_and_number_lead_to_one() {
     assert_eq!(first_name(&another_model), "Tiny Keypad");
     let same_model = twin_of_pad("VID_04D9&PID_A02A");
     assert_eq!(first_name(&same_model), model(PAD), "it could be either");
+}
+
+/// A new keyboard types before its driver told keyrx its number.
+#[test]
+fn a_key_held_while_its_keyboard_joins_the_list_is_released() {
+    let desk_only = Drivers {
+        theirs: hashed(&[DESK]),
+        ..three()
+    };
+    let rules = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\nCapsLock = \"LCtrl\"\n";
+    for before in [look(&desk_only), Seen::default()] {
+        for repeats in [false, true] {
+            let mut b = Bench::with(rules, before.clone());
+            b.pc.key_from(mark(PAD), place("CapsLock"), true);
+            b.turn();
+            b.pass(400_000);
+            b.pc.front.drivers_say(look(&three()));
+            b.turn();
+            if repeats {
+                b.pc.key_from(mark(PAD), place("CapsLock"), true);
+                b.turn();
+            }
+            b.pc.key_from(mark(PAD), place("CapsLock"), false);
+            b.turn();
+            assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+            assert!(b.board.held().is_empty());
+        }
+    }
+}
+
+/// The watchdog could not release a key in front of an administrator's window,
+/// and the next worker starts there.
+#[test]
+fn what_was_typed_just_before_it_is_given_back_is_not_lost() {
+    let pc = Pc::default();
+    pc.pass(10_000_000);
+    let front = std::sync::Arc::clone(&pc.front);
+    let board: &'static Board = Box::leak(Box::default());
+    let mut os = Windows::new(pc.clone(), front, board, Seen::default());
+    let id = os.keyboards().unwrap()[0].id;
+    os.take(id).unwrap();
+    for (key, down) in [("A", true), ("A", true), ("A", false), ("B", true)] {
+        pc.key(place(key), down);
+    }
+    // The loop did not look yet, and the hook gave them to nobody.
+    assert!(pc.typed().is_empty());
+    let last: Vec<_> = os.let_go(id).into_iter().map(|(_, s)| s).collect();
+    let key = |name, press| Signal::Key {
+        key: Key::from_name(name).unwrap(),
+        press,
+    };
+    assert_eq!(last, [key("A", true), key("A", false), key("B", true)]);
+    pc.key(place("C"), true);
+    assert_eq!(pc.typed(), [(place("C"), true)], "the next one passes");
+}
+
+#[test]
+fn a_worker_that_starts_blind_keeps_what_is_owed() {
+    let bench = || {
+        let pc = Pc::default();
+        pc.pass(10_000_000);
+        let board: &'static Board = Box::leak(Box::default());
+        let ctrl = place("LCtrl");
+        board.note(ctrl, true);
+        let down = [Press {
+            place: ctrl,
+            down: true,
+        }];
+        pc.clone().send(&down);
+        (pc, board)
+    };
+    for (told, before) in [(true, true), (false, true), (true, false)] {
+        let (pc, board) = bench();
+        let comes_to_the_front = || match told {
+            true => pc.elevated(true),
+            false => pc.elevated_silently(true),
+        };
+        if before {
+            comes_to_the_front();
+        }
+        let front = std::sync::Arc::clone(&pc.front);
+        let mut os = Windows::new(pc.clone(), front, board, Seen::default());
+        if !before {
+            comes_to_the_front();
+        }
+        let mut turn = |pc: &Pc| {
+            pc.pass(300_000);
+            os.wait(None, &mut Vec::new()).unwrap();
+            os.stuck()
+        };
+        assert_eq!(turn(&pc).len(), 1, "it says so");
+        assert_eq!(pc.held(), [place("LCtrl")]);
+        pc.elevated_silently(false);
+        (0..3).for_each(|_| drop(turn(&pc)));
+        assert!(pc.held().is_empty() && turn(&pc).is_empty());
+    }
 }

@@ -15,7 +15,11 @@ back() { # WAY: the screen is open again, nothing is held, the rules work
 }
 # The third is what a change to another user does to this session.
 for way in meta_l+l lock-command disconnect; do
-  keys down kbd1 caps_lock; sleep .5; need "$way: Shift is held" '[ "$(down_now)" = LShift ]'
+  # Else the watcher, which belongs to an administrator, can be in front.
+  window
+  # The other key ends the repeats: at the lock screen no program can stop
+  # them, and they would switch CapsLock on (docs, limits).
+  keys down kbd1 caps_lock; keys press kbd1 c; sleep .5; need "$way: Shift is held" '[ "$(down_now)" = LShift ]'
   case $way in
     meta_l+l) keys press kbd2 $way ;;
     lock-command) desk 'rundll32 user32.dll,LockWorkStation' ;;
@@ -27,7 +31,7 @@ for way in meta_l+l lock-command disconnect; do
   keys press ps2 shift; type_password; back "$way"
 done
 # Alt gives Win. Whether Windows locks at all then is part of the answer.
-use swapped; keys down kbd1 alt; sleep .3; keys press kbd1 l; sleep 3; keys up kbd1 alt
+window; use swapped; keys down kbd1 alt; sleep .3; keys press kbd1 l; sleep 3; keys up kbd1 alt
 echo "Win+L by a rule: $(state)"
 if is locked=yes; then
   # Win stuck would make each letter of the password a command. No help here.
@@ -35,7 +39,7 @@ if is locked=yes; then
 else
   check "Win+L by a rule does not lock, and nothing stays down: $(down_now)" '[ -z "$(down_now)" ]'
 fi
-use vm; keys down kbd1 caps_lock; keys press ps2 ctrl+alt+delete; sleep 3
+window; use vm; keys down kbd1 caps_lock; keys press kbd1 c; keys press ps2 ctrl+alt+delete; sleep 3
 need "Ctrl+Alt+Del: another desktop: $(state)" 'is desktop=false'
 keys up kbd1 caps_lock; keys press ps2 esc; sleep 2; back "Ctrl+Alt+Del"
 test_ends

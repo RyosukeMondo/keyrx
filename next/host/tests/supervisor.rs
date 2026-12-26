@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use keyrx_host::beat::Beat;
@@ -154,12 +154,25 @@ fn a_pause_survives_a_crash_of_either_process_but_not_a_good_end() {
     assert_eq!(blocks(&told), [None]);
 }
 
-/// Another program holds every worker up.
-struct HeldUp;
+/// Another program holds every worker up, or the session ends at the moment
+/// when a worker does.
+struct Odd {
+    held_up: bool,
+    stop: Mutex<Option<Stop>>,
+}
 
-impl Platform for HeldUp {
+static HELD_UP: Odd = Odd {
+    held_up: true,
+    stop: Mutex::new(None),
+};
+static SESSION_ENDS: Odd = Odd {
+    held_up: false,
+    stop: Mutex::new(None),
+};
+
+impl Platform for Odd {
     fn held_up_by_another(&self) -> bool {
-        true
+        self.held_up
     }
     fn usual_socket(&self) -> Option<PathBuf> {
         Unix.usual_socket()
@@ -171,7 +184,8 @@ impl Platform for HeldUp {
         Unix.connect(at)
     }
     fn when_asked_to_stop(&self, stop: Stop) -> std::io::Result<()> {
-        Unix.when_asked_to_stop(stop)
+        *self.stop.lock().unwrap() = Some(stop);
+        Ok(())
     }
     fn beat(&self, freeze: Duration) -> std::io::Result<Box<dyn Beat>> {
         Unix.beat(freeze)
@@ -183,7 +197,11 @@ impl Platform for HeldUp {
         Unix.ask_to_stop(worker);
     }
     fn watching(&self) {}
-    fn cleared(&self) {}
+    fn cleared(&self) {
+        if let (false, Some(stop)) = (self.held_up, &*self.stop.lock().unwrap()) {
+            stop();
+        }
+    }
     fn at_sign_in(&self, on: Option<bool>) -> Result<bool, String> {
         Unix.at_sign_in(on)
     }
@@ -197,8 +215,33 @@ fn ends_through_another_program_do_not_count_but_not_for_ever() {
     let folder = tempfile::tempdir().unwrap();
     let mut scripts = vec!["exit 1"; 12];
     scripts.push("exit 0");
-    let told = supervise_on(&HeldUp, folder.path(), &scripts, 60_000);
+    let told = supervise_on(&HELD_UP, folder.path(), &scripts, 60_000);
     let mut counts = vec![0; 11];
     counts.extend([1, 2]);
     assert_eq!(told.counts(), counts);
+}
+
+#[test]
+fn a_worker_is_told_how_often_it_was_started_again_and_why() {
+    let folder = tempfile::tempdir().unwrap();
+    let scripts = ["exit 1", "printf .; exec sleep 100", "exit 0"];
+    let told = supervise_in(folder.path(), &scripts, 60_000);
+    let again: Vec<_> = told.starts.into_iter().map(|s| s.again).collect();
+    let (crashed, frozen) = ("it crashed".to_owned(), "it was frozen".to_owned());
+    assert_eq!(again, [None, Some((1, crashed)), Some((2, frozen))]);
+
+    let told = supervise_on(&HELD_UP, folder.path(), &["exit 1", "exit 0"], 60_000);
+    let (_, why) = told.starts[1].again.clone().unwrap();
+    assert!(why.contains("another program"), "{why}");
+}
+
+/// Windows ends all programs when the computer is switched off, in any order.
+#[test]
+fn a_worker_that_ends_with_the_session_has_not_crashed() {
+    for (before, left) in [("0", "0"), ("2", "2"), ("5", "5")] {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("crashes"), before).unwrap();
+        let told = supervise_on(&SESSION_ENDS, folder.path(), &["exit 1"], 60_000);
+        assert_eq!(told.crashes.as_deref(), Some(left));
+    }
 }

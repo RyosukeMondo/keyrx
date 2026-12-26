@@ -6,7 +6,9 @@ Muhenkan = "Escape"
 F13 = "F14"'
 window
 for key in grave_accent henkan muhenkan hiragana katakanahiragana yen ro caps_lock; do
-  clear; keys press ps2 $key; echo "plain    $key: $(lines | paste -sd' ')"
+  clear; keys press ps2 $key; seen=$(lines | paste -sd' '); echo "plain    $key: $seen"
+  # The key has this code on no other layout.
+  [ $key != grave_accent ] || need "the layout is Japanese" '[[ "$seen" == *"29 vkf"[34]* ]]'
 done
 start jis
 for key in grave_accent hiragana katakanahiragana yen ro caps_lock; do

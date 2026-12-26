@@ -177,6 +177,16 @@ const TABLE: &[(u16, u8, Key)] = &[
     (0xF02F, 0x2F, Key(0x291)), // Help
 ];
 
+pub const CAPS_LOCK: Place = Place(0x3A);
+pub const VK_CAPITAL: u32 = 0x14;
+
+/// Keys of a Japanese layout that Windows believes to be down until the next
+/// one of them comes, because it never hears of their release.
+#[must_use]
+pub fn never_ends(vk: u32) -> bool {
+    (0xF0..=0xFD).contains(&vk)
+}
+
 /// Together with Ctrl this key means "Break", and programs know that by another
 /// code.
 pub const PAUSE_KEY: Place = Place(PAUSE);
@@ -235,11 +245,19 @@ impl Raw {
     }
 
     /// On a Japanese layout Windows tells a hook that these keys were pressed,
-    /// but reportedly not that they were released.
+    /// but not that they were released (seen in Windows 11, 2026-12-25).
     #[must_use]
     pub fn has_no_release(&self) -> bool {
         let japanese = matches!(self.scan, 0x29 | 0x3A | 0x70 | 0x7B);
-        japanese && !self.extended && (self.vk == 0x19 || (0xF0..=0xFD).contains(&self.vk))
+        japanese && !self.extended && (self.vk == 0x19 || never_ends(self.vk))
+    }
+
+    /// The press of a `CapsLock` whose release Windows would keep for itself.
+    /// The layout decides that at the press, and with Shift there is one: see
+    /// [`crate::front::Front::see`].
+    #[must_use]
+    pub fn hides_its_release(&self) -> bool {
+        self.down && self.scan == u32::from(CAPS_LOCK.0) && self.has_no_release()
     }
 }
 

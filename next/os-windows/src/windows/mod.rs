@@ -2,6 +2,8 @@
 //! without Windows.
 
 mod drivers;
+mod ending;
+mod eye;
 mod eyes;
 pub mod fault;
 mod hook;
@@ -40,7 +42,7 @@ pub fn main() -> std::process::ExitCode {
         prepare,
         session: watch_session,
         notices: keyrx_host::notice::nowhere,
-        in_front: Where::Nowhere("keyrx does not ask Windows yet"),
+        in_front: Where::Inside(eye::open),
         platform: &Pc,
     })
 }
