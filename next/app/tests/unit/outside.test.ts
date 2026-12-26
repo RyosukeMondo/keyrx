@@ -169,6 +169,14 @@ describe.each(['demo', 'service'] as const)('what others wrote stays: %s', (name
     expect(file()).toContain('A = "B"');
   });
 
+  it('has no step to undo once the file says the same as the window', async () => {
+    const { store, outside, html } = await windowOn(name, PLAIN);
+    set(store, 'C', 'E');
+    await outside(PLAIN.replace('C = "D"', 'C = "E"'));
+    expect(listed(store)).toEqual([]);
+    expect(html()).toMatch(/id="undo"[^>]*disabled/);
+  });
+
   it('brings the comments back when an applied removal is undone', async () => {
     const { store, file } = await windowOn(name, PLAIN);
     remove(store, 'A');
