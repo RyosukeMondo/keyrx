@@ -255,24 +255,59 @@ is up already, so the press is needed. The others see **a release and no second 
 (tests `input::tests::hands`). It needs the right to write: `DeviceAllow=char-input rw` in the unit.
 Without it `stuck_keys` and the sentence `keys_stay_down` name the key and the way out.
 
-Measured with up to 20 ms put into the hand-over (one place in three), 720 pauses and resumes, seeds 1 to 3:
+The first repair lost keys. Three causes, each with a test that failed before:
 
-| | before | now |
+| Cause | Now | Test |
 |---|---|---|
-| taps | 1,807 | 2,050 |
-| stuck until the next press | 42 | 5 |
-| down at the end | 5 | 1 |
-| typed twice | 0 | 0 |
-| lost | 0 | 13 |
+| the kernel drops a press of a key that is down, so a tap of the same key while our press was on was gone | its release comes through and is not ours (older than our release): the tap is typed | `a_tap_that_our_own_press_swallowed_is_typed` |
+| a report of the keyboard between our keys and our `SYN_REPORT` took them with it, so our press was not known | our presses are told by their time | `our_press_is_found_in_a_report_of_the_keyboard` |
+| a pause before the next try forgot the keys that were down | the keyboard is put right before it is let go | `letting_go_puts_the_keys_right_first` |
 
-Without the delays: 1,232 taps, nothing stuck, twice or lost. **So it is not finished.** Not
-explained by a test yet: the rest that stays (perhaps a `pause` that comes while a next try is
-due: `let_go` of a keyboard that is not taken drops `Input::stuck`), and the lost ones (perhaps a real press
-of the same key between our press and our release, which the kernel throws away).
-Not tried: libinput, X11, a Wayland desktop and the console. The window (`Notices.tsx`) still says "Windows
-holds it" for `stuck_keys`, also on Linux.
+Only the third was seen as such (in the code); no traced run had it. The first was behind every
+lost tap traced, the second is shown by the test on the events as the kernel would hand them out.
 
-To measure again: `next/os-linux/tests/stall/measure.sh` (the way of the fourth reviewer).
+**Two limits stay, both set by the kernel** (`drivers/input/input.c`, v7.0):
+
+- `input_get_disposition` passes a key event only if it changes the state of the key, and
+  `input_inject_event` shares that state with the keyboard. A key that is pressed while our press
+  of it is on, and still held when we release, leaves nothing: no press, and its release is
+  dropped, too. (A HID keyboard sends no scan code then either: `hid-input.c` sends it only when
+  the state changes.) Test: `a_press_that_is_still_held_when_ours_ends_is_gone_without_a_trace`.
+  It takes a second tap of the very key whose release fell into the grab, within the
+  milliseconds that giving back takes.
+- `evdev_events` hands the events of a grabbed keyboard to us alone, so a release that fell into
+  the grab can be told only after the keyboard is free. Who taps the key again before that is
+  seen as pressing a key that is down; its release ends it. libinput ignores the second press
+  (not tried), so the two taps become one long one. Test:
+  `a_tap_before_the_release_could_be_told_joins_the_one_before`.
+
+Measured with up to 20 ms put into the hand-over (one place in three), seeds 1 to 6 with 6
+rounds of 40 pauses and resumes each (1,440 of them):
+
+| | before (`cc4b9f80^`) | first repair (`56c29ca5`) | now |
+|---|---|---|---|
+| taps | 3,802 | 4,253 | 3,935 |
+| pressed again while down | 62 | 20 | 9 |
+| down at the end | 5 | 0 | 0 |
+| typed twice | 0 | 0 | 0 |
+| lost | 0 | 37 | 6 |
+
+A second, traced run of "now" (3,945 taps): 12 lost, all 12 of the first limit; 4 pressed again,
+all 4 of the second; none down at the end. Without the delays all three versions have nothing
+stuck, twice or lost (about 2,500 taps each). The added delay of a key is as before
+(`tests/latency.rs`, release, two turns each: p50 95 to 115 µs before, 108 to 114 µs now). Lost keys are not zero: the old code lost none and
+left keys down, which a desktop repeats for ever. Repairing only modifiers was not chosen: the
+limits are the same for them.
+
+Not tried: libinput, X11, a Wayland desktop and the console; a real keyboard. A process that ends
+between two tries leaves its stuck keys. The window (`Notices.tsx`) still says "Windows holds it"
+for `stuck_keys`, also on Linux.
+
+Open beside this: `way_out::a_hang_alone_is_no_emergency` fails since the merge with the Windows
+version (`56c29ca5`; 8 of 8 also without this repair): `status` now notes that keyrx was started
+again "because it crashed", and the test expects no note.
+
+To measure again: `next/os-linux/tests/stall/measure.sh [COMMIT]`.
 Do not print from the worker for it: when its output is closed, it panics.
 
 **What the user decides in a trial stays after it.** `fuzz` with seed 9029 failed in 11 of 14 runs: after
