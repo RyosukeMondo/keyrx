@@ -5,7 +5,10 @@
 [ -e "${TRIAL:-/none}/start.cmd" ] || skip 'TRIAL does not name the folder of the trial'
 desktop='C:\Users\tester\Desktop' home='C:\Users\tester\AppData\Local\keyrx-trial'
 own="$home\\keyrx.exe --profiles $home\\profiles --state $home\\state"
-admin "Remove-Item -Recurse -Force $desktop\\keyrx-trial -ErrorAction SilentlyContinue"
+# A run that was cut off leaves its trial behind.
+admin "Get-Process cmd -ErrorAction SilentlyContinue | Stop-Process -Force
+  Get-Process keyrx* | Stop-Process -Force; Start-Sleep 1
+  Remove-Item -Recurse -Force $home, $desktop\\keyrx-trial -ErrorAction SilentlyContinue" > /dev/null
 need "nothing is left of an earlier trial" '[ "$(admin "Test-Path $home")" = False ]'
 "$vm" copy "$TRIAL" vm:C:/Users/tester/Desktop/
 trial_mode() { desk "& $own --json status" | grep -o '"mode":"[a-z_]*"' | cut -d'"' -f4; }
