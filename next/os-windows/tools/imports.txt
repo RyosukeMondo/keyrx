@@ -187,6 +187,8 @@ user32.dll FindWindowExW
 user32.dll FindWindowW
 user32.dll GetAsyncKeyState
 user32.dll GetForegroundWindow
+user32.dll GetKeyState
+user32.dll GetKeyboardLayout
 user32.dll GetLastInputInfo
 user32.dll GetMessageW
 user32.dll GetUserObjectInformationW

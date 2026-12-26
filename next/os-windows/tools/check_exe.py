@@ -40,7 +40,7 @@ def wrong_with(path, allowed):
     # Libraries only from the folder of Windows (LOAD_LIBRARY_SEARCH_SYSTEM32).
     if not exe.folder(10) or exe.u16(exe.place(exe.folder(10)) + 0x4E) != 0x800:
         yield "it would load libraries from its own folder"
-    if b"/home/" in exe.data:
+    if any(home in exe.data for home in (b"/home/", b"/Users/", b"/Volumes/")):
         yield "holds a path of the PC it was built on"
     print(f"{Path(path).name}: {len(imports)} functions of {', '.join(sorted(libraries))}")
 
