@@ -4,4 +4,4 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/common.sh"
-{ date; keyrx status; keyrx devices; } 2>&1 | tee -a "$here/result.txt"
+{ date; keyrx status || true; keyrx devices || true; } 2>&1 | tee -a "$here/result.txt"
