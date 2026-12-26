@@ -10,6 +10,8 @@ use nix::unistd::{seteuid, Uid};
 
 use super::*;
 
+mod later;
+
 const K: u16 = *KEYS.start();
 const L: u16 = K + 1;
 

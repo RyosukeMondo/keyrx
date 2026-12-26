@@ -14,7 +14,7 @@
 use std::ops::Range;
 use std::os::fd::{BorrowedFd, RawFd};
 
-use evdev::{EventType, InputEvent, Synchronization};
+use evdev::{EventType, InputEvent, Key, Synchronization};
 use keyrx_engine::Micros;
 
 use crate::clock;
@@ -88,17 +88,35 @@ pub fn take_out(read: &mut Vec<InputEvent>, codes: &[u16], since: Micros) -> Vec
     }
 }
 
+/// Never typed from a release alone: a tap of one of these opens a menu or
+/// changes what comes next.
+const MODIFIERS: [Key; 8] = [
+    Key::KEY_LEFTCTRL,
+    Key::KEY_RIGHTCTRL,
+    Key::KEY_LEFTSHIFT,
+    Key::KEY_RIGHTSHIFT,
+    Key::KEY_LEFTALT,
+    Key::KEY_RIGHTALT,
+    Key::KEY_LEFTMETA,
+    Key::KEY_RIGHTMETA,
+];
+
 /// The taps that the kernel dropped because our press of the same key was on:
 /// all that is left of one is a release that is not ours. `seen` is all that was
 /// said of the keyboard after our presses of `codes`, in order; `on` lasts from
 /// the time they were said to the time we said the releases. Returns when each
 /// tap ended.
+///
+/// A keyboard that says "up" again for a key that is up already leaves the same
+/// trace, and nothing in the events tells the two apart. So no modifier is ever
+/// among the taps: a lost one is better than one that nobody typed.
 pub fn swallowed<'a>(
     codes: &[u16],
     on: Range<Micros>,
     seen: impl Iterator<Item = &'a InputEvent>,
 ) -> Vec<(Micros, u16)> {
-    let mut open = codes.to_vec();
+    let plain = |code: &u16| !MODIFIERS.contains(&Key::new(*code));
+    let mut open: Vec<u16> = codes.iter().copied().filter(plain).collect();
     let mut taps = Vec::new();
     for event in seen.filter(|e| is_key(e)) {
         let at = clock::stamp(event.timestamp());
@@ -222,15 +240,25 @@ mod tests {
         assert_eq!(take_out(&mut read, &[29], 10), [29], "nobody knows");
     }
 
+    /// A keyboard can say "up" for a key that is up already, which ends our
+    /// press and looks like the rest of a tap.
+    #[test]
+    fn a_release_alone_is_never_a_tap_of_a_modifier() {
+        // Control, Shift, Alt and Meta, left and right, and a letter.
+        let all = [29, 97, 42, 54, 56, 100, 125, 126, 30];
+        let seen: Vec<_> = all.iter().map(|&code| key_at(11, code, 0)).collect();
+        assert_eq!(swallowed(&all, 10..20, seen.iter()), [(11, 30)]);
+    }
+
     #[test]
     fn a_release_that_is_not_ours_shows_a_tap_that_was_dropped() {
-        let after = |seen: &[InputEvent]| swallowed(&[29, 30], 10..20, seen.iter());
-        assert_eq!(after(&[key_at(12, 29, 0)]), [(12, 29)]);
+        let after = |seen: &[InputEvent]| swallowed(&[30, 31], 10..20, seen.iter());
+        assert_eq!(after(&[key_at(12, 30, 0)]), [(12, 30)]);
         // Two taps: the second one was not dropped.
-        let seen = [key_at(12, 29, 0), key_at(13, 29, 1), key_at(14, 29, 0)];
-        assert_eq!(after(&seen), [(12, 29)]);
-        assert_eq!(after(&[key_at(20, 29, 0)]), [], "ours");
-        assert_eq!(after(&[key_at(9, 29, 0)]), [], "before our press");
-        assert_eq!(after(&[key_at(12, 31, 0), key_at(13, 30, 2)]), []);
+        let seen = [key_at(12, 30, 0), key_at(13, 30, 1), key_at(14, 30, 0)];
+        assert_eq!(after(&seen), [(12, 30)]);
+        assert_eq!(after(&[key_at(20, 30, 0)]), [], "ours");
+        assert_eq!(after(&[key_at(9, 30, 0)]), [], "before our press");
+        assert_eq!(after(&[key_at(12, 33, 0), key_at(13, 31, 2)]), []);
     }
 }
