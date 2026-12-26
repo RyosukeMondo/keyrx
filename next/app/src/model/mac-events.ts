@@ -13,7 +13,8 @@ export function movesOnMac(down: Set<string>, code: string, press: boolean): Mov
     down.add(code);
     return [[code, true]];
   }
-  down.delete(code);
+  // Told already when Command came up.
+  if (!down.delete(code)) return [];
   if (!isCommand(code)) return [[code, false]];
   const forgotten = [...down].filter((c) => !/^(Meta|Shift|Control|Alt)/.test(c));
   forgotten.forEach((c) => down.delete(c));

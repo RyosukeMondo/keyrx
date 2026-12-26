@@ -100,7 +100,7 @@ test('every field for a number takes a whole number', async ({ user: { page } })
   await expect(page.locator('[data-slot="pause"]')).toContainText('150 ミリ秒以内');
   const write = async (at: typeof field, text: string) => {
     await at.click();
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type(text, { delay: 30 });
     await expect(at).toBeFocused();
     await expect(at).toHaveValue(text);

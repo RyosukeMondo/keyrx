@@ -11,7 +11,7 @@ test('Caps Lock is one press, whether its lamp goes on or off', () => {
 });
 
 test('keys pressed with Command come up with it, and other modifiers stay', () => {
-  expect(all(['ShiftLeft', true], ['MetaLeft', true], ['KeyA', true], ['MetaLeft', false], ['ShiftLeft', false])).toBe('+ShiftLeft +MetaLeft +KeyA -KeyA -MetaLeft -ShiftLeft');
+  expect(all(['ShiftLeft', true], ['MetaLeft', true], ['KeyA', true], ['MetaLeft', false], ['KeyA', false], ['ShiftLeft', false])).toBe('+ShiftLeft +MetaLeft +KeyA -KeyA -MetaLeft -ShiftLeft');
 });
 
 test('without Command all is as it was', () => {

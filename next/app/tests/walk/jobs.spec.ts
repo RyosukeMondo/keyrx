@@ -12,6 +12,8 @@ async function spaceAndH(user: User) {
   await user.press('Space');
   await user.click('[data-kind="tap_hold"]');
   await user.click('[data-set="own"]');
+  // The focus follows with the next picture, which a robot can outrun.
+  await expect(user.page.locator('#ear')).toBeFocused();
   await user.press('KeyH');
   await user.press('ArrowLeft');
 }

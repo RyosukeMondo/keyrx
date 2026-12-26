@@ -37,6 +37,9 @@ pub fn menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 pub fn chosen<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if id == QUIT {
         for window in app.webview_windows().into_values() {
+            // It may ask, so it has to be seen.
+            let _ = window.unminimize();
+            let _ = window.set_focus();
             let _ = window.close();
         }
     }
