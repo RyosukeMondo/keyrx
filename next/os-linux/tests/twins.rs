@@ -1,6 +1,11 @@
 //! Two keyboards of one model: the same name, and no serial number that tells
 //! them apart.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
 
 mod pretend;
 

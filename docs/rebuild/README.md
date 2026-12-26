@@ -42,6 +42,7 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `28-yamy.md` | living beside yamy and moving from it: proposal, not decided |
 | `29-windows-host.md` | keyrx on Windows without a driver: processes, layers of safety, what cannot work |
 | `31-macos-host.md` | keyrx on macOS without a driver: what is used and why, layers of safety, what cannot work, the trial |
+| `32-old-findings.md` | 17 defects an outside look found in the old crates, and why none is in the new ones |
 | `20-roadmap.md` | state, stages, pass conditions, parallel work |
 | `21-linux-host.md` | the Linux service: design, safety tests, numbers, socket for the app |
 | `22-changed-behaviour.md` | what the new engine does differently on purpose, its new features, how it was checked |
