@@ -11,7 +11,13 @@ old=$(desktop) first=$(worker)
 keys down kbd1 caps_lock; keys press kbd1 c; sleep .5; need "Ctrl is held" '[ "$(down_now)" = LCtrl ]'
 admin 'shutdown /h' > /dev/null || true
 if ! within 120 is_off; then skip 'this machine does not hibernate'; fi
-"$vm" up > /dev/null 2>&1; within 120 is_up; sleep 10
+# Windows can hang while it comes back, with nothing of keyrx there, too: document 29.
+# Nothing is known about keyrx then. The tests after this get a Windows that started anew.
+if ! "$vm" up > /dev/null 2>&1; then
+  "$vm" --end; "$vm" up > /dev/null 2>&1; within 120 is_up; restart
+  skip 'Windows did not come back from its hibernation'
+fi
+within 120 is_up; sleep 10
 new=$(desktop); need "it woke up and did not start anew: $new" '[ -n "$new" ] && [ "$new" = "$old" ]'
 if is locked=yes; then keys press ps2 ctrl; type_password; fi
 need "awake: $(state)" 'is locked=no'
