@@ -152,6 +152,9 @@ fn a_pause_survives_a_crash_of_either_process_but_not_a_good_end() {
     assert_eq!(told.block, None);
     told = supervise_in(folder.path(), &["exit 0"], 50);
     assert_eq!(blocks(&told), [None]);
+    // Told by the last look at a hang.
+    told = supervise_in(folder.path(), &["printf .L; exit 1", "exit 0"], 50);
+    assert_eq!(blocks(&told), [None, Some(Block::KeysLost)]);
 }
 
 /// Another program holds every worker up, or the session ends at the moment

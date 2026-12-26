@@ -116,6 +116,8 @@ export const ja = {
     unused: (others: string[]) => `まだ使う設定がありません: ${without(others)}`,
     plainKeys: (others: string[]) => `別のプログラムがキーを調べているので、いまは${without(others)}`,
     crashed: (others: string[]) => `何度も異常終了したので止めています: ${without(others)}`,
+    /** Too much was typed while keyrx hung; the keys may have been among it. */
+    keysLost: (others: string[]) => `打ったキーの一部が分からなくなったので、念のため止めています: ${without(others)}`,
     notCounted: (others: string[]) => `異常終了の回数を数えられないので、念のため止めています: ${without(others)}`,
     offline: 'keyrx 本体につながりません',
     full: 'keyrx 本体に、この画面をつなぐ空きがありません',

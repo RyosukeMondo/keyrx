@@ -168,9 +168,32 @@ H = "Left"
 ```
 
 - Patterns like those for keyboards (`*`, case ignored), compared with every name the host gives for the
-  application in front: `Engine::set_app(at, names, ...)`, the name of the program and the title of
-  the window, say. **No host calls it yet**; until one does, and wherever the system does not tell
-  (some Wayland desktops), a rule with `app = "x"` is never used and one with `app = "!x"` always.
+  application in front: `Engine::set_app(at, names, ...)`. On Linux `keyrx apps` tells the class of
+  the program, never a title (`21-linux-host.md`); on Windows nothing tells it yet.
+- **While it is not known, no rule that asks for it applies**, neither `app = "x"` nor `app = "!x"`:
+  a rule may not act where it is not known to be allowed. That is so before the first word, when the
+  source ends or hangs, and wherever the system does not tell (GNOME on Wayland). `keyrx status` says
+  then how many rules are off, where they are and why, and `keyrx why` says "application not known". No window in front
+  is something that is known: there `!x` applies.
+- So both wishes can be written:
+
+```toml
+# Only where it is surely not the game:
+[[keyboard.when]]
+app = "!game"
+[keyboard.when.keys]
+CapsLock = "LCtrl"
+```
+```toml
+# Everywhere but in the game, also while nobody knows the program:
+[keyboard.keys]
+CapsLock = "LCtrl"
+[[keyboard.when]]
+app = "game"
+[keyboard.when.keys]
+CapsLock = "CapsLock"
+```
+
 - Changing the application sends nothing by itself. A key that is down keeps doing what its press
   began, and its release undoes that. Everything due before the change happens before it.
 - A key that still waits (behind an undecided key or for a chord) gets the rules of the application
@@ -179,7 +202,7 @@ H = "Left"
 - Which application is in front is private. A masked recording has the *patterns* that matched
   instead of the names, and leaves out changes that no rule asks about; so it tells that a rule for
   `bank*` was in use, and never a name or title the configuration does not contain. A recording that shows all keys shows the names, too.
-- The format of a recording has the number 2 since then. An older file is refused with
+- The format of a recording has the number 3 since then (`null` for names: not known). An older file is refused with
   "made by an older version ... record it again".
 
 # How it was checked, and what is left (25 December 2026)

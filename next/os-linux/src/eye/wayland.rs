@@ -265,11 +265,18 @@ impl Wayland {
         if self.kind.is_none() {
             return Seen::Unknown(self.why.clone());
         }
-        let mut windows = self.windows.values();
-        match windows.find(|w| w.active && !w.app.is_empty()) {
-            Some(window) => Seen::Program(window.app.clone()),
-            None => Seen::Nothing,
-        }
+        in_front(self.windows.values())
+    }
+}
+
+fn in_front<'a>(windows: impl Iterator<Item = &'a Window>) -> Seen {
+    let mut active = windows.filter(|w| w.active).peekable();
+    if active.peek().is_none() {
+        return Seen::Nothing;
+    }
+    match active.find(|w| !w.app.is_empty()) {
+        Some(window) => Seen::Program(window.app.clone()),
+        None => Seen::Unknown(Reason::ProgramWithoutName),
     }
 }
 
@@ -285,5 +292,31 @@ impl Eye for Wayland {
         } else {
             Seen::Unknown(Reason::DesktopSilent)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_without_a_name_is_not_no_window() {
+        let window = |app: &str, active| Window {
+            app: app.into(),
+            active,
+            ..Window::default()
+        };
+        let nameless = Seen::Unknown(Reason::ProgramWithoutName);
+        for (windows, seen) in [
+            (vec![], Seen::Nothing),
+            (vec![window("a", false), window("", false)], Seen::Nothing),
+            (vec![window("a", false), window("", true)], nameless),
+            (
+                vec![window("", true), window("b", true)],
+                Seen::Program("b".into()),
+            ),
+        ] {
+            assert_eq!(in_front(windows.iter()), seen);
+        }
     }
 }

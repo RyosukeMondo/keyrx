@@ -209,8 +209,9 @@ impl Watch {
                 let names: Vec<&str> = self.names.iter().map(String::as_str).collect();
                 keyrx_core::runtime::device_pattern::matches_any(&names, pattern)
             }
-            // The old configuration cannot ask for an application.
-            Term::App(_, is) => !is,
+            // The old configuration cannot ask for an application, and nobody
+            // tells it here.
+            Term::App(..) => false,
         };
         block
             .candidates(key)

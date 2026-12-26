@@ -181,7 +181,7 @@ export function createLab(options: LabOptions): LabBackend {
     recording: recorder ? count : null, recordingFor: null, ended,
     recordingLeft: recorder && Math.max(0, (recordUntil - performance.now()) / 1000),
     confirming: confirming && { keys: CONFIRM, holdSeconds: hold / 1000, left: confirming.left(), notice: false },
-    refused, refusedBecause: null, others: [], stuck: [], rulesOff: [], notes: [], appRulesOff: rules && withoutApps(rules),
+    refused, refusedBecause: null, others: [], stuck: [], rulesOff: [], notes: [], frontFrom: null, appRulesOff: rules && withoutApps(rules),
   });
   const tell = () => watchers.forEach((w) => w(status()));
 

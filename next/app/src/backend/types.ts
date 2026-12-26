@@ -142,6 +142,8 @@ export interface Status {
   /** Only if the rules that run ask for an application; null: it is known, or
    * nobody asks. */
   appRulesOff: AppRulesOff | null;
+  /** The program that tells which application is in front; null: none does. */
+  frontFrom: string | null;
   /** What else the service wants its user to know. */
   notes: Sentence[];
 }

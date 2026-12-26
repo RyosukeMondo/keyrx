@@ -223,14 +223,20 @@ impl X11 {
 
     /// What is written on a window; nothing if it is not there.
     fn property(&mut self, window: u32, property: u32) -> Result<Option<Vec<u8>>> {
+        let written = self.written_on(window, property)?;
+        Ok(written.map(Option::unwrap_or_default))
+    }
+
+    /// The same, but the inner `None`: there is no such window.
+    fn written_on(&mut self, window: u32, property: u32) -> Result<Option<Option<Vec<u8>>>> {
         // Any type, from the begin, 4 kB at most.
         self.send(GET_PROPERTY, &[window, property, 0, 0, 1024], &[])?;
-        Ok(self.answer()?.map(|answer| {
-            let answer = answer.unwrap_or_default();
+        let text = |answer: Vec<u8>| {
             let unit = usize::from(answer.get(1).copied().unwrap_or(0)) / 8;
             let length = word(&answer, 16).unwrap_or(0) as usize * unit;
             answer.get(32..32 + length).unwrap_or_default().to_vec()
-        }))
+        };
+        Ok(self.answer()?.map(|answer| answer.map(text)))
     }
 
     /// `None`: the server does not answer.
@@ -267,18 +273,20 @@ impl X11 {
             Some(0) => return Ok(Some(Seen::Nothing)),
             Some(window) => window,
         };
-        let Some(names) = self.property(window, WM_CLASS)? else {
+        let Some(names) = self.written_on(window, WM_CLASS)? else {
             return Ok(None);
+        };
+        // Openbox does not take back the window that was closed last.
+        let Some(names) = names else {
+            return Ok(Some(Seen::Nothing));
         };
         // The name of the program and that of its class, each ended by zero.
         let class = names.split(|b| *b == 0).nth(1).unwrap_or_default();
         let class: String = class.iter().copied().map(char::from).collect();
-        let is_empty = class.is_empty();
-        Ok(Some(if is_empty {
-            Seen::Nothing
-        } else {
-            Seen::Program(class)
-        }))
+        if class.is_empty() {
+            return unknown(Reason::ProgramWithoutName);
+        }
+        Ok(Some(Seen::Program(class)))
     }
 }
 

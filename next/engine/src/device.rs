@@ -26,8 +26,16 @@ pub struct Ime {
 #[derive(Clone, Debug, Default)]
 pub struct Computer {
     pub ime: Ime,
-    /// The names of the application in front; empty if unknown.
-    pub app: Vec<alloc::string::String>,
+    /// The names of the application in front, empty if there is none; `None`
+    /// while it is unknown.
+    pub app: Option<Vec<alloc::string::String>>,
+}
+
+impl Computer {
+    /// Whether it is known if `term` holds.
+    pub const fn knows(&self, term: &Term) -> bool {
+        self.app.is_some() || !matches!(term, Term::App(..))
+    }
 }
 
 /// Whether one of `names` matches `pattern`.
@@ -53,7 +61,10 @@ impl Device {
             Term::Ime(on) => computer.ime.on == *on,
             Term::Language(tag, is) => same_language(&computer.ime.language, tag) == *is,
             Term::Device(pattern) => known_as(&self.names, pattern),
-            Term::App(patterns, is) => patterns.iter().any(|p| known_as(&computer.app, p)) == *is,
+            Term::App(patterns, is) => computer
+                .app
+                .as_ref()
+                .is_some_and(|app| patterns.iter().any(|p| known_as(app, p)) == *is),
         })
     }
 

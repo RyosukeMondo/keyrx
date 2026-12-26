@@ -167,9 +167,8 @@ impl Sorter<'_> {
                 ..
             } => json!({"what": "waits", "key": name(key), "press": press,
                 "behind": name(behind), "keyboard": on.0}),
-            Decision::Skipped { rule: id, term } => {
-                json!({"what": "skipped", "rule": rule(id), "term": term})
-            }
+            Decision::Skipped(skipped) => json!({"what": "skipped", "rule": rule(skipped.rule),
+                "term": skipped.term, "unknown": skipped.unknown}),
             Decision::Matched { rule: id } => json!({"what": "matched", "rule": rule(id)}),
             Decision::PassedThrough { key } => about("passed_through", key),
             // Part of `alone`.

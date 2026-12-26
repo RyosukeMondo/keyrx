@@ -6,7 +6,8 @@ import { createLab } from '../../src/backend/lab.ts';
 import type { Backend, EditableProfile, GoodProfile, Refused } from '../../src/backend/types.ts';
 import { addressAt, numbered, withRule } from '../../src/model/keymap.ts';
 import { engineFromDisk, runScript } from './engine.ts';
-import { fakeHost, type FakeHost } from './fake-host.ts';
+import { fakeHost } from './fake-host.ts';
+import type { FakeHost } from './fake-host-types.ts';
 import { NONE, startRecording, watching } from './watching.ts';
 
 beforeAll(engineFromDisk);

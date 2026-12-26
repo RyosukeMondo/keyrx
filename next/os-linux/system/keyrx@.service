@@ -52,9 +52,10 @@ PrivateNetwork=yes
 RestrictAddressFamilies=AF_UNIX
 IPAddressDeny=any
 
-# Keyboards are read and never written; one keyboard is made.
+# Keyboards are read, and one is made. Written is only the release of a key that
+# the other programs missed while a keyboard was taken: else it stays down for them.
 DevicePolicy=closed
-DeviceAllow=char-input r
+DeviceAllow=char-input rw
 DeviceAllow=/dev/uinput rw
 
 # Files: reads the profiles, writes only the two folders above.

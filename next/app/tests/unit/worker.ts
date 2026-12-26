@@ -249,6 +249,7 @@ export class Worker {
     /** What the service wants its user to know. */
     note: () => { if (this.world.service) this.world.service.wire.note(this.pick<Reason[]>([[], [{ kind: 'kept_changed', profile: '仕事' }], [{ kind: 'kept_damaged' }], [{ kind: 'kept_unusable', profile: '仕事', because: { kind: 'profile_has_problems', profile: '仕事' } }]])); },
     /** It cannot count how often it crashed, and touches nothing. */
+    keysLost: () => { if (this.next() < 0.5) this.world.service?.wire.lost(); },
     uncounted: () => { if (this.next() < 0.5) this.world.service?.wire.uncounted(); },
     bare: () => (this.next() < 0.5 ? this.world.service?.wire.bare() : null),
     lock: () => this.world.service?.wire.lock(this.next() < 0.4),
@@ -267,7 +268,7 @@ export class Worker {
   };
 
   /** These go on whatever is on the screen, and move no focus. */
-  static readonly ASIDE = [...FILE_ASIDE, 'desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'note', 'uncounted', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
+  static readonly ASIDE = [...FILE_ASIDE, 'desk', 'long', 'over', 'outside', 'pauseKey', 'others', 'remapper', 'stuck', 'theirs', 'ten', 'near', 'fill', 'die', 'live', 'plug', 'whole', 'trouble', 'note', 'uncounted', 'keysLost', 'bare', 'lock', 'alike', 'onlyDesk', 'deskFails', 'away', 'noneWorks', 'noneIn', 'alikeOn', 'spoil'];
 
   /** What the next key in the try-it field is judged by. */
   judgedBy(): { name: string; changed: boolean } {

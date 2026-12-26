@@ -11,6 +11,9 @@ use crate::orders::{Owner, Profile, TellTrial};
 pub enum Block {
     Paused,
     Emergency,
+    /// It hung, and more was pressed meanwhile than the system could keep. The
+    /// emergency keys may have been among it.
+    KeysLost,
     /// It crashed too often, or crashes cannot be counted.
     Crashes,
 }
@@ -22,6 +25,7 @@ impl Block {
         match this {
             Some(Self::Paused) => b'P',
             Some(Self::Emergency) => b'E',
+            Some(Self::KeysLost) => b'L',
             // The watchdog counts them itself, and still knows of a pause.
             Some(Self::Crashes) => b'C',
             None => b'R',
@@ -34,6 +38,7 @@ impl Block {
         match letter {
             b'P' => Some(Some(Self::Paused)),
             b'E' => Some(Some(Self::Emergency)),
+            b'L' => Some(Some(Self::KeysLost)),
             b'R' => Some(None),
             _ => None,
         }

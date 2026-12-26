@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 use crate::beat::{STOPPING, USED};
 use crate::files::replace;
 use crate::platform::Platform;
+use crate::protocol::Reason;
 use crate::say::say;
 use crate::trial::Block;
 
@@ -340,8 +341,12 @@ impl Watch<'_> {
             return;
         }
         self.block = block;
-        if block == Some(Block::Emergency) {
-            say("the emergency keys were pressed: no keyboard is used until `keyrx resume`");
+        match block {
+            Some(Block::Emergency) => {
+                say("the emergency keys were pressed: no keyboard is used until `keyrx resume`");
+            }
+            Some(Block::KeysLost) => say(&Reason::KeysLost.to_string()),
+            _ => {}
         }
         let letter = char::from(Block::letter(block));
         if let Err(e) = self.block_file.write(&letter.to_string()) {

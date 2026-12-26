@@ -12,7 +12,7 @@ import { useApp, useStore, useWords } from './context.ts';
 import { Either } from './Either.tsx';
 import { focusOn, PAD } from './focus.ts';
 import { Offered } from './Offered.tsx';
-import { frontOf, Reason, reasonText } from './Reason.tsx';
+import { Reason, reasonText } from './Reason.tsx';
 import { Keys } from './Sentence.tsx';
 import { useKeys } from './useKeys.ts';
 
@@ -145,10 +145,9 @@ function Rows({ entries }: { entries: Entry[] }) {
 }
 
 function Said({ entries }: { entries: Entry[] }) {
-  const s = useApp();
   const words = useWords();
   const last = entries.at(-1);
-  const text = last && last.card.kind !== 'undecided' ? reasonText(last.card.because, last, words, frontOf(s)) : '';
+  const text = last && last.card.kind !== 'undecided' ? reasonText(last.card.because, last, words) : '';
   return <p className="sr" aria-live="polite">{text}</p>;
 }
 

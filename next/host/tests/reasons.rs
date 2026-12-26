@@ -36,6 +36,7 @@ fn examples() -> Vec<Reason> {
             detail: detail.clone(),
         },
         Reason::EmergencyKeys,
+        Reason::KeysLost,
         Reason::Crashed { times: 3 },
         Reason::CrashesNotCounted {
             detail: detail.clone(),
@@ -64,8 +65,10 @@ fn examples() -> Vec<Reason> {
         Reason::ProgramUnknown {
             rules: 1,
             places: vec![place(9)],
-            everywhere: 1,
             because: Box::new(Reason::AppsEnded),
+        },
+        Reason::KeysStayDown {
+            keys: vec![text("LCtrl")],
         },
         Reason::AppsNotRunning,
         Reason::AppsEnded,
@@ -78,9 +81,10 @@ fn examples() -> Vec<Reason> {
         Reason::DesktopSilent,
         Reason::NoWindowManager,
         Reason::WindowManagerSilent,
+        Reason::ProgramWithoutName,
         Reason::ServiceEnds,
         Reason::KeysDoNotAnswer,
-        Reason::AppsTaken,
+        Reason::AppsTaken { program: text("p") },
         Reason::AskAgainLater { seconds: 4 },
         Reason::RecordTaken,
         Reason::RecordAsked,

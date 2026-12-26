@@ -108,9 +108,9 @@ pub type Owner = u64;
 /// What a source says about the program in front.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct InFront {
-    /// Empty: no window has the keyboard, or it is not known.
+    /// Empty: no window has the keyboard.
     pub names: Vec<String>,
-    /// Why it is not known.
+    /// Why it is not known. Then names do not count.
     pub because: Option<Reason>,
 }
 
@@ -139,8 +139,15 @@ pub enum Order {
     Noticed(u64, bool),
     /// Keys as they are printed, or not any more.
     PlainKeys(bool, Owner),
-    /// The application in front. `false`: another program says that already.
-    App(InFront, Owner, Sender<bool>),
+    /// The application in front. An error names the program that says it
+    /// already.
+    App {
+        now: InFront,
+        owner: Owner,
+        /// Who says it, for the eyes of the user.
+        program: String,
+        reply: Sender<Result<(), String>>,
+    },
     /// Tells of the status now and after every change.
     News {
         owner: Owner,

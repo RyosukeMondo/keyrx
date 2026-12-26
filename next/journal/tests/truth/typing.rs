@@ -114,7 +114,8 @@ enum Do {
     Key(u16, Key),
     /// Down again.
     Repeat(u16),
-    App(bool),
+    /// Mail is in front, something else is, or it is not known.
+    App(Option<bool>),
     Ime(bool),
     Unplug(u16),
 }
@@ -126,7 +127,7 @@ pub fn recording() -> impl Strategy<Value = (Recording, u64)> {
     let one = prop_oneof![
         40 => (board(), key()).prop_map(|(b, k)| Do::Key(b, k)),
         3 => board().prop_map(Do::Repeat),
-        1 => any::<bool>().prop_map(Do::App),
+        1 => any::<Option<bool>>().prop_map(Do::App),
         1 => any::<bool>().prop_map(Do::Ime),
         1 => board().prop_map(Do::Unplug),
     ];
@@ -185,11 +186,10 @@ fn events(mut down: Vec<(u16, Key)>, typed: Vec<(u64, Do)>, all_up: bool) -> Vec
                     press: true,
                 }
             }
-            Do::App(mail) => What::App(if mail {
-                vec!["mail".into()]
-            } else {
-                Vec::new()
-            }),
+            Do::App(mail) => What::App(mail.map(|mail| {
+                let mail = mail.then(|| "mail".into());
+                mail.into_iter().collect()
+            })),
             Do::Ime(on) => What::InputMethod(InputMethod {
                 on,
                 language: "ja".into(),

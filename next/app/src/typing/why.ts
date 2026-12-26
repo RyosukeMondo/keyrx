@@ -16,7 +16,7 @@ export type Filling =
   | { ms: number }
   | { rule: RuleRef }
   /** The condition of a rule, as it was instead. */
-  | { not: RuleRef; term: number }
+  | { not: RuleRef; term: number; unknown: boolean }
   | { layer: string }
   /** The keyboard whose rules were asked. */
   | { here: true };
@@ -64,7 +64,8 @@ const less = (more: number, few: number): Filling => {
   return ms(Math.max(0, written(more) - written(few)));
 };
 
-const skipped = (name: 'skipped' | 'unchanged', rule: RuleRef, term: number) => say(name, { rule: { rule }, but: { not: rule, term } });
+const skipped = (name: 'skipped' | 'unchanged', { rule, term, unknown = false }: { rule: RuleRef; term: number; unknown?: boolean }) =>
+  say(name, { rule: { rule }, but: { not: rule, term, unknown } });
 
 const SOONER = { same_hand: 'was_tap_hand', just_typed: 'was_tap_soon' } as const;
 const sooner = (why: Because): Name => (why === 'same_hand' || why === 'just_typed' ? SOONER[why] : 'was_tap_early');
@@ -82,9 +83,9 @@ function inChord(me: Told, all: Told[], keymap: Keymap): boolean {
 function unchanged(fact: FactOf<'passed_through'>, me: Told, all: Told[], keymap: Keymap): Said[] {
   if (fact.key === HIDDEN) return [say('hidden')];
   const tap = fact.was_tap;
-  if (tap) return [skipped('unchanged', tap.rule, tap.term), say(sooner(tap.why), { first: key(tap.key), other: key(tap.other) })];
+  if (tap) return [skipped('unchanged', tap), say(sooner(tap.why), { first: key(tap.key), other: key(tap.other) })];
   const last = me.facts.findLast((f) => f.what === 'skipped' && f.n < fact.n);
-  if (last?.what === 'skipped') return [skipped('unchanged', last.rule, last.term)];
+  if (last?.what === 'skipped') return [skipped('unchanged', last)];
   return [say(inChord(me, all, keymap) ? 'no_rule_alone' : 'no_rule', { here: { here: true } })];
 }
 
@@ -146,7 +147,7 @@ function stepsOf(fact: Fact, me: Told, keymap: Keymap): Said[] {
     case 'waits': return [waitsText(fact, me)];
     case 'still_counts': return [stillCounts(fact)];
     case 'in_time_for': return [say('in_time', { modifier: key(fact.modifier) })];
-    case 'skipped': return [skipped('skipped', fact.rule, fact.term)];
+    case 'skipped': return [skipped('skipped', fact)];
     case 'matched':
     case 'joins': return [say('matched', { rule: { rule: fact.rule } })];
     case 'gathers': return [say('gathers', { within: ms(fact.within) })];

@@ -132,6 +132,9 @@ fn status(status: &Status) {
     if let Some(left) = status.record_seconds_left {
         println!("waiting    {left:.0} s left to confirm a recording on the keyboard");
     }
+    if let Some(who) = &status.in_front_from {
+        println!("in front   told by {who}");
+    }
     if status.crashes_in_a_row > 0 {
         println!("crashes    {} in a row", status.crashes_in_a_row);
     }

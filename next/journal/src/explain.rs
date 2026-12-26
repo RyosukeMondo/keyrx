@@ -187,11 +187,11 @@ impl<'k> Writer<'k> {
             | Decision::ReleasedAsPressed { .. } => {}
             Decision::Input { press: false, .. } => self.step(at, words.released()),
             Decision::Repeat { .. } => self.step(at, words.repeat()),
-            Decision::Skipped { rule, term } => {
-                let Some(rule) = self.rule(device, rule) else {
+            Decision::Skipped(skipped) => {
+                let Some(rule) = self.rule(device, skipped.rule) else {
                     return;
                 };
-                self.step(at, words.skipped(rule, usize::from(term)));
+                self.step(at, words.skipped(rule, skipped));
             }
             Decision::Gathers { within, .. } => self.step(at, words.gathers(within)),
             Decision::Alone { .. } | Decision::Joins { .. } | Decision::TooLate { .. } => {

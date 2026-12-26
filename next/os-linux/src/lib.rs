@@ -22,6 +22,7 @@ mod output;
 mod prepare;
 mod rights;
 mod session;
+mod stuck;
 mod sync;
 
 pub use eye::open as open_eye;

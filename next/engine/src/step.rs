@@ -8,7 +8,7 @@ use crate::keymap::{Action, Hold, Keymap};
 use crate::keys::{Did, Down, KeyEvent, Keys, Latch, Switch};
 use crate::{
     Decision, DeviceId, Emit, Ended, Engine, Hand, Key, LayerId, Micros, Observer, Ordinary,
-    RuleId, Why,
+    RuleId, Skipped, Why,
 };
 
 /// The state a call changes and where its results go.
@@ -140,8 +140,13 @@ impl<'e, O: Observer> Step<'e, O> {
         let observer = &mut *self.observer;
         device.rule_for(block, key, layers, computer, |rule, term| {
             if O::ON {
-                let term = u16::try_from(term).unwrap_or(u16::MAX);
-                observer.note(now, id, Decision::Skipped { rule, term });
+                let when = block.rule(rule).and_then(|r| r.when.get(term));
+                let skipped = Skipped {
+                    rule,
+                    term: u16::try_from(term).unwrap_or(u16::MAX),
+                    unknown: when.is_some_and(|term| !computer.knows(term)),
+                };
+                observer.note(now, id, Decision::Skipped(skipped));
             }
         })
     }

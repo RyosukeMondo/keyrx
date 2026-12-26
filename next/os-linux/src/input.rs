@@ -3,7 +3,6 @@
 use std::io::ErrorKind;
 use std::os::fd::BorrowedFd;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use evdev::{InputEvent, InputEventKind, Synchronization};
@@ -12,9 +11,10 @@ use keyrx_host::os::{KeyboardId, Signal, State};
 use keyrx_host::protocol::Reason;
 
 use crate::clock;
-use crate::handover::{grab, is_key, left_down, missed_before_return, missed_since_grab, ungrab};
+use crate::handover::{is_key, missed_since_grab};
 use crate::keys::key_of;
-use crate::node::Node;
+use crate::node::{is_loss, Node};
+use crate::stuck;
 use crate::sync::{Raw, Sync};
 
 /// Reads in a row before other work gets its turn.
@@ -23,9 +23,6 @@ const READS: usize = 64;
 /// So long nothing may be typed before a keyboard is taken. The loop waits for
 /// it, but only when a keyboard is taken.
 const QUIET: Duration = Duration::from_millis(2);
-
-/// How often a keyboard is read while the kernel gives it back.
-const MEANWHILE: Duration = Duration::from_micros(500);
 
 /// While a key is down, the kernel is asked this often whether it still is.
 const CHECK: Micros = 500_000;
@@ -43,6 +40,10 @@ pub struct Input {
     early: Vec<InputEvent>,
     sync: Sync,
     checked: Micros,
+    /// Keys that are up, and down for all other programs.
+    stuck: Vec<u16>,
+    /// The file is only for reading, so nothing can be done about them.
+    mute: bool,
 }
 
 /// How [`Input::take`] ended.
@@ -90,6 +91,8 @@ impl Input {
             early: Vec::new(),
             sync: Sync::default(),
             checked: 0,
+            stuck: Vec::new(),
+            mute: false,
         })
     }
 
@@ -118,7 +121,7 @@ impl Input {
 
     fn try_to_take(&mut self) -> std::io::Result<Grab> {
         self.try_again = false;
-        self.witness.read_all(&mut Vec::new())?;
+        self.forget_released()?;
         if !self.device.keys_down()?.is_empty() {
             return Ok(Grab::KeysDown);
         }
@@ -130,22 +133,18 @@ impl Input {
             self.try_again = true;
             return Ok(Grab::KeysDown);
         }
-        grab(self.device.fd())?;
-        self.device.settle();
-        let read = self.witness.read_all(&mut theirs);
-        let read = read.and_then(|()| self.device.read_all(&mut mine));
-        if read.is_ok() && left_down(&theirs).is_some_and(|down| down.is_empty()) {
+        self.grab(&mut mine, &mut theirs)?;
+        let mut down = self.stuck.clone();
+        stuck::note(&mut down, &theirs, &mine);
+        let helpless = self.mute && down == self.stuck;
+        if !theirs.iter().any(is_loss) && (down.is_empty() || helpless) {
             self.taken = true;
             self.sync = Sync::default();
             self.early = missed_since_grab(mine, &theirs);
             return Ok(Grab::Yes);
         }
-        let mut missed = missed_since_grab(mine, &theirs);
-        missed.extend(self.ungrab());
-        read?;
         self.try_again = true;
-        let missed = missed.iter().filter(|e| is_key(e) && e.value() == 1);
-        Ok(Grab::Missed(missed.map(InputEvent::code).collect()))
+        Ok(Grab::Missed(self.give_back(mine, theirs, down)))
     }
 
     /// There is something to do without waiting for it.
@@ -214,51 +213,18 @@ impl Input {
     /// Gives it back. Closing the file would do it as well, but the kernel
     /// takes its time with that. What was typed until this moment and not read
     /// yet goes to `last`: nobody else got it.
-    pub fn let_go(&mut self, last: &mut Vec<(Micros, Raw)>) {
+    ///
+    /// One that is not taken may still have keys to put right. Returns those
+    /// that were pressed meanwhile and have to be typed for the others.
+    pub fn let_go(&mut self, last: &mut Vec<(Micros, Raw)>) -> Vec<u16> {
         if !std::mem::take(&mut self.taken) {
-            return;
+            return self.put_right();
         }
         let mut missed = std::mem::take(&mut self.early);
         // It may be gone. What was read before that counts.
-        missed.extend(self.ungrab());
+        missed.extend(self.ungrab(&[]).0);
         self.understand(&missed, last);
-    }
-
-    /// The keyboard is free at once, but the call takes the kernel many
-    /// milliseconds, and it keeps only 64 events for each file. So another
-    /// thread reads both meanwhile. The call itself does not wait for a thread:
-    /// a key that others saw go down has to come up for them, too.
-    ///
-    /// Returns what nobody else got.
-    fn ungrab(&mut self) -> Vec<InputEvent> {
-        let (mut mine, mut theirs) = (Vec::new(), Vec::new());
-        let (device, witness) = (&mut self.device, &mut self.witness);
-        let (fd, done) = (device.fd(), AtomicBool::new(false));
-        let asked = std::thread::scope(|scope| {
-            let read = || {
-                while !done.load(Ordering::Acquire) {
-                    let read = device.read_all(&mut mine);
-                    held_up();
-                    if read.and_then(|()| witness.read_all(&mut theirs)).is_err() {
-                        break;
-                    }
-                    std::thread::sleep(MEANWHILE);
-                }
-            };
-            // Without it only a flood of keys would get lost.
-            let _ = std::thread::Builder::new().spawn_scoped(scope, read);
-            let asked = clock::now();
-            ungrab(fd);
-            done.store(true, Ordering::Release);
-            asked
-        });
-        returned();
-        let _ = self.device.read_all(&mut mine);
-        held_up();
-        self.device.settle();
-        let _ = self.witness.read_all(&mut theirs);
-        look_at(&mine, &theirs);
-        missed_before_return(mine, &theirs, asked)
+        Vec::new()
     }
 }
 
@@ -266,15 +232,27 @@ impl Input {
 /// makes it happen, and looks whether the kernel had to throw something away.
 #[cfg(not(test))]
 const fn held_up() {}
-/// The keyboard was given back this moment.
 #[cfg(not(test))]
-const fn returned() {}
+const fn at(_moment: Moment) {}
 #[cfg(not(test))]
 const fn look_at(_mine: &[InputEvent], _theirs: &[InputEvent]) {}
 
-#[cfg(test)]
-use tests::{held_up, look_at, returned};
+/// When somebody can press or release a key while a keyboard changes hands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Moment {
+    BeforeGrab,
+    Grabbed,
+    BeforePress,
+    BeforeReturn,
+    /// The keyboard is free, and our own presses are not released yet.
+    Free,
+    Returned,
+}
 
+#[cfg(test)]
+use tests::{at, held_up, look_at};
+
+mod hands;
 #[cfg(test)]
 mod tests;
 

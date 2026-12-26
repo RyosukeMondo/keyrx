@@ -33,6 +33,8 @@ pub enum Reason {
 
     // What the user should know.
     EmergencyKeys,
+    /// The service hung, and nobody can say what was pressed meanwhile.
+    KeysLost,
     Crashed {
         times: u32,
     },
@@ -69,8 +71,13 @@ pub enum Reason {
     ProgramUnknown {
         rules: usize,
         places: Vec<Place>,
-        everywhere: usize,
         because: Box<Reason>,
+    },
+
+    /// Other programs did not see these keys come up. Only Linux: there a tap
+    /// helps while keyrx leaves the keyboard alone.
+    KeysStayDown {
+        keys: Vec<String>,
     },
 
     // Why it is not known which program is in front.
@@ -85,11 +92,14 @@ pub enum Reason {
     DesktopSilent,
     NoWindowManager,
     WindowManagerSilent,
+    ProgramWithoutName,
 
     // Why a request failed.
     ServiceEnds,
     KeysDoNotAnswer,
-    AppsTaken,
+    AppsTaken {
+        program: String,
+    },
     AskAgainLater {
         seconds: u64,
     },
@@ -198,6 +208,11 @@ impl Reason {
                 "the emergency keys were pressed, so no keyboard is used; `keyrx resume` uses \
                  them again",
             ),
+            Self::KeysLost => f.write_str(
+                "the service hung, and more was pressed meanwhile than the computer keeps (a key \
+                 that is held down is enough). The emergency keys may have been among it, so no \
+                 keyboard is used; `keyrx resume` uses them again",
+            ),
             Self::Crashed { times } => write!(
                 f,
                 "the service crashed {times} times in a row, so it touches no keyboard; \
@@ -238,9 +253,15 @@ impl Reason {
             Self::ProgramUnknown {
                 rules,
                 places,
-                everywhere,
                 because,
-            } => off::app_sentence(f, *rules, places, *everywhere, because),
+            } => off::app_sentence(f, *rules, places, because),
+            Self::KeysStayDown { keys } => write!(
+                f,
+                "for other programs {keys} is still down, and keyrx has no right to write to the \
+                 keyboard, which would end it. `keyrx pause`, press and release {keys}, then \
+                 `keyrx resume`",
+                keys = keys.join(" and ")
+            ),
             _ => self.of_program(f),
         }
     }
@@ -266,6 +287,7 @@ impl Reason {
             Self::DesktopSilent => "the desktop does not answer",
             Self::NoWindowManager => "no window manager runs that tells it (EWMH)",
             Self::WindowManagerSilent => "the window manager does not tell it (_NET_ACTIVE_WINDOW)",
+            Self::ProgramWithoutName => "the program of the window in front does not say its name",
             _ => return self.of_request(f),
         })
     }
@@ -274,7 +296,6 @@ impl Reason {
         f.write_str(match self {
             Self::ServiceEnds => "the service is ending",
             Self::KeysDoNotAnswer => "the part that handles keys does not answer",
-            Self::AppsTaken => "another program says already which application is in front",
             Self::RecordTaken => "another program records already",
             Self::RecordAsked => "another program waits for the keys that confirm a recording",
             Self::NoKeyboard => "nothing can be recorded while the keyboards are untouched",
@@ -300,6 +321,10 @@ impl Reason {
 
     fn with_facts(&self, f: &mut Formatter<'_>) -> Result {
         match self {
+            Self::AppsTaken { program } => write!(
+                f,
+                "another program says already which application is in front: {program}"
+            ),
             Self::AskAgainLater { seconds } => write!(
                 f,
                 "nobody confirmed the last question, so nobody can ask again for {seconds} s"

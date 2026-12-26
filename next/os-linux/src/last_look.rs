@@ -7,7 +7,7 @@
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use keyrx_engine::{Key, Micros};
+use keyrx_engine::Micros;
 use keyrx_host::last_look::{LastLook, Unread};
 use keyrx_host::os::KeyboardId;
 use nix::libc::input_event;
@@ -118,21 +118,25 @@ impl LastLook for Taken {
     fn unread(&mut self) -> Unread {
         let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut unread = Unread::default();
-        for Open { id, file, since } in all.iter() {
-            let said = read_all(file.as_fd());
-            let is_loss = |s: &Said| (s.1, s.2) == (SYNCHRONIZATION, DROPPED) && s.0 > *since;
-            unread.lost |= said.iter().any(is_loss);
-            let named = |code| Some((*id, key_of(code)?));
-            let before = before(&said, &keys_down(file.as_fd()));
-            unread.before.extend(before.into_iter().filter_map(named));
-            let keys = said.iter().filter(|s| s.1 == KEY && s.3 != 2);
-            let key = |s: &Said| -> Option<(KeyboardId, Key, bool)> {
-                Some((*id, key_of(s.2)?, s.3 == 1))
-            };
-            unread.keys.extend(keys.filter_map(key));
+        for open in all.iter() {
+            let said = read_all(open.file.as_fd());
+            let now = keys_down(open.file.as_fd());
+            add(&mut unread, (open.id, open.since), &said, &now);
         }
         unread
     }
+}
+
+/// What one keyboard `said`, and the keys that are down after it.
+fn add(unread: &mut Unread, (id, since): (KeyboardId, Micros), said: &[Said], now: &[u16]) {
+    let is_loss = |s: &Said| (s.1, s.2) == (SYNCHRONIZATION, DROPPED) && s.0 > since;
+    unread.lost |= said.iter().any(is_loss);
+    let named = |code| Some((id, key_of(code)?));
+    let before = before(said, now).into_iter();
+    unread.before.extend(before.filter_map(named));
+    let keys = said.iter().filter(|s| s.1 == KEY && s.3 != 2);
+    let key = |s: &Said| Some((s.0, id, key_of(s.2)?, s.3 == 1));
+    unread.keys.extend(keys.filter_map(key));
 }
 
 #[cfg(test)]
@@ -145,6 +149,20 @@ mod tests {
         let all = [said(1, 0), said(2, 1), said(2, 0), said(3, 2), said(1, 1)];
         assert_eq!(before(&all, &[1, 3, 4]), [1, 3, 4]);
         assert_eq!(before(&[], &[]), [0; 0]);
+    }
+
+    #[test]
+    fn a_mark_as_old_as_the_open_file_is_no_loss() {
+        let unread = |at| {
+            let mut unread = Unread::default();
+            let said = [(at, SYNCHRONIZATION, DROPPED, 0), (at + 5, KEY, 30, 1)];
+            add(&mut unread, (KeyboardId(1), 100), &said, &[30]);
+            assert_eq!(unread.keys.len(), 1);
+            assert_eq!(unread.keys.first().map(|key| key.0), Some(at + 5));
+            unread.lost
+        };
+        assert!(!unread(99) && !unread(100));
+        assert!(unread(101));
     }
 
     #[test]

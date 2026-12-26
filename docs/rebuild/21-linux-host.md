@@ -177,8 +177,12 @@ emergency keys are in it, and ends the process. It never reads while the loop
 lives. Starting plain after *every* hang was the other way: simpler, but a
 keyboard without its rules for a reason the user does not see. Its limits:
 
-- The kernel keeps about 64 events, some ten taps, or a second of a key that repeats.
-  If there were more, nobody knows what was pressed, and the plain keyboard stays.
+- The kernel keeps about 64 events (more for a keyboard with a wheel), some ten taps, or a second
+  of a key that repeats. If there were more, nobody knows what was pressed, and the plain keyboard stays; `status` and
+  the journal say this reason (`keys_lost`), not that the emergency keys were pressed.
+- Keys of all keyboards are put in the order of their time, so a chord across the halves of a split
+  keyboard counts. What was told last stays: a loop that wakes up just before the end cannot
+  take it back.
 - A process that is stopped or gets no time from the computer cannot look. Then
   the watchdog ends it after 2 s and keys pressed meanwhile are forgotten.
 - What is pressed when the keyboard is plain already and the next process
@@ -228,6 +232,106 @@ at the give-back (`no_key_is_doubled_when_the_witness_is_far_behind`, with 700
 open files in between), no question which keys are down (`a_release_that_is_lost_without_a_mark_is_found`), keys of a
 keyboard that is gone, and a limit of 128 MB for messages. These and twelve more, put back: 16
 of 16 seen.
+
+### Found by the fourth outside review (2026-12-26)
+
+Of `3ebe18df`; nothing blocking.
+
+| Finding | Now | Test |
+|---|---|---|
+| in a hang, emergency keys on two keyboards were forgotten: they were looked at one after the other | in the order of time | `the_emergency_keys_count_across_two_keyboards_in_a_hang` |
+| nobody saw which program tells the program in front | `in_front_from` in `status`, and in the error of the others | `the_source_is_named_...` |
+| a held key that repeats fills the queue, and "emergency keys" was said | its own reason, `keys_lost` | `if_the_kernel_could_not_keep_...` |
+| the loop could wake up and take back what the last look told | the last look keeps the line to the watchdog | `what_the_last_look_tells_is_not_taken_back` |
+| four mistakes that no test noticed | seen now | `a_stop_that_takes_long_is_no_hang`, `a_key_that_is_kept_gets_...`, `a_mark_as_old_as_the_open_file_...`, `a_keyboard_that_was_given_back_...` |
+
+**A key could stay down for the other programs** if this process stalled while it took a
+keyboard, and a key that went down just before the grab came up within the stall. The others
+saw it go down and never saw the release. A tap while keyrx has the keyboard does not end it.
+Now the others get the release (`next/os-linux/src/stuck.rs`, `input/hands.rs`): while the
+keyboard is still ours, the key goes down once more in the name of the keyboard (we alone see
+that), and comes up right after the keyboard is free. The kernel throws a release away if the key
+is up already, so the press is needed. The others see **a release and no second press**
+(tests `input::tests::hands`). It needs the right to write: `DeviceAllow=char-input rw` in the unit.
+Without it `stuck_keys` and the sentence `keys_stay_down` name the key and the way out.
+
+The first repair lost keys. Three causes, each with a test that failed before:
+
+| Cause | Now | Test |
+|---|---|---|
+| the kernel drops a press of a key that is down, so a tap of the same key while our press was on was gone | its release comes through and is not ours (older than our release): the tap is typed | `a_tap_that_our_own_press_swallowed_is_typed` |
+| a report of the keyboard between our keys and our `SYN_REPORT` took them with it, so our press was not known | our presses are told by their time | `our_press_is_found_in_a_report_of_the_keyboard` |
+| a pause before the next try forgot the keys that were down | the keyboard is put right before it is let go | `letting_go_puts_the_keys_right_first` |
+
+Only the third was seen as such (in the code); no traced run had it. The first was behind every
+lost tap traced, the second is shown by the test on the events as the kernel would hand them out.
+
+**A modifier is never typed from a release alone** (Control, Shift, Alt, Meta). All that is left of
+a dropped tap is a release, and a keyboard that says "up" again for a key that is up already leaves
+the same: the kernel drops such an "up", but not while our press is on. Typing it opened a menu that
+nobody asked for (tests `a_modifier_that_is_said_up_twice_is_not_typed`,
+`a_release_alone_is_never_a_tap_of_a_modifier`). The events do not tell the two apart. So a lost tap
+of a modifier stays lost. Who can say "up" twice (`drivers/hid`, v7.0, read, not tried on a device):
+
+- **A plain USB or Bluetooth keyboard cannot.** Its reports name every key or modifier each time, but
+  `hidinput_hid_event` passes a variable field on only when its value changed (also in v5.15, v6.1
+  and v6.8). That holds for NKRO.
+- **A driver with a way of its own can**: `hid-apple` passes every report of a key that it translates
+  (Fn, swapped Option and Command, and the like). A virtual keyboard that another program feeds can.
+- **Left open for letters:** on such a keyboard, a key other than a modifier whose release fell into
+  the grab can be typed once more. Other vendor drivers were not read.
+
+**Two limits stay, both set by the kernel** (`drivers/input/input.c`, v7.0):
+
+- `input_get_disposition` passes a key event only if it changes the state of the key, and
+  `input_inject_event` shares that state with the keyboard. A key that is pressed while our press
+  of it is on, and still held when we release, leaves nothing: no press, and its release is
+  dropped, too. (A HID keyboard sends no scan code then either: `hid-input.c` sends it only when
+  the state changes.) Test: `a_press_that_is_still_held_when_ours_ends_is_gone_without_a_trace`.
+  It takes a second tap of the very key whose release fell into the grab, within the
+  milliseconds that giving back takes.
+- `evdev_events` hands the events of a grabbed keyboard to us alone, so a release that fell into
+  the grab can be told only after the keyboard is free. Who taps the key again before that is
+  seen as pressing a key that is down; its release ends it. libinput ignores the second press
+  (not tried), so the two taps become one long one. Test:
+  `a_tap_before_the_release_could_be_told_joins_the_one_before`.
+
+Measured with up to 20 ms put into the hand-over (one place in three), seeds 1 to 6 with 6
+rounds of 40 pauses and resumes each (1,440 of them):
+
+| | before (`cc4b9f80^`) | first repair (`56c29ca5`) | now |
+|---|---|---|---|
+| taps | 3,828 | 4,190 | 4,022 |
+| pressed again while down | 73 | 16 | 6 |
+| down at the end | 4 | 0 | 0 |
+| typed twice | 0 | 0 | 0 |
+| lost | 0 | 28 | 9 |
+
+The keys of this measurement are not modifiers. "Now" with no dropped tap typed at all, as if every
+key were one: 4,024 taps, **19 lost**, 9 pressed again, none down.
+
+An earlier, traced run of the repair (3,945 taps): 12 lost, all 12 of the first limit; 4 pressed again,
+all 4 of the second; none down at the end. Without the delays all three versions have nothing
+stuck, twice or lost (about 2,500 taps each). The added delay of a key is as before
+(`tests/latency.rs`, release, two turns each: p50 60 to 107 µs before, 54 to 96 µs now). Lost keys are not zero: the old code lost none and
+left keys down, which a desktop repeats for ever. Repairing only modifiers was not chosen: the
+limits are the same for them, and a modifier now loses more (above).
+
+Not tried: libinput, X11, a Wayland desktop and the console; a real keyboard. A process that ends
+between two tries leaves its stuck keys. The window (`Notices.tsx`) still says "Windows holds it"
+for `stuck_keys`, also on Linux.
+
+Open beside this: after a hang `status` says that keyrx was started again "because it crashed".
+It hung; the sentence should say so.
+
+To measure again: `next/os-linux/tests/stall/measure.sh [COMMIT]`.
+Do not print from the worker for it: when its output is closed, it panics.
+
+**What the user decides in a trial stays after it.** `fuzz` with seed 9029 failed in 11 of 14 runs: after
+the emergency keys a trial began, `keyrx resume` came during it, and when the trial ended the keyboard was
+left alone again, as it had been when the trial began. In the same way a pause in a trial was not told to
+the watchdog, so after a crash the keyboard would have been taken. Emergency keys, pause and resume now go through one
+function (`Service::decided`; `what_the_user_decides_in_a_trial_stays_after_it`).
 
 ### Escape on a computer with too much to do (2026-12-25)
 
@@ -385,6 +489,8 @@ off (anything else is the error `busy`), until the next one comes, 0.1 s at leas
 - `recording_for`: the program that records, `recording_seconds_left` until it ends;
   `recording_notice`: whether keyrx itself shows on the screen that somebody
   records or asks to.
+- `in_front_from` (missing while nobody does): the program that says which one is in front,
+  its file and process id, as in `recording_for`.
 - `session`: `present`, `away` (locked, or another user is in front), `unknown`
   (there is no logind to ask).
 - `rules_off` (missing when there are none): the blocks of the profile, and the rules with a condition, that name a
@@ -488,7 +594,7 @@ happened; a fact about two keys is in both lists with the same `n`. The words of
 | `waits` | key, press, behind, keyboard, chord: whether `behind` waits for a chord |
 | `still_counts` | key, keyboard, chord_of: the first key of its chord, or null if it was down before; in the list of the key it counts for |
 | `in_time_for` | modifier, keyboard: of a one-shot key whose time ended while this key waited |
-| `skipped` | rule, term (number of the condition that does not hold) |
+| `skipped` | rule, term (number of the condition that does not hold), unknown: true if nobody knew whether it holds, because the program in front was not known |
 | `matched` | rule |
 | `passed_through` | key, was_tap: null, or the key that would have switched the layer on: key, keyboard, why and other as for `decided`, rule and term (not used because of it) |
 | `released_as_pressed` | key, rule or null |
@@ -553,10 +659,11 @@ that ask for it, never a title. `keyrx apps` says it; the app does not have to.
   for this reason, and names do not count.
 - It counts for **10 s**. Say it again every 3 s, also when nothing changed.
 - The first connection that says it is the only one until it closes or is silent
-  for 10 s; another gets the error `busy`.
+  for 10 s; another gets the error `busy` with the reason `apps_taken`, which names the first.
+  A second desktop session of the same user is such another one.
 - `status` has `app_rules_off` while the profile has such rules and the program is
-  not known: `{"rules","places","everywhere","because"}`. `rules` are off;
-  `everywhere` counts those for all programs but some, which apply in those, too.
+  not known: `{"rules","places","because","reason"}`. `rules` are off: all that ask for
+  the program, those for all programs but some (`app = "!x"`), too.
   `notes` says it as a sentence, so `keyrx status` shows it. Without such rules nothing is said.
 
 ### Sentences
@@ -589,6 +696,7 @@ can come at any time.
 | `cannot_lock` | `detail` | the lock against a second keyrx cannot be made |
 | **what the user should know** | | |
 | `emergency_keys` | | no keyboard is used until `resume` |
+| `keys_lost` | | the same: it hung, and nobody can say whether they were pressed meanwhile |
 | `crashed` | `times` | it touches no keyboard until `resume` |
 | `crashes_not_counted` | `detail` | the same |
 | `stands_by` | `programs` | they change keys, too, so keyrx does not |
@@ -598,7 +706,8 @@ can come at any time.
 | `kept_changed` | `profile` | its file is another now; the kept version is in use |
 | `kept_unusable` | `profile`, `because` | the same, the file cannot be used; `because` is a reason |
 | `rules_off` | `match`, `rules`, `places`, `because` | rules for one keyboard are off; `because` is a reason |
-| `program_unknown` | `rules`, `places`, `everywhere`, `because` | rules for single programs are off; `because` is a reason |
+| `program_unknown` | `rules`, `places`, `because` | rules that ask for the program are off; `because` is a reason |
+| `keys_stay_down` | `keys` | they are up, but other programs did not see it, and keyrx may not write to the keyboard: `keyrx pause`, tap them, `keyrx resume` |
 | **the program in front is not known** | | |
 | `apps_not_running` | | `keyrx apps` does not run in the desktop session |
 | `apps_ended` | | it has ended |
@@ -611,10 +720,11 @@ can come at any time.
 | `desktop_silent` | | the desktop does not answer |
 | `no_window_manager` | | X11: none runs that tells it |
 | `window_manager_silent` | | X11: it does not tell it |
+| `program_without_name` | | the window in front does not say whose it is |
 | **a request failed** | | |
 | `service_ends` | | the service is ending |
 | `keys_do_not_answer` | | the part that handles keys does not answer |
-| `apps_taken` | | another program says already what is in front |
+| `apps_taken` | `program` | that one says already what is in front |
 | `ask_again_later` | `seconds` | nobody confirmed the last question to record |
 | `record_taken` | | another program records |
 | `record_asked` | | another program waits for the two keys |
@@ -671,13 +781,20 @@ the accessibility bus (it would have to be switched on and shows far more).
 - **Only the class leaves it.** Titles are never asked for on X11; the Wayland
   protocols send them unasked, and they are skipped unread. Nothing is written to a
   file. So a rule that hopes for a title (`!*private*`) never matches one.
-- **One source at a time**, the first connection; the others are told `busy`.
+- **One source at a time**, the first connection; the others are told `busy`. Any program of the user
+  can be the first, and keeps the place while it repeats itself. So `status` names it
+  (`in_front_from`), and the error names it to the others.
+- **On KDE it opens something**: KWin tells its windows only to programs with such a desktop
+  file. `keyrx apps --show` prints the class to whoever starts it, so with keyrx any program of the user
+  can learn it. Without the file (or with it removed) that is closed, and these rules are off.
 - **Never the last program for ever.** What it says counts for 10 s; it looks
   again and repeats it every 3 s, each time after an answer of the desktop. If the
   process dies, hangs, or the desktop does not answer, the program is not known.
 - **Not known**: rules with `app = "x"` are off, and `status` says how many, where
-  and why. A rule with only `app = "!x"` then applies everywhere, as decided in
-  `22-changed-behaviour.md`; that is said, too.
+  and why. So are rules with `app = "!x"`: a rule may not act where it is not known to
+  be allowed (decided 2026-12-26; how to write each wish: `22-changed-behaviour.md`, D).
+  A window that does not say its name is not known either (`program_without_name`). **No
+  window in front** is known: there `!x` applies.
 - **The interface for every system** is `keyrx_host::in_front`: an `Eye` with one
   function, `look`. A system says where it runs: in a process of its own
   (`keyrx apps`), or on a thread of the service, which is right for Windows, where
@@ -812,10 +929,22 @@ KDE. Next: the package brings `keyrx-apps.desktop` into its two folders; the app
 drops its note that nobody knows the program and shows `app_rules_off`; Windows
 brings an `Eye` with `Where::Inside`; and a first try on a spare keyboard by the owner.
 Decided until the owner says otherwise: no extension for GNOME on Wayland; the protocol of
-KDE is used, with its own switch-off. Open for the owner: whether a rule for all programs
-but some (`app = "!x"`) should apply while the program is not known; today it does.
+KDE is used, with its own switch-off.
 
 2026-12-26: a recording goes on when the rules change, and every sentence has a kind.
 Next for the app: read `before` and `rules_of` (its texts still say that other rules erase
 a recording, `record.restarted`, `record.goesWithTrial`, `bar.recordGoes` and the line "How to
 erase it" of the consent), and say `reason` in Japanese.
+
+2026-12-26, later: a rule with `app = "!x"` is off while the program in front is not known.
+One place decides it, the engine (`Computer::app` is `None`), so it is the same here, in the
+page and on Windows, where nothing tells the program yet. A recording says it with `null`
+(format 3; older files are refused), and `why` says "application not known". `app_rules_off`
+has no `everywhere` any more. Next for the app: show `app_rules_off`, and drop its note
+(`view.appNote`) and the "not working yet" where the program is known.
+
+2026-12-26, evening: work stopped here for a move to another computer. The repair of the key left down
+is built and in part measured (see "A key could stay down"). `rebuild/2026-12` with the Windows version is
+merged; `keyrx-os-windows` was adapted to `Reason` and `May` and only checked by the compiler. On Windows an app of the
+store whose inner window is not found is told as its frame (`next/os-windows/src/windows/eye.rs`, `in_front`);
+for `app = "!x"` it should be unknown.

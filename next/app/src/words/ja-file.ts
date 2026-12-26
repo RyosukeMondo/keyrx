@@ -83,7 +83,7 @@ export const jaFile = {
     /** Why such a rule did not apply. */
     was: (names: string) => `前面のアプリが${names}以外だった`,
     wasOne: (names: string) => `前面のアプリが${names}だった`,
-    wasUnknown: '前面のアプリが分からなかった',
+    wasUnknown: '前面のアプリが不明だった',
     notNow: 'いまは働きません',
     /** Also those for all applications but some. */
     unknown: (off: number) => `前面のアプリが分からないので、アプリを指定したルール ${off}個は、いま働きません（「…以外のアプリ」のルールも）。`,
@@ -91,6 +91,8 @@ export const jaFile = {
     because: { off: '理由: ', page: 'お試し版のページからは、ほかのアプリが見えないためです。' },
     /** Not in use, so the service does not say whether it is known. */
     depends: 'アプリごとのルールは、keyrx が前面のアプリを見分けられる時だけ働きます。使い始めると、見分けられない時はここに出ます。',
+    /** The program as the service names it. */
+    from: (program: string) => `keyrx に前面のアプリを知らせているのは ${program} です。`,
     inTry: '「ためす」では、いつも、前面のアプリが分からないものとして判定します。',
   },
 };

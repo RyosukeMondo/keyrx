@@ -5,15 +5,8 @@ import { addressAt, EVERY_KEYBOARD, pressed, ruleRef, type Address, type Keymap,
 import type { Entry } from '../typing/log.ts';
 import type { Filling, Said } from '../typing/why.ts';
 import type { Words } from '../words/words.ts';
-import type { State } from '../store/state.ts';
-import { useApp, useStore, useWords } from './context.ts';
+import { useStore, useWords } from './context.ts';
 import { focusRule } from './focus.ts';
-
-/** Whether it was known which application was in front. */
-export type Front = 'known' | 'unknown';
-
-/** The page never knows it; the service says whether it does now. */
-export const frontOf = (s: State): Front => (s.source === 'record' && !s.status.appRulesOff ? 'known' : 'unknown');
 
 type Piece = { text: string } | { key: KeyName } | { rule: string; at: Address };
 
@@ -23,7 +16,7 @@ const layerSet = (keymap: Keymap, layer: string, words: Words) => words.set(keym
 const hereText = ({ setting }: Entry, { t }: Words) => (setting.match === null ? t.why.hereUnknown : t.why.here(setting.match === EVERY_KEYBOARD ? null : setting.match));
 
 /** The condition as it was, which is not as `term` wants it. */
-function otherwise(term: Term, keymap: Keymap, words: Words, front: Front): string {
+function otherwise(term: Term, keymap: Keymap, words: Words): string {
   const { why, view, apps } = words.t;
   switch (term.is) {
     case 'layer': return why.layer(layerSet(keymap, term.layer, words), !term.on);
@@ -31,7 +24,6 @@ function otherwise(term: Term, keymap: Keymap, words: Words, front: Front): stri
     case 'language': return why.language(term.language, !term.on);
     case 'app': {
       const names = term.apps.map(view.quote).join(view.orNamed);
-      if (front === 'unknown') return apps.wasUnknown;
       return term.on ? apps.was(names) : apps.wasOne(names);
     }
     case 'device': return why.device(term.device);
@@ -49,7 +41,7 @@ function rulePiece(ref: RuleRef, { keymap }: Entry, words: Words): Piece {
   return at && rule ? { rule: words.t.view.quote(words.rule(keymap, at, rule.action)), at } : { text: words.t.why.someRule };
 }
 
-function fill(it: Filling, entry: Entry, words: Words, front: Front): Piece[] {
+function fill(it: Filling, entry: Entry, words: Words): Piece[] {
   if ('key' in it) return [it.key === '•' ? { text: it.key } : { key: it.key }];
   if ('keys' in it) return [{ text: words.chord(it.keys) }];
   if ('chords' in it) return [{ text: it.chords.flatMap((ref) => { const rule = ruleRef(entry.keymap, ref); return rule ? [words.chord(pressed(rule))] : []; }).join(words.t.why.between) }];
@@ -58,30 +50,30 @@ function fill(it: Filling, entry: Entry, words: Words, front: Front): Piece[] {
   if ('layer' in it) return [{ text: words.t.why.set(layerSet(entry.keymap, it.layer, words)) }];
   if ('here' in it) return [{ text: hereText(entry, words) }];
   const term = ruleRef(entry.keymap, it.not)?.when[it.term];
-  return term ? [{ text: otherwise(term, entry.keymap, words, front) }] : [];
+  if (!term) return [];
+  return [{ text: it.unknown ? words.t.apps.wasUnknown : otherwise(term, entry.keymap, words) }];
 }
 
-const pieces = (said: Said, entry: Entry, words: Words, front: Front): Piece[] =>
+const pieces = (said: Said, entry: Entry, words: Words): Piece[] =>
   words.t.why.said[said.say].split(/\{(\w+)\}/).flatMap((part, i): Piece[] => {
     const filling = i % 2 ? said.with[part] : undefined;
-    if (filling) return fill(filling, entry, words, front);
+    if (filling) return fill(filling, entry, words);
     return part ? [{ text: part }] : [];
   });
 
 /** The same in one line of text, for a screen reader. */
-export const reasonText = (said: Said[], entry: Entry, words: Words, front: Front): string =>
+export const reasonText = (said: Said[], entry: Entry, words: Words): string =>
   said
-    .map((one) => pieces(one, entry, words, front).map((p) => ('text' in p ? p.text : 'key' in p ? words.spokenKey(p.key) : p.rule)).join(''))
+    .map((one) => pieces(one, entry, words).map((p) => ('text' in p ? p.text : 'key' in p ? words.spokenKey(p.key) : p.rule)).join(''))
     .join(words.language === 'en' ? ' ' : '');
 
 export function Reason({ said, entry }: { said: Said[]; entry: Entry }) {
   const store = useStore();
   const words = useWords();
-  const front = frontOf(useApp());
   return said.map((one, n) => (
     <Fragment key={n}>
       {n > 0 && words.language === 'en' && ' '}
-      {pieces(one, entry, words, front).map((piece, i) => {
+      {pieces(one, entry, words).map((piece, i) => {
         if ('text' in piece) return <Fragment key={i}>{piece.text}</Fragment>;
         if ('key' in piece) return <b key={i}>{words.key(piece.key)}</b>;
         const { at } = piece;

@@ -37,7 +37,7 @@ pub use keymap::{
     more_general, Action, Block, Hold, Keymap, LayerId, Rule, RuleId, Term, Typing,
     USUAL_CHORD_TIME, USUAL_LIMIT,
 };
-pub use observe::{Decision, Ended, NoChord, Observer, Ordinary, Outcome, Silent, Why};
+pub use observe::{Decision, Ended, NoChord, Observer, Ordinary, Outcome, Silent, Skipped, Why};
 
 /// Time in microseconds on the host's monotonic clock.
 pub type Micros = u64;

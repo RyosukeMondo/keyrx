@@ -78,6 +78,7 @@ const CONDITIONS: &[(&str, &str, &str)] = &[
         "application not \"{of}\"",
         "前面のアプリが「{of}」以外",
     ),
+    ("app_unknown", "application not known", "前面のアプリが不明"),
     ("app_is", "application \"{of}\"", "前面のアプリが「{of}」"),
     (
         "board_is_not",

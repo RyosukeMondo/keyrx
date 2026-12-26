@@ -204,6 +204,32 @@ fn a_trial_during_a_pause_goes_back_to_the_pause() {
     assert!(!b.computer.is_taken(k));
 }
 
+/// `block_before` was only what was so when the trial began.
+#[test]
+fn what_the_user_decides_in_a_trial_stays_after_it() {
+    let orders: [(fn() -> Order, Mode); 2] = [
+        (|| Order::Resume, Mode::Remapping),
+        (|| Order::Pause, Mode::Paused),
+    ];
+    for paused in [false, true] {
+        for (order, mode) in orders {
+            let mut b = ab();
+            b.plug("kbd");
+            if paused {
+                b.give(Order::Pause);
+            }
+            let _news = b.try_out(profile("new", r#"A = "C""#), 1);
+            assert_eq!(b.status().mode, Mode::Remapping);
+            b.give(order());
+            assert_eq!(b.status().mode, mode);
+            b.pass(60_000_000);
+            let status = b.status();
+            assert_eq!(status.trial_seconds_left, None);
+            assert_eq!(status.mode, mode, "paused before: {paused}");
+        }
+    }
+}
+
 #[test]
 fn emergency_keys_end_a_trial() {
     let mut b = ab();

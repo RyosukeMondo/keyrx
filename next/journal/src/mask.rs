@@ -89,7 +89,12 @@ pub fn mask(recording: &Recording, keymap: &Keymap) -> Recording {
         _ => Hand::usual(key),
     };
     let asked = apps(keymap);
-    let mut app = matched(&recording.start.app, &asked);
+    // Without such a rule it is nobody's business either whether it was known.
+    let shown = |names: &Option<Vec<String>>| {
+        let names = names.as_ref().filter(|_| !asked.is_empty());
+        names.map(|names| matched(names, &asked))
+    };
+    let mut app = shown(&recording.start.app);
     let start = Start {
         app: app.clone(),
         ..recording.start.clone()
@@ -99,7 +104,7 @@ pub fn mask(recording: &Recording, keymap: &Keymap) -> Recording {
         .iter()
         .filter_map(|event| match &event.what {
             What::App(names) => {
-                let now = matched(names, &asked);
+                let now = shown(names);
                 let changes = now != app;
                 app.clone_from(&now);
                 let what = What::App(now);

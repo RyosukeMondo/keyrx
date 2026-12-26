@@ -49,13 +49,22 @@ NAME (a build is `cargo build --release -p keyrx-os-linux`):
   let it run `keyrx lock`. Without logind nothing can be recorded, unless
   `--record-without-logind` is given.
 - **Rules for one program** (`app = "firefox"`) need `keyrx apps` in the desktop
-  session. Put `keyrx-apps.desktop` into `/etc/xdg/autostart` and, for KDE, into
-  `/usr/share/applications`, with the right path of keyrx in `Exec`. For sway or i3:
+  session. `keyrx-apps.desktop` starts it, and names `/usr/bin/keyrx`, where the .deb has it. For
+  the path above, and the second line for KDE only:
+
+      sed 's|/usr/bin/|/usr/local/bin/|' keyrx-apps.desktop > /etc/xdg/autostart/keyrx-apps.desktop
+      cp /etc/xdg/autostart/keyrx-apps.desktop /usr/share/applications/
+
+  KDE compares that path with the program that asks, so a wrong one means no names. For sway or i3:
   `exec keyrx apps`. `keyrx apps --show` prints the name of each window you go to.
   With `--without-kde` in `Exec` it does not use the protocol of KDE, which can break
   with an update of KDE.
-  GNOME on Wayland tells it to nobody; there these rules are off, and `keyrx status`
-  says so.
+  **What that opens on KDE**: KWin tells the windows only to programs it was told of. With this file
+  every program of the user can start `keyrx apps --show` and learn the name of the program
+  in front, never a title. On X11 and the other desktops any program can ask anyway.
+  `keyrx status` names the program that tells it to the service.
+  GNOME on Wayland tells it to nobody; there these rules are off, those with
+  `app = "!firefox"`, too, and `keyrx status` says so.
 - To run it by hand without the unit the same two rights are needed.
 
 ## Away with it again
@@ -66,6 +75,7 @@ does not work, both Ctrl and Esc come first.
     systemctl disable --now keyrx@NAME
     rm /etc/systemd/system/keyrx@.service /etc/udev/rules.d/70-keyrx.rules
     rm /etc/sysusers.d/keyrx.conf /usr/local/bin/keyrx
+    rm -f /etc/xdg/autostart/keyrx-apps.desktop /usr/share/applications/keyrx-apps.desktop
     rm -r /etc/keyrx /var/lib/keyrx-NAME      # the choice of keyboard, the kept profile
     systemctl daemon-reload && udevadm control --reload && udevadm trigger /dev/uinput
     groupdel keyrx                            # and uinput, if nothing else uses it

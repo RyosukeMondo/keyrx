@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use keyrx_engine::Micros;
+use keyrx_engine::{Key, Micros};
 use keyrx_host::last_look::LastLook;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
 use keyrx_host::protocol::Reason;
@@ -20,6 +20,7 @@ use crate::claim::Claims;
 use crate::clock;
 use crate::find::{find, Found};
 use crate::input::{signal, Grab, Input, Read};
+use crate::keys::key_of;
 use crate::last_look;
 use crate::output::Output;
 use crate::sync::Raw;
@@ -90,6 +91,14 @@ impl Linux {
             inputs: Vec::new(),
             taken: last_look::Taken::default(),
         })
+    }
+
+    /// Types keys that were pressed while nobody but we saw the keyboard, as
+    /// plain as the keyboard is.
+    fn type_plain(&mut self, codes: &[u16]) -> Result<(), OsError> {
+        let tap = |&code: &u16| [1, 0].map(|value| Raw::Key { code, value });
+        let taps = codes.iter().flat_map(tap).filter_map(signal);
+        self.send(&taps.collect::<Vec<_>>())
     }
 
     fn id_of(&mut self, found: &Found) -> KeyboardId {
@@ -199,12 +208,8 @@ impl Os for Linux {
         match grab {
             Grab::Yes => return Ok(Taken::Yes),
             Grab::KeysDown => {}
-            Grab::Missed(codes) => {
-                // As plain as the keyboard is. The others see the releases.
-                let tap = |&code: &u16| [1, 0].map(|value| Raw::Key { code, value });
-                let taps = codes.iter().flat_map(tap).filter_map(signal);
-                self.send(&taps.collect::<Vec<_>>())?;
-            }
+            // The others see the releases.
+            Grab::Missed(codes) => self.type_plain(&codes)?,
         }
         Ok(Taken::KeysDown)
     }
@@ -214,7 +219,9 @@ impl Os for Linux {
         self.taken.forget_unless(|taken| taken != id);
         if let Some(at) = self.inputs.iter().position(|i| i.id == id) {
             let mut input = self.inputs.swap_remove(at);
-            input.let_go(&mut last);
+            let missed = input.let_go(&mut last);
+            // If the keys cannot be sent, the next call that sends says it.
+            let _ = self.type_plain(&missed);
             // Each of its files takes the kernel milliseconds to close, and the
             // keys that are held have to be released now. If there is no
             // thread, they are closed here.
@@ -273,6 +280,21 @@ impl Os for Linux {
             events.push(Event::KeyboardsChanged);
         }
         Ok(read_up_to)
+    }
+
+    fn stuck(&self) -> Vec<Key> {
+        let codes = self.inputs.iter().flat_map(Input::stuck);
+        codes.filter_map(|&code| key_of(code)).collect()
+    }
+
+    fn notes(&self) -> Vec<Reason> {
+        let keys = self.stuck();
+        let names = keys.iter().filter_map(|key| key.name());
+        let keys: Vec<_> = names.map(str::to_owned).collect();
+        let any = !keys.is_empty();
+        any.then_some(Reason::KeysStayDown { keys })
+            .into_iter()
+            .collect()
     }
 
     fn last_look(&self) -> Option<Box<dyn LastLook>> {

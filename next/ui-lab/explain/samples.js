@@ -28,7 +28,7 @@ const tap = (key, down, up) => [[down, key, 1], [up, key, 0]];
 
 function recording(name, presses) {
   const events = presses.flat().sort((a, b) => a[0] - b[0]);
-  const head = { keyrx_recording: 2, masked: false, keyboards: [[name]] };
+  const head = { keyrx_recording: 3, masked: false, keyboards: [[name]] };
   const lines = events.map(([ms, key, press]) => JSON.stringify([ms * 1000, 0, key, press]));
   return `${[JSON.stringify(head), ...lines].join('\n')}\n`;
 }

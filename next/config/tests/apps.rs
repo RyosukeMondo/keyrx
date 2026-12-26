@@ -15,7 +15,8 @@ impl Keyboard {
     fn app(&mut self, ms: Micros, names: &[&str]) {
         let names: Vec<String> = names.iter().map(|&n| n.into()).collect();
         let sent = &mut self.sent;
-        self.engine.set_app(ms * 1000, &names, sent, &mut Silent);
+        self.engine
+            .set_app(ms * 1000, Some(&names), sent, &mut Silent);
     }
 }
 
@@ -35,14 +36,32 @@ fn a_rule_is_for_the_application_in_front() {
         k.app(0, names);
         assert_eq!(k.types("0 +J, 0 -J"), sent, "{names:?}");
     }
-    let mut k = keyboard(&when("\"!game\"", "J = \"Down\""));
-    assert_eq!(
-        k.types("0 +J, 0 -J"),
-        "+Down -Down",
-        "unknown is not a game"
+}
+
+/// What a rule wants where the program is not known, it has to say: the
+/// examples of `docs/rebuild/22-changed-behaviour.md`.
+#[test]
+fn while_the_application_is_unknown_no_rule_that_asks_for_it_applies() {
+    let (surely, unless) = (
+        when("\"!game\"", "J = \"Down\""),
+        format!("J = \"Down\"\n{}", when("\"game\"", "J = \"J\"")),
     );
-    k.app(1, &["game"]);
-    assert_eq!(k.types("1 +J, 1 -J"), "+J -J");
+    for (rules, unknown) in [(surely, "+J -J"), (unless, "+Down -Down")] {
+        let mut k = keyboard(&rules);
+        assert_eq!(k.types("0 +J, 0 -J"), unknown, "nothing was told yet");
+        // No window in front is known, and no game.
+        for (names, sent) in [
+            (&[][..], "+Down -Down"),
+            (&["mail"], "+Down -Down"),
+            (&["game"], "+J -J"),
+        ] {
+            k.app(1, names);
+            assert_eq!(k.types("1 +J, 1 -J"), sent, "{names:?}");
+        }
+        k.engine.set_app(2000, None, &mut k.sent, &mut Silent);
+        assert_eq!(k.types("2 +J, 2 -J"), unknown);
+        assert_eq!(k.engine.app(), None);
+    }
 }
 
 #[test]

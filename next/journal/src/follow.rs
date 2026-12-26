@@ -6,7 +6,7 @@
 
 use keyrx_engine::{
     Action, Decision, DeviceId, Ended, Engine, Hold, Key, Keymap, Micros, Outcome, Rule, RuleId,
-    Term, Why,
+    Skipped, Term, Why,
 };
 
 /// A key that went down.
@@ -37,8 +37,8 @@ pub struct Press {
     /// Chords that it did not begin.
     pub could_begin: Vec<RuleId>,
     rule: Option<RuleId>,
-    /// Rules that did not apply, and the number of the condition that did not hold.
-    pub skipped: Vec<(RuleId, u16)>,
+    /// Rules that did not apply.
+    pub skipped: Vec<Skipped>,
     /// The undecided press it waited for last.
     behind: Option<usize>,
     /// What it became and why, if it is a tap-hold key.
@@ -162,7 +162,7 @@ impl<'k> Follow<'k> {
                 self.current = self.undecided(on, key);
                 self.now(|p| p.could_begin.push(rule));
             }
-            Decision::Skipped { rule, term } => self.now(|p| p.skipped.push((rule, term))),
+            Decision::Skipped(skipped) => self.now(|p| p.skipped.push(skipped)),
             Decision::Resumes { key, press, nth } => self.event(on, (key, press, nth), at),
             Decision::Input { key, press, nth } => {
                 self.event(on, (key, press, nth), at);
@@ -266,13 +266,13 @@ impl<'k> Follow<'k> {
         else {
             return None;
         };
-        let needs = |&&(rule, term): &&(RuleId, u16)| {
+        let needs = |skipped: &&Skipped| {
             let term = self
-                .rule(on, rule)
-                .and_then(|r| r.when.get(usize::from(term)));
+                .rule(on, skipped.rule)
+                .and_then(|r| r.when.get(usize::from(skipped.term)));
             matches!(term, Some(Term::Layer(id, true)) if id == layer)
         };
-        let &(rule, term) = press.skipped.iter().rev().find(needs)?;
+        let &Skipped { rule, term, .. } = press.skipped.iter().rev().find(needs)?;
         (outcome != Outcome::Hold).then_some(WasTap {
             press: behind,
             key: first.key,

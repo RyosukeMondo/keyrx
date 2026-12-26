@@ -174,6 +174,30 @@ fn the_watchdog_knows_before_the_keyboard_is_free() {
     }
 }
 
+/// If it crashes in a trial, the next process has to know of a pause.
+#[test]
+fn the_watchdog_hears_of_a_pause_in_a_trial() {
+    let computer = Computer::stepped();
+    let (desk, orders) = Desk::new(computer.waker());
+    let (tell, heard) = channel();
+    let watchdog = Watchdog(computer.clone(), tell);
+    let setup = setup(Some(profile("ab", r#"A = "B""#)));
+    let mut service = Service::new(computer.clone(), watchdog, orders, setup).unwrap();
+    computer.plug(&["kbd"]);
+    desk.give(Order::Use {
+        profile: profile("new", r#"A = "C""#),
+        owner: 1,
+        tell: Box::new(drop),
+    });
+    for (order, block) in [(Order::Pause, Some(Block::Paused)), (Order::Resume, None)] {
+        desk.give(order);
+        for _ in 0..3 {
+            service.turn().unwrap();
+        }
+        assert_eq!(heard.try_iter().last().map(|(block, _)| block), Some(block));
+    }
+}
+
 /// Typed so fast, or on so busy a computer, that all of it is read at once.
 #[test]
 fn what_is_read_together_with_the_emergency_keys_is_typed_plain() {

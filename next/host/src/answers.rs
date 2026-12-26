@@ -70,7 +70,7 @@ impl Answers {
             } => {
                 let known = reason.filter(|r| *r != Reason::Unknown);
                 let because = known.or(because.map(Reason::other));
-                return self.set_app(InFront { names, because }, owner).map(Some);
+                return self.set_app(InFront { names, because }, owner, replies);
             }
             Ask::Record { on: true, japanese } => {
                 let program = replies.program.to_string();
@@ -183,9 +183,16 @@ impl Answers {
         self.give(Order::News { owner, tell })
     }
 
-    fn set_app(&self, now: InFront, owner: u64) -> Result<Answer, Fault> {
-        let mine = self.wait(|reply| Order::App(now, owner, reply))?;
-        Ok(mine.then_some(Answer::Done).ok_or(Reason::AppsTaken)?)
+    fn set_app(&self, now: InFront, owner: u64, replies: &Replies) -> Answered {
+        let program = replies.program.to_string();
+        let taken = self.wait(|reply| Order::App {
+            now,
+            owner,
+            program,
+            reply,
+        })?;
+        taken.map_err(|program| Reason::AppsTaken { program })?;
+        Ok(Some(Answer::Done))
     }
 
     /// Any program of this user can ask, so somebody at the keyboard has to

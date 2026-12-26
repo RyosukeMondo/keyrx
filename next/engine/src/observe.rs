@@ -69,6 +69,16 @@ pub enum NoChord {
     TooManyWaiting,
 }
 
+/// A rule that is for the key but does not apply.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Skipped {
+    pub rule: RuleId,
+    /// The number of its term that does not hold.
+    pub term: u16,
+    /// Nobody knows whether that term holds.
+    pub unknown: bool,
+}
+
 /// One step of reasoning, in the order it happened.
 ///
 /// `nth` is the number of the key event it is about, counted from the first
@@ -93,8 +103,8 @@ pub enum Decision {
     },
     /// It waited and is handled now.
     Resumes { key: Key, press: bool, nth: u64 },
-    /// This rule is for the key but term number `term` does not hold.
-    Skipped { rule: RuleId, term: u16 },
+    /// This rule is for the key but does not apply.
+    Skipped(Skipped),
     /// This rule applies.
     Matched { rule: RuleId },
     /// No rule applies: the key is sent as it is.

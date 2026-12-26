@@ -68,7 +68,7 @@ describe('what the real service answers', () => {
     const [{ cards, keymap } = NONE] = await p.backend.recorded();
     const starts = startsOf(cards);
     const words = createWords('ja', 'jis');
-    const said = cards.map((card, id) => reasonText(card.because, { id, card, now: card, keymap, start: starts[id] ?? 0, setting: { profile: 'work', match: null, split: false, changed: false } }, words, 'known'));
+    const said = cards.map((card, id) => reasonText(card.because, { id, card, now: card, keymap, start: starts[id] ?? 0, setting: { profile: 'work', match: null, split: false, changed: false } }, words));
     expect(said).toEqual(['ルールどおり: 「Caps を押すと Esc になる」。']);
     p.say('record_ended');
     // At once: the kept keys are gone, and the news come only later.

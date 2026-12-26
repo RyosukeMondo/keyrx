@@ -13,6 +13,8 @@ use super::*;
 use crate::find::find;
 use crate::node::is_loss;
 
+mod hands;
+
 /// Harmless on the computer the test runs on.
 const KEYS: std::ops::RangeInclusive<u16> = 183..=187; // F13 to F17
 /// The letters make it a keyboard; none is pressed.
@@ -38,7 +40,11 @@ pub fn held_up() {
 static KEY_THEN: AtomicU64 = AtomicU64::new(0);
 static NOW: AtomicBool = AtomicBool::new(false);
 
-pub fn returned() {
+pub fn at(moment: Moment) {
+    hands::at(moment);
+    if moment != Moment::Returned {
+        return;
+    }
     let time = KEY_THEN.load(Ordering::Relaxed);
     if time > 0 {
         NOW.store(true, Ordering::Release);
@@ -116,6 +122,8 @@ impl Desk {
             early: Vec::new(),
             sync: Sync::default(),
             checked: 0,
+            stuck: Vec::new(),
+            mute: false,
         };
         let others = open();
         Self {

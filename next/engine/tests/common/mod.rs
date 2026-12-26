@@ -164,11 +164,12 @@ pub fn engine(keymap: &Arc<Keymap>) -> (Engine, [DeviceId; 2]) {
 
 /// The application that comes to the front just before a key event, if any:
 /// chance enough in the time since the last one.
-pub fn app_before(wait: Micros) -> Option<&'static [&'static str]> {
+pub fn app_before(wait: Micros) -> Option<Option<&'static [&'static str]>> {
     match wait % 8 {
-        0 => Some(&[]),
-        1 => Some(&["mail"]),
-        2 => Some(&["Game 2", "window"]),
+        0 => Some(Some(&[])),
+        1 => Some(Some(&["mail"])),
+        2 => Some(Some(&["Game 2", "window"])),
+        3 => Some(None),
         _ => None,
     }
 }
@@ -192,8 +193,9 @@ pub fn play(
             engine.advance(tick, &mut out, notes);
         }
         if let Some(names) = app_before(wait) {
-            let names: Vec<String> = names.iter().map(|&n| n.into()).collect();
-            engine.set_app(now, &names, &mut out, notes);
+            let names: Option<Vec<String>> =
+                names.map(|names| names.iter().map(|&n| n.into()).collect());
+            engine.set_app(now, names.as_deref(), &mut out, notes);
         }
         engine.key(now, keyboards[keyboard], key, press, &mut out, notes);
         last = now;

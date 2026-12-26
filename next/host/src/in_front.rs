@@ -105,7 +105,12 @@ pub(crate) fn watch_inside(open: Open, desk: Desk) -> Result<()> {
         let say = |seen: Seen| {
             // Nobody else can have taken the place for long: see the lease.
             let (reply, _) = std::sync::mpsc::channel();
-            desk.give(Order::App(seen.into(), INSIDE, reply))
+            desk.give(Order::App {
+                now: seen.into(),
+                owner: INSIDE,
+                program: "keyrx".into(),
+                reply,
+            })
         };
         loop {
             let why = match open(May { ask_kde: true }) {
@@ -147,7 +152,11 @@ mod tests {
         let (desk, orders) = Desk::new(Arc::new(|| {}));
         watch_inside(|_| Ok(Box::new(Once(false))), desk).unwrap();
         let next = || match orders.recv_timeout(Duration::from_secs(10)) {
-            Ok(Order::App(InFront { names, because }, INSIDE, _)) => (names, because),
+            Ok(Order::App {
+                now: InFront { names, because },
+                owner: INSIDE,
+                ..
+            }) => (names, because),
             _ => panic!("nothing was said"),
         };
         assert_eq!(next(), (vec!["game".to_owned()], None));
