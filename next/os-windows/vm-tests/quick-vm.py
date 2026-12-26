@@ -20,7 +20,9 @@ import time
 SCRIPT = os.environ.get("KEYRX_VM_SCRIPT", "windows-vm.sh")
 FOLDER = pathlib.Path(os.environ.get("WORK", "/tmp"))
 SOCKET = FOLDER / "quick-vm.sock"
-IDLE, CONNECT, LONGEST = 900, 60, 900
+IDLE, LONGEST = 900, 900
+# Starting a helper takes minutes in a Windows that runs its own hypervisor.
+CONNECT = int(os.environ.get("KEYRX_VM_CONNECT", "60"))
 
 
 class Session:

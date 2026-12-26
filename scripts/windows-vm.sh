@@ -113,7 +113,7 @@ check_memory() {
 }
 
 start() {
-  local options
+  local options closed=
   running && return
   [ -w /dev/kvm ] || die "no access to /dev/kvm"
   check_memory
@@ -124,9 +124,11 @@ start() {
   docker run -d --name "$CONTAINER" "${options[@]}" --stop-timeout 300 \
     --device /dev/kvm --group-add "$(stat -c %g /dev/kvm)" --network "$NETWORK" -p "127.0.0.1:$PORT:2222" \
     "$@" "$IMAGE" >/dev/null
+  # Offline: nothing may leave but answers to us.
+  if [[ "$*" == *KEYRX_VM_OFFLINE=1* ]]; then closed='&& nft add rule inet fence out reject'; fi
   # Only this short-lived helper may touch the network settings of the container, not QEMU.
   docker run --rm --user 0 --cap-drop ALL --cap-add NET_ADMIN --network "container:$CONTAINER" "$IMAGE" \
-    nft -f /vm/fence.nft || { docker rm -f "$CONTAINER" >/dev/null; die "no fence around the VM, so no VM"; }
+    sh -c "nft -f /vm/fence.nft $closed" || { docker rm -f "$CONTAINER" >/dev/null; die "no fence around the VM, so no VM"; }
   docker exec "$CONTAINER" touch /tmp/fenced
 }
 

@@ -144,7 +144,8 @@ Seen in Windows 11 Enterprise Evaluation 26300.9457:
 again. `guest-setup.ps1` does both now, but a new installation with it was not tried.
 
 Seen only with a small Linux in the same virtual hardware: `unplug` and `plug kbd1 8`; keys at the same time. Not seen: test
-signing, the driver, remote desktop, `up --offline`, hibernation.
+signing, the driver, remote desktop, hibernation.
+`up --offline`, `test-signing` and the driver were seen on 2026-12-26 (document 27).
 
 ## The licence text
 

@@ -3,7 +3,6 @@
 require "json"
 
 INSTALL = ENV["KEYRX_VM_INSTALL"] == "1" # first start: boot Microsoft's ISO with our answer file
-OFFLINE = ENV["KEYRX_VM_OFFLINE"] == "1" # the guest reaches nothing; we still reach the guest
 NESTED = ENV["KEYRX_VM_NESTED"] == "1" # Windows may run its own hypervisor
 
 def drive(id, file, bus, boot, cdrom: false)
@@ -53,7 +52,6 @@ Vagrant.configure("2") do |config|
     # e1000e and SATA: Windows has their drivers, so no third-party driver goes into the VM.
     qe.net_device = "e1000e"
     qe.ssh_port = 2222
-    qe.extra_netdev_args = "restrict=#{OFFLINE ? 'on' : 'off'}"
     qe.drive_interface = "none"
     qe.extra_drive_args = "discard=unmap"
     qe.graceful_timeout = 120
