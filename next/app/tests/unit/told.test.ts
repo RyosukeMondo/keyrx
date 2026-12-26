@@ -2,7 +2,7 @@
 // one: what the service can tell, what a script says, what a recording keeps.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLab } from '../../src/backend/lab.ts';
-import type { Backend, Refused, Status } from '../../src/backend/types.ts';
+import type { Backend, Refused, RulesOff, Status } from '../../src/backend/types.ts';
 import { usersOf } from '../../src/store/inforce.ts';
 import { draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
@@ -59,6 +59,11 @@ describe('what the window tells', () => {
     const mac = { text: 'Login asks for a password (Secure Input): macOS hides all keys', reason: null };
     expect(await told({ hiddenBy: 'Login', notes: [mac] })).not.toContain('data-notice="note"');
     expect(await told({ notes: [mac] })).toContain('data-notice="note"');
+    const unsure = 'macOS did not say which keyboard the latest key came from';
+    const off: RulesOff = { match: 'Desk*', rules: 1, because: `${unsure}, so only rules for all keyboards apply to it`, reason: { kind: 'unknown' }, places: [] };
+    const note = { text: `${unsure}; rules for one keyboard, and CapsLock with them, may not work`, reason: null };
+    expect(await told({ rulesOff: [off], notes: [note] })).not.toContain('data-notice="note"');
+    expect(await told({ notes: [note] })).toContain('data-notice="note"');
   });
 
   it('why a recording ended, if nobody here ended it', async () => {

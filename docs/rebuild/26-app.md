@@ -464,3 +464,19 @@ On Linux the window said "Windows holds it" of a key that stays down; now the se
 Left, minor: on a narrow window the choices for a key are below the edge; the text size of the browser
 does nothing; the page begins in Japanese in an English browser. Four mistakes that no test had noticed
 (in `reread`, `otherwise`, `NotBack` and the memory of writes after going back) are now noticed by one each.
+
+### The repairs looked at by another one
+
+A third Claude attacked these repairs: **1 blocking, 6 important. The blocking one and five are repaired**, all with
+tests in `outside.test.ts` and `told.test.ts` that failed before (15 failures, now 0):
+
+- blocking: the list of comments that did not come back went with the next trial that nobody kept; now it stays,
+  also over several trials, and closing the window asks while it is there
+- a comment counted as back when the same words stood above another rule; now they are counted
+- a rule whose key was removed during a trial of something else was dropped when that was kept
+- a switch inside the keys of another: known rules were called new, and one answer undid what was done to the other key
+- "these rules do nothing" while the keyboard still did them
+- one sentence of macOS twice, and in English in the Japanese window
+
+Not repaired: a set of keys with an off switch inside it (`Q = { toggle = "nav" }` in `nav`) whose way in was removed
+stays in the file, and the window does not say that nothing leads there. Nothing is lost by it.

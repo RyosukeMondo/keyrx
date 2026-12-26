@@ -54,8 +54,11 @@ function strays(base: Keymap, goes: EditChange[]): Stray[] {
   });
 }
 
+interface Held { switchers: EditChange[]; along: EditChange[]; unknown: Stray[] }
+
 /** Holds back the switches whose removal would take unnamed rules along. */
-function held(base: Keymap, goes: EditChange[]): { switchers: EditChange[]; along: EditChange[]; unknown: Stray[] } {
+function held(base: Keymap, goes: EditChange[]): Held {
+  const named = new Set(goes.map(spotOf));
   let left = goes;
   const switchers: EditChange[] = [];
   const along: EditChange[] = [];
@@ -65,7 +68,7 @@ function held(base: Keymap, goes: EditChange[]): { switchers: EditChange[]; alon
     const layers = new Set(lost.flatMap(layersOf));
     const now = left.filter((c) => layers.has(takenFrom(c) ?? ''));
     if (!now.length) return { switchers, along, unknown: [...unknown.values()] };
-    lost.forEach((s) => unknown.set(spotOf(s), s));
+    lost.filter((s) => !named.has(spotOf(s))).forEach((s) => unknown.set(spotOf(s), s));
     const under = left.filter((c) => c.what === 'rule' && c.now === null && layersOf(c).some((l) => layers.has(l)) && !now.includes(c));
     switchers.push(...now);
     along.push(...under);
@@ -73,21 +76,26 @@ function held(base: Keymap, goes: EditChange[]): { switchers: EditChange[]; alon
   }
 }
 
-/** One question for each key that switches, so that no answer decides about a key
- * that it does not name. A switch inside the keys of another goes with that. */
-function questions({ switchers, along, unknown }: ReturnType<typeof held>): Conflict[] {
-  const inside = (c: EditChange, layer: string | null) => c.what === 'rule' && layersOf(c).some((l) => l === layer);
-  const under = (c: EditChange) => switchers.find((s) => s !== c && inside(c, takenFrom(s)));
-  const outer = (c: EditChange, left = switchers.length): EditChange => {
-    const next = left > 0 ? under(c) : undefined;
-    return next ? outer(next, left - 1) : c;
-  };
-  return [...new Set(switchers.map((c) => outer(c)))].map((change) => {
-    const others = switchers.filter((c) => c !== change && outer(c) === change);
-    const layers = [change, ...others].map(takenFrom);
-    const of = <T extends EditChange>(all: T[]) => all.filter((c) => layers.some((l) => inside(c, l)));
-    const mine = of(unknown);
-    return { change, there: { unknown: mine.length ? mine : unknown }, mine: change, along: others, goes: of(along) };
+const inside = (c: EditChange, layer: string | null): boolean => c.what === 'rule' && layersOf(c).some((l) => l === layer);
+
+/** `change` and the switches that go with it, because it leads to them. */
+function chain(change: EditChange, switchers: EditChange[]): EditChange[] {
+  const all = [change];
+  // It grows while it is walked through.
+  for (const outer of all) all.push(...switchers.filter((c) => !all.includes(c) && inside(c, takenFrom(outer))));
+  return all;
+}
+
+/** One question for each key that somebody took a switch from, so that no
+ * answer decides about a key that it does not name. */
+function questions({ switchers, along, unknown }: Held, own: EditChange[]): Conflict[] {
+  const mine = new Set(own.map(spotOf));
+  const asked = switchers.filter((c) => mine.has(spotOf(c)));
+  const reached = new Set(asked.flatMap((c) => chain(c, switchers)));
+  return [...asked, ...switchers.filter((c) => !reached.has(c))].map((change) => {
+    const all = chain(change, switchers);
+    const goes = <T extends EditChange>(from: T[]) => from.filter((c) => all.some((s) => inside(c, takenFrom(s))));
+    return { change, there: { unknown: goes(unknown) }, mine: change, along: all.filter((c) => c !== change && !mine.has(spotOf(c))), goes: goes(along) };
   });
 }
 
@@ -100,7 +108,7 @@ export function fit({ own, goes }: Wish, base: Keymap): Fitted {
   const draft = withChanges(base, mine.applies.filter((c) => !stays.has(spotOf(c))));
   return {
     draft,
-    conflicts: [...mine.conflicts.filter((c) => !stays.has(spotOf(c.change))), ...questions(asked)],
+    conflicts: [...mine.conflicts.filter((c) => !stays.has(spotOf(c.change))), ...questions(asked, own)],
     shared: mine.already_there,
     sharedGoes: going.already_there,
   };

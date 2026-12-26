@@ -10,8 +10,9 @@ const ELSEWHERE = ['emergency_keys', 'crashed', 'stands_by', 'beside', 'rules_of
 
 /** Windows says of a key that stays down in its own words, too, and macOS of
  * keys that it hides. */
-const isMore = ({ text, reason }: Sentence, stuck: boolean, hidden: boolean) =>
-  !ELSEWHERE.includes(reason?.kind ?? '') && !(stuck && text.startsWith('Windows still holds')) && !(hidden && text.includes('(Secure Input)'));
+const UNSURE = 'macOS did not say which keyboard';
+const isMore = ({ text, reason }: Sentence, stuck: boolean, hidden: boolean, unsure: boolean) =>
+  !ELSEWHERE.includes(reason?.kind ?? '') && !(stuck && text.startsWith('Windows still holds')) && !(hidden && text.includes('(Secure Input)')) && !(unsure && text.startsWith(UNSURE));
 
 /** `[from, to]` if all of them are in one file. */
 function linesOf({ places }: RulesOff): { file: string; from: number; to: number } | null {
@@ -39,7 +40,7 @@ export function Notices() {
         const at = linesOf(off);
         return <p key={off.match} data-notice="off">{notices.off(off.match, off.rules, at && notices.lines(at.file, at.from, at.to))} <Mistake message={off.because} reason={off.reason} /></p>;
       })}
-      {notes.filter((note) => isMore(note, stuck.length > 0, hiddenBy !== null)).map((note) => <p key={note.text} data-notice="note">{notices.service} <Mistake message={note.text} reason={note.reason} /></p>)}
+      {notes.filter((note) => isMore(note, stuck.length > 0, hiddenBy !== null, rulesOff.some((off) => off.because.startsWith(UNSURE)))).map((note) => <p key={note.text} data-notice="note">{notices.service} <Mistake message={note.text} reason={note.reason} /></p>)}
     </div>
   );
 }

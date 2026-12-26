@@ -42,9 +42,11 @@ export function Running() {
   const s = useApp();
   const store = useStore();
   const { t } = useWords();
-  if (!docOf(s)) return null;
+  const doc = docOf(s);
+  if (!doc) return null;
   const how = standing(s);
-  const dead = !stillLed(draftOf(s), s.when);
+  // While the file has a key for it, the keyboard may still do it.
+  const dead = !stillLed(draftOf(s), s.when) && !stillLed(doc.applied, s.when);
   const { others } = s.status;
   return (
     <>

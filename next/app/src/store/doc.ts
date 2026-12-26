@@ -84,12 +84,12 @@ function steps(entries: Keymap[], draft: Keymap): Keymap[] {
   return kept;
 }
 
-/** Without the rules that no key leads to and that `file` had: the list of changes
- * said that they go, and they went. */
-function gone(draft: Keymap, file: Keymap): Keymap {
+/** Without the rules that no key leads to and that went from the file: the list
+ * of changes said so. */
+function gone(draft: Keymap, before: Keymap, file: Keymap): Keymap {
   const among = (keymap: Keymap) => new Set(numbered(keymap).map(addressId));
-  const [works, had] = [among(effective(draft)), among(file)];
-  const stays = (id: string) => works.has(id) || !had.has(id);
+  const [works, had, has] = [among(effective(draft)), among(before), among(file)];
+  const stays = (id: string) => works.has(id) || !had.has(id) || has.has(id);
   return { keyboards: draft.keyboards.map((b) => ({ ...b, rules: b.rules.filter((r) => stays(addressId(addressIn(b.match, r)))) })) };
 }
 
@@ -104,7 +104,7 @@ export function reread(doc: Doc, loaded: GoodProfile, wrote: Wrote | null, kept:
   if (wrote?.text === loaded.text && !over) {
     // Its own work is no news; and while it is only tried, the file of before is what counts.
     if (!kept) return doc;
-    if (wrote.was === doc.loaded.text) return { ...doc, loaded, applied: loaded.keymap, draft: gone(doc.draft, doc.applied), conflicts: [], shared: [], sharedGoes: [], news: newsLeft(doc, loaded.keymap) };
+    if (wrote.was === doc.loaded.text) return { ...doc, loaded, applied: loaded.keymap, draft: gone(doc.draft, doc.applied, loaded.keymap), conflicts: [], shared: [], sharedGoes: [], news: newsLeft(doc, loaded.keymap) };
   }
   if (loaded.text === doc.loaded.text) return { ...doc, loaded };
   const tried = wrote !== null && stillTried(wrote, loaded.keymap);
