@@ -41,8 +41,9 @@ function Start-Trial {
     }
     Write-Host '「Keep it?」と出たら、15 秒のあいだに y と Enter を押すと、試す設定が残ります。押さなければ元に戻ります。'
     while ($true) {
-        # Not through Keyrx: it asks, and needs this window for the answer.
-        & $exe --profiles "$folder\profiles" --state "$folder\state" profiles use trial | Out-Host
+        # It asks "Keep it?" on a line without an end. PowerShell would hold that
+        # back until the answer, so the program gets this window itself.
+        Start-Process $exe "--profiles `"$folder\profiles`" --state `"$folder\state`" profiles use trial" -NoNewWindow -Wait
         $mode = Mode
         if ($mode -eq 'remapping') { break }
         if ($mode -eq 'standing_by') {

@@ -14,11 +14,13 @@ open_it() { desk "Start-Process $desktop\\keyrx-trial\\$1.cmd"; }
 asked() { desk "& $own --json status" | grep -q '"on_trial":true'; }
 begin() {
   open_it start; need "it asks whether to keep the rules" 'within 40 asked'
+  # To look at: the question has to be there before the answer.
+  "$vm" screenshot "$work/28-trial-$1-asks.png"
   keys press ps2 y ret; need "and they stay" 'within 10 "[ \"\$(trial_mode)\" = remapping ] && ! asked"'
   "$vm" screenshot "$work/28-trial-$1.png"
 }
 gone() { [ "$(admin 'Get-Process keyrx* -ErrorAction SilentlyContinue' | wc -l)" = 0 ]; }
-types_as() { clear; keys play kbd1 $2 > /dev/null; got_now=$(typed); check "$1: $got_now" '[ "$got_now" = "$3" ]'; }
+types_as() { want=$3; clear; keys play kbd1 $2 > /dev/null; got_now=$(typed); check "$1: $got_now" '[ "$got_now" = "$want" ]'; }
 
 begin kept; window
 types_as 'CapsLock is Esc' '+caps_lock 40 -caps_lock' '+01 -01'
@@ -31,7 +33,7 @@ check "status.cmd wrote result.txt" 'grep -q trial <<< "$said"'
 open_it stop; check "stop.cmd: no program is left" 'within 20 gone'
 check "and no folder" 'within 10 "[ \"\$(admin \"Test-Path \$home\")\" = False ]"'
 "$vm" screenshot "$work/28-trial-stopped.png"; keys press ps2 ret
-window; types_as 'after it' '+a 40 -a' '+1e -1e'; types_as 'CapsLock is plain or made by the layout' '+spc 400 -spc' '+39 -39'; no_window
+window; types_as 'after it' '+a 40 -a' '+1e -1e'; types_as 'a long Space is a space' '+spc 400 -spc' '+39 -39'; no_window
 
 # Nobody stops it, and its window is closed.
 admin "(Get-Content -Raw -Encoding UTF8 $desktop\\keyrx-trial\\trial.ps1).Replace('Seconds = 600', 'Seconds = 45') |
