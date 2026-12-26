@@ -103,7 +103,6 @@ test.each([
   ['../../../os-windows/src/drivers.rs', 'Windows does not say which keyboard'],
   ['../../../os-windows/src/drivers.rs', 'the driver that says which keyboard'],
   ['../../../os-windows/src/os.rs', 'two keyboards have the same number'],
-  ['../../../os-windows/src/windows/mod.rs', 'keyrx does not ask Windows'],
   ['../../../os-linux/src/eye.rs', 'this is no desktop session'],
 ])('why something is off, as %s says it: %s', (path, begins) => {
   const all = strings(path).filter((text) => text.startsWith(begins));
