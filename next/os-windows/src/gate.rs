@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 
 use keyrx_engine::Micros;
 
+use crate::front::{OURS, OURS_ON_THE_PAD};
 use crate::keys::{Place, Raw};
 use crate::roster::Slot;
 
@@ -60,14 +61,22 @@ struct Held {
     went: Verdict,
 }
 
-/// What the loop sends at this moment, if Windows makes up other keys for it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Sending {
-    /// `RAlt`: a left Ctrl comes with it on some layouts.
-    pub alt: bool,
-    /// The number pad: with `NumLock`, Shift goes up around such a key.
-    pub pad: bool,
+/// Windows let a Shift go up for a key of the number pad, and gives it back
+/// later. It does not always say that it made up the press (seen in Windows 11,
+/// `docs/rebuild/29-windows-host.md`), so the gate remembers that one is due.
+#[derive(Clone, Copy, Debug)]
+struct Lift {
+    /// Whether the programs saw it go up. They see it come back then, too.
+    went: Verdict,
+    /// It came back. Rarely it does so twice, the second time at once.
+    is_over: bool,
 }
+
+/// A press that does not say what it is comes at once after the release of a key
+/// of the number pad. Later it is a hand.
+const COMES_BACK_WITHIN: Micros = 50_000;
+
+const R_ALT: Place = Place(0xE038);
 
 #[derive(Debug, Default)]
 pub struct Gate {
@@ -81,9 +90,18 @@ pub struct Gate {
     tapped: Option<(Slot, Place, Micros)>,
     /// The loop was late, so the keys pass.
     gave_up: bool,
-    pub sending: Sending,
-    /// A made-up release of Shift passed, so its press has to pass, too.
-    shift_is_lifted: bool,
+    /// The loop sends `RAlt` at this moment: a left Ctrl comes with it on some
+    /// layouts.
+    pub sends_alt: bool,
+    /// Keys of the number pad whose release the loop sends at this moment. Beside
+    /// a Shift of the hand Windows makes that release anew, and it says no more
+    /// that a program sent it. One of the hand that comes first may take its
+    /// place: both say the same.
+    pub sends_up: Vec<Place>,
+    /// Of the left and the right Shift.
+    lifts: [Option<Lift>; 2],
+    /// When a key of the number pad went up last, whoever sent it.
+    pad_went_up: Option<Micros>,
     queue: VecDeque<Stroke>,
 }
 
@@ -185,11 +203,21 @@ impl Gate {
 
     /// A key moved on this keyboard.
     pub fn see(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
+        if !raw.down && raw.place().is_on_the_pad() {
+            self.pad_went_up = Some(at);
+            if let Some(ours) = self.sends_up.iter().position(|p| *p == raw.place()) {
+                self.sends_up.swap_remove(ours);
+                return Verdict::Pass;
+            }
+        }
+        if let Some(verdict) = self.shift_of_windows(from, raw, at) {
+            return verdict;
+        }
         if raw.injected {
             return Verdict::Pass;
         }
         if raw.is_made_up() {
-            return self.made_up(from, raw);
+            return self.made_up_ctrl(from, raw);
         }
         if self.oldest().is_some_and(|old| at > old + LOOP_IS_LATE) {
             self.let_go_of_all();
@@ -238,20 +266,51 @@ impl Gate {
         }
     }
 
-    /// It belongs to a key that is stopped, or to one that is being sent.
-    fn made_up(&mut self, from: Slot, raw: &Raw) -> Verdict {
-        let passes = if raw.is_shift() {
-            self.sending.pad || self.shift_is_lifted
-        } else {
-            self.sending.alt
-        };
-        if raw.is_shift() && passes {
-            self.shift_is_lifted = !raw.down;
+    /// A Shift that Windows moves around a key of the number pad; `None`: it is
+    /// another key, or somebody moves it.
+    fn shift_of_windows(&mut self, from: Slot, raw: &Raw, at: Micros) -> Option<Verdict> {
+        let side = raw.shift_side()?;
+        // The programs see it move only if they saw this Shift go down.
+        let open = self.find(from, Place((raw.scan & 0xFF) as u16));
+        let open = open.and_then(|held| self.down.get(held));
+        let goes = open.map_or(self.verdict(from), |held| held.went);
+        let made_up = !raw.injected && raw.is_made_up();
+        let after_the_pad = self
+            .pad_went_up
+            .is_some_and(|up| at < up + COMES_BACK_WITHIN);
+        let lift = self.lifts.get_mut(side)?;
+        if !raw.down {
+            // An ordinary release ends it all.
+            let went = lift.filter(|lift| !lift.is_over);
+            let went = went.map_or(goes, |lift| lift.went);
+            let is_over = false;
+            *lift = made_up.then_some(Lift { went, is_over });
+            return made_up.then_some(went);
         }
-        if passes {
-            Verdict::Pass
-        } else {
-            self.verdict(from)
+        let by_keyrx = raw.injected && raw.extra == OURS;
+        let is_due = |lift: &&mut Lift| {
+            if made_up {
+                !lift.is_over
+            } else {
+                after_the_pad && !by_keyrx
+            }
+        };
+        if let Some(lift) = lift.as_mut().filter(is_due) {
+            lift.is_over = true;
+            return Some(lift.went);
+        }
+        (made_up || raw.injected && raw.extra == OURS_ON_THE_PAD).then_some(goes)
+    }
+
+    /// The left Ctrl of `AltGr` goes where that key goes.
+    fn made_up_ctrl(&self, from: Slot, raw: &Raw) -> Verdict {
+        let open = self.find(from, R_ALT).and_then(|held| self.down.get(held));
+        match open {
+            _ if self.sends_alt => Verdict::Pass,
+            Some(held) => held.went,
+            None if raw.down => self.verdict(from),
+            // Its press is not known: perhaps the programs saw it.
+            None => Verdict::Pass,
         }
     }
 

@@ -106,9 +106,9 @@ fn the_ctrl_of_altgr_is_stopped_unless_we_send_altgr() {
     let ctrl = raw((0x21D, 0xA2), true);
     assert_eq!(gate.see(ONE, &ctrl, 1), Verdict::Stop);
     assert!(!gate.has_strokes(), "it is no key");
-    gate.sending.alt = true;
+    gate.sends_alt = true;
     assert_eq!(gate.see(ONE, &ctrl, 2), Verdict::Pass);
-    gate.sending.alt = false;
+    gate.sends_alt = false;
     drop(gate.let_go(ONE));
     assert_eq!(gate.see(ONE, &ctrl, 3), Verdict::Pass);
 }

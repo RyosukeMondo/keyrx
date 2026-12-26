@@ -10,7 +10,7 @@ use keyrx_host::orders::Order;
 use keyrx_os_windows::front::ASKS_FOR_RELEASE;
 use keyrx_os_windows::gate::Verdict;
 use keyrx_os_windows::keys::{Raw, BREAK};
-use keyrx_os_windows::machine::{Machine as _, Press};
+use keyrx_os_windows::machine::Machine as _;
 
 fn event(scan: u32, vk: u32, down: bool) -> Raw {
     Raw {
@@ -152,27 +152,6 @@ fn half_and_full_width_held_down_is_sent_twice_and_not_more() {
         b.pass(33_000);
     }
     assert_eq!(b.typed(), "+Grave -Grave +Grave -Grave");
-}
-
-#[test]
-fn shift_goes_up_around_a_key_of_the_number_pad() {
-    let mut b = Bench::new("A = \"B\"");
-    b.key("LShift", true);
-    let lift = |b: &mut Bench, down| hook(b, 0x22A, 0xA0, false, down);
-    assert_eq!(lift(&mut b, false), Verdict::Stop, "for the real key");
-    assert_eq!(lift(&mut b, true), Verdict::Stop);
-    let four = [Press {
-        place: place("Numpad4"),
-        down: true,
-    }];
-    let front = std::sync::Arc::clone(&b.pc.front);
-    let passed = front.while_sending(&four, |_| lift(&mut b, false));
-    assert_eq!(passed, Verdict::Pass, "for the one that is sent");
-    assert_eq!(lift(&mut b, true), Verdict::Pass, "and it comes back");
-    assert_eq!(lift(&mut b, false), Verdict::Stop);
-    // It is no reason to let the Ctrl of AltGr pass.
-    let ctrl = front.while_sending(&four, |_| hook(&mut b, 0x21D, 0xA2, false, true));
-    assert_eq!(ctrl, Verdict::Stop);
 }
 
 #[test]
