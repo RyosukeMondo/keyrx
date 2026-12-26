@@ -3,7 +3,8 @@
 
 use keyrx_config::take_back;
 
-const WAS: &str = "version = 1\n[[keyboard]]\n[keyboard.keys]\n# why A\nA = \"B\" # mine\nC = \"D\"\n";
+const WAS: &str =
+    "version = 1\n[[keyboard]]\n[keyboard.keys]\n# why A\nA = \"B\" # mine\nC = \"D\"\n";
 
 fn tried(from: &str, to: &str) -> String {
     let text = WAS.replace(from, to);
@@ -54,7 +55,11 @@ fn nothing_that_would_mean_something_else() {
     let now = format!("{wrote}Z = \"Y\"\n");
     if let Some(back) = take_back(&now, wrote, was) {
         let read = keyrx_config::parse(&back).unwrap();
-        let z = read.blocks[0].rules().iter().find(|r| r.when.is_empty() && r.key.name() == Some("Z"));
+        let block = read.blocks.first().unwrap();
+        let z = block
+            .rules()
+            .iter()
+            .find(|r| r.when.is_empty() && r.key.name() == Some("Z"));
         assert!(z.is_some(), "{back}");
     }
     assert_eq!(take_back("version = 1\n[[keyboard\n", wrote, was), None);
