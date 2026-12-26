@@ -5,6 +5,7 @@
 import type { Keymap, KeyName } from '../model/keymap.ts';
 import type { Why } from '../typing/why.ts';
 import type { Fact } from './facts.ts';
+import type { Reason, Sentence } from './reason.ts';
 
 export type Form = 'toml' | 'script';
 
@@ -40,8 +41,6 @@ export interface GoodProfile {
   /** Where each rule is written, in the order of `numbered(keymap)`. */
   places: (Place | null)[];
   notes: Problem[];
-  /** Writing it would lose comments or order written by hand. */
-  handWritten: boolean;
   /** For a script: the text of a settings file that does the same. */
   copy: string | null;
   /** What is in the file. */
@@ -77,8 +76,18 @@ export interface RulesOff {
   match: string;
   rules: number;
   places: Place[];
-  /** In English, as the service says it. */
+  /** In English, as the service says it, and as a kind. */
   because: string;
+  reason?: Reason;
+}
+
+/** Rules for one application while nobody knows which one is in front. */
+export interface AppRulesOff {
+  /** So many are off: those for some applications, and those for all but some. */
+  rules: number;
+  /** In English, as the service says it, and as a kind. */
+  because: string;
+  reason?: Reason;
 }
 
 export interface Keyboard {
@@ -87,6 +96,7 @@ export interface Keyboard {
    * and cannot. `left`: it was not told to use it. */
   is: 'used' | 'failed' | 'left';
   problem: string | null;
+  reason?: Reason;
 }
 
 /** The rules that every key goes through now. */
@@ -122,11 +132,18 @@ export interface Status {
   confirming: Confirming | null;
   /** Why the last wish for a recording came to nothing. */
   refused: Refused | null;
+  /** The same as the service says it. */
+  refusedBecause: Sentence | null;
   /** Other programs that change keys and run now. */
   others: string[];
   /** Keys that the system does not let keyrx release. */
   stuck: KeyName[];
   rulesOff: RulesOff[];
+  /** Only if the rules that run ask for an application; null: it is known, or
+   * nobody asks. */
+  appRulesOff: AppRulesOff | null;
+  /** What else the service wants its user to know. */
+  notes: Sentence[];
 }
 
 /** Nobody held the keys in time; the screen is locked; the keyboards were let
@@ -168,12 +185,22 @@ export interface Card extends RawCard, Why {
   under: KeyName[];
 }
 
-export interface Recorded {
+/** Keys typed under one set of rules. */
+export interface RecordedPart {
+  /** Times count from the beginning of the oldest part. */
   cards: Card[];
-  /** What the keys were judged by. */
+  /** What the keys were judged by, and whose rules that were; null: there was
+   * no profile, so every key was as printed. */
   keymap: Keymap;
+  profile: string | null;
   /** A key was down when it began, so reasons can be wrong until its release. */
   inTheMiddle: boolean;
+}
+
+export interface SavedRecording {
+  where: string;
+  /** So many files beside it have what was typed under other rules before. */
+  before: number;
 }
 
 export type TrialEnd = 'kept' | 'time' | 'asked' | 'other';
@@ -193,8 +220,10 @@ export interface Backend {
   /** Tells the name of a profile whose file changed outside the app. */
   watchFiles: (tell: (name: string) => void) => () => void;
 
-  /** Writes `keymap` as the profile and puts it on trial. */
-  apply: (profile: EditableProfile, keymap: Keymap) => Promise<Trial>;
+  /** Writes `text` into the file of the profile and puts it on trial. `was` is
+   * the text that it was made of: if the file says something else by now, that
+   * is refused as `changed`, and nothing is written. */
+  apply: (profile: EditableProfile, text: string, was: string) => Promise<Trial>;
   /** Puts a profile on trial as it is. */
   use: (name: string) => Promise<Trial>;
   keep: () => Promise<void>;
@@ -206,6 +235,9 @@ export interface Backend {
   openInEditor: (name: string, place: Place | null) => Promise<void>;
   /** Whether that is an editor; the demo page only shows the file. */
   readonly hasEditor: boolean;
+  /** What was on trial when this page was read again: it is on no keyboard and
+   * in no file any more. */
+  readonly leftover: { name: string; keymap: Keymap } | null;
   /** How long rules stay that were kept: the service writes them down for its
    * next start, the demo for the next look at this page, if it can. */
   readonly keeps: 'service' | 'page' | 'nothing';
@@ -221,19 +253,26 @@ export interface Backend {
    * Asked again while it runs, its time begins anew and nothing is forgotten;
    * if nobody holds the keys, it runs to its end. */
   record: (on: boolean) => Promise<void>;
-  recorded: () => Promise<Recorded>;
+  /** A part for each set of rules, oldest first. */
+  recorded: () => Promise<RecordedPart[]>;
   /** Keys that would stay readable in a saved recording. */
   readable: () => Promise<KeyName[]>;
-  /** Saves with the other keys hidden; answers where. */
-  saveRecording: () => Promise<string>;
+  /** Saves with the other keys hidden. */
+  saveRecording: () => Promise<SavedRecording>;
 }
 
 export class BackendError extends Error {
   readonly problems: Problem[];
-  constructor(message: string, problems: Problem[] = []) {
+  /** As the service and the shell call it: `no_service`, `files`, `changed` ... */
+  readonly kind: string;
+  /** The message as a kind with facts, if the service says it. */
+  readonly reason: Reason | null;
+  constructor(message: string, problems: Problem[] = [], kind = 'other', reason: Reason | null = null) {
     super(message);
     this.name = 'BackendError';
     this.problems = problems;
+    this.kind = kind;
+    this.reason = reason;
   }
 }
 

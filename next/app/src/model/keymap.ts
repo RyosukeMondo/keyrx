@@ -63,7 +63,9 @@ export interface Change extends Address {
 
 export const EVERY_KEYBOARD = '*';
 export const DEFAULT_AFTER = 200;
-const USUAL_CHORD_WITHIN = 50;
+export const USUAL_CHORD_WITHIN = 50;
+/** Keys of one chord, at most: `next/config/src/limits.rs`. */
+export const MOST_TOGETHER = 10;
 
 export const emptyKeymap = (): Keymap => ({
   keyboards: [{ match: EVERY_KEYBOARD, rules: [], chord_within: USUAL_CHORD_WITHIN, hands: [] }],
@@ -84,6 +86,8 @@ export const viewOf = (when: readonly Term[]): string =>
 
 /** The keys of a rule, the same for J+K and K+J. */
 const pressedId = (of: Pick<Address, 'key' | 'with'>): string => [of.key, ...of.with].sort().join('+');
+
+export const sameKeys = (a: Pick<Address, 'key' | 'with'>, b: Pick<Address, 'key' | 'with'>): boolean => pressedId(a) === pressedId(b);
 
 export const addressId = (at: Address): string => JSON.stringify([at.match, viewOf(at.when), pressedId(at)]);
 
@@ -106,10 +110,22 @@ function canonical(value: unknown): string {
 export const sameKeymap = (a: Keymap, b: Keymap): boolean =>
   a === b || canonical(withoutLines(a)) === canonical(withoutLines(b));
 
-/** Without lines, and in one order: that of the keys. A file has the rules in
- * the order of its sections; only that of rules for the same key matters. */
-const inOrder = (rules: Rule[]): Rule[] =>
-  rules.map((r) => ({ ...r, line: 0 })).sort((a, b) => (pressedId(a) < pressedId(b) ? -1 : pressedId(a) > pressedId(b) ? 1 : 0));
+/** Whether `a` holds whenever `b` does, and not the other way round. */
+function moreGeneral(a: Rule, b: Rule): boolean {
+  const [some, all] = [a.when.map(canonical), b.when.map(canonical)];
+  return some.every((t) => all.includes(t)) && !all.every((t) => some.includes(t));
+}
+
+/** Without lines, and in one order: that of the keys, and for the same key that
+ * in which the engine tries the rules (`next/engine/src/keymap.rs`). */
+function inOrder(rules: Rule[]): Rule[] {
+  const tried: Rule[] = [];
+  for (const rule of rules.map((r) => ({ ...r, line: 0 }))) {
+    const at = tried.findIndex((other) => pressedId(other) === pressedId(rule) && moreGeneral(other, rule));
+    tried.splice(at < 0 ? tried.length : at, 0, rule);
+  }
+  return tried.sort((a, b) => (pressedId(a) < pressedId(b) ? -1 : pressedId(a) > pressedId(b) ? 1 : 0));
+}
 
 const withoutLines = (keymap: Keymap): Keymap => ({ keyboards: keymap.keyboards.map((k) => ({ ...k, rules: inOrder(k.rules) })) });
 
@@ -117,7 +133,9 @@ const withoutLines = (keymap: Keymap): Keymap => ({ keyboards: keymap.keyboards.
  * rules every key is as printed, and nothing else in a block matters. */
 export function sameBlock(a: Block | undefined, b: Block | undefined): boolean {
   if (!a?.rules.length || !b?.rules.length) return !a?.rules.length && !b?.rules.length;
-  return a === b || canonical({ ...a, match: '', rules: inOrder(a.rules) }) === canonical({ ...b, match: '', rules: inOrder(b.rules) });
+  // The time for keys together matters only where there are such rules.
+  const plain = (of: Block) => canonical({ ...of, match: '', rules: inOrder(of.rules), chord_within: of.rules.some(isChord) ? of.chord_within : 0 });
+  return a === b || plain(a) === plain(b);
 }
 
 export const blockOf = (keymap: Keymap, match: string): Block | undefined =>
@@ -134,6 +152,10 @@ export function chordsOf(keymap: Keymap, match: string, when: Term[], key: KeyNa
   return (blockOf(keymap, match)?.rules ?? []).filter((r) => isChord(r) && pressed(r).includes(key) && viewOf(r.when) === view);
 }
 
+/** The chords that go on where this one is complete: it waits for them, too. */
+export const longerThan = (keymap: Keymap, at: Address): Rule[] =>
+  chordsOf(keymap, at.match, at.when, at.key).filter((r) => r.with.length > at.with.length && pressed(at).every((key) => pressed(r).includes(key)));
+
 export function ruleAt(keymap: Keymap, at: Address): Rule | undefined {
   return blockOf(keymap, at.match)?.rules.find(isAt(at));
 }
@@ -141,14 +163,26 @@ export function ruleAt(keymap: Keymap, at: Address): Rule | undefined {
 /** A new keymap in which `at` does `action`, or nothing special. */
 export function withRule(keymap: Keymap, at: Address, action: Action | null): Keymap {
   const isIt = isAt(at);
-  const edit = (block: Block): Block => {
-    if (block.match !== at.match) return block;
+  const edit = (of: Block): Block => {
+    if (of.match !== at.match) return of;
+    // Without any time no chord would ever be complete, and the file be wrong.
+    const block = action && isChord(at) && of.chord_within === 0 ? { ...of, chord_within: USUAL_CHORD_WITHIN } : of;
     if (!action) return { ...block, rules: block.rules.filter((r) => !isIt(r)) };
     if (block.rules.some(isIt)) return { ...block, rules: block.rules.map((r) => (isIt(r) ? { ...r, action } : r)) };
     return { ...block, rules: [...block.rules, { key: at.key, with: at.with, when: at.when, action, line: 0 }] };
   };
   return { keyboards: keymap.keyboards.map(edit) };
 }
+
+/** The rule `at`, for other keys. */
+export const withKeys = (keymap: Keymap, at: Address, { key, with: others }: Pick<Address, 'key' | 'with'>): Keymap => ({
+  keyboards: keymap.keyboards.map((b) => (b.match === at.match ? { ...b, rules: b.rules.map((r) => (isAt(at)(r) ? { ...r, key, with: others, line: 0 } : r)) } : b)),
+});
+
+/** Another time in which the keys of each chord of a block go down. */
+export const withWithin = (keymap: Keymap, match: string, ms: number): Keymap => ({
+  keyboards: keymap.keyboards.map((b) => (b.match === match ? { ...b, chord_within: ms } : b)),
+});
 
 /** Gives the keyboards called `match` rules of their own, copied from `from`. */
 export function withOwnBlock(keymap: Keymap, match: string, from: string): Keymap {
@@ -216,11 +250,12 @@ export function viewsOf(keymap: Keymap, match: string): Term[][] {
   return [...views.values()];
 }
 
-/** A name for the layer that `key` will switch, the same one each time. */
-export function layerNameFor(keymap: Keymap, key: KeyName): string {
+/** A name for the layer that a key or a chord will switch, the same one each time. */
+export function layerNameFor(keymap: Keymap, of: Pick<Address, 'key' | 'with'>): string {
+  const own = `hold_${pressed(of).join('_')}`;
   for (let n = 1; ; n += 1) {
-    const name = n === 1 ? `hold_${key}` : `hold_${key}_${n}`;
-    if (switchers(keymap, name).every((s) => s.key === key && !isChord(s))) return name;
+    const name = n === 1 ? own : `${own}_${n}`;
+    if (switchers(keymap, name).every((s) => sameKeys(s, of))) return name;
   }
 }
 

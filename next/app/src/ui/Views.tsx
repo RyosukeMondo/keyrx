@@ -1,6 +1,7 @@
 // Which set of keys the picture shows: the usual one, or "while Space is held".
 import { viewOf, viewsOf } from '../model/keymap.ts';
 import { draftOf } from '../store/state.ts';
+import { NotNow } from './AppNote.tsx';
 import { useApp, useStore, useWords } from './context.ts';
 import { EAR, focusField } from './focus.ts';
 
@@ -24,7 +25,7 @@ export function Views() {
         <button key={viewOf(when)} type="button" aria-pressed={viewOf(when) === now} data-view={viewOf(when) || 'usual'}
           onClick={(e) => { store.look(when); if (e.detail) focusField(EAR); }}>
           {when.length ? words.phrase(keymap, when) : words.t.view.usualTab}
-          {when.some((term) => term.is === 'app' && term.on) && <small>{`（${words.t.view.notYet}）`}</small>}
+          <NotNow when={when} brackets />
         </button>
       ))}
       {rest.length > 0 && (

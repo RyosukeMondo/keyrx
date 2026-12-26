@@ -15,8 +15,13 @@ export const KINDS: Record<string, string[]> = {
   desk: ['ok', 'none', 'failed', 'mixed', 'unplugged', 'none chosen'],
   draft: ['none', 'some'],
   file: ['as it was', 'changed', 'broken', 'repaired'],
+  together: ['no', 'yes'],
   use: ['this profile', 'another'],
   view: ['all keyboards', 'one keyboard'],
+  /** Others saved the file, and it was not said to be seen. */
+  news: ['none', 'some'],
+  conflict: ['none', 'open'],
+  beside: ['nobody', 'another remapper'],
   recording: ['no', 'ours', 'theirs'],
 };
 
@@ -35,29 +40,41 @@ export function stateOf(worker: Worker): State {
   const { service } = world;
   return {
     service: !service?.dead() ? (worker.wasGone ? 'back' : 'there') : service.full() ? 'full' : 'gone',
-    trial: truth.until !== null ? 'running' : { time: 'expired', asked: 'taken back', kept: 'kept', none: 'none' }[log.ended ?? 'none'],
+    trial: truth.until !== null ? 'running' : { time: 'expired', other: 'expired', asked: 'taken back', kept: 'kept', none: 'none' }[log.ended ?? 'none'],
     works: world.mode(),
     screen: service?.wire.session === 'away' ? 'locked' : 'open',
     off: world.off().length ? 'rules off' : 'no',
     desk: service ? deskOf(world.desk()) : 'ok',
     draft: worker.hasDraft ? 'some' : 'none',
     file: files.get(s.open ?? '') ?? 'as it was',
+    together: (s.docs[s.open ?? '']?.draft.keyboards ?? []).some((b) => b.rules.some((r) => r.with.length > 0)) ? 'yes' : 'no',
     use: truth.active === s.open ? 'this profile' : 'another',
     view: s.match === '*' ? 'all keyboards' : 'one keyboard',
+    news: worker.ledger.isNews(s.open ?? '') ? 'some' : 'none',
+    conflict: s.docs[s.open ?? '']?.conflicts.length ? 'open' : 'none',
+    beside: service?.runs().length ? 'another remapper' : 'nobody',
     recording: truth.recording !== null ? 'ours' : truth.recordingFor !== null ? 'theirs' : 'no',
   };
 }
 
 /** Pairs that cannot be: it is one state that rules out the other. */
+/** The service leaves a recording on when a trial goes back into a pause: it
+ * can be, and need not. */
+const SELDOM = new Set([...['paused', 'emergency', 'pass_through'].flatMap((m) => [`works ${m} + recording ours`, `works ${m} + recording theirs`]),
+  // Only for a file that had them before it was opened here, or where they were seen as something else.
+  'file broken + news none']);
+
 const NEVER: [string, string][] = [
   // Without a service, or stopped, or with every keyboard gone, nothing records.
-  ...['paused', 'emergency', 'pass_through', 'standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording ours']),
+  ...['standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording ours']),
   ...['gone', 'full'].map((m): [string, string] => [`service ${m}`, 'recording ours']),
   // It ends another's recording as well.
-  ...['paused', 'emergency', 'pass_through', 'standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording theirs']),
+  ...['standing_by', 'no_profile'].map((m): [string, string] => [`works ${m}`, 'recording theirs']),
   // The connection is closed: the trial and the recording ended with it.
   ...['gone', 'full'].map((m): [string, string] => [`service ${m}`, 'trial running']),
   ['screen locked', 'recording ours'],
+  // It stands by for somebody; a choice is about a change, and about a file that others wrote.
+  ['works standing_by', 'beside nobody'], ['draft none', 'conflict open'], ['file as it was', 'conflict open'], ['file as it was', 'news some'],
   // A profile is in use on trial; and applying ends the emergency.
   ['works no_profile', 'trial running'], ['works no_profile', 'use this profile'], ['works no_profile', 'off rules off'],
   // The service names them only while rules work.
@@ -79,7 +96,7 @@ export class Together {
   report(): { pairs: number; missed: string[]; impossible: string[] } {
     const kinds = Object.entries(KINDS);
     const pairs = kinds.flatMap(([kind, values], i) => kinds.slice(i + 1).flatMap(([other, others]) => values.flatMap((v) => others.map((o) => `${kind} ${v} + ${other} ${o}`))));
-    const can = pairs.filter((pair) => !never.has(pair));
+    const can = pairs.filter((pair) => !never.has(pair) && !SELDOM.has(pair));
     return { pairs: can.length, missed: can.filter((pair) => !this.seen.has(pair)), impossible: pairs.filter((pair) => never.has(pair) && this.seen.has(pair)) };
   }
 }

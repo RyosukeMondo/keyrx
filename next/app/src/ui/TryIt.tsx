@@ -12,7 +12,7 @@ import { useApp, useStore, useWords } from './context.ts';
 import { Either } from './Either.tsx';
 import { focusOn, PAD } from './focus.ts';
 import { Offered } from './Offered.tsx';
-import { Reason, reasonText } from './Reason.tsx';
+import { frontOf, Reason, reasonText } from './Reason.tsx';
 import { Keys } from './Sentence.tsx';
 import { useKeys } from './useKeys.ts';
 
@@ -47,11 +47,14 @@ function Pad() {
   );
 }
 
+/** It will not be decided any more. */
+const isOver = (card: Card) => card.facts.some((f) => f.what === 'unplugged' || f.what === 'rules_changed');
+
 /** What the computer got because of a key, in short. `alone`: nothing else was
  * typed meanwhile, so somebody may miss the key itself. */
 function arrived(card: Card, entry: Entry, words: Words, alone: boolean, held: KeyName[]): string {
   const { t } = words;
-  if (card.kind === 'undecided') return t.tryIt.undecided;
+  if (card.kind === 'undecided') return isOver(card) ? t.tryIt.never : t.tryIt.undecided;
   // Modifiers send themselves; it is the other keys that they change.
   const under = card.sent.every(isModifier) ? [] : held;
   if (under.length && card.sent.length) return words.chord([...under, ...card.sent]);
@@ -69,8 +72,10 @@ function Judged({ entry, before }: { entry: Entry; before: Entry | undefined }) 
   const { profile, match, split, changed } = entry.setting;
   const was = before?.setting;
   if (before && was?.profile === profile && was.match === match && was.split === split && was.changed === changed && sameKeymap(before.keymap, entry.keymap)) return null;
-  const whose = split && match !== null ? words.keyboards(match, split) : null;
-  return <p className="judged">{tryIt.judged(profile, whose, changed, before !== undefined)}</p>;
+  // In a recording: rules that ran at that time, one set after the other.
+  if (match === null) return <p className="judged">{words.t.record.judged(profile, before !== undefined)}</p>;
+  const whose = split ? words.keyboards(match, split) : null;
+  return <p className="judged">{tryIt.judged(profile ?? '', whose, changed, before !== undefined)}</p>;
 }
 
 interface RowProps {
@@ -97,12 +102,12 @@ function Row({ entry, before, entries, open }: RowProps) {
       <Judged entry={entry} before={before} />
       <div className="cells">
         <span>{card.key === '•' ? '•' : <Keys keys={[card.key]} />}{t.tryIt.kind[card.kind] && <small>{t.tryIt.kind[card.kind]}</small>}</span>
-        <span className={card.sent.length ? 'got' : 'got none'}>{got}{differs && <span className="then">{t.tryIt.now(today, entry.setting.profile)}</span>}</span>
+        <span className={card.sent.length ? 'got' : 'got none'}>{got}{differs && <span className="then">{t.tryIt.now(today, entry.setting.profile ?? '')}</span>}</span>
         <span className="why">
           <Reason said={card.because} entry={entry} />
           <button type="button" className="link" aria-expanded={open} onClick={() => store.toggleRow(entry.id)}>{open ? t.tryIt.whyClose : t.tryIt.whyOpen}</button>
         </span>
-        <span className="time">{card.released === null ? t.tryIt.down : t.tryIt.ms(ms(card.released - card.pressed))}</span>
+        <span className="time">{card.released === null ? (isOver(card) ? t.tryIt.cut : t.tryIt.down) : t.tryIt.ms(ms(card.released - card.pressed))}</span>
       </div>
       {open && (
         <ol className="steps" aria-label={t.tryIt.steps}>
@@ -130,7 +135,7 @@ function Rows({ entries }: { entries: Entry[] }) {
     if (s.openRow === null) box.scrollTop = box.scrollHeight;
     else box.querySelector('li.open')?.scrollIntoView({ block: 'nearest' });
   }, [count, s.openRow, s.offer, s.recordedOffer]);
-  if (!count) return <p className="empty">{s.source === 'try' ? <>{t.tryIt.empty}{t.tryIt.offScreen}</> : s.restarted ? t.tryIt.emptyAgain : t.tryIt.emptyRecord}</p>;
+  if (!count) return <p className="empty">{s.source === 'try' ? <>{t.tryIt.empty}{t.tryIt.offScreen}</> : t.tryIt.emptyRecord}</p>;
   return (
     <>
       <div className="cells head" aria-hidden="true"><span>{t.tryIt.heads.key}</span><span>{t.tryIt.heads.got}</span><span>{t.tryIt.heads.why}</span><span>{t.tryIt.heads.time}</span></div>
@@ -140,9 +145,10 @@ function Rows({ entries }: { entries: Entry[] }) {
 }
 
 function Said({ entries }: { entries: Entry[] }) {
+  const s = useApp();
   const words = useWords();
   const last = entries.at(-1);
-  const text = last && last.card.kind !== 'undecided' ? reasonText(last.card.because, last, words) : '';
+  const text = last && last.card.kind !== 'undecided' ? reasonText(last.card.because, last, words, frontOf(s)) : '';
   return <p className="sr" aria-live="polite">{text}</p>;
 }
 
@@ -168,7 +174,6 @@ export function TryIt() {
       )}
       {s.source === 'try' && <Pad />}
       {s.source === 'try' && stopped && <p className="hint" data-stopped>{t.tryIt.stopped}</p>}
-      {s.source === 'record' && s.restarted && <p className="hint" id="restarted">{t.record.restarted}</p>}
       {s.source === 'record' && s.inTheMiddle && <p className="hint">{t.record.middle}</p>}
       <Rows entries={entries} />
       {offer && <Offered offer={offer} />}

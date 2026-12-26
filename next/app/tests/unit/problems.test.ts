@@ -94,11 +94,18 @@ test.each([...EACH.map(([text, words]) => [HEAD + text, words] as const), ...WHO
 /** The strings of a source file of the service, in one line each. */
 const strings = (path: string) => [...readFileSync(new URL(path, import.meta.url), 'utf8').matchAll(/"((?:[^"\\]|\\[^])*)"/g)].map((m) => (m[1] ?? '').replace(/\\\n\s*/g, ''));
 
+test('a desktop that could not be asked is named', () => {
+  expect(problemInJapanese('Wayland (wayland-0): no such file')).toBe('Wayland（wayland-0）に聞けませんでした: no such file');
+  expect(problemInJapanese('X11 (:0): a strange greeting')).toBe('X11（:0）に聞けませんでした: a strange greeting');
+});
+
 test.each([
   ['../../../os-windows/src/drivers.rs', 'Windows does not say which keyboard'],
   ['../../../os-windows/src/drivers.rs', 'the driver that says which keyboard'],
   ['../../../os-windows/src/os.rs', 'two keyboards have the same number'],
-])('why rules are off, as %s says it: %s', (path, begins) => {
+  ['../../../os-windows/src/windows/mod.rs', 'keyrx does not ask Windows'],
+  ['../../../os-linux/src/eye.rs', 'this is no desktop session'],
+])('why something is off, as %s says it: %s', (path, begins) => {
   const all = strings(path).filter((text) => text.startsWith(begins));
   expect(all.length).toBeGreaterThan(0);
   expect(all.map(problemInJapanese)).not.toContain(null);

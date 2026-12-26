@@ -13,8 +13,9 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use keyrx_host::in_front::{Eye, Seen};
+use keyrx_host::protocol::Reason;
 
-use super::{bad, half, padded, word, Line, PATIENCE, SILENT};
+use super::{bad, half, padded, silent, word, Line, PATIENCE};
 
 const CHANGE_ATTRIBUTES: u8 = 2;
 const INTERN_ATOM: u8 = 16;
@@ -144,7 +145,7 @@ impl X11 {
         }
         line.send(&hello)?;
         let greeting = line.message(Instant::now() + PATIENCE, setup_length)?;
-        let greeting = greeting.ok_or_else(|| bad(SILENT))?;
+        let greeting = greeting.ok_or_else(silent)?;
         if greeting.first() != Some(&1) {
             return Err(bad("the server refuses this program (see XAUTHORITY)"));
         }
@@ -217,7 +218,7 @@ impl X11 {
         self.send(INTERN_ATOM, &[u32::from_ne_bytes(length)], name.as_bytes())?;
         let atom = self.answer()?.flatten();
         let atom = atom.and_then(|a| word(&a, 8));
-        atom.ok_or_else(|| bad(SILENT))
+        atom.ok_or_else(silent)
     }
 
     /// What is written on a window; nothing if it is not there.
@@ -234,7 +235,7 @@ impl X11 {
 
     /// `None`: the server does not answer.
     fn ask(&mut self) -> Result<Option<Seen>> {
-        let unknown = |why: &str| Ok(Some(Seen::Unknown(why.into())));
+        let unknown = |why| Ok(Some(Seen::Unknown(why)));
         // What a window manager wrote stays there after it ended, but not the
         // window that it made.
         let Some(manager) = self.property(self.root, self.manager)? else {
@@ -245,7 +246,7 @@ impl X11 {
             return Ok(None);
         };
         if manager == 0 || word(&its, 0) != Some(manager) {
-            return unknown("no window manager runs that tells it (EWMH)");
+            return unknown(Reason::NoWindowManager);
         }
         let Some(window) = self.property(self.root, self.active)? else {
             return Ok(None);
@@ -261,7 +262,7 @@ impl X11 {
                 if all.any(|atom| atom == Some(self.active)) {
                     return Ok(Some(Seen::Nothing));
                 }
-                return unknown("the window manager does not tell it (_NET_ACTIVE_WINDOW)");
+                return unknown(Reason::WindowManagerSilent);
             }
             Some(0) => return Ok(Some(Seen::Nothing)),
             Some(window) => window,
@@ -287,7 +288,7 @@ impl Eye for X11 {
         while !self.changed && self.next(until)?.is_some() {}
         self.changed = false;
         let seen = self.ask()?;
-        Ok(seen.unwrap_or_else(|| Seen::Unknown(SILENT.into())))
+        Ok(seen.unwrap_or(Seen::Unknown(Reason::DesktopSilent)))
     }
 }
 

@@ -57,8 +57,11 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/close.sh /work/t
 | Rules of its own for a keyboard | begin as a copy of what this keyboard uses now, never of what is on view | |
 | Going back without "これで使う" | rules are kept at once, without a trial to confirm, **only if they are known to be livable: no rules at all, or rules somebody kept earlier in this session**. Everything else is on trial | the trial protects from rules one cannot type with; these were typed with, or are the bare keyboard |
 | Mending a slip | up to three settings that would have read the same press the other way: the limit, what another key does, a pause in the middle of text. The engine judges the whole field again for each; each says its price and every other try that changes, before its button. A tap less than 300 ms after another key is taken as text and nothing is offered (`src/typing/advice.ts`, `tests/unit/advice.test.ts`) | each of them has a price, and only the user knows what was meant |
-| Chords, `chord_within`, `hands`, `app` | shown (list, picture, "why?"), not editable; the panel says in which file and line they are written. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
-| Rule for an application | shown, with a note that the service does not know the app in front yet, so such a rule never works and its opposite always does | true until somebody tells the service with `set_app`; it is said on the tab, above the picture and in the list |
+| Rules for keys pressed together | made from a key or from the list: the keys are chosen with real keys or on the picture (2 to 10), then what they do, as for one key. Their keys can be changed in one step, and the rule removed. Keys that have such a rule already lead to it, never over it. Tap or hold and one-shot are not offered, as the engine has none for them (`src/store/chord-edit.ts`, `src/ui/Gather.tsx`) | the same sentence, blanks and ways as for one key |
+| Their time, `chord_within` | one number for all such rules of a keyboard, changed beside each of them, with the price: each of these keys waits that long, also alone. It is a change of its own in the list. A key a moment too late, or two letters of a text that became one, offer another time (20 to 200 ms), if the engine then reads the same typing the other way (`src/typing/chord-advice.ts`) | nobody would see why a key became slow |
+| What a draft is | **changes over the file as it was last read**, not a keymap of its own (`src/store/doc.ts`). A file saved elsewhere moves the base, and the changes are made in the new one. See "The file" | so neither side can take away what the other wrote |
+| `hands`, `app` | shown (list, picture, "why?"), not editable. Every edit keeps them | `other_hand`, `pause` and `after` of one-shot are editable in the sentence |
+| Rule for an application | shown, with one of three notes: **known**; **not known**, how many rules are off, those for "every app but this one" (`!name`) too, and the reason the service gives (`app_rules_off`); **not in use**, so nobody has asked yet. A rule that is off now says so beside itself | each is another state of the computer; the page of the demo can see no application and says that |
 | What a recording keeps | the latest two minutes, for ten at most; not what is typed into the two fields. The demo has the recorder of the service itself (`Keeper` in `next/web`), and a test compares the limits | |
 | A real key for a blank | a click on a blank gives the field for choosing the focus, so the next key fills it. With Tab and Enter the list below is next, and it says how to use a real key | |
 | Texts of the two fields | as large as the longer of two (`src/ui/Either.tsx`) | a click takes the focus from a field first; when its text then needed one line less, the button under the mouse moved away and got no click. Found by the walks, there since the texts of the fields differ |
@@ -68,6 +71,35 @@ $run ../tests/shell/look.sh /work/target/app-run ../tests/shell/close.sh /work/t
 | Running scripts | browser: a worker with the larger engine, loaded at the first script. Program: a process of its own (`keyrx_profile::apart`) | a script can end what runs it |
 | Editable copy | the text comes from `keyrx_profile::editable_copy`, never over an existing file | |
 | Port, network | none. Strict CSP, 10 commands and 3 events (`service`, `profile-changed`, `close-asked`), one window | |
+
+## The file
+
+`next/web/src/edit.rs` makes a change in a file and touches only the lines concerned; it
+also says what differs between two files and moves changes to another base. `src/backend/changes.ts`
+is the only place that calls it. What the app does with it:
+
+- **Reading again**, whenever the file changes. The base moves, the changes of this window are made in it. What both sides
+  changed to the same is no change any more, but comes back when the other side was only a
+  trial that ended. What both changed differently is asked with both values; until somebody
+  chooses nothing is applied, and the draft has the side of the file.
+- **It is said at once**, also during a trial: what changed, what it was before, and that the
+  rules on trial do not have it. "わかった" ends it; so does changing the file back.
+- **Applying** reads the file once more, makes the changes in that, and asks if there is
+  something to choose now. The shell gets the text that the change was made in (`was`), and
+  refuses (`changed`) if the file is another one by then: nothing is written and no trial ends.
+  Then all of it is done again, three times at most, and the window says why nothing was applied.
+- **The shell** writes the new text beside the file first, then compares, then gives it the name
+  (`Ready::put_over` in `core/src/replace.rs`). So does the end of a trial, and a refusal of the
+  service: what was saved meanwhile stays. Between the last look and the new name are two calls
+  of the system; who saves in just that moment is lost. No system here closes that gap without a
+  lock that editors would have to respect.
+- **If the change cannot be made in place**, the reason is said and the draft stays: the whole
+  file is never written anew. Only a new profile is written as a whole.
+- **Limits**: if both sides changed the *order* of rules for one key, that of this window is made
+  without a question; the order between two different chords is not told apart.
+- **Comments.** A comment goes only with the line it belongs to. The button, the question before
+  taking all rules away, the trial and the note afterwards say how many go, and which.
+- **A page that is read again in a trial** has what was tried as a change again, and says so.
 
 ## In force
 
@@ -100,7 +132,8 @@ for what only the window knows (which picture is open, which field listens).
   (`states.ts`): service there, back, gone, full; trial none, running, expired, taken back,
   kept; remapping, paused, emergency, gave up, standing by, plain keys, no profile; screen
   locked; rules that cannot work; keyboards ok, none, failed, one of two failed, unplugged, not
-  chosen; a draft; a file changed, broken, mended elsewhere; this profile in use or another;
+  chosen; a draft; a file changed, broken, mended elsewhere, seen or not; a choice between two
+  changes; another remapper beside keyrx; this profile in use or another;
   one keyboard or all; recording here or elsewhere. Pairs that cannot be are listed with
   the reason, and the test fails if one of them turns up, or if another is never met.
 - `tests/unit/truth.test.ts` works at random on both backends (40 and 60 seeds, 48 steps each),
@@ -109,8 +142,12 @@ for what only the window knows (which picture is open, which field listens).
 **Unknown is not none.** `Status.keyboards` is `null` while the service does not answer.
 
 Both tests hold a second property: **no order of events takes a change away without a
-question**. After each step that nobody did in this window every draft has to be as it
-was, and "is there something to lose?" (`store/leaving.ts`, asked before the window closes)
+question**, neither a change of this window nor a line or a comment that somebody else
+wrote. `tests/unit/ledger.ts` keeps account from the files alone: others add rules with
+comments, replace the file, break it, apply or only try rules in a second window. A line of
+theirs has to stay in the file until it is taken away on purpose; after each step that nobody
+did in this window every change has to be in the draft, in the file or in an open question; a
+comment may only go after the window said so. And "is there something to lose?" (`store/leaving.ts`, asked before the window closes)
 has to agree with the files. A file that gets mistakes while there are changes in the window
 keeps them; they are back when it is mended. The window of the program asks before it closes,
 a page in a browser through the browser.
@@ -133,12 +170,14 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `top.emergency` `top.crashed` `top.unused` | the emergency keys were pressed; it gave up after crashes; no profile is in use | `Status.mode` |
 | `notices.off` | these rules cannot work on this computer | `Status.rulesOff` |
 | `top.paused` `top.plainKeys` `top.offline` | paused; another program wants plain keys; the service does not answer | `Status` |
+| `notices.offline` | the service does not answer; the window tries again by itself every second | `Status.mode` |
 | `top.full` `notices.full` | the service answers, but too many programs are connected to it, so it tells this window nothing | `Status.full` |
 | `top.standingBy` `top.anyway` `running.standingBy` `keyboards.nowStandingBy` `problems.standingBy` `bar.useWaits` | these other programs change keys and keyrx leaves the keyboards alone; rules that are applied wait, too | `Status.others` |
 | `top.resume` `top.resumeWith` `bar.useEnds` | it is paused; resuming means "beside these programs", too, if there are any | `Status.others` |
 | `notices.stuck` | Windows does not let keyrx release these keys | `Status.stuck` |
 | `running.same` `running.trial` | each keyboard that is named does what the picture says; on trial or not | `store/inforce.ts` |
 | `running.changes` `running.trialOther` `running.file` | each keyboard that is named does something else, because of a change, a change since the trial began, or a file saved elsewhere | `store/inforce.ts` |
+| `running.also` `running.unknown` | these other programs change keys, too; plain keys are on, so the service does not say what comes after | `Status.others`, `ui/Running.tsx` |
 | `running.nothing` `running.offline` `running.unused` `running.other` `running.own` | no rules work; nobody knows; no keyboard gets this block; another profile is in use; some keyboards have rules of their own | `store/inforce.ts` |
 | `board.notYet` `board.runs` | the key does something else on a keyboard that gets this block | `store/inforce.ts` |
 | `keyboards.now` `keyboards.nowOther` `keyboards.nowPrinted` | the engine takes this block, of this profile, for the keyboard **now** | `getsOf` |
@@ -150,14 +189,19 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `bar.file` | the file is not what runs, and the picture has no changes | `Bar.tsx` |
 | `bar.addedBlock` `bar.removedBlock` `panel.notYet` | this keyboard, this rule is in one and not in the other | `store/pending.ts` |
 | `bar.apply` `bar.use` `bar.useChanged` `bar.applyResume` `bar.useResume` `bar.useChangedResume` | what the button will do: apply, switch to another profile, or both, and end a pause | `Bar.tsx` |
-| `bar.comments` | writing the file again gives another text | `Loaded.handWritten` |
+| `bar.toChoose` `elsewhere.conflict` `elsewhere.first` | so many places were changed here and in the file, not to the same; nothing is applied before somebody chooses | `Doc.conflicts` |
+| `elsewhere.title` `elsewhere.changed` `elsewhere.sameRules` | the file is another one than was seen here; its rules differ, or only comments and order | `Doc.news` |
+| `elsewhere.kept` `elsewhere.notTried` | so many changes of this window are still there; the rules on trial are not those of the file | `ui/Elsewhere.tsx` |
+| `comments.goes` `comments.line` | applying takes so many comments out of the file; this one, in this line | `writingOf` |
+| `comments.gone` `comments.went` | they are gone from the file as it is on trial; these are gone for good | `OnTrial.removed` |
 | `bar.undone` `bar.redone` `bar.dropped` | that was the last thing done, and the picture is still that | `store/notes.ts` |
 | `trial.title` `trial.titleStopped` | rules are on trial; and nothing works meanwhile | `Trial.tsx` |
 | `trial.left` `trial.leftStopped` | so many seconds are left; the pause comes back, too | `Trial.tsx` |
 | `trial.kept` `trial.safePlain` `trial.safeAgain` | these rules run, nobody will take them back; no rules; rules that somebody kept before | `store/notes.ts` |
 | `trial.lasts.service` `trial.lasts.page` `trial.lasts.nothing` | a new start begins with these rules, or it cannot | `Backend.keeps`, only after "keep" was answered |
-| `trial.ended.time` `trial.ended.asked` `trial.stoppedAgain` | what ran before runs again, paused if it was | `store/notes.ts` |
+| `trial.ended.time` `trial.ended.asked` `trial.ended.other` `trial.stoppedAgain` | what ran before runs again, paused if it was; the time was over, somebody here asked, or it ended with the service or by another window | `store/notes.ts` |
 | `trial.stays` `trial.takenBack` | so many changes are still in the picture; "redo" has them | `store/notes.ts` |
+| `start.switches` | another profile is in use, so this also changes to this one | `Dialogs.tsx` |
 | `start.lead` `start.leadNone` `start.resumes` | there are rules to lose; it is paused | `Dialogs.tsx` |
 | `panel.all` `panel.none` | rules in this block of the picture | the picture |
 | `panel.pressOr` `panel.pickOnly` `ear.on` `ear.off` `tryIt.on` | the field has the focus, and the keys come to it as printed | `State.listening` |
@@ -168,8 +212,9 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `record.off` `record.on` `record.erased` | the recorder is empty and off, or runs | `Status.recording` |
 | `record.onNote` `record.onNoteSaved` | so many keys, all from the last two minutes; and there is no file, or this one | `Status.recording`, `State.saved` |
 | `record.saved` `record.fileStays` `record.nothing` | the file was written; nothing was typed yet | `State.saved` |
-| `record.restarted` `tryIt.emptyAgain` | the recorder forgot all when the rules changed | `State.restarted` |
-| `bar.recordGoes` `record.goesWithTrial` | it will do so when this is applied, or when the trial ends without being kept | `Status.recording`, `Status.trialLeft` |
+| `record.judged` | the rules changed while it recorded, and the keys below were judged by those of this profile | `Backend.recorded`, a part for each set of rules |
+| `top.notCounted` | the service does not count its crashes, so it changes nothing | `Status.notes` |
+| `notices.service` | the service says so now, and no other line on the screen does | `Status.notes` |
 | `record.because.away` `record.refused.away` `record.refused.no_keyboard` | the screen is locked; there is no keyboard to record | `Status.ended`, `Status.refused` |
 | `record.left` | the recording ends by itself after so many minutes that have begun, in the last minute seconds | `Status.recordingLeft`, `model/time.ts` |
 | `renew.button` `renew.soon` | it ends within three minutes | the same |
@@ -184,11 +229,32 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `script.opened` `script.shown` | the editor, or the page, was asked to show it | the last note |
 | `problems.draftStays` | so many changes in this window wait until the file is mended | `store/pending.ts` |
 | `problems.title` `problems.others` `problems.itself` `problems.printed` | mistakes in the file; what the keyboards do meanwhile | the file, `Status` |
-| `chords.within` | the time of this block | the picture |
+| `chords.within` | the engine makes one of keys within this time, and not after it | the picture |
+| `chords.price` `chords.longer` | so long each key waits alone, or all of them for a longer rule: undecided a millisecond before, decided one after | the picture |
+| `chords.all` `chords.exists` `chords.tooFew` | so many rules have this time; the chosen keys have a rule; one key is no chord | the picture |
+| `chords.late` `chords.rolled` | these keys were typed with this time between them, more or less than the limit | `State.offer` |
+| `chords.priceMore` `chords.priceLess` | the same as the price, with the time that is offered | `State.offer` |
+| `chords.changed` `chords.was` | the time in the picture is another one than in the file, or on trial | `store/pending.ts` |
 | `demo.keeps` `demo.keepsNot` | the browser can store the rules for this tab, or not | `Backend.keeps` |
 
 The note beside the buttons is kept as what happened, not as a text (`store/notes.ts`).
-When it is drawn it is asked again whether it is still so; if not, it is gone.
+When it is drawn it is asked again whether it is still so; if not, it is gone. Every
+sentence that comes from an event and not from a state has its end:
+
+| Said | Until |
+|---|---|
+| undone, redone, dropped, "the page was read again", "changed elsewhere just before" | the picture is another one, or another profile is open |
+| kept | a trial begins, other rules run, or something is changed |
+| went back | a trial begins, or other rules run |
+| copied; shown | another profile is open or in use; another is open |
+| recording saved; erased | the recording ends; another begins, or the service is gone |
+| "the service did not answer" | it answers |
+| anything else that did not work | the picture, the profile, the trial or the mode is another one |
+| the file changed elsewhere | "わかった", the file is as before, or it was applied over |
+
+**"As printed" is not "keyrx does nothing".** Every text that says it is judged by what comes
+out of a key after *all* programs that change keys (`Truth.others`; the made-up service has two
+that do). With another remapper running it says that keyrx changes nothing and which one runs.
 
 Not claimed any more, because it was not so: that a pause outlives applying (applying ends
 it, and the button says so), that a copy leaves "the script" in use, that the rules of the
@@ -255,9 +321,19 @@ rule is still the one that was typed with. A pause that was accepted ("light in 
 text") has a way back: who holds the key on purpose soon after another gets a shorter pause,
 or none, offered.
 
-**Other rules erase a recording**: the service begins its recorder anew with each set of
-rules, also when a trial goes back. The bar says so before applying, the foot during a
-trial, and the list afterwards. Not erasing it needs a change of `next/host`.
+**A recording goes on when the rules change**, also by a trial. The service gives a part for
+each set of rules (`why`: the last one, and those `before`), and `rules_of` the text a part was
+judged by. The window shows them as one list, with a line where the rules changed, and works out
+every reason with the rules of its own part. "Nearly" is offered only for keys since the last
+change: a mended rule is not to be mended again. A key that was down at a change has the fact
+`rules_changed`, and its reason says so. The page of the demo keeps its parts in the same way
+(`src/backend/parts.ts`). Saved are all of them: the latest in the file that is named, those
+before in files beside it, `….before-1.jsonl` and so on, and the note says how many.
+
+**What the service says** comes with a `reason`, a kind and its facts; the shell passes it on
+unread. `src/words/ja-service.ts` has the Japanese for every kind of document 21. The kind
+`other`, a kind this page does not know and a sentence without one are shown in English, as a
+quotation of the service. `src/ui/Notices.tsx` shows a sentence that no other line has said yet.
 
 ## Where things are
 
@@ -327,25 +403,23 @@ file. Keeping a trial, recording and closing in the usual way were only tested w
 
 The times of the window are of the first version, not measured again.
 
-Checks of 2026-12-25, after the fourth walk of a first-time user (`pnpm check`, `pnpm walk`):
+Checks of 2026-12-26, after a recording that goes on across changes and the kinds of the
+sentences of the service (`pnpm check`, `pnpm walk`):
 
 | Check | Result |
 |---|---|
-| unit tests | 272 of 272, with the two of "What the screen claims": 652 of 652 pairs of states that can be, and 4,800 random steps (40 and 60 seeds, 48 steps) |
-| the same two on the app as it was before (`0fd80a03`) | they find seven of the eight blocking points of that walk: 385 times no question before closing, 14 changes lost, and false texts about the keyboards, the trial and the try-it field |
-| walks in a browser | 104 of 104; 38 of them ask axe, 0 violations |
-| the walk for narrow windows on the app before | 8 of its 18 fail, the eighth point |
-| engine for the page | 9 of 9, not run again since |
-| shell without a window | 42 of 42; some of them talk to the real service on a pretend computer |
+| unit tests | the last whole run had one failure, a claim that the random work of the demo did not reach (repaired in the test, that file passed alone since); a whole run after it is still to come |
+| more random work (`KEYRX_FIRST=61 KEYRX_SEEDS=300 vitest run tests/unit/truth.test.ts`) | seeds 61 to 300 in both worlds, 48 steps each. Seeds 48, 77, 98 and 111 found four faults, repaired since; after the last change 61 to 110 and 161 to 300 were run again, clean |
+| walks in a browser | 149 of 149; axe 0 violations |
+| engine for the page | 11 of 11 |
+| shell without a window, some with the real service on a pretend computer | all passed, clippy clean; not run again after the merge of the newest service |
 | the real window (`tests/shell/close.sh`) | asks before it closes with a change, stays, closes when told so, and at once with nothing to lose |
-| parts broken on purpose, one at a time | of 29 for this round 23 were noticed; after two tests, a stricter judge and a check that what has to be said is there, all 29 |
+| parts broken on purpose, one at a time | 5 of 5 in the shell noticed. In the page 43: 14 were missed at first and 6 not tried by the long run (4 texts to break had changed, 2 came after its end); with new tests each of these 20 was noticed when tried alone |
 
 ## Needed from others
 
-1. **Facts of the service** that the app has to work out or leave out:
-   - `set_app`: nobody tells the app in front yet; then the note goes.
-2. **`keyrx-config`**: an edit that keeps comments and order. Now writing loses them; the
-   list of changes says so before.
-3. **`scripts/release/build-app.sh`** was not tried with this app.
+1. **Facts of the service**: whether the program in front was known when a key of a
+   recording went down. The reasons use what is known now.
+2. **`scripts/release/build-app.sh`** was not tried with this app.
 
-Not built: editing chords, hands and conditions on applications.
+Not built: editing hands and conditions on applications.

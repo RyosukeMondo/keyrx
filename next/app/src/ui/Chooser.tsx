@@ -1,8 +1,8 @@
 // What can go into the blank that is being filled.
 import { useState, type MouseEvent, type ReactNode } from 'react';
-import { blockOf, isChord, switchers, type KeyName, type Typing } from '../model/keymap.ts';
+import { blockOf, pressed, sameKeys, switchers, type KeyName, type Typing } from '../model/keymap.ts';
 import { COMMON_MODIFIERS, isModifier, MODIFIERS, OUTPUTS, type OutputGroup } from '../model/keys.ts';
-import { draftOf } from '../store/state.ts';
+import { draftOf, subjectOf } from '../store/state.ts';
 import { PRESSABLE, type SlotName, type Value } from '../words/sentence.ts';
 import { named } from '../words/words.ts';
 import { useApp, useStore, useWords } from './context.ts';
@@ -93,11 +93,12 @@ function Sets({ now }: { now: string | undefined }) {
   const words = useWords();
   const { t } = words;
   const keymap = draftOf(s);
-  if (s.selected === null) return null;
-  const key = words.key(s.selected);
+  const at = subjectOf(s);
+  if (!at) return null;
+  const key = words.chord(pressed(at));
   const kind = s.editing?.kind;
   const layers = [...new Set(keymap.keyboards.flatMap((b) => b.rules).flatMap((r) => r.when).flatMap((w) => (w.is === 'layer' ? [w.layer] : [])))];
-  const others = layers.filter((layer) => switchers(keymap, layer).some((x) => isChord(x) || x.key !== s.selected));
+  const others = layers.filter((layer) => switchers(keymap, layer).some((x) => !sameKeys(x, at)));
   const own = now !== undefined && !others.includes(now);
   const phrase = kind === 'toggle' ? t.view.toggled(key) : t.view.held(key);
   const go = (event: MouseEvent, layer?: string) => {

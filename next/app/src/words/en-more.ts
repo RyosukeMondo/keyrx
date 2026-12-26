@@ -1,8 +1,41 @@
 // The same texts in English.
 import { leftOf } from '../model/time.ts';
+import { withoutEn as without } from './without.ts';
 import type { jaMore } from './ja-more.ts';
 
+const files = (where: string, before: number) => (before ? `${where} (typed under other rules before: ${before === 1 ? 'another file' : `${before} other files`} beside it)` : where);
+
 export const enMore: typeof jaMore = {
+  chords: {
+    title: 'Keys pressed together',
+    within: (ms) => `This works when all of them go down within ${ms} ms of the first.`,
+    mark: 'chord',
+    make: 'Make a rule for this key together with others',
+    makeAny: 'Make a rule for two or more keys pressed together',
+    gather: 'Choose the keys to press together',
+    lead: 'Press the real keys one by one (or together), or click keys in the picture. From 2 to 10 keys.',
+    chosen: 'Chosen keys',
+    leave: (key) => `Take ${key} away`,
+    tooFew: 'Choose at least one more.',
+    exists: (keys) => `There is a rule for ${keys} already.`,
+    openIt: 'Open that rule',
+    decide: 'Use these keys',
+    change: 'Change the keys to press together',
+    remove: 'Remove this rule',
+    noHold: '“Tap or hold” and “for the next key only” are for rules of a single key.',
+    time: 'Time to press all of them',
+    price: (keys, ms) => `In return, ${keys.join(', ')} wait up to ${ms} ms for the other keys, also when pressed alone, before anything arrives (sooner if you let go).`,
+    longer: (keys, others, ms) => `There is a rule for ${others.join(', ')}, too, so ${keys} waits up to ${ms} ms for the rest even when complete.`,
+    all: (n) => `This time is used for all ${n} rules for keys pressed together in this set.`,
+    late: (keys, gap, within) => `${keys} took ${gap} ms to press, so they did not count as pressed together (the limit is ${within} ms). If you meant them together, you can change this.`,
+    rolled: (keys, gap) => `${keys} went down within ${gap} ms, so they counted as pressed together. If you meant one after the other, you can change this.`,
+    setTo: (ms) => `Make the time to press all of them ${ms} ms`,
+    priceMore: (keys, ms) => `${keys} typed one after the other count as together within ${ms} ms, too. Pressed alone, each waits up to ${ms} ms before anything arrives`,
+    priceLess: (keys, ms) => `${keys} count as together only when all go down within ${ms} ms`,
+    changed: (ms) => `Time to press keys together: ${ms} ms`,
+    was: (ms) => `← ${ms} ms`,
+  },
+
   demo: {
     title: 'This is a demo',
     points: [
@@ -25,14 +58,13 @@ export const enMore: typeof jaMore = {
       return 'minutes' in left ? `${left.minutes} min left` : `${left.seconds} s left`;
     },
     onNote: (n, left) => `What you type is kept in this computer’s memory only (${n} keys, ${left} at most)`,
-    onNoteSaved: (n, left, where) => `What you type is kept in memory (${n} keys, ${left} at most). What you had typed when you saved is in the file ${where}, too`,
+    onNoteSaved: (n, left, where, before) => `What you type is kept in memory (${n} keys, ${left} at most). What you had typed when you saved is in the file ${files(where, before)}, too`,
     others: (program) => `${program || 'Another program'} records what you type`,
     stopOther: 'Stop and erase that recording',
     because: { time: '10 minutes are over. ', away: 'The screen was locked or somebody else uses the computer. ', stopped: '', asked: '' },
     erased: 'Stopped, and erased from memory and from “Try”',
-    fileStays: (where) => `. The file you saved is still there: ${where}`,
-    restarted: 'What was recorded before was erased when the rules changed. Here is what came after that.',
-    goesWithTrial: 'Going back to the old settings erases it, too',
+    fileStays: (where, before) => `. What you saved is still there: ${files(where, before)}`,
+    judged: (name, again) => `${again ? 'The rules changed here. From here judged' : 'Judged'} ${name === null ? 'without rules' : `by the rules of “${name}”`}`,
     stop: 'Stop and erase',
     save: 'Save to a file…',
     lead: 'To answer “why did that key come out wrong?”, keyrx remembers the keys you type from now on.',
@@ -44,7 +76,7 @@ export const enMore: typeof jaMore = {
     facts: [
       ['Where', 'Only in the memory of this computer. It is not written to a file or sent anywhere. Only “Save to a file” makes a file.'],
       ['How long', 'About the latest 2 minutes. Older keys are erased one by one. After 10 minutes the recording ends and all of it is erased. In the last 3 minutes you can give it 10 minutes more.'],
-      ['How to erase it', '“Stop and erase” or the Pause key on the keyboard erases all of it at once. So does closing this window, pausing keyrx, and applying a profile.'],
+      ['How to erase it', '“Stop and erase” or the Pause key on the keyboard erases all of it at once. So does closing this window, and pausing keyrx. Changing the rules does not erase it.'],
     ],
     warning: 'A password is remembered like any other text. Stop before you type one.',
     startTitle: 'Start recording what you type',
@@ -57,7 +89,7 @@ export const enMore: typeof jaMore = {
     holdCancel: 'On the keyboard, Esc cancels.',
     refused: {
       time: 'The two keys were not held, so nothing is being recorded.',
-      away: 'The screen is locked or somebody else is using the computer, so nothing is being recorded.',
+      away: 'The screen was locked or somebody else was using the computer, so nothing is being recorded.',
       stopped: 'keyrx was paused or its settings changed meanwhile, so nothing is being recorded. You can start again.',
       busy: 'Not possible now: another program records, or the last question was not confirmed. Wait a moment and try again.',
       unknown: 'Nothing on this computer tells whether the screen is locked (there is no logind), so nothing can be recorded.',
@@ -70,7 +102,7 @@ export const enMore: typeof jaMore = {
     saveRhythm: 'The file does say when each key was typed (your rhythm). Sometimes that is enough to guess the text.',
     agree: (keys) => `${keys} may keep their names`,
     saveButton: 'Save',
-    saved: (where) => `Saved: ${where}`,
+    saved: (where, before) => `Saved: ${files(where, before)}`,
     nothing: 'No key has been recorded yet.',
     middle: 'Recording began while a key was down, so reasons may be wrong until that key was released.',
   },
@@ -110,11 +142,11 @@ export const enMore: typeof jaMore = {
     connected: 'Connected keyboards',
     now: (block) => `Now: the rules for ${block}`,
     nowOther: (profile, block) => `Now: the rules for ${block} in the profile “${profile}”`,
-    nowNone: 'Now: no rules are for it, so every key is as printed',
-    nowPrinted: 'Now: as printed',
+    nowNone: (others) => `Now: no rules are for it, so ${without(others)}`,
+    nowPrinted: (others) => (others.length ? `Now: ${without(others)}` : 'Now: as printed'),
     nowStandingBy: 'Now: without the rules of keyrx (standing by)',
     then: (block) => `Once this picture is applied: the rules for ${block}`,
-    thenNone: 'Once this picture is applied: as printed',
+    thenNone: (others) => (others.length ? `Once this picture is applied: ${without(others)}` : 'Once this picture is applied: as printed'),
     changed: 'changes not applied',
     none: 'No keyboard is connected.',
     unknown: 'The keyrx service does not answer, so it is not known which keyboards are connected.',
@@ -149,10 +181,12 @@ export const enMore: typeof jaMore = {
   },
 
   notices: {
+    service: 'keyrx says:',
     failed: (name) => `keyrx cannot use the keyboard “${name}”.`,
     full: 'The keyrx service is running, but too many programs are connected to it, so it tells this window nothing. Close keyrx windows or keyrx commands that you do not need: this window then connects by itself.',
     stuck: (keys) => `Press and release the real ${keys.join(' and the real ')} once: Windows still holds ${keys.length === 1 ? 'it' : 'them'}.`,
     off: (match, rules, at) => `The ${rules === 1 ? 'rule' : `${rules} rules`} for “${match}” only${at === null ? '' : ` (${at})`} ${rules === 1 ? 'does' : 'do'} not work now:`,
+    offline: 'The keyrx service does not answer. This window tries again by itself every second, and your changes here stay. If this goes on, the service has stopped. On Linux, “systemctl status keyrx@YOURNAME” in a terminal says why, and with start instead of status it begins again. On Windows, “keyrx run” in a terminal begins it again.',
     lines: (file, from, to) => (from === to ? `${file} line ${from}` : `${file} lines ${from} to ${to}`),
   },
 
@@ -160,14 +194,13 @@ export const enMore: typeof jaMore = {
     title: (n) => (n === 1 ? 'This profile has 1 mistake and cannot be used' : `This profile has ${n} mistakes and cannot be used`),
     others: (name) => `It cannot be used until they are mended. The keyboard works by the profile “${name}”.`,
     itself: 'The keyboard works by the rules of this profile as they were read before the mistakes.',
-    printed: 'It cannot be used until they are mended. Every key is as printed now.',
+    printed: (others) => `It cannot be used until they are mended. Now ${without(others)}.`,
     noKeyboard: 'It cannot be used until they are mended. keyrx has no keyboard that it can use now.',
     draftStays: (n) => `Your ${n === 1 ? 'change' : `${n} changes`} in this window ${n === 1 ? 'is' : 'are'} not applied and not lost. ${n === 1 ? 'It is' : 'They are'} back when the file is mended.`,
     standingBy: 'It cannot be used until they are mended. keyrx stands by, because another program that changes keys runs.',
     where: (file, line) => (line ? `${file}, line ${line}` : file),
     open: 'Open in the editor',
     notes: 'Worth a look',
-    failed: 'That did not work',
   },
 
   demoEditor: (file) => `${file} (demo: only to look at)`,

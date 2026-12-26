@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
@@ -16,12 +16,17 @@ use crate::pretend::service::KEYRX;
 pub const TITLE: &str = "private-title";
 
 /// Starting a program takes a while on a busy computer, above all if it comes
-/// from the disk.
-pub const LIMIT: Duration = Duration::from_secs(20);
+/// from the disk. A program that starts in the first 0.3 s of Openbox needs 5 s,
+/// without keyrx, too. That is no fault of keyrx, so the
+/// tests wait for the program first and measure keyrx from then on.
+pub const LIMIT: Duration = Duration::from_secs(60);
+
+/// How long keyrx may take to name a window whose program runs.
+const NAMED: u64 = 6;
 
 #[track_caller]
 pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     while !done() {
         assert!(start.elapsed() < LIMIT, "waited too long for: {what}");
         std::thread::sleep(Duration::from_millis(20));
@@ -89,6 +94,9 @@ impl Desktop {
         let cookie = "0123456789abcdef0123456789abcdef";
         let added = this.command("xauth", &["add", &name, ".", cookie]).status();
         assert!(added.unwrap().success());
+        // Of several servers that start at once and make this folder, all but one
+        // end with an error.
+        std::fs::create_dir_all("/tmp/.X11-unix").unwrap();
         this.start("Xvfb", &[&name, "-auth", &cookies, "-nolisten", "tcp"]);
         let socket = format!("/tmp/.X11-unix/X{display}");
         wait_until("the X server", || Path::new(&socket).exists());
@@ -165,17 +173,28 @@ impl Desktop {
         this.wayland("dbus-run-session", &words, "gnome")
     }
 
-    /// Opens a window of a program with this class.
+    /// Opens a window of a program with this class, and waits until the program
+    /// has started: it runs a command inside then.
     pub fn window(&mut self, class: &str) -> usize {
+        let (start, runs) = (Instant::now(), self.folder.path().join(class));
+        let which = self.terminal(class, &format!("touch {}; sleep 600", runs.display()));
+        wait_until(&format!("the program of {class}"), || runs.exists());
+        std::fs::remove_file(&runs).unwrap();
+        println!("the program of {class} took {:?} to start", start.elapsed());
+        which
+    }
+
+    fn terminal(&mut self, class: &str, inside: &str) -> usize {
         let is_x11 = self.env.iter().any(|(name, _)| name == "DISPLAY");
         if is_x11 {
             // The first name is the program's, and not the one that counts.
             let words = ["-name", "instance", "-class", class, "-T", TITLE];
-            return self.start("xterm", &[&words[..], &["-e", "sleep", "600"]].concat());
+            let inside = ["-e", "sh", "-c", inside];
+            return self.start("xterm", &[&words[..], &inside].concat());
         }
         let class = format!("--app-id={class}");
         let title = format!("--title={TITLE}");
-        self.start("foot", &[&class, &title, "sleep", "600"])
+        self.start("foot", &[&class, &title, "sh", "-c", inside])
     }
 
     pub fn close(&mut self, which: usize) {
@@ -256,22 +275,16 @@ impl Watcher {
     #[track_caller]
     pub fn next(&mut self, seconds: u64) -> String {
         let line = self.lines.recv_timeout(Duration::from_secs(seconds));
-        let Ok(line) = line else {
-            panic!("nothing new after {:?}", self.said);
-        };
+        let line = line.unwrap_or_else(|why| panic!("{why}: nothing new after {:?}", self.said));
         self.said.push(line.clone());
         line
     }
 
     #[track_caller]
     pub fn hears(&mut self, wanted: &str) {
-        self.hears_within(wanted, 6);
-    }
-
-    /// The program of the window has to start before that.
-    #[track_caller]
-    pub fn opens(&mut self, wanted: &str) {
-        self.hears_within(wanted, LIMIT.as_secs());
+        let start = Instant::now();
+        self.hears_within(wanted, NAMED);
+        println!("{wanted} after {:?}", start.elapsed());
     }
 
     /// Something else may come before it: windows do not close and open at once.

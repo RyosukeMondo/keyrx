@@ -10,7 +10,7 @@ use std::sync::mpsc::channel;
 use common::{profile, Bench};
 use keyrx_host::orders::Order;
 use keyrx_host::os::KeyboardId;
-use keyrx_journal::{Reveals, What};
+use keyrx_journal::What;
 
 const SECOND: u64 = 1_000_000;
 
@@ -25,13 +25,16 @@ fn tap(b: &mut Bench, k: KeyboardId, name: &str) {
     b.key(k, name, false);
 }
 
-/// How many presses are kept.
+/// How many presses are kept, under whichever rules they were typed.
 fn kept(b: &mut Bench) -> usize {
     let (reply, taken) = channel();
-    b.give(Order::Take(1, Reveals::AllKeys, reply));
-    let events = taken.recv().unwrap().unwrap().0.events;
+    b.give(Order::Take(1, reply));
+    let recorded = taken.recv().unwrap().unwrap();
+    let before = recorded.before.into_iter().map(|(part, _)| part);
+    let parts = before.chain([recorded.now]);
+    let events = parts.flat_map(|part| part.recording.events);
     let pressed = |what: &What| matches!(what, What::Key { press: true, .. });
-    events.iter().filter(|e| pressed(&e.what)).count()
+    events.filter(|e| pressed(&e.what)).count()
 }
 
 /// "About the last two minutes; older keys go one by one", also if nobody types.
@@ -62,18 +65,18 @@ fn a_recording_ends_after_ten_minutes() {
     assert!(!b.status().recording && left(&mut b).is_none());
 }
 
-/// "Applying a profile erases what was recorded so far."
+/// "Changing the rules does not erase it."
 #[test]
-fn other_rules_begin_a_new_recording() {
+fn a_recording_goes_on_across_other_rules() {
     let (mut b, k) = bench();
     b.record(k);
     tap(&mut b, k, "C");
     assert_eq!(kept(&mut b), 1);
     let _news = b.try_out(profile("work", "A = \"C\""), 1);
-    assert_eq!(kept(&mut b), 0);
+    assert_eq!(kept(&mut b), 1);
     tap(&mut b, k, "C");
     b.pass(common::TRIAL);
-    assert_eq!(kept(&mut b), 0, "and so does going back");
+    assert_eq!(kept(&mut b), 2, "nor does going back");
 }
 
 /// "What you type into the window is not in it."

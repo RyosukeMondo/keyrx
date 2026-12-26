@@ -4,21 +4,19 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use keyrx_engine::{Key, Keymap};
-use keyrx_journal::{
-    explain, mask, replay, telling_keys, InputMethod, Language, Recording, Reveals,
-};
+use keyrx_engine::Key;
+use keyrx_journal::{InputMethod, Language};
 
 use crate::confirm::{HOLD, KEYS, WAIT};
 use crate::control::Replies;
-use crate::facts::facts;
-use crate::load::Loaded;
-use crate::orders::{Asker, Desk, InFront, NoRecord, Order, Profile, RecordNews, TrialNews};
+use crate::explained::{save, why};
+use crate::orders::{
+    Asker, Desk, InFront, NoRecord, Order, Profile, RecordNews, Recorded, TrialNews,
+};
 use crate::profiles::{Kept, Profiles};
 use crate::protocol::{
-    Answer, Ask, Body, Fault, FaultKind, Profile as Listed, RuleRef, RunningBlock, RunningRule,
+    Answer, Ask, Body, Fault, FaultKind, Profile as Listed, Reason, RunningBlock, RunningRule,
 };
-use crate::unplugged;
 
 /// The loop answers within microseconds, or something is wrong with it.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -58,8 +56,20 @@ impl Answers {
                 self.news(owner, replies)?;
                 return Ok(None);
             }
-            Ask::Rules => return self.rules().map(Some),
-            Ask::SetApp { names, because } => {
+            Ask::Rules => {
+                let running = self.wait(Order::Running)?;
+                return self.rules(&running.ok_or(Reason::NoRules)?).map(Some);
+            }
+            Ask::RulesOf { fingerprint } => {
+                return self.rules(&self.with(&fingerprint, owner)?).map(Some)
+            }
+            Ask::SetApp {
+                names,
+                because,
+                reason,
+            } => {
+                let known = reason.filter(|r| *r != Reason::Unknown);
+                let because = known.or(because.map(Reason::other));
                 return self.set_app(InFront { names, because }, owner).map(Some);
             }
             Ask::Record { on: true, japanese } => {
@@ -75,12 +85,17 @@ impl Answers {
             Ask::Record { on: false, .. } => Order::RecordOff,
             Ask::PlainKeys { on } => Order::PlainKeys(on, owner),
             Ask::Why { all_keys, japanese } => {
-                return self.why(owner, all_keys, japanese).map(Some)
+                let language = if japanese {
+                    Language::Japanese
+                } else {
+                    Language::English
+                };
+                return why(&self.recorded(owner)?, all_keys, language).map(Some);
             }
             Ask::Save {
                 all_keys,
                 confirmed,
-            } => return self.save(owner, all_keys, confirmed).map(Some),
+            } => return save(&self.recorded(owner)?, all_keys, confirmed).map(Some),
             Ask::InputMethod { on, language } => Order::InputMethod(InputMethod { on, language }),
             Ask::Pause => Order::Pause,
             Ask::Resume => Order::Resume,
@@ -99,18 +114,15 @@ impl Answers {
 
     fn give(&self, order: Order) -> Result<(), Fault> {
         let given = self.desk.give(order);
-        let fault = || Fault::new(FaultKind::Busy, "the service is ending");
-        given.then_some(()).ok_or_else(fault)
+        given.then_some(()).ok_or(Reason::ServiceEnds.into())
     }
 
     /// Asks the loop and waits for its answer.
     fn wait<T>(&self, order: impl FnOnce(Sender<T>) -> Order) -> Result<T, Fault> {
         let (reply, answer) = channel();
         self.give(order(reply))?;
-        answer.recv_timeout(PATIENCE).map_err(|_| {
-            let message = "the part that handles keys does not answer";
-            Fault::new(FaultKind::Busy, message)
-        })
+        let answer = answer.recv_timeout(PATIENCE);
+        answer.map_err(|_| Reason::KeysDoNotAnswer.into())
     }
 
     fn list(&self) -> Result<Answer, Fault> {
@@ -155,14 +167,14 @@ impl Answers {
             .kept
             .lock()
             .unwrap_or_else(|broken| broken.into_inner());
-        let profile = self.wait(Order::Keep)?.ok_or_else(no_trial)?;
+        let profile = self.wait(Order::Keep)?.ok_or(Reason::NoTrial)?;
         kept.write(&profile)?;
         Ok(Answer::Done)
     }
 
     fn back(&self) -> Result<Answer, Fault> {
         let was = self.wait(Order::Back)?;
-        was.then_some(Answer::Done).ok_or_else(no_trial)
+        Ok(was.then_some(Answer::Done).ok_or(Reason::NoTrial)?)
     }
 
     fn news(&self, owner: u64, replies: &Replies) -> Result<(), Fault> {
@@ -173,10 +185,7 @@ impl Answers {
 
     fn set_app(&self, now: InFront, owner: u64) -> Result<Answer, Fault> {
         let mine = self.wait(|reply| Order::App(now, owner, reply))?;
-        mine.then_some(Answer::Done).ok_or_else(|| {
-            let message = "another program says already which application is in front";
-            Fault::new(FaultKind::Busy, message)
-        })
+        Ok(mine.then_some(Answer::Done).ok_or(Reason::AppsTaken)?)
     }
 
     /// Any program of this user can ask, so somebody at the keyboard has to
@@ -193,41 +202,35 @@ impl Answers {
         });
         let asked = self.wait(|reply| Order::Record { asker, tell, reply })?;
         asked.map_err(|why| {
-            let (kind, message) = match why {
+            Fault::from(match why {
                 NoRecord::Rest { seconds } => {
-                    let message = format!(
-                        "nobody confirmed the last question, so nobody can ask again for \
-                         {seconds:.0} s"
-                    );
-                    return Fault::new(FaultKind::Busy, message);
+                    // Never less than it is.
+                    let left = Duration::try_from_secs_f64(seconds).unwrap_or_default();
+                    let seconds = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+                    Reason::AskAgainLater { seconds }
                 }
-                NoRecord::Taken => (FaultKind::Busy, "another program records already"),
-                NoRecord::NoKeyboard => (
-                    FaultKind::NotRecording,
-                    "nothing can be recorded while the keyboards are untouched",
-                ),
-                NoRecord::Busy => (
-                    FaultKind::Busy,
-                    "another program waits for the keys that confirm a recording",
-                ),
-                NoRecord::Away => (
-                    FaultKind::NotRecording,
-                    "nothing is recorded while the screen is locked or another user is there",
-                ),
-                NoRecord::Unknown => (
-                    FaultKind::NotRecording,
-                    "nothing tells whether the screen is locked (there is no logind), so nothing \
-                     is recorded; `keyrx run --record-without-logind` allows it",
-                ),
-            };
-            Fault::new(kind, message)
+                NoRecord::Taken => Reason::RecordTaken,
+                NoRecord::NoKeyboard => Reason::NoKeyboard,
+                NoRecord::Busy => Reason::RecordAsked,
+                NoRecord::Away => Reason::SessionAway,
+                NoRecord::Unknown => Reason::SessionUnknown,
+            })
         })
     }
 
-    fn rules(&self) -> Result<Answer, Fault> {
+    /// The rules with this fingerprint: those that run, or in a recording of
+    /// this connection those of an earlier part.
+    fn with(&self, fingerprint: &str, owner: u64) -> Result<Profile, Fault> {
         let running = self.wait(Order::Running)?;
-        let Profile { loaded, .. } =
-            running.ok_or_else(|| Fault::new(FaultKind::NoProfile, "no rules are running"))?;
+        let recorded = self.wait(|reply| Order::Take(owner, reply))?;
+        let parts = recorded.into_iter();
+        let parts = parts.flat_map(|r| r.before.into_iter().map(|(p, _)| p).chain([r.now]));
+        let known = running.into_iter().chain(parts.filter_map(|p| p.profile));
+        let mut fits = known.filter(|p| p.loaded.fingerprint == fingerprint);
+        Ok(fits.next().ok_or(Reason::RulesUnknown)?)
+    }
+
+    fn rules(&self, Profile { loaded, .. }: &Profile) -> Result<Answer, Fault> {
         let text = self.profiles.plain(&loaded.keymap);
         let text = text.map_err(|e| Fault::new(FaultKind::Files, e.message))?;
         let mut places = loaded.numbered().1.into_iter();
@@ -251,84 +254,11 @@ impl Answers {
     }
 
     /// The recording as it is in the loop. It leaves this process only through
-    /// [`Self::why`] and [`Self::save`], which somebody has to ask for.
-    fn recorded(&self, owner: u64) -> Result<(Recording, Loaded), Fault> {
-        let taken = self.wait(|reply| Order::Take(owner, Reveals::AllKeys, reply))?;
-        taken.ok_or_else(|| {
-            let message = "this connection records nothing: only the program that asked for a \
-                           recording can read it, as long as it is connected";
-            Fault::new(FaultKind::NotRecording, message)
-        })
+    /// [`why`] and [`save`], which somebody has to ask for.
+    fn recorded(&self, owner: u64) -> Result<Recorded, Fault> {
+        let taken = self.wait(|reply| Order::Take(owner, reply))?;
+        Ok(taken.ok_or(Reason::RecordsNothing)?)
     }
-
-    fn why(&self, owner: u64, all_keys: bool, japanese: bool) -> Result<Answer, Fault> {
-        let (mut recording, loaded) = self.recorded(owner)?;
-        if !all_keys {
-            recording = mask(&recording, &loaded.keymap);
-        }
-        let language = if japanese {
-            Language::Japanese
-        } else {
-            Language::English
-        };
-        let handled = replay(&recording, &loaded.keymap);
-        let cards = explain(&recording, &handled, &loaded.keymap, language);
-        // The same again with numbers for lines tells which rules they are.
-        let (numbered, places) = loaded.numbered();
-        let numbers = explain(&recording, &handled, &numbered, language);
-        let place = |number: u32| places.get(number.checked_sub(1)? as usize)?.clone();
-        let places = numbers.iter().map(|c| c.line.and_then(place)).collect();
-        let ids = ids(&loaded.keymap);
-        let id = |number: u32| ids.get(number.checked_sub(1)? as usize).copied();
-        let rules = numbers.iter().map(|c| c.line.and_then(id)).collect();
-        let mut facts = facts(&recording, &handled, &loaded.keymap);
-        unplugged::add_to(&mut facts, &cards, &recording);
-        let cards: Result<_, _> = cards.iter().map(serde_json::to_value).collect();
-        let cards = cards.map_err(|e| Fault::new(FaultKind::Files, e.to_string()))?;
-        Ok(Answer::Why {
-            cards,
-            places,
-            rules,
-            facts,
-            fingerprint: loaded.fingerprint.clone(),
-            in_the_middle: recording.start.in_the_middle,
-        })
-    }
-
-    fn save(&self, owner: u64, all_keys: bool, confirmed: bool) -> Result<Answer, Fault> {
-        let (recording, loaded) = self.recorded(owner)?;
-        let telling = telling_keys(&loaded.keymap).into_iter();
-        let readable: Vec<String> = telling.filter_map(Key::name).map(str::to_owned).collect();
-        if !confirmed && (all_keys || !readable.is_empty()) {
-            let everything = all_keys;
-            return Ok(Answer::Confirm {
-                readable,
-                everything,
-            });
-        }
-        let recording = if all_keys {
-            recording
-        } else {
-            mask(&recording, &loaded.keymap)
-        };
-        let text = recording.to_text();
-        let text = text.map_err(|e| Fault::new(FaultKind::Files, e.to_string()))?;
-        Ok(Answer::Saved {
-            recording: text,
-            masked: recording.masked,
-            readable,
-        })
-    }
-}
-
-/// The rules in the order of their numbers, see [`Loaded::numbered`].
-fn ids(keymap: &Keymap) -> Vec<RuleRef> {
-    let of = |(block, rules): (usize, &keyrx_engine::Block)| {
-        let ids = (0..).zip(rules.rules());
-        let ids = ids.map(move |(rule, _)| RuleRef { block, rule });
-        ids.collect::<Vec<_>>()
-    };
-    keymap.blocks.iter().enumerate().flat_map(of).collect()
 }
 
 fn name(key: Key) -> String {
@@ -348,10 +278,6 @@ fn ask_to_confirm(notice: bool) -> Answer {
         text,
         notice,
     }
-}
-
-fn no_trial() -> Fault {
-    Fault::new(FaultKind::NoTrial, "no profile is on trial")
 }
 
 /// Reads a profile and says what is in it.

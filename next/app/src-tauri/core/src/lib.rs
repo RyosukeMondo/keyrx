@@ -31,6 +31,10 @@ pub struct Refusal {
     /// What is wrong with a profile, each with its line.
     #[serde(default)]
     pub problems: Vec<Value>,
+    /// The message as a kind with facts, if the service says it: the page has
+    /// words of its own for each kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Value>,
 }
 
 impl Refusal {
@@ -39,6 +43,7 @@ impl Refusal {
             kind: kind.into(),
             message: message.into(),
             problems: Vec::new(),
+            reason: None,
         }
     }
 

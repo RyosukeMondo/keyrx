@@ -4,7 +4,7 @@ import { createLab, type LabBackend } from '../../src/backend/lab.ts';
 import { addressAt, ruleAt, sameKeymap, type Term } from '../../src/model/keymap.ts';
 import { actionAt, docOf, draftOf, inUse } from '../../src/store/state.ts';
 import { standing } from '../../src/store/inforce.ts';
-import { noteOf } from '../../src/store/notes.ts';
+import { notesOf } from '../../src/store/notes.ts';
 import { pendingOf } from '../../src/store/pending.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { handClock } from './clock.ts';
@@ -18,7 +18,7 @@ let pass: (ms: number) => void;
 const held: Term[] = [{ is: 'layer', layer: 'hold_Space', on: true }];
 const standingIs = (...[s]: Parameters<typeof standing>) => standing(s).is;
 const count = () => pendingOf(store.get()).count;
-const note = () => noteOf(store.get(), store.words().t, store.backend.keeps)?.text;
+const note = () => notesOf(store.get(), store.words(), store.backend.keeps).map((n) => n.text).join(' / ');
 const hear = (...keys: string[]) => keys.forEach((k) => store.hear(k, []));
 
 beforeEach(async () => {
@@ -311,7 +311,7 @@ describe('what the sentence does not show', () => {
     const at = k && addressAt(k.keymap, k.card.rule);
     expect(at).toMatchObject({ key: 'J', with: ['K'] });
     if (at) store.lookAt(at);
-    expect(store.get()).toMatchObject({ selected: 'J', lit: ['J', 'K'], editing: { slot: null } });
+    expect(store.get()).toMatchObject({ selected: 'J', mates: ['K'], editing: { slot: null } });
   });
 });
 

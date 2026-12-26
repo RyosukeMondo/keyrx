@@ -31,8 +31,8 @@ fn plain_keys(shell: Kept, on: bool) -> Result<Value, Refusal> {
 }
 
 #[tauri::command(async)]
-fn try_text(shell: Kept, profile: String, text: String) -> Result<Value, Refusal> {
-    shell.try_text(profile, &text)
+fn try_text(shell: Kept, profile: String, text: String, was: String) -> Result<Value, Refusal> {
+    shell.try_text(profile, &text, &was)
 }
 
 #[tauri::command(async)]
@@ -64,10 +64,10 @@ fn open_in_editor(
 }
 
 #[tauri::command(async)]
-fn save_recording(app: AppHandle, text: String) -> Result<PathBuf, Refusal> {
+fn save_recording(app: AppHandle, text: String, before: Vec<String>) -> Result<PathBuf, Refusal> {
     let folder = app.path().download_dir().or_else(|_| app.path().home_dir());
     let folder = folder.map_err(|e| Refusal::new("files", e.to_string()))?;
-    keyrx_app_core::save_recording(&folder, &text)
+    keyrx_app_core::save_recording(&folder, &text, &before)
 }
 
 #[tauri::command]

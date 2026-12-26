@@ -11,6 +11,7 @@ use keyrx_host::cli::{self, System};
 use keyrx_host::in_front::Where;
 use keyrx_host::last_look::LastLook;
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, Taken, Waker};
+use keyrx_host::protocol::Reason;
 use keyrx_os_linux::{keyboards, open_eye, prepare, show_notices, watch_session, Linux};
 
 struct Faulty(Linux, bool);
@@ -25,10 +26,10 @@ impl Os for Faulty {
     fn keyboards(&mut self) -> Result<Vec<Keyboard>, OsError> {
         self.0.keyboards()
     }
-    fn claim(&mut self, keyboard: KeyboardId) -> Result<bool, OsError> {
+    fn claim(&mut self, keyboard: KeyboardId) -> Result<bool, Reason> {
         self.0.claim(keyboard)
     }
-    fn take(&mut self, keyboard: KeyboardId) -> Result<Taken, OsError> {
+    fn take(&mut self, keyboard: KeyboardId) -> Result<Taken, Reason> {
         self.0.take(keyboard)
     }
     fn let_go(&mut self, keyboard: KeyboardId) -> Vec<(Micros, Signal)> {

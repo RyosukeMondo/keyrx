@@ -37,6 +37,7 @@ describe('what the window tells', () => {
 
   it.each<[string, Partial<Status>, string]>([
     ['the emergency keys', { ...off, mode: 'emergency' }, '非常キーで止まっています: どのキーも刻印どおり'],
+    ['a pause beside another remapper', { ...off, mode: 'paused', others: ['PowerToys'] }, 'keyrx は何も変えません（PowerToys は動いています）'],
     ['too many crashes', { ...off, mode: 'pass_through' }, '何度も異常終了したので止めています: どのキーも刻印どおり'],
     ['no profile yet', { ...off, mode: 'no_profile', profile: null }, 'まだ使う設定がありません: どのキーも刻印どおり'],
     ['a word that this page does not know', { ...off, mode: 'unknown' }, 'いまの状態が分かりません'],
@@ -92,10 +93,13 @@ describe('what the window tells', () => {
   });
 
   it.each<[Refused, string]>([
-    ['away', '画面がロックされているか'], ['busy', '別のプログラム'], ['unknown', 'logind'], ['no_keyboard', '使っているキーボードが無い'],
+    ['away', '画面がロックされていたか'], ['busy', '別のプログラム'], ['unknown', 'logind'], ['no_keyboard', '使っているキーボードが無い'],
   ])('a recording refused: %s', async (refused, text) => {
     const ask = async (store: Store) => { store.dialog('record'); void store.record(true); await pass(50); };
-    expect(await told({ refused, confirming: null }, ask)).toContain(text);
+    const none = refused === 'no_keyboard' ? { keyboards: [] } : {};
+    expect(await told({ refused, confirming: null, ...none }, ask)).toContain(text);
+    // There is one again.
+    if (refused === 'no_keyboard') expect(await told({ refused, confirming: null }, ask)).not.toContain(text);
     // Of another window it is no news.
     expect(await told({ refused }, (store) => store.dialog('record'))).not.toContain(text);
   });
@@ -179,7 +183,7 @@ describe('what the window tells', () => {
   it.each([true, false])('a recording that began while a key was down: %s', async (inTheMiddle) => {
     const world = (WORLDS['demo'] as (stays: boolean) => World)(true);
     const { backend } = world;
-    const recorded = async () => ({ ...(await backend.recorded()), inTheMiddle });
+    const recorded = async () => (await backend.recorded()).map((part) => ({ ...part, inTheMiddle }));
     const worker = new Worker({ ...world, backend: { ...backend, recorded } }, random(1));
     void worker.store.start();
     await pass(100);

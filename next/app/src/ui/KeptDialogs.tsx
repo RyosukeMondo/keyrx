@@ -1,7 +1,7 @@
 // Dialogs before something is kept: a copy of a script, a recording, a file.
 import { useEffect, useRef, useState } from 'react';
 import { goodName, type Confirming } from '../backend/types.ts';
-import { docOf } from '../store/state.ts';
+import { docOf, works } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { Dialog } from './Dialog.tsx';
 import { focusOn } from './focus.ts';
@@ -39,16 +39,20 @@ export function CopyScript() {
 }
 
 function AboutRecording() {
-  const { status, asked } = useApp();
+  const s = useApp();
+  const { status, asked } = s;
   // Of another window or another time: that is no news here.
-  const refused = asked ? status.refused : null;
+  // And there can be a keyboard again since.
+  const refused = asked && !(status.refused === 'no_keyboard' && works(s)) ? status.refused : null;
   const store = useStore();
-  const { t } = useWords();
+  const { t, mistake } = useWords();
+  // "Busy" can be three things, and the service knows which.
+  const busy = refused === 'busy' ? status.refusedBecause : null;
   const start = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (refused) start.current?.focus(); }, [refused]);
   return (
     <>
-      <p role="status" id="refused">{refused ? t.record.refused[refused] : ''}</p>
+      <p role="status" id="refused">{busy?.reason ? mistake(busy.text, busy.reason) ?? busy.text : refused ? t.record.refused[refused] : ''}</p>
       <p>{t.record.lead}</p>
       <dl className="facts"><div><dt>{t.record.what}</dt><dd>{t.record.whatOf[store.backend.kind]}</dd></div>{t.record.facts.map(([what, how]) => <div key={what}><dt>{what}</dt><dd>{how}</dd></div>)}</dl>
       <p><strong>{t.record.warning}</strong></p>
@@ -96,7 +100,8 @@ export function SaveRecording() {
   const [agreed, setAgreed] = useState(false);
   const { readable } = s;
   // Which hand a hidden key belongs to is needed to judge such a rule again.
-  const used = s.status.running?.keymap.keyboards.flatMap((b) => b.rules) ?? [];
+  const all = [...(s.status.running ? [s.status.running.keymap] : []), ...new Set(s.recorded.map((e) => e.keymap))];
+  const used = all.flatMap((keymap) => keymap.keyboards.flatMap((b) => b.rules));
   const hands = used.some(({ action }) => action.do === 'tap_hold' && action.typing === 'other_hand');
   const keys = readable.map(words.key).join(words.language === 'ja' ? '、' : ', ');
   return (

@@ -38,7 +38,7 @@ export function Trial() {
   const left = Math.ceil(trialLeft);
   // The seconds go on in a pause, too, but nothing is tried then.
   const title = works(s) ? t.trial.title : t.trial.titleStopped;
-  const back = s.trial?.before.stopped ? t.trial.leftStopped : t.trial.left;
+  const back = (s.trial?.before ?? s.before)?.stopped ? t.trial.leftStopped : t.trial.left;
   return (
     <section className="trial" aria-label={title}>
       <p><strong>{title}</strong></p>

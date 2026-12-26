@@ -5,9 +5,9 @@ import type { Keymap } from '../model/keymap.ts';
 
 /** What a key was judged by. */
 export interface Setting {
-  /** The name of the profile. */
-  profile: string;
-  /** Which of its keyboards; null: not known. */
+  /** The name of the profile; null: there was none. */
+  profile: string | null;
+  /** Which of its keyboards; null: not known, as in a recording. */
   match: string | null;
   /** Others had rules of their own. */
   split: boolean;

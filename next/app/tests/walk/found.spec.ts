@@ -155,9 +155,9 @@ test('that rules for an application do not work yet is said where they are', asy
   await page.click('#profile');
   await page.click('[data-profile="同時押し"]');
   const tab = page.locator('[data-view*="code"]');
-  await expect(tab).toContainText('まだ働きません');
   await page.click('#apply');
   await page.click('#keep');
+  await expect(tab).toContainText('いまは働きません');
   await tab.click();
   await expect(running(page).locator('.lamp.on')).toHaveCount(0);
   await expect(page.locator('.work [data-app-note]')).toBeInViewport();

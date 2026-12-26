@@ -12,6 +12,7 @@ use std::io::Result;
 use std::time::Duration;
 
 use crate::orders::{Desk, InFront, Order, Owner};
+use crate::protocol::Reason;
 
 /// How long one look waits for a change. What was seen is said again after
 /// each look.
@@ -27,7 +28,7 @@ pub enum Seen {
     /// No window has the keyboard.
     Nothing,
     /// The desktop does not tell now, or never. Why, for the user.
-    Unknown(String),
+    Unknown(Reason),
 }
 
 pub trait Eye {
@@ -42,8 +43,17 @@ pub trait Eye {
     fn look(&mut self, within: Duration) -> Result<Seen>;
 }
 
-/// Finds the desktop. An error is for the user.
-pub type Open = fn() -> std::result::Result<Box<dyn Eye>, String>;
+/// What an eye may do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct May {
+    /// Use the protocol of KDE, which is meant for its own programs only.
+    pub ask_kde: bool,
+}
+
+/// Finds the desktop. After [`Reason::DesktopSilent`] it is worth another try:
+/// while a session starts, the desktop can take longer than the patience of an
+/// eye.
+pub type Open = fn(May) -> std::result::Result<Box<dyn Eye>, Reason>;
 
 /// Where the eye is.
 #[derive(Clone, Copy)]
@@ -59,11 +69,11 @@ pub enum Where {
 impl Where {
     /// Why nothing is known before anybody said something.
     #[must_use]
-    pub const fn before(self) -> &'static str {
+    pub fn before(self) -> Reason {
         match self {
-            Self::Apart(_) => "`keyrx apps` does not run in your desktop session",
-            Self::Inside(_) => "the desktop was not asked yet",
-            Self::Nowhere(why) => why,
+            Self::Apart(_) => Reason::AppsNotRunning,
+            Self::Inside(_) => Reason::NotAskedYet,
+            Self::Nowhere(why) => Reason::other(why),
         }
     }
 }
@@ -98,10 +108,10 @@ pub(crate) fn watch_inside(open: Open, desk: Desk) -> Result<()> {
             desk.give(Order::App(seen.into(), INSIDE, reply))
         };
         loop {
-            let why = match open() {
+            let why = match open(May { ask_kde: true }) {
                 Ok(mut eye) => match watch(&mut *eye, say) {
                     Ok(()) => return,
-                    Err(e) => e.to_string(),
+                    Err(e) => Reason::other(e.to_string()),
                 },
                 Err(why) => why,
             };
@@ -135,13 +145,13 @@ mod tests {
     #[test]
     fn a_thread_of_the_service_is_a_source_like_any_other() {
         let (desk, orders) = Desk::new(Arc::new(|| {}));
-        watch_inside(|| Ok(Box::new(Once(false))), desk).unwrap();
+        watch_inside(|_| Ok(Box::new(Once(false))), desk).unwrap();
         let next = || match orders.recv_timeout(Duration::from_secs(10)) {
             Ok(Order::App(InFront { names, because }, INSIDE, _)) => (names, because),
             _ => panic!("nothing was said"),
         };
         assert_eq!(next(), (vec!["game".to_owned()], None));
-        assert_eq!(next(), (Vec::new(), Some("no desktop".to_owned())));
+        assert_eq!(next(), (Vec::new(), Some(Reason::other("no desktop"))));
         // It tries again, also after a while.
         assert_eq!(next().0, ["game"]);
     }

@@ -90,7 +90,7 @@ impl<O: Os, B: Beat> Service<O, B> {
 
     /// Forgets what was recorded and asks nobody to confirm any more.
     pub(super) fn stop_recording(&mut self, why: Refused) -> Result<(), OsError> {
-        self.remap.record(false);
+        self.remap.forget();
         let ended = self.recording.take();
         if let Some(recording) = &ended {
             (recording.tell)(RecordNews::Ended(why));
@@ -167,7 +167,7 @@ impl<O: Os, B: Beat> Service<O, B> {
             return;
         };
         if self.recording.is_none() {
-            self.remap.record(true);
+            self.remap.record(self.profile.clone());
         }
         self.rest.agreed();
         self.recording = Some(Recording {

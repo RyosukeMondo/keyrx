@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::files::replace;
 use crate::load::{Loader, Problem};
 use crate::orders::Profile;
-use crate::protocol::{Fault, FaultKind};
+use crate::protocol::{Fault, FaultKind, Reason};
 
 /// Files with a known ending in one folder. They are only ever read.
 pub struct Profiles {
@@ -98,14 +98,17 @@ impl Profiles {
         let mut found = self.list()?.into_iter();
         let found = found.find(|f| f.name == name || format!("{}.{}", f.name, f.form) == name);
         let found = found.ok_or_else(|| {
-            let folder = self.folder.display();
-            let message = format!("there is no profile \"{name}\" in {folder}");
-            Fault::new(FaultKind::NoSuchProfile, message)
+            Fault::from(Reason::NoSuchProfile {
+                profile: name.to_owned(),
+                folder: self.folder.display().to_string(),
+            })
         })?;
         let loaded = self.in_time(&found)?.map_err(|problems| Fault {
-            kind: FaultKind::BadProfile,
-            message: format!("profile \"{}\" is not used: it has problems", found.name),
             problems,
+            ..Reason::ProfileHasProblems {
+                profile: found.name.clone(),
+            }
+            .into()
         })?;
         Ok(Profile {
             name: found.name,
@@ -117,8 +120,7 @@ impl Profiles {
     /// at a time.
     fn in_time(&self, found: &Found) -> Result<Result<crate::load::Loaded, Vec<Problem>>, Fault> {
         if self.busy.swap(true, Ordering::AcqRel) {
-            let message = "another profile is still being read";
-            return Err(Fault::new(FaultKind::Busy, message));
+            return Err(Reason::ProfileReading.into());
         }
         let (done, result) = mpsc::channel();
         let (loader, busy) = (Arc::clone(&self.loader), Arc::clone(&self.busy));
@@ -137,12 +139,11 @@ impl Profiles {
             ));
         }
         result.recv_timeout(self.limit).map_err(|_| {
-            let limit = self.limit.as_secs_f32();
-            let message = format!(
-                "profile \"{}\" took more than {limit} s to read",
-                found.name
-            );
-            Fault::new(FaultKind::BadProfile, message)
+            let limit_ms = u64::try_from(self.limit.as_millis()).unwrap_or(u64::MAX);
+            Fault::from(Reason::ProfileSlow {
+                profile: found.name.clone(),
+                limit_ms,
+            })
         })
     }
 }
@@ -174,7 +175,7 @@ impl Kept {
     ///
     /// When it cannot be written. What was kept before is still there then.
     pub fn write(&self, profile: &Profile) -> Result<(), Fault> {
-        let files = |e: String| Fault::new(FaultKind::Files, format!("it cannot be kept: {e}"));
+        let files = |detail: String| Fault::from(Reason::CannotKeep { detail });
         let plain = self.loader.plain(&profile.loaded.keymap);
         let plain = plain.map_err(|e| files(e.message))?;
         let profile = profile.name.clone();
@@ -185,17 +186,19 @@ impl Kept {
 
     /// The profile to start with, and what the user should know about it.
     #[must_use]
-    pub fn read(&self, profiles: &Profiles) -> (Option<Profile>, Vec<String>) {
+    pub fn read(&self, profiles: &Profiles) -> (Option<Profile>, Vec<Reason>) {
         let text = match std::fs::read_to_string(&self.file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (None, Vec::new()),
-            Err(e) => return (None, vec![format!("the kept profile cannot be read: {e}")]),
+            Err(e) => {
+                let detail = e.to_string();
+                return (None, vec![Reason::KeptUnreadable { detail }]);
+            }
         };
         let kept = serde_json::from_str::<KeptFile>(&text).ok();
         let old = kept.and_then(|k| Some((self.loader.read_plain(&k.plain).ok()?, k)));
         let Some((copy, KeptFile { profile, plain })) = old else {
-            let note = "the kept profile is damaged; choose one again with `keyrx profiles use`";
-            return (None, vec![note.into()]);
+            return (None, vec![Reason::KeptDamaged]);
         };
         let file = profiles.load(&profile);
         let same = |p: &Profile| {
@@ -203,15 +206,17 @@ impl Kept {
                 .plain(&p.loaded.keymap)
                 .is_ok_and(|t| t == plain)
         };
-        let why = match file {
+        let name = profile.clone();
+        let note = match file {
             Ok(file) if same(&file) => return (Some(file), Vec::new()),
-            Ok(_) => "was changed since it was kept".to_owned(),
-            Err(fault) => format!("cannot be used now ({})", fault.message),
+            Ok(_) => Reason::KeptChanged { profile: name },
+            Err(fault) => Reason::KeptUnusable {
+                profile: name,
+                because: Box::new(fault.reason.unwrap_or(Reason::Other {
+                    detail: fault.message,
+                })),
+            },
         };
-        let note = format!(
-            "the file of profile \"{profile}\" {why}; the kept version is in use. \
-             `keyrx profiles use {profile}` tries the file"
-        );
         let old = Profile {
             name: profile,
             loaded: copy,

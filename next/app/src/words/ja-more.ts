@@ -1,7 +1,41 @@
 // The texts of the dialogs and the frame in Japanese; `ja.ts` has the rest.
 import { leftOf } from '../model/time.ts';
+import { withoutJa as without } from './without.ts';
+
+/** What was typed under other rules before is in files beside it. */
+const files = (where: string, before: number) => (before ? `${where}（ルールが変わる前の分は、同じ場所の別のファイル ${before}個）` : where);
 
 export const jaMore = {
+  chords: {
+    title: '一緒に押すルール',
+    within: (ms: number) => `最初のキーから ${ms} ミリ秒以内に全部を押した時に働きます。`,
+    mark: '同時',
+    make: 'ほかのキーと一緒に押すルールを作る',
+    makeAny: '2つ以上のキーを一緒に押すルールを作る',
+    gather: '一緒に押すキーを選ぶ',
+    lead: '実物のキーを1つずつ（または一緒に）押すか、絵のキーをクリックします。2個から 10個まで選べます。',
+    chosen: '選んだキー',
+    leave: (key: string) => `${key} を外す`,
+    tooFew: 'あと1つ以上選んでください。',
+    exists: (keys: string) => `${keys} には、もうルールがあります。`,
+    openIt: 'そのルールを開く',
+    decide: 'このキーに決める',
+    change: '一緒に押すキーを変える',
+    remove: 'このルールを消す',
+    noHold: '「軽く／押し続け」と「次の1キーだけ」は、1つのキーだけのルールで使えます。',
+    time: '全部を押し終えるまでの時間',
+    price: (keys: string[], ms: number) => `その代わり、${keys.join('・')} は、1つだけ押した時も、残りのキーを最大 ${ms} ミリ秒待ってから届きます（早く離せば、その時に届きます）。`,
+    longer: (keys: string, others: string[], ms: number) => `${others.join('、')} のルールもあるので、${keys} を押し終えても、最大 ${ms} ミリ秒まで続きのキーを待ちます。`,
+    all: (n: number) => `この時間は、この割り当ての、一緒に押すルール ${n}個すべてに使われます。`,
+    late: (keys: string, gap: number, within: number) => `${keys} は、押し終えるまでに ${gap} ミリ秒かかり、同時押しになりませんでした（境目は ${within} ミリ秒）。一緒に押したつもりなら、こう変えられます。`,
+    rolled: (keys: string, gap: number) => `${keys} は、${gap} ミリ秒で押し終えたので、同時押しになりました。続けて打ったつもりなら、こう変えられます。`,
+    setTo: (ms: number) => `押し終えるまでの時間を ${ms} ミリ秒にする`,
+    priceMore: (keys: string, ms: number) => `続けて打ったつもりの ${keys} も、${ms} ミリ秒以内なら同時押しになります。1つだけ押した時も、最大 ${ms} ミリ秒待ってから届きます`,
+    priceLess: (keys: string, ms: number) => `${keys} を ${ms} ミリ秒以内に押し終えないと、同時押しになりません`,
+    changed: (ms: number) => `一緒に押すルールの、押し終えるまでの時間: ${ms} ミリ秒`,
+    was: (ms: number) => `← ${ms} ミリ秒`,
+  },
+
   demo: {
     title: 'これはお試し版です',
     points: [
@@ -25,15 +59,15 @@ export const jaMore = {
       return 'minutes' in left ? `あと${left.minutes}分` : `あと${left.seconds}秒`;
     },
     onNote: (n: number, left: string) => `打ったキーを、このパソコンのメモリにだけ残しています（${n}キー、長くて${left}）`,
-    onNoteSaved: (n: number, left: string, where: string) => `打ったキーをメモリに残しています（${n}キー、長くて${left}）。保存した時までの分は、ファイル ${where} にもあります`,
+    onNoteSaved: (n: number, left: string, where: string, before: number) => `打ったキーをメモリに残しています（${n}キー、長くて${left}）。保存した時までの分は、ファイル ${files(where, before)} にもあります`,
     /** It was not begun here: what it has can only be read there. */
     others: (program: string) => `${program || 'ほかのプログラム'} が、打ったキーを記録しています`,
     stopOther: 'その記録を止めて消す',
     because: { time: '10分たったので、', away: '画面がロックされたか、使う人が替わったので、', stopped: '', asked: '' },
     erased: '記録を止めて、メモリと「ためす」から消しました',
-    fileStays: (where: string) => `。保存したファイル ${where} は残っています`,
-    restarted: 'ルールが変わった時に、それまでの記録は消えました。ここには、そのあとの分が出ます。',
-    goesWithTrial: '前の設定に戻る時も、それまでの記録は消えます',
+    fileStays: (where: string, before: number) => `。保存したファイル ${files(where, before)} は残っています`,
+    /** Rules that ran when these keys were typed; null: there were none. */
+    judged: (name: string | null, again: boolean) => `${again ? 'ここでルールが変わりました。ここから' : ''}${name === null ? 'ルールなし' : `「${name}」のルール`}で判定`,
     stop: '止めて消す',
     save: 'ファイルに保存…',
     lead: '「さっきの打ち間違いはなぜ？」を調べるために、これから打つキーを覚えておきます。',
@@ -46,7 +80,7 @@ export const jaMore = {
     facts: [
       ['残す場所', 'このパソコンのメモリだけです。ファイルに書いたり、インターネットに送ったりしません。「ファイルに保存」を選んだ時だけ、ファイルになります。'],
       ['残す長さ', '新しい方から約2分ぶんです。それより古いものは、順に消えます。始めてから10分たつと記録は終わり、全部消えます。終わる3分前から、もう10分に延ばせます。'],
-      ['消し方', '「止めて消す」か、キーボードの Pause キーを押すと、すぐに全部消えます。この画面を閉じた時、一時停止した時、設定を反映した時も、それまでの分は消えます。'],
+      ['消し方', '「止めて消す」か、キーボードの Pause キーを押すと、すぐに全部消えます。この画面を閉じた時と、keyrx を一時停止した時も、全部消えます。ルールを変えても消えません。'],
     ] as [string, string][],
     warning: 'パスワードも、ほかの文字と同じように残ります。打つ前に止めてください。',
     startTitle: '打ったキーの記録を始める',
@@ -60,7 +94,7 @@ export const jaMore = {
     /** Why it did not start. */
     refused: {
       time: '2つのキーが押されなかったので、記録は始めていません。',
-      away: '画面がロックされているか、別の人が使っているので、記録は始めていません。',
+      away: '画面がロックされていたか、別の人が使っていたので、記録は始めていません。',
       stopped: '待っている間に keyrx が止まったか、設定が変わったので、記録は始めていません。もう一度始められます。',
       busy: 'いまは始められません。別のプログラムが記録しているか、前の確かめが終わらなかったためです。少し待って、もう一度押してください。',
       unknown: '画面がロックされたかを調べる仕組み（logind）がこのパソコンに無いので、記録は始められません。',
@@ -73,7 +107,7 @@ export const jaMore = {
     saveRhythm: 'いつ打ったか（リズム）も残ります。そこから、打った内容を推測できる場合があります。',
     agree: (keys: string) => `${keys} の名前が残ってよい`,
     saveButton: '保存する',
-    saved: (where: string) => `保存しました: ${where}`,
+    saved: (where: string, before: number) => `保存しました: ${files(where, before)}`,
     nothing: 'まだ1キーも記録していません。',
     middle: 'キーを押したまま記録が始まったので、そのキーを離すまでの理由は、違っているかもしれません。',
   },
@@ -115,11 +149,11 @@ export const jaMore = {
     connected: 'つながっているキーボード',
     now: (block: string) => `いま: ${block}の割り当て`,
     nowOther: (profile: string, block: string) => `いま: 設定「${profile}」の、${block}の割り当て`,
-    nowNone: 'いま: どの割り当ても使わず、刻印どおり',
-    nowPrinted: 'いま: 刻印どおり',
+    nowNone: (others: string[]) => (others.length ? `いま: どの割り当ても使わず、${without(others)}` : 'いま: どの割り当ても使わず、刻印どおり'),
+    nowPrinted: (others: string[]) => (others.length ? `いま: ${without(others)}` : 'いま: 刻印どおり'),
     nowStandingBy: 'いま: keyrx のルールは使っていません（待機中）',
     then: (block: string) => `この画面を反映すると: ${block}の割り当て`,
-    thenNone: 'この画面を反映すると: 刻印どおり',
+    thenNone: (others: string[]) => (others.length ? `この画面を反映すると: ${without(others)}` : 'この画面を反映すると: 刻印どおり'),
     changed: '未反映の変更あり',
     none: 'つながっているキーボードはありません。',
     unknown: 'keyrx 本体が答えないので、どのキーボードがつながっているかは分かりません。',
@@ -155,10 +189,13 @@ export const jaMore = {
 
   /** What the system does not let keyrx do. */
   notices: {
+    /** In front of a sentence of the service. */
+    service: 'keyrx 本体から:',
     failed: (name: string) => `keyrx は、キーボード「${name}」を使えません。`,
     full: 'keyrx 本体は動いていますが、つながっているプログラムの数がいっぱいで、この画面には何も知らせてくれません。使っていない keyrx の画面や keyrx コマンドを閉じると、この画面はひとりでにつながります。',
     stuck: (keys: string[]) => `キーボードの本物の ${keys.join('、')} を一度押して離してください。Windows の中で押されたままです。`,
     off: (match: string, rules: number, at: string | null) => `「${match}」だけのルール ${rules}個${at === null ? '' : `（${at}）`}は、いま働きません:`,
+    offline: 'keyrx 本体が答えません。この画面は、ひとりでに1秒ごとにつなぎ直しています。ここでの変更は残ります。続く時は、keyrx 本体が止まっています。Linux では、端末で「systemctl status keyrx@ユーザー名」と打つと理由が分かり、status を start にすると始まります。Windows では、端末で「keyrx run」と打つと始まります。',
     lines: (file: string, from: number, to: number) => (from === to ? `${file} ${from}行目` : `${file} ${from}〜${to}行目`),
   },
 
@@ -166,14 +203,13 @@ export const jaMore = {
     title: (n: number) => `この設定には直す所が ${n}つあり、使えません`,
     others: (name: string) => `直すまで使えません。キーボードは、設定「${name}」で動いています。`,
     itself: 'キーボードは、直す前に読んだこの設定のルールで動いています。',
-    printed: '直すまで使えません。いまは、どのキーも刻印どおりです。',
+    printed: (others: string[]) => `直すまで使えません。いまは、${without(others)}${others.length ? '' : 'です'}。`,
     standingBy: '直すまで使えません。keyrx は、キーを変えるほかのプログラムが動いているので待機中です。',
     noKeyboard: '直すまで使えません。いま keyrx が使えるキーボードはありません。',
     draftStays: (n: number) => `この画面で変えて、まだ反映していない所 ${n}件は、残っています。ファイルを直すと、また出ます。`,
     where: (file: string, line: number) => (line ? `${file} ${line}行目` : file),
     open: 'エディタで開く',
     notes: '気になる所',
-    failed: 'うまくいきませんでした',
   },
 
   demoEditor: (file: string) => `${file}（お試し版: ここでは見るだけ）`,

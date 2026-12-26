@@ -9,6 +9,11 @@ const nearHold = (page: Page) => expect(async () => {
   await expect(page.locator('.offer')).toBeVisible({ timeout: 300 });
 }).toPass();
 
+const outside = (page: Page, line: string) => page.evaluate((more) => {
+  const lab = window.keyrxDemo?.lab;
+  lab?.editOutside('はじめて', `${lab.files.get('はじめて')?.text.trimEnd() ?? ''}\n${more}\n`);
+}, line);
+
 const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'the first screen': async () => {},
   'choosing': async (page) => { await page.keyboard.press('Space'); await page.click('[data-kind="tap_hold"]'); },
@@ -18,9 +23,14 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'many rules': async (page) => { await page.click('#profile'); await page.click('[data-profile="仕事"]'); },
   'one-shot': async (page) => { await page.click('#profile'); await page.click('[data-profile="仕事"]'); await page.click('[data-key="RShift"]'); await page.click('[data-slot="within"]'); },
   'chords': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); },
+  'choosing keys to press together': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); await page.click('[data-slot="key"]'); await page.click('.cap[data-key="L"]'); },
+  'the time for keys together': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-rule="J+K"]'); await page.fill('#within input', '90'); await page.press('#within input', 'Enter'); await page.click('#list'); },
   'hands and pauses': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-key="F"]'); await page.click('[data-slot="pause"]'); },
   'an application': async (page) => { await page.click('#profile'); await page.click('[data-profile="同時押し"]'); await page.click('[data-view*="code"]'); },
   'an offer': async (page) => { await page.keyboard.press('Space'); await page.click('[data-kind="tap_hold"]'); await page.click('[data-set="own"]'); await page.keyboard.press('KeyH'); await page.keyboard.press('ArrowLeft'); await page.click('#pad'); await nearHold(page); },
+  'a file that was saved elsewhere': async (page) => { await outside(page, 'B = "C" # by hand'); await page.waitForSelector('#news'); },
+  'a choice between here and the file': async (page) => { await page.keyboard.press('CapsLock'); await page.keyboard.press('Escape'); await outside(page, 'CapsLock = "Delete"'); await page.waitForSelector('#conflicts'); },
+  'comments that go': async (page) => { await page.click('#profile'); await page.click('[data-profile="仕事"]'); await page.click('#start'); await page.waitForSelector('dialog[open] .comments'); },
   'a script': async (page) => { await page.click('#profile'); await page.click('[data-profile="vim"]'); await page.click('[data-key="Space"]'); },
   'mistakes': async (page) => { await page.click('#profile'); await page.click('[data-profile="書きかけ"]'); },
   'profiles': async (page) => page.click('#profile'),

@@ -2,13 +2,16 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::Problem;
+use super::{Problem, Reason};
 
 /// Why a request failed.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Fault {
     pub kind: FaultKind,
     pub message: String,
+    /// The message as a kind with facts, if the service says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
     /// What is wrong with the profile, each with its line.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Problem>,
@@ -39,7 +42,17 @@ impl Fault {
         Self {
             kind,
             message: message.into(),
+            reason: None,
             problems: Vec::new(),
+        }
+    }
+}
+
+impl From<Reason> for Fault {
+    fn from(reason: Reason) -> Self {
+        Self {
+            reason: Some(reason.clone()),
+            ..Self::new(reason.fault_kind(), reason.to_string())
         }
     }
 }

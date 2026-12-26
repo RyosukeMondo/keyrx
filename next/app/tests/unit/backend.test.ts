@@ -1,12 +1,13 @@
 // The same expectations for the engine in the page and for the service.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { changesOf, write } from '../../src/backend/changes.ts';
 import { createHost } from '../../src/backend/host.ts';
 import { createLab } from '../../src/backend/lab.ts';
 import type { Backend, EditableProfile, GoodProfile, Refused } from '../../src/backend/types.ts';
 import { addressAt, numbered, withRule } from '../../src/model/keymap.ts';
 import { engineFromDisk, runScript } from './engine.ts';
 import { fakeHost, type FakeHost } from './fake-host.ts';
-import { startRecording, watching } from './watching.ts';
+import { NONE, startRecording, watching } from './watching.ts';
 
 beforeAll(engineFromDisk);
 
@@ -38,6 +39,14 @@ async function good(backend: Backend, name: string): Promise<GoodProfile> {
   return found;
 }
 
+/** A file with one rule more, and as it was. */
+async function changed(backend: Backend, name: string): Promise<[now: string, was: string]> {
+  const { text, keymap } = await good(backend, name);
+  const written = write(text, changesOf(keymap, withRule(keymap, caps, escape)));
+  if (!written.good) throw new Error(written.message);
+  return [written.text, text];
+}
+
 describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
   const setup = () => (SETUPS[kind] as () => Setup)();
 
@@ -52,7 +61,6 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     const { backend } = setup();
     const work = await good(backend, '仕事');
     expect(work.places[0]).toEqual({ file: '仕事.toml', line: 8 });
-    expect(work.handWritten).toBe(true);
     const bad = await backend.load('書きかけ');
     expect(bad.good).toBe(false);
     if (!bad.good) expect(bad.problems.map((p) => p.place)).toEqual([{ file: '書きかけ.toml', line: 7 }, { file: '書きかけ.toml', line: 8 }]);
@@ -82,8 +90,8 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
   it('puts changes on trial and keeps them when told so', async () => {
     const { backend, text } = setup();
     const status = watching(backend);
-    const { keymap } = await good(backend, 'はじめて');
-    const trial = await backend.apply({ name: 'はじめて', form: 'toml' }, withRule(keymap, caps, escape));
+    const [now, was] = await changed(backend, 'はじめて');
+    const trial = await backend.apply({ name: 'はじめて', form: 'toml' }, now, was);
     expect((await status.until((s) => s.trialLeft !== null)).trialLeft).toBeLessThanOrEqual(trial.seconds);
     await backend.keep();
     expect(await trial.ended).toBe('kept');
@@ -91,11 +99,27 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     expect(text('はじめて')).toContain('CapsLock = "Escape"');
   });
 
+  it('writes nothing over a file that says something else by now', async () => {
+    const { backend, text, editOutside } = setup();
+    const [now, was] = await changed(backend, 'はじめて');
+    const other = `${was}B = "C"\n`;
+    editOutside('はじめて', other);
+    await expect(backend.apply({ name: 'はじめて', form: 'toml' }, now, was)).rejects.toMatchObject({ kind: 'changed' });
+    expect(text('はじめて')).toBe(other);
+    // Not while it is on trial, either.
+    const trial = await backend.apply({ name: 'はじめて', form: 'toml' }, `${now}\n`, other);
+    editOutside('はじめて', was);
+    await expect(backend.apply({ name: 'はじめて', form: 'toml' }, now, other)).rejects.toMatchObject({ kind: 'changed' });
+    await backend.back();
+    await trial.ended;
+    expect(text('はじめて')).toBe(was);
+  });
+
   it('puts the file and the profile back when nobody keeps them', async () => {
     const { backend, text } = setup();
     const before = text('仕事');
-    const { keymap } = await good(backend, '仕事');
-    const trial = await backend.apply({ name: '仕事', form: 'toml' }, withRule(keymap, caps, escape));
+    const [now, was] = await changed(backend, '仕事');
+    const trial = await backend.apply({ name: '仕事', form: 'toml' }, now, was);
     expect(text('仕事')).not.toBe(before);
     expect(await trial.ended).toBe('time');
     expect(text('仕事')).toBe(before);
@@ -127,9 +151,9 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
   it('never writes a script, whatever it is told', async () => {
     const { backend, text } = setup();
     const before = text('vim');
-    const { keymap } = await good(backend, 'はじめて');
+    const [now] = await changed(backend, 'はじめて');
     const forged = [{ name: 'vim', form: 'script' } as unknown as EditableProfile, { name: 'vim', form: 'toml' } as const];
-    for (const profile of forged) await expect(backend.apply(profile, keymap)).rejects.toThrow();
+    for (const profile of forged) await expect(backend.apply(profile, now, before ?? '')).rejects.toThrow();
     await expect(backend.create('vim')).rejects.toThrow();
     expect(text('vim')).toBe(before);
   });
@@ -153,15 +177,15 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
     await startRecording(all, status);
     type('KeyF', true);
     type('KeyF', false);
-    const { cards, keymap } = await backend.recorded();
+    const [{ cards, keymap } = NONE] = await backend.recorded();
     expect(cards.map((c) => [c.key, c.kind])).toEqual([['F', 'tap']]);
     expect(addressAt(keymap, cards[0]?.rule ?? null)).toEqual({ match: '*', when: [], key: 'F', with: [] });
     expect(await backend.readable()).toEqual(expect.arrayContaining(['F', 'J']));
-    expect(await backend.saveRecording()).toContain('keyrx-recording');
+    expect((await backend.saveRecording()).where).toContain('keyrx-recording');
     await backend.record(false);
     expect((await status.until((s) => s.recording === null)).recording).toBeNull();
     await startRecording(all, status);
-    expect((await backend.recorded()).cards).toEqual([]);
+    expect((await backend.recorded()).flatMap((part) => part.cards)).toEqual([]);
   });
 
   it('pauses and goes on', async () => {
@@ -187,8 +211,8 @@ describe('the way to the service', () => {
   it('is not even asked to write a script', async () => {
     const wire = fakeHost();
     const backend = createHost(wire);
-    const { keymap } = await good(backend, 'はじめて');
-    await expect(backend.apply({ name: 'vim', form: 'script' } as unknown as EditableProfile, keymap)).rejects.toThrow('never writes');
+    const [now, was] = await changed(backend, 'はじめて');
+    await expect(backend.apply({ name: 'vim', form: 'script' } as unknown as EditableProfile, now, was)).rejects.toThrow('never writes');
     expect(wire.written).toEqual([]);
   });
 
@@ -261,7 +285,7 @@ describe('the rules that run in the service', () => {
     press(wire, 'L');
     wire.type('Space', false);
     press(wire, 'X');
-    const { cards, keymap } = await backend.recorded();
+    const [{ cards, keymap } = NONE] = await backend.recorded();
     // H and L are in one line of the script.
     expect(cards.map((c) => [c.key, addressAt(keymap, c.rule)?.key, c.sent.join()])).toEqual([['Space', 'Space', ''], ['H', 'H', 'Left'], ['L', 'L', 'Right'], ['X', undefined, 'X']]);
   });

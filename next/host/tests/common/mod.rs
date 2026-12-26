@@ -9,12 +9,12 @@ use keyrx_host::beat::Unwatched;
 use keyrx_host::choice::Choice;
 use keyrx_host::fake::Computer;
 use keyrx_host::load::{Loader, ProfileFiles};
-use keyrx_host::orders::{Asker, Desk, NoRecord, Order, Profile, RecordNews, TrialNews};
+use keyrx_host::orders::{Asker, Desk, NoRecord, Order, Profile, RecordNews, Recorded, TrialNews};
 use keyrx_host::os::KeyboardId;
 use keyrx_host::others::Others;
 use keyrx_host::protocol::{Device, Presence, Status};
 use keyrx_host::{Os, Service, Setup};
-use keyrx_journal::{Recording, Reveals};
+use keyrx_journal::Recording;
 
 /// No answer takes longer.
 pub const LIMIT: Duration = Duration::from_secs(10);
@@ -132,14 +132,16 @@ impl Bench {
         news
     }
 
-    /// What was recorded for `owner`.
+    /// What was recorded for `owner` under the rules that are in use.
     pub fn take(&mut self, owner: u64) -> Option<Recording> {
+        self.recorded(owner).map(|r| r.now.recording)
+    }
+
+    /// All that was recorded for `owner`.
+    pub fn recorded(&mut self, owner: u64) -> Option<Recorded> {
         let (reply, taken) = channel();
-        self.give(Order::Take(owner, Reveals::AllKeys, reply));
-        taken
-            .recv_timeout(LIMIT)
-            .unwrap()
-            .map(|(recording, _)| recording)
+        self.give(Order::Take(owner, reply));
+        taken.recv_timeout(LIMIT).unwrap()
     }
 
     /// Asks to record. What the loop says about it, or why it refuses at once.

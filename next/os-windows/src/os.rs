@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use keyrx_engine::{matches_pattern, Key, Micros};
 use keyrx_host::os::{Event, Keyboard, KeyboardId, Os, OsError, Signal, State, Taken, Waker};
+use keyrx_host::protocol::Reason;
 
 use crate::board::Board;
 use crate::check::{Check, Facts, Todo};
@@ -169,14 +170,14 @@ impl<M: Machine> Os for Windows<M> {
         Ok(self.front.lock().roster.keyboards())
     }
 
-    fn claim(&mut self, _: KeyboardId) -> Result<bool, OsError> {
-        self.machine.claim()
+    fn claim(&mut self, _: KeyboardId) -> Result<bool, Reason> {
+        Ok(self.machine.claim()?)
     }
 
-    fn take(&mut self, id: KeyboardId) -> Result<Taken, OsError> {
+    fn take(&mut self, id: KeyboardId) -> Result<Taken, Reason> {
         let is_it = |keyboard: &Keyboard| keyboard.id == id;
         if !self.front.lock().roster.keyboards().iter().any(is_it) {
-            return Err(OsError("it is gone".into()));
+            return Err(Reason::Gone);
         }
         self.machine.hook(true)?;
         self.hooked = true;
@@ -244,9 +245,9 @@ impl<M: Machine> Os for Windows<M> {
         Ok(())
     }
 
-    fn why_off(&self, pattern: &str) -> Option<String> {
+    fn why_off(&self, pattern: &str) -> Option<Reason> {
         if let Some(why) = self.seen.why_none() {
-            return Some(why.to_owned());
+            return Some(Reason::other(why));
         }
         let fits = |names: &[String]| names.iter().any(|n| matches_pattern(n, pattern));
         let inner = self.front.lock();
@@ -258,7 +259,9 @@ impl<M: Machine> Os for Windows<M> {
         let mut shared = inner.roster.shared();
         let shared = shared.any(|marked| fits(&marked.names));
         shared.then(|| {
-            "two keyboards have the same number, so keys of one could be of the other".into()
+            Reason::other(
+                "two keyboards have the same number, so keys of one could be of the other",
+            )
         })
     }
 
@@ -267,7 +270,7 @@ impl<M: Machine> Os for Windows<M> {
         stuck.filter_map(|(place, _)| place.key()).collect()
     }
 
-    fn notes(&self) -> Vec<String> {
+    fn notes(&self) -> Vec<Reason> {
         let blind = "a window of an administrator is in front: Windows hides its keys from \
                      keyrx, so they type as they are printed";
         let again = "Windows had taken the keyboard hook away, and it was set again";
@@ -299,6 +302,7 @@ impl<M: Machine> Os for Windows<M> {
             .chain(blind)
             .chain(stuck)
             .chain(again)
+            .map(Reason::other)
             .collect()
     }
 }

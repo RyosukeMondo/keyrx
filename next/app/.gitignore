@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-demo/
 dist-lab/
+dist-service/
 src/engine/
 src/engine-scripts/
 test-results/

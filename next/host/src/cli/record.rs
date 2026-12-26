@@ -11,7 +11,7 @@ use clap::{CommandFactory, Parser};
 
 use super::{answer_of, print, Asking};
 use crate::client::Client;
-use crate::protocol::{Answer, Ask, Body, Fault, FaultKind};
+use crate::protocol::{Answer, Ask, Body, Fault, FaultKind, SavedBefore};
 
 /// What can be typed while it records. An empty line is `why`.
 #[derive(Parser)]
@@ -27,7 +27,8 @@ enum Line {
         #[arg(long)]
         ja: bool,
     },
-    /// Write the recording to a new file.
+    /// Write the recording to a new file, and to further ones what was typed
+    /// before the rules changed.
     Save {
         file: PathBuf,
         /// Write down every key, not only those that decide something.
@@ -72,13 +73,18 @@ impl<O> Asking<'_, O> {
             let reply = client.hear(None).map_err(|e| broken(&e))?;
             let file = lock(&files).remove(&reply.id);
             match (reply.body, file) {
-                (Body::Ok(Answer::Saved { recording, .. }), Some(file)) => {
-                    match write(&file, &recording) {
-                        Ok(()) if self.json => drop(self.show(Answer::Done)),
-                        Ok(()) => println!("Written to {}", file.display()),
-                        Err(fault) => print::body(&Body::Error(fault), self.json),
-                    }
-                }
+                (
+                    Body::Ok(Answer::Saved {
+                        before, recording, ..
+                    }),
+                    Some(file),
+                ) => match write_all(&file, &before, &recording) {
+                    Ok(_) if self.json => drop(self.show(Answer::Done)),
+                    Ok(files) => files
+                        .iter()
+                        .for_each(|f| println!("Written to {}", f.display())),
+                    Err(fault) => print::body(&Body::Error(fault), self.json),
+                },
                 (Body::Ok(ended @ Answer::RecordEnded { .. }), _) => return Ok(self.show(ended)),
                 // Said by `record_ended` already.
                 (Body::Ok(Answer::Done), _) => {}
@@ -134,6 +140,25 @@ fn ask_lines(mut client: Client, files: &Files, japanese: bool) {
         on: false,
         japanese,
     });
+}
+
+/// The latest keys go to `file`. What was typed under other rules before goes to
+/// files of its own, `NAME.before-1` and so on, 1 for the oldest.
+fn write_all(file: &Path, before: &[SavedBefore], latest: &str) -> Result<Vec<PathBuf>, Fault> {
+    let numbered = |number: usize| {
+        let mut name = file.as_os_str().to_owned();
+        name.push(format!(".before-{number}"));
+        PathBuf::from(name)
+    };
+    let parts = (1..)
+        .map(numbered)
+        .zip(before.iter().map(|p| &*p.recording));
+    let mut written = Vec::new();
+    for (file, text) in std::iter::once((file.to_owned(), latest)).chain(parts) {
+        write(&file, text)?;
+        written.push(file);
+    }
+    Ok(written)
 }
 
 /// Never over an old file. The umask makes it private.

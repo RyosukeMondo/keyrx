@@ -14,6 +14,7 @@ use crate::orders::{Desk, Order};
 use crate::others::Others;
 use crate::platform::Platform;
 use crate::profiles::{Kept, Profiles};
+use crate::protocol::Reason;
 use crate::say::say;
 use crate::session::Watching;
 use crate::supervise::{Start, CANNOT_START, TOO_MANY};
@@ -124,20 +125,17 @@ fn run<O: Os>(
     }));
     let mut why_blocked = Vec::new();
     if start.crashes >= TOO_MANY {
-        why_blocked.push(format!(
-            "the service crashed {} times in a row, so it touches no keyboard; \
-             `keyrx resume` tries again",
-            start.crashes
-        ));
+        let times = start.crashes;
+        why_blocked.push(Reason::Crashed { times });
     }
-    if let Some(why) = &start.uncounted {
-        why_blocked.push(format!(
-            "crashes cannot be counted, so no keyboard is touched: {why}; \
-             `keyrx resume` uses it anyway"
-        ));
+    if let Some(detail) = start.uncounted.clone() {
+        why_blocked.push(Reason::CrashesNotCounted { detail });
     }
     let no_count = !why_blocked.is_empty();
-    notes.iter().chain(&why_blocked).for_each(|note| say(note));
+    notes
+        .iter()
+        .chain(&why_blocked)
+        .for_each(|note| say(&note.to_string()));
     let listener = platform.listen(&socket)?;
     let os = open().map_err(|e| e.0)?;
     let (desk, orders) = Desk::new(os.waker());
