@@ -70,8 +70,8 @@ hibernate() {
   is_off() { [ -z "$(ssh "$KEYRX_VM_HOST" docker ps -q --filter name=keyrx-winvm)" ]; }
   desktop() { admin 'Get-Process explorer | ForEach-Object { "$($_.Id) $($_.StartTime.Ticks)" }'; }
   local old new; admin 'powercfg /hibernate on'
-  rules_for_one; watch; old=$(desktop)
-  keys down kbd1 caps_lock; keys press kbd1 c; sleep .5; need "Ctrl is held by kbd1" '[ "$(down_now)" = LCtrl ]'
+  rules_for_one; watch; window; old=$(desktop)
+  keys down kbd1 caps_lock; keys press kbd1 c; need "Ctrl is held by kbd1: $(state)" 'within 5 "[ \"\$(down_now)\" = LCtrl ]"'
   admin 'shutdown /h' > /dev/null || true
   within 180 is_off || skip 'this machine does not hibernate'
   "$vm" --end; "$KEYRX_VM_SCRIPT" up --offline > /dev/null 2>&1; within 200 is_up; sleep 15
