@@ -146,6 +146,9 @@ export interface Status {
   frontFrom: string | null;
   /** What else the service wants its user to know. */
   notes: Sentence[];
+  /** The program for which the system hides all keys from keyrx; '' if nobody
+   * knows which, null if it hides none. */
+  hiddenBy: string | null;
 }
 
 /** Nobody held the keys in time; the screen is locked; the keyboards were let

@@ -60,6 +60,11 @@ pub struct Status {
     /// one is in front.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app_rules_off: Option<AppRulesOff>,
+    /// The program for which the system hides all keys from keyrx now, as macOS
+    /// does while a password is typed; empty if nobody knows which. `notes`
+    /// says it, too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_hidden_by: Option<String>,
     /// Things the user should know, in English.
     pub notes: Vec<String>,
     /// The same as kinds with facts, in the same order.

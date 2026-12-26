@@ -157,7 +157,7 @@ function Look() {
   const { t } = useWords();
   return (
     <Dialog title={t.look.title}>
-      <Choice label={t.look.layout} now={prefs.layout} all={[['jis', t.look.jis], ['us', t.look.us]]} pick={(layout) => store.prefs({ layout })} />
+      <Choice label={t.look.layout} now={prefs.layout} all={[['jis', t.look.jis], ['us', t.look.us], ['mac', t.look.mac], ['macus', t.look.macus]]} pick={(layout) => store.prefs({ layout })} />
       <Choice<Theme> label={t.look.theme} now={prefs.theme} all={[['auto', t.look.auto], ['light', t.look.light], ['dark', t.look.dark]]} pick={(theme) => store.prefs({ theme })} />
       <Choice<Language> label={t.look.language} now={prefs.language} all={[['ja', '日本語'], ['en', 'English']]} pick={(language) => store.prefs({ language })} />
     </Dialog>

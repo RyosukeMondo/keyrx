@@ -1,7 +1,7 @@
 // What can go into the blank that is being filled.
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { blockOf, pressed, sameKeys, switchers, type KeyName, type Typing } from '../model/keymap.ts';
-import { COMMON_MODIFIERS, isModifier, MODIFIERS, OUTPUTS, type OutputGroup } from '../model/keys.ts';
+import { COMMON_MODIFIERS, isModifier, MODIFIERS, outputsFor, type OutputGroup } from '../model/keys.ts';
 import { draftOf, subjectOf } from '../store/state.ts';
 import { PRESSABLE, type SlotName, type Value } from '../words/sentence.ts';
 import { named } from '../words/words.ts';
@@ -26,11 +26,11 @@ function Chip({ name, pressed, pick, short = false }: { name: KeyName; pressed: 
 }
 
 function Picker({ now, pick }: { now: KeyName | undefined; pick: Pick }) {
-  const { t } = useWords();
+  const { t, layout } = useWords();
   const group = (name: OutputGroup) => (
     <div key={name} role="group" aria-label={t.panel.groups[name]}>
       <h4 aria-hidden="true">{t.panel.groups[name]}</h4>
-      <div className="chips">{OUTPUTS[name].map((k) => <Chip key={k} name={k} pressed={k === now} pick={pick} />)}</div>
+      <div className="chips">{outputsFor(layout)[name].map((k) => <Chip key={k} name={k} pressed={k === now} pick={pick} />)}</div>
     </div>
   );
   return (

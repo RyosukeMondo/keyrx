@@ -10,6 +10,7 @@ import { Dialogs } from './Dialogs.tsx';
 import { Elsewhere } from './Elsewhere.tsx';
 import { Ear } from './Ear.tsx';
 import { EAR, focusField } from './focus.ts';
+import { keepFocus } from './keep-focus.ts';
 import { Foot } from './Foot.tsx';
 import { Notices } from './Notices.tsx';
 import { Panel } from './Panel.tsx';
@@ -27,6 +28,7 @@ export function App() {
   const { keeps } = useStore().backend;
   const { theme, language } = s.prefs;
   const unsaved = wouldLose(s);
+  useEffect(keepFocus, []);
   useEffect(() => {
     document.documentElement.dataset['theme'] = theme;
     document.documentElement.lang = language;

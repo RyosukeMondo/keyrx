@@ -93,7 +93,7 @@ export interface State {
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, frontFrom: null, notes: [] };
+export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, frontFrom: null, notes: [], hiddenBy: null };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],
@@ -156,6 +156,15 @@ export function orphansOf(doc: Doc | null): number {
   const count = (k: Keymap) => k.keyboards.reduce((n, b) => n + b.rules.length, 0);
   const lost = (k: Keymap) => count(k) - count(effective(k));
   return Math.max(0, lost(doc.draft) - lost(doc.applied));
+}
+
+/** Those of them that the file does not have either: applying cannot write them,
+ * so they are only in this window, and no change of the file tells of them. */
+export function idleOf(doc: Doc | null): Address[] {
+  if (!doc) return [];
+  const among = (keymap: Keymap) => new Set(numbered(keymap).map(addressId));
+  const [works, file] = [among(effective(doc.draft)), among(doc.applied)];
+  return numbered(doc.draft).filter((at) => !works.has(addressId(at)) && !file.has(addressId(at)));
 }
 
 /** Where the file or script says it; nothing for what is only on the screen. */

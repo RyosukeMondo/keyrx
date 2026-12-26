@@ -129,6 +129,13 @@ const SAID: [RegExp, Say][] = [
   // next/os-linux, next/os-windows: what they say of the program in front without a kind
   [/^this is no desktop session:/, 'デスクトップのセッションではありません（WAYLAND_DISPLAY も DISPLAY もありません）。'],
   [/^(Wayland|X11) \((.*?)\): (.*)$/, (desktop, name, why) => problemInJapanese(why) ?? `${desktop}（${name}）に聞けませんでした: ${why}`],
+  // next/os-macos: why keys are not changed, or not for one keyboard
+  [/^macOS did not say which keyboard the latest key came from,/, 'macOS が、最後のキーがどのキーボードのものかを教えなかったので、そのキーには、すべてのキーボード用のルールだけが働きます。'],
+  [/^macOS does not allow keyrx to change keys yet:/, 'macOS がまだ許可していません。「システム設定」→「プライバシーとセキュリティ」→「アクセシビリティ」で keyrx をオンにすると、ひとりでに動き始めます。'],
+  // next/os-macos/src/os.rs
+  [/^macOS did not say which keyboard the latest key came from, /, '最後のキーがどのキーボードのものかを、macOS が知らせませんでした。すべてのキーボードのルールだけが働きます'],
+  [/^macOS did not say which keyboard the latest key came from; /, '最後のキーがどのキーボードのものかを、macOS が知らせませんでした。ひとつのキーボードだけのルールと、caps lock が働かないことがあります'],
+  [/^macOS had switched the keyboard tap off, and it was switched on again \((\d+) times\)$/, (times) => `macOS が keyrx への入力を止めたので、つなぎ直しました（${times}回）`],
   // syntax.rs
   [/^the text that begins here with three quotation marks never ends$/, 'ここで始まる、3つの引用符で囲んだ文字列が、終わっていません'],
   // parse.rs

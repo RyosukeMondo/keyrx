@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { demoFiles } from '../../src/backend/demo-files.ts';
 import { readFile, writeFile } from '../../src/backend/engine.ts';
 import { blocksChanged, changesBetween, effective, layerNameFor, ruleAt, sameKeymap, viewOf, viewsOf, withOwnBlock, withRule, emptyKeymap, type Keymap, type Term } from '../../src/model/keymap.ts';
-import { keyFromCode, LAYOUTS, neighbour, OUTPUTS, placeOf } from '../../src/model/keys.ts';
+import { keyFromCode, LAYOUTS, neighbour, OUTPUTS, outputsFor, placeOf } from '../../src/model/keys.ts';
 import { allKeyNames } from '../../src/backend/engine.ts';
 import { engineFromDisk } from './engine.ts';
 
@@ -61,13 +61,13 @@ describe('the keymap on the screen', () => {
 describe('the drawn keys', () => {
   it('are all known to the engine, and so is every key on offer', () => {
     const names = new Set(allKeyNames());
-    const used = [...Object.values(LAYOUTS).flat(2).flatMap((c) => c.key ?? []), ...Object.values(OUTPUTS).flat()];
+    const used = [...Object.values(LAYOUTS).flat(2).flatMap((c) => c.key ?? []), ...Object.values(OUTPUTS).flat(), ...Object.values(outputsFor('mac')).flat()];
     expect(used.filter((k) => !names.has(k))).toEqual([]);
   });
-  it.each(['jis', 'us'] as const)('make rows of the same width: %s', (layout) => {
+  it.each(['jis', 'us', 'mac', 'macus'] as const)('make rows of the same width: %s', (layout) => {
     for (const row of LAYOUTS[layout]) expect(row.reduce((w, c) => w + c.width, 0)).toBeCloseTo(15, 5);
   });
-  it.each(['jis', 'us'] as const)('can all be reached with the arrow keys: %s', (layout) => {
+  it.each(['jis', 'us', 'mac', 'macus'] as const)('can all be reached with the arrow keys: %s', (layout) => {
     const seen = new Set(['Escape']);
     for (const key of seen) for (const way of ['Left', 'Right', 'Up', 'Down'] as const) seen.add(neighbour(layout, key, way));
     const all = LAYOUTS[layout].flat().flatMap((c) => c.key ?? []);
@@ -77,6 +77,8 @@ describe('the drawn keys', () => {
   it('tell what a browser means by a key', () => {
     expect(keyFromCode('Backquote', 'jis')).toBe('Zenkaku');
     expect(keyFromCode('Backquote', 'us')).toBe('Grave');
+    expect(keyFromCode('Backquote', 'macus')).toBe('Grave');
+    expect([keyFromCode('Lang2', 'mac'), keyFromCode('KanaMode', 'mac')]).toEqual(['Hanja', 'Hangeul']);
     expect(keyFromCode('Digit7', 'jis')).toBe('Num7');
     expect(keyFromCode('LaunchApp1', 'jis')).toBeNull();
   });

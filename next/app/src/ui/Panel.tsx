@@ -3,7 +3,7 @@
 import type { MouseEvent } from 'react';
 import { FORMS, linesFor, PRESSABLE, sentence, type Kind, type SlotName, type Value } from '../words/sentence.ts';
 import { blockOf, DEFAULT_AFTER, isChord, viewOf } from '../model/keymap.ts';
-import { actionAt, canEdit, docOf, draftOf, orphansOf, subjectAction, subjectOf } from '../store/state.ts';
+import { actionAt, canEdit, docOf, draftOf, idleOf, orphansOf, subjectAction, subjectOf } from '../store/state.ts';
 import { Chords, Within } from './Chords.tsx';
 import { Chooser } from './Chooser.tsx';
 import { useApp, useStore, useWords } from './context.ts';
@@ -109,7 +109,7 @@ function KeyPanel() {
         <>
           <Kinds now={writing ? editing.kind : null} />
           {chord && <p className="hint">{t.chords.noHold}</p>}
-          {orphans > 0 && <p className="hint">{t.panel.orphans(orphans)}</p>}
+          {orphans > 0 && <p className="hint">{t.panel.orphans(orphans, orphans - idleOf(docOf(s)).length)}</p>}
           {editing?.slot && <Chooser key={`${key} ${s.mates.join(' ')} ${editing.kind} ${editing.slot}`} slot={editing.slot} />}
           <ToSet />
           {(editing?.kind === 'tap_hold' || editing?.kind === 'once') && <Timing after={after(editing.values.after)} />}

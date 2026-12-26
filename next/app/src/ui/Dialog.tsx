@@ -1,6 +1,6 @@
 // The browser's own dialog: it keeps the focus inside, closes with Esc and
 // gives the focus back.
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useStore, useWords } from './context.ts';
 
 export function Dialog({ title, children, onClose, keysHeld, asks }: { title: string; children: ReactNode; onClose?: () => void; /** Enter and Space press nothing here: they are being held. */ keysHeld?: boolean; /** Its own buttons are all the answers there are. */ asks?: boolean }) {
@@ -10,7 +10,8 @@ export function Dialog({ title, children, onClose, keysHeld, asks }: { title: st
   const id = useId();
   const close = onClose ?? (() => store.dialog(null));
   const quiet = (e: KeyboardEvent) => { if (keysHeld && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); };
-  useEffect(() => {
+  // While it is still in the page: the browser gives the focus back only then.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
     return () => dialog?.close();

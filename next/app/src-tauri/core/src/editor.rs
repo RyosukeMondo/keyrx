@@ -14,6 +14,8 @@ const KNOWN: &[(&str, &[&str])] = &[
     ("gedit", &["+{line}", "{file}"]),
     ("gvim", &["+{line}", "{file}"]),
     ("xdg-open", &["{file}"]),
+    // macOS: the program chosen for text files, since nothing is for .rhai.
+    ("open", &["-t", "{file}"]),
 ];
 
 /// The program and its words. `chosen` is the variable `KEYRX_EDITOR`, like
@@ -78,6 +80,8 @@ mod tests {
     fn the_line_is_told_in_the_words_of_each_editor() {
         let kate = command(None, "/p/a b.rhai", 7, |p| p == "kate" || p == "xdg-open");
         assert_eq!(kate.unwrap(), ["kate", "--line", "7", "/p/a b.rhai"]);
+        let mac = command(None, "/p/a.rhai", 7, |p| p == "open");
+        assert_eq!(mac.unwrap(), ["open", "-t", "/p/a.rhai"]);
         assert_eq!(command(None, "/p/a", 7, |_| false), None);
         let own = command(Some("ed -n {line}"), "/p/$(x); y", 0, |_| false);
         assert_eq!(own.unwrap(), ["ed", "-n", "1", "/p/$(x); y"]);

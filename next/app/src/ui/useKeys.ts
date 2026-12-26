@@ -3,6 +3,8 @@
 // The way out is the same as from every other control: Tab and Shift+Tab. Only
 // where a user asks to try the Tab key itself, holding Esc leaves instead.
 import { useEffect, useRef, type FocusEvent, type KeyboardEvent } from 'react';
+import { onMac } from '../model/keys.ts';
+import { movesOnMac } from '../model/mac-events.ts';
 import { useApp, useStore } from './context.ts';
 
 const LEAVE_MS = 1500;
@@ -21,6 +23,7 @@ export interface KeyField {
 export function useKeys(where: 'ear' | 'pad', heard: (code: string, press: boolean) => void, left: () => void, takesTab = false): KeyField {
   const store = useStore();
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const down = useRef(new Set<string>());
   const { listening: field, status } = useApp();
   const listening = field === where;
   // A field that goes away with the focus does not say that it lost it.
@@ -42,7 +45,9 @@ export function useKeys(where: 'ear' | 'pad', heard: (code: string, press: boole
         leaving.current = setTimeout(() => field.blur(), LEAVE_MS);
       }
     }
-    if (!event.repeat) heard(event.code, press);
+    if (event.repeat) return;
+    if (!onMac()) heard(event.code, press);
+    else for (const [code, pressed] of movesOnMac(down.current, event.code, press)) heard(code, pressed);
   };
 
   return {
@@ -52,6 +57,7 @@ export function useKeys(where: 'ear' | 'pad', heard: (code: string, press: boole
       onFocus: () => void store.listens(where, true),
       onBlur: () => {
         clearTimeout(leaving.current);
+        down.current.clear();
         left();
         void store.listens(where, false);
       },

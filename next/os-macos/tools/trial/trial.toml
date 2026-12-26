@@ -1,0 +1,11 @@
+version = 1
+
+[[keyboard]]
+match = "*"
+
+[keyboard.keys]
+CapsLock = { tap = "Escape", hold = "LCtrl" }
+LMeta = { tap = "Hanja", hold = "LMeta" }
+RMeta = { tap = "Hangeul", hold = "RMeta" }
+F5 = "Yen"
+F6 = "Ro"

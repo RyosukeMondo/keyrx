@@ -34,10 +34,13 @@ export const jaFile = {
   /** A trial that could not be taken out of the file. */
   unreturned: {
     title: 'キーボードは前の設定に戻しましたが、ファイルは戻していません。試している間に、同じ所がほかで書き換わったためです',
+    /** The rules are there or decided, the comments are not. */
+    titleComments: 'ファイルから消えたままの注釈があります',
     rules: 'ファイルに戻っていないもの:',
     comments: '戻っていない注釈（必要なら手で書き足してください）:',
     put: '前の内容を画面に入れる',
     leave: 'ファイルはそのままにする',
+    read: '注釈は、なくてよい',
     /** Behind what is said of the end of the trial. */
     note: '（キーボードだけです。ファイルは戻していません）',
   },

@@ -22,6 +22,8 @@ for (const [when, applies] of [['before it is applied', false], ['while it is on
 
 test('a trial with the keyboard: the answer has the focus, and one Enter is not two answers', async ({ user: { page } }) => {
   await change(page);
+  // The focus goes there with the next picture, which a robot can outrun.
+  await expect(page.locator('#pad')).toBeFocused();
   await page.locator('#apply').focus();
   // Held: it repeats on whatever has the focus.
   await page.keyboard.down('Enter');

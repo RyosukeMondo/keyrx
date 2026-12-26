@@ -30,10 +30,12 @@ export const enFile: typeof jaFile = {
 
   unreturned: {
     title: 'The keyboard has the settings before, but the file was not put back: the same lines were saved elsewhere during the trial',
+    titleComments: 'Comments are still gone from the file',
     rules: 'Not back in the file:',
     comments: 'Comments not back (copy them by hand if you want them):',
     put: 'Put the old ones into this window',
     leave: 'Leave the file as it is',
+    read: 'Do without the comments',
     note: ' (on the keyboard only: the file was not put back)',
   },
 

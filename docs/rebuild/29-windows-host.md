@@ -259,6 +259,16 @@ same worker goes on, no crash is counted. For the user that leaves closing the l
 **16 load.** All processors at 100 % and the disk busy for 60 minutes: the worker was started again 0 times, 0 of 317 rounds with wrong keys. So the 3 s after which a worker leaves a watchdog
 that stands still (`life.rs`) are not too short here.
 
+**All again on 26 December, evening**, with macOS merged and the program for the trial: of 30 tests 24 passed at once and
+5 did not; 19 needs a sleep state that this VM has not. The load ran 10 minutes this time (0 restarts, no wrong round). The 5: after 26 the
+screen stayed locked, and 27 to 30 fell over that. The test had typed the password onto the picture with the clock, which comes late after a hibernation
+(seen in a screenshot); keyrx held nothing. `lib.sh` now waits until that picture is gone. Then 27, 28, 29, 30, 03, 18 and 20 passed, and 26
+in 7 of 8 runs: at the sixth hibernation in one session no connection to the VM came back, and what ran after it could not start. The reason was not
+found; probably the sshd of Windows, which takes no new connection beside two old ones. Before the repair 26 had failed in 2 of 5.
+
+The delay (23) four times: half of the keys within 1.07 to 1.46 ms with keyrx off, 1.28 to 1.60 on without a rule, 1.23 to 1.50 with one. The
+slowest 1 % vary from 2.5 to 338 ms, and up to 88 ms with keyrx off, too: that is mostly the VM.
+
 **Times. The VM is no real PC**: it shares its processors, and its keyboard is made by QEMU.
 
 | | |

@@ -446,3 +446,65 @@ not get its old comment.
 2. **`scripts/release/build-app.sh`** was not tried with this app.
 
 Not built: editing hands and conditions on applications.
+
+## The sixth fresh walk, 26 December
+
+Two Claudes that had not made it: one walked ten jobs without a manual, one read the repairs since the
+fifth walk and tried to break them. **Blocking: 2, both repaired**, each with a test that failed before.
+
+| Finding | Now | Test |
+|---|---|---|
+| blocking: a rule in a set of keys whose key was put back was called "in the list of changes"; that list could not be opened, and closing the window lost the rule without a question | listed as a rule without a use, with the reason; closing asks; the picture of such a set does not say that the keyboard works like it | `a rule that no key leads to` |
+| blocking: "Put the old ones into this window" brought the rules back and took the list of their comments away, which are to be copied by hand | the comments stay in sight until the file has them or somebody has read them | `comments survive ...` |
+| with two switches held back, the question named one key and decided both | one question for each key | `two switches: ...` |
+| closing a dialog, and a button that switched itself off, left the focus nowhere | the browser gives it back; else what is beside it gets it (`src/ui/keep-focus.ts`), only for who does not use a mouse | `a dialog gives the focus back ...`, `a button that goes ...` |
+| two moves of the focus before one drawing: the first counted | the second | from reading, no test |
+
+On Linux the window said "Windows holds it" of a key that stays down; now the sentence of the service stands alone.
+Left, minor: on a narrow window the choices for a key are below the edge; the text size of the browser
+does nothing; the page begins in Japanese in an English browser. Four mistakes that no test had noticed
+(in `reread`, `otherwise`, `NotBack` and the memory of writes after going back) are now noticed by one each.
+
+### The repairs looked at by another one
+
+A third Claude attacked these repairs: **1 blocking, 6 important. The blocking one and five are repaired**, all with
+tests in `outside.test.ts` and `told.test.ts` that failed before (15 failures, now 0):
+
+- blocking: the list of comments that did not come back went with the next trial that nobody kept; now it stays,
+  also over several trials, and closing the window asks while it is there
+- a comment counted as back when the same words stood above another rule; now they are counted
+- a rule whose key was removed during a trial of something else was dropped when that was kept
+- a switch inside the keys of another: known rules were called new, and one answer undid what was done to the other key
+- "these rules do nothing" while the keyboard still did them
+- one sentence of macOS twice, and in English in the Japanese window
+
+Not repaired: a set of keys with an off switch inside it (`Q = { toggle = "nav" }` in `nav`) whose way in was removed
+stays in the file, and the window does not say that nothing leads there. Nothing is lost by it.
+
+### And once more
+
+A fourth one, on the repairs of those: **2 blocking, 2 important, all repaired**, tests in `left-behind.test.ts`.
+
+- blocking: with three switches in each other, one answer took away what another had promised to keep. The questions are
+  now made from what would be gone if everything of this window were written. A random test (`questions.test.ts`) had
+  121 cases in 64,139 where a new rule went unnamed; now 0
+- blocking: rules listed as not back were no reason to ask before closing
+- keeping something else took that list away; now only the places that were kept
+- comments could drop out of the list when the file was unreadable as the trial ended
+
+The walk of this round (12 jobs): 0 blocking. It found that applying with Enter could put the focus on "undo" instead of on the
+answer: the new keeper of the focus and the question ran against each other. Now what the keeper gave is nobody's choice
+(`kept.spec.ts`, `chord.spec.ts` and `access.spec.ts` 8 times each). Before, these failed in some of the runs.
+
+A fifth Claude ran 2,808 random sequences with 35,756 actions (rules, undo, trials, saves by others also during a trial, broken files, answers)
+and asked after each what was gone without a word: **0 blocking, 0 important**, 2 minor. The same test finds the faults of the
+versions before. One minor was repaired: typing into a field that got the focus by itself counts as choosing it (from reading, no walk).
+Left: in the demo a file that was broken unseen is refused as another kind of error than by the service. Not in that test: chords, several
+keyboards, several profiles, recordings, a real window.
+
+The random test of what the window says (`truth.test.ts`) runs seeds 1 to 60. With more seeds two wrong pictures are known; both were
+there before these repairs (same seeds on 5785873f), nothing is lost by them, and they are **not repaired**:
+
+- seed 164: another program asks for plain keys while keyrx is stopped by the emergency keys and a field of the window listens. When it goes on,
+  the window takes that for its own wish and says "working", until its next look at who asked
+- seed 313: with keyboards that differ and rules switched off for some, the picture still names what a key does now

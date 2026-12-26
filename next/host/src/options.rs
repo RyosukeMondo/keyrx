@@ -36,7 +36,8 @@ const FREEZE_MS: u64 = if cfg!(windows) { 1_500 } else { 2_000 };
 pub struct Folders {
     /// The control socket, on Windows a pipe. Without it the commands try, on
     /// Linux, /run/keyrx-USER/control.sock (the installed service) and then
-    /// $XDG_RUNTIME_DIR/keyrx-next/control.sock (`keyrx run` by hand)
+    /// $XDG_RUNTIME_DIR/keyrx-next/control.sock (`keyrx run` by hand), on macOS
+    /// ~/.local/state/keyrx-next/control.sock
     #[arg(long, global = true, env = "KEYRX_SOCKET", value_name = "PATH")]
     pub socket: Option<PathBuf>,
     /// The folder with the profiles [default: ~/.config/keyrx-next/profiles,
@@ -63,7 +64,10 @@ impl Folders {
     /// When it is not given and there is no default: a shared folder like
     /// `/tmp` would let others put their own socket there.
     pub fn socket(&self) -> Result<PathBuf, String> {
-        let default = || folder("XDG_RUNTIME_DIR", "").map(|f| f.join("control.sock"));
+        // macOS has no folder for this; the one for the state is private, too.
+        let of_state = || cfg!(target_os = "macos").then(|| folder(STATE.0, STATE.1))?;
+        let default = || folder("XDG_RUNTIME_DIR", "").or_else(of_state);
+        let default = || default().map(|f| f.join("control.sock"));
         self.socket
             .clone()
             .or_else(default)

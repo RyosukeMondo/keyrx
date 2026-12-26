@@ -5,8 +5,8 @@ import { writingOf } from '../store/doc.ts';
 import { failureText, refusedWriting } from '../store/failure.ts';
 import { isStopped, notesOf, type Told } from '../store/notes.ts';
 import { pendingOf } from '../store/pending.ts';
-import { baseOf, canEdit, docOf, draftOf, inUse, triedOf, works, type State } from '../store/state.ts';
-import { addressId, countRules, type Change } from '../model/keymap.ts';
+import { baseOf, canEdit, docOf, draftOf, idleOf, inUse, triedOf, works, type State } from '../store/state.ts';
+import { addressId, countRules, ruleAt, type Change } from '../model/keymap.ts';
 import type { Comment } from '../backend/changes.ts';
 import type { Texts } from '../words/ja.ts';
 import type { Words } from '../words/words.ts';
@@ -36,6 +36,7 @@ function Changes() {
   const say = (c: Change) => `${whose(c.match)}${words.rule(c.now ? doc.draft : base, c, c.now)}`;
   const tried = triedOf(s, s.open) !== null;
   const title = tried ? t.bar.listSince : t.bar.listTitle;
+  const idle = idleOf(doc).map((at): Change => ({ ...at, was: null, now: ruleAt(doc.draft, at)?.action ?? null }));
   return (
     <section id="changes" className="changes" ref={box} aria-label={title}>
       <h2>{title}</h2>
@@ -52,6 +53,12 @@ function Changes() {
           <li key={addressId(c)}>
             <span>{say(c)}{c.was && <small>{`← ${words.rule(base, { ...c, when: [] }, c.was)}`}</small>}</span>
             {!removed.includes(c.match) && <button type="button" className="link" aria-label={`${t.undo}: ${say(c)}`} onClick={() => store.revert(c)}>{t.undo}</button>}
+          </li>
+        ))}
+        {idle.map((c) => (
+          <li key={`idle ${addressId(c)}`} data-idle>
+            <span>{say(c)}<small>{t.bar.idleWhy}</small></span>
+            <button type="button" className="link" aria-label={`${t.bar.idleDrop}: ${say(c)}`} onClick={() => store.revert(c)}>{t.bar.idleDrop}</button>
           </li>
         ))}
       </ul>
@@ -99,6 +106,8 @@ function counted(s: State, count: number, { bar }: Texts): string {
   if (count) return bar.count(count);
   const open = docOf(s)?.conflicts.length ?? 0;
   if (open) return bar.toChoose(open);
+  const idle = idleOf(docOf(s)).length;
+  if (idle) return bar.idle(idle);
   return inUse(s) && s.status.running && !fileRuns(s) ? bar.file : bar.nothing;
 }
 
@@ -111,7 +120,8 @@ export function Bar() {
   const { count } = pendingOf(s);
   // A file that was saved elsewhere can be applied, too.
   const using = inUse(s) && (fileRuns(s) || !s.status.running);
-  const listed = s.listed && count > 0;
+  const some = count > 0 || idleOf(doc).length > 0;
+  const listed = s.listed && some;
   const onTrial = s.status.trialLeft !== null;
   const offline = s.status.mode === 'offline';
   const fits = doc !== null && !doc.conflicts.length && (!count || !canEdit(s) || onTrial || writingOf(doc).good);
@@ -125,7 +135,7 @@ export function Bar() {
       <button type="button" id="apply" className="main" disabled={!applicable} onClick={() => void store.apply()}>
         {applies(s, count, t)}
       </button>
-      <button type="button" id="list" className="count" disabled={!count} aria-expanded={listed} aria-controls="changes" onClick={() => store.list(!s.listed)}>
+      <button type="button" id="list" className="count" disabled={!some} aria-expanded={listed} aria-controls="changes" onClick={() => store.list(!s.listed)}>
         {counted(s, count, t)}
       </button>
       {canEdit(s) && (

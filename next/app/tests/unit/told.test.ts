@@ -2,7 +2,7 @@
 // one: what the service can tell, what a script says, what a recording keeps.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLab } from '../../src/backend/lab.ts';
-import type { Backend, Refused, Status } from '../../src/backend/types.ts';
+import type { Backend, Refused, RulesOff, Status } from '../../src/backend/types.ts';
 import { usersOf } from '../../src/store/inforce.ts';
 import { draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
@@ -42,10 +42,28 @@ describe('what the window tells', () => {
     ['no profile yet', { ...off, mode: 'no_profile', profile: null }, 'まだ使う設定がありません: どのキーも刻印どおり'],
     ['a word that this page does not know', { ...off, mode: 'unknown' }, 'いまの状態が分かりません'],
     ['a key that Windows holds', { stuck: ['LCtrl'] }, '本物の 左Ctrl を一度押して離してください'],
+    ['macOS hides keys, and nobody knows for whom', { hiddenBy: '' }, 'あるプログラムがパスワードなどの入力を守っているので'],
+    ['macOS hides keys', { hiddenBy: 'Login' }, 'Loginを終了して開き直してください'],
     ['no keyboard', { keyboards: [] }, 'つながっているキーボードがありません'],
   ])('%s', async (_, step, text) => {
     expect(await told(step)).toContain(text);
     expect(await told({}, () => null)).not.toContain(text);
+  });
+
+  it('one thing is said once: what the service says of it is left out, or is all there is', async () => {
+    const stuck = ['LCtrl'];
+    const linux = { text: 'for other programs LCtrl is still down', reason: { kind: 'keys_stay_down', keys: stuck } } as const;
+    const html = await told({ stuck, notes: [{ ...linux, reason: { kind: 'keys_stay_down', keys: stuck } }] });
+    expect(html).not.toContain('data-notice="stuck"');
+    expect(html).toContain('data-notice="note"');
+    const mac = { text: 'Login asks for a password (Secure Input): macOS hides all keys', reason: null };
+    expect(await told({ hiddenBy: 'Login', notes: [mac] })).not.toContain('data-notice="note"');
+    expect(await told({ notes: [mac] })).toContain('data-notice="note"');
+    const unsure = 'macOS did not say which keyboard the latest key came from';
+    const off: RulesOff = { match: 'Desk*', rules: 1, because: `${unsure}, so only rules for all keyboards apply to it`, reason: { kind: 'unknown' }, places: [] };
+    const note = { text: `${unsure}; rules for one keyboard, and CapsLock with them, may not work`, reason: null };
+    expect(await told({ rulesOff: [off], notes: [note] })).not.toContain('data-notice="note"');
+    expect(await told({ notes: [note] })).toContain('data-notice="note"');
   });
 
   it('why a recording ended, if nobody here ended it', async () => {
@@ -174,10 +192,10 @@ describe('what the window tells', () => {
     expect(html()).toContain('（何も届かない）');
     s.select('Space');
     s.backToPrinted();
-    expect(html()).toContain('使えなくなるルールが 1個あります');
+    expect(html()).toContain('使えないルールが 1個あります');
     s.list(true);
-    // It is in the list, as the text says: it does not work any more.
-    expect(screenOf(s).html.split('id="changes"')[1]).not.toBeUndefined();
+    // It is in the list, as the text says, beside what will be applied.
+    expect(html().split('id="changes"')[1]).toContain('data-idle');
   });
 
   it.each([true, false])('a recording that began while a key was down: %s', async (inTheMiddle) => {

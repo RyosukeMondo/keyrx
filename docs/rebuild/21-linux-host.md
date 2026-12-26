@@ -317,14 +317,50 @@ stuck, twice or lost (about 2,500 taps each). The added delay of a key is as bef
 left keys down, which a desktop repeats for ever. Repairing only modifiers was not chosen: the
 limits are the same for them, and a modifier now loses more (above).
 
+**Why taps are still lost, one by one** (`tests/stall/why.sh`, 26 December, seeds 1 to 6): 3,939 taps, 12
+lost, and **all 12 are the first limit**: pressed while our press of the same key was on, and still
+held when ours ended. No `SYN_DROPPED`, none lost in reading or writing, none by the test. Nothing
+can be repaired there: for the kernel the key was down already, so that press leaves no event at all,
+and only the kernel decides how long our press is on. Between our press and our release lies
+`EVIOCGRAB`, and that waits twice for all processors (`synchronize_rcu` in `evdev_ungrab` and in
+`__input_release_device`, v7.0, read) while it holds the lock that `evdev_write` needs, too. So the
+release cannot be said earlier, from another thread either. Without any forced stop that took:
+
+| us | n | p50 | p90 | p99 | max |
+|---|---|---|---|---|---|
+| giving back, nothing else running | 270 | 22,908 | 30,289 | 35,562 | 41,648 |
+| giving back, 32 endless loops | 286 | 19,761 | 22,963 | 25,706 | 26,774 |
+| last look until taken and read, idle | 103 | 5 | 11 | 28 | 67 |
+| last look until taken and read, 32 loops | 117 | 5 | 6 | 8 | 11 |
+
+**After such a loss all is right again**: nothing stays down, and the next tap of the key arrives
+(the test of the first limit asks for both).
+
+**When it can happen.** Only while a keyboard changes hands (start, `resume`, the end of a pause, a
+keyboard plugged in), never while keyrx simply runs. All of this has to come together: a key goes
+down between the last look and the grab; it comes up while the keyboard is ours; and the same key
+goes down again within the some 23 to 42 ms of the return and stays down past its end. Down, up and
+down again takes a hand longer than that (the typist below needs 70 ms or more), so this process has to be
+stopped at that very place as well.
+
+| Typing | Forced stops | Pauses and resumes | Taps | Lost | Down at the end |
+|---|---|---|---|---|---|
+| keys of 0.5 to 25 ms | up to 20 ms, one place in three | 1,440 | 3,939 | 12 | 0 |
+| a quick typist (down 40 to 120 ms, one key in three twice) | the same | 1,440 | 464 | 0 | 0 |
+| the same typist | up to 100 ms | 720 | 590 | 1 | 0 |
+| keys of 0.5 to 25 ms | none, idle and 32 loops | 880 | 1,671 | 0 | 0 |
+
+**In daily use, an estimate and not a measurement:** somebody types 5 keys a second just while the
+keyboard changes hands. A press falls into the gap of at most 67 us once in 3,000 times. If then the
+process were *always* stopped for long enough, and one key in 30 were the same as the one before (an
+assumption), one tap would be lost in about 90,000 changes of hands during typing: with 10 of
+them each day, all while typing, one in some 25 years. A stop inside the gap makes the gap longer; none was seen in
+220 (at most 67 us). How often a real computer stops a process there is not known: `?`.
+
 Not tried: libinput, X11, a Wayland desktop and the console; a real keyboard. A process that ends
-between two tries leaves its stuck keys. The window (`Notices.tsx`) still says "Windows holds it"
-for `stuck_keys`, also on Linux.
+between two tries leaves its stuck keys.
 
-Open beside this: after a hang `status` says that keyrx was started again "because it crashed".
-It hung; the sentence should say so.
-
-To measure again: `next/os-linux/tests/stall/measure.sh [COMMIT]`.
+To measure again: `next/os-linux/tests/stall/measure.sh [COMMIT]`, with reasons `why.sh`.
 Do not print from the worker for it: when its output is closed, it panics.
 
 **What the user decides in a trial stays after it.** `fuzz` with seed 9029 failed in 11 of 14 runs: after

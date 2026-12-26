@@ -1,7 +1,13 @@
 // The keys as they are drawn, what a browser calls them, and which are offered.
 import type { KeyName } from './keymap.ts';
 
-export type Layout = 'jis' | 'us';
+/** `mac` and `macus` are the keyboards of Apple. */
+export type Layout = 'jis' | 'us' | 'mac' | 'macus';
+
+export const isApple = (layout: Layout): boolean => layout === 'mac' || layout === 'macus';
+
+/** The page runs on a Mac, whatever keyboard is on it. */
+export const onMac = (): boolean => navigator.userAgent.includes('Macintosh');
 
 /** A drawn key: its name, what is printed on it, its width in letter keys. */
 export interface Cap {
@@ -22,6 +28,9 @@ const functions = [
 ];
 const comma = [cap('Comma', ','), cap('Period', '.'), cap('Slash', '/')];
 
+const arrows = [cap('Left', '←', 0.95), cap('Down', '↓', 0.95), cap('Up', '↑', 0.95), cap('Right', '→', 0.95)];
+const appleFunctions = functions.map((c) => (c.key === 'Delete' ? cap('Delete', '⌦', 1.5) : c));
+
 export const LAYOUTS: Record<Layout, Cap[][]> = {
   jis: [
     functions,
@@ -32,7 +41,7 @@ export const LAYOUTS: Record<Layout, Cap[][]> = {
     [
       cap('LCtrl', 'Ctrl', 1.3), cap('LMeta', '⊞', 1.1), cap('LAlt', 'Alt', 1.2), cap('Muhenkan', '無変換', 1.2), cap('Space', 'Space', 3),
       cap('Henkan', '変換', 1.2), cap('KatakanaHiragana', 'かな', 1.2), cap('RCtrl', 'Ctrl', 1),
-      cap('Left', '←', 0.95), cap('Down', '↓', 0.95), cap('Up', '↑', 0.95), cap('Right', '→', 0.95),
+      ...arrows,
     ],
   ],
   us: [
@@ -43,14 +52,32 @@ export const LAYOUTS: Record<Layout, Cap[][]> = {
     [cap('LShift', 'Shift', 2.3), ...letters('ZXCVBNM'), ...comma, cap('RShift', 'Shift', 2.7)],
     [
       cap('LCtrl', 'Ctrl', 1.3), cap('LMeta', '⊞', 1.1), cap('LAlt', 'Alt', 1.2), cap('Space', 'Space', 5.4), cap('RAlt', 'Alt', 1.2), cap('RCtrl', 'Ctrl', 1),
-      cap('Left', '←', 0.95), cap('Down', '↓', 0.95), cap('Up', '↑', 0.95), cap('Right', '→', 0.95),
+      ...arrows,
     ],
+  ],  mac: [
+    appleFunctions,
+    [...digits, cap('Minus', '-'), cap('Equal', '^'), cap('Yen', '¥'), cap('Backspace', '⌫', 2)],
+    [cap('Tab', 'tab', 1.5), ...letters('QWERTYUIOP'), cap('LeftBracket', '@'), cap('RightBracket', '['), cap('Enter', 'return', 1.5)],
+    [cap('LCtrl', 'control', 1.8), ...letters('ASDFGHJKL'), cap('Semicolon', ';'), cap('Quote', ':'), cap('Backslash', ']'), gap(1.2)],
+    [cap('LShift', 'shift', 2.3), ...letters('ZXCVBNM'), ...comma, cap('Ro', '_'), cap('RShift', 'shift', 1.7)],
+    [cap('CapsLock', 'caps', 1), cap('LAlt', '⌥', 1.2), cap('LMeta', '⌘', 1.3), cap('Hanja', '英数', 1.2), cap('Space', 'space', 4), cap('Hangeul', 'かな', 1.2), cap('RMeta', '⌘', 1.3), ...arrows],
+  ],
+  macus: [
+    appleFunctions,
+    [cap('Grave', '`'), ...digits, cap('Minus', '-'), cap('Equal', '='), cap('Backspace', '⌫', 2)],
+    [cap('Tab', 'tab', 1.5), ...letters('QWERTYUIOP'), cap('LeftBracket', '['), cap('RightBracket', ']'), cap('Backslash', '\\', 1.5)],
+    [cap('CapsLock', 'caps', 1.8), ...letters('ASDFGHJKL'), cap('Semicolon', ';'), cap('Quote', "'"), cap('Enter', 'return', 2.2)],
+    [cap('LShift', 'shift', 2.3), ...letters('ZXCVBNM'), ...comma, cap('RShift', 'shift', 2.7)],
+    [cap('LCtrl', '⌃', 1.2), cap('LAlt', '⌥', 1.2), cap('LMeta', '⌘', 1.3), cap('Space', 'space', 5), cap('RMeta', '⌘', 1.3), cap('RAlt', '⌥', 1.2), ...arrows],
   ],
 };
 
 const CODES: Record<string, KeyName | Record<Layout, KeyName>> = {
-  Backquote: { jis: 'Zenkaku', us: 'Grave' },
-  IntlYen: 'Yen', IntlRo: 'Ro', NonConvert: 'Muhenkan', Convert: 'Henkan', KanaMode: 'KatakanaHiragana',
+  Backquote: { jis: 'Zenkaku', us: 'Grave', mac: 'Grave', macus: 'Grave' },
+  Lang1: 'Hangeul', Lang2: 'Hanja',
+  // WebKit calls かな of Apple so, too.
+  KanaMode: { jis: 'KatakanaHiragana', us: 'KatakanaHiragana', mac: 'Hangeul', macus: 'Hangeul' },
+  IntlYen: 'Yen', IntlRo: 'Ro', NonConvert: 'Muhenkan', Convert: 'Henkan',
   ShiftLeft: 'LShift', ShiftRight: 'RShift', ControlLeft: 'LCtrl', ControlRight: 'RCtrl',
   AltLeft: 'LAlt', AltRight: 'RAlt', MetaLeft: 'LMeta', MetaRight: 'RMeta',
   BracketLeft: 'LeftBracket', BracketRight: 'RightBracket',
@@ -90,6 +117,11 @@ export const OUTPUTS: Record<OutputGroup, KeyName[]> = {
   ],
   japanese: ['Zenkaku', 'Henkan', 'Muhenkan', 'KatakanaHiragana'],
 };
+
+/** The same, without what macOS cannot type. */
+const ON_A_MAC: typeof OUTPUTS = { ...OUTPUTS, functions: OUTPUTS.functions.filter((k) => !/^F2[1-4]$/.test(k)), japanese: ['Hanja', 'Hangeul'] };
+
+export const outputsFor = (layout: Layout): typeof OUTPUTS => (isApple(layout) ? ON_A_MAC : OUTPUTS);
 
 /** Where a key is drawn: row and place in the row, gaps not counted. */
 export function placeOf(layout: Layout, key: KeyName): { row: number; at: number } | null {

@@ -160,3 +160,50 @@ test('at 200 % nothing is wider than the window', async ({ user: { page } }) => 
   await page.click('[data-key="F"]');
   expect(await over()).toBeLessThanOrEqual(0);
 });
+
+test('a dialog gives the focus back to the button that opened it', async ({ user: { page } }) => {
+  await page.click('.cap[data-key="CapsLock"]');
+  await page.click('[data-kind="swap"]');
+  // The field listens from the next picture on, which a robot can outrun.
+  await expect(page.locator('#ear')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#start')).toBeEnabled();
+  for (const id of ['profile', 'keyboard', 'look', 'demo', 'start']) {
+    await page.focus(`#${id}`);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('dialog[open]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect.poll(() => focused(page), id).toBe(id);
+  }
+});
+
+test('a button that goes or is switched off leaves the focus beside it', async ({ user: { page } }) => {
+  const press = async (selector: string) => { await page.focus(selector); await page.keyboard.press('Enter'); };
+  await page.click('.cap[data-key="CapsLock"]');
+  await page.click('[data-kind="swap"]');
+  await page.click('[data-out="Escape"]');
+  // The only change: nothing is left to undo, and then nothing to redo.
+  await press('#undo');
+  await expect(page.locator('#undo')).toBeDisabled();
+  await expect.poll(() => focused(page)).toBe('redo');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#redo')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.bar') !== null)).toBe(true);
+  // Applying switches its button off, and then the question has the focus.
+  await press('#apply');
+  await expect.poll(() => focused(page)).toBe('keep');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => focused(page)).toBe('running');
+  // The dialog goes, and the button that opened it is switched off.
+  await press('#start');
+  await page.focus('#start-apply');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#start')).toBeDisabled();
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.bar') !== null)).toBe(true);
+  // Who uses a mouse gets no focus that nobody asked for.
+  await page.click('#undo');
+  await page.click('#redo');
+  await page.waitForTimeout(100);
+  expect(await focused(page)).toBe('BODY');
+});

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::peer::program_of;
+use super::peer::{program_of, Proc};
 use crate::platform::{Listener, Stream};
 
 /// Opens the socket. Only this user can reach it.
@@ -60,14 +60,19 @@ pub fn connect(path: &Path) -> IoResult<UnixStream> {
     Err(std::io::Error::new(ErrorKind::PermissionDenied, why))
 }
 
+/// Waits for the next program. `None`: it was not one of this user.
+///
+/// # Errors
+///
+/// When there is no connection now.
+pub fn accept(listener: &UnixListener) -> IoResult<Option<UnixStream>> {
+    let (stream, _) = listener.accept()?;
+    Ok(is_me(&stream).then_some(stream))
+}
+
 impl Listener for UnixListener {
     fn accept(&self) -> IoResult<Option<Arc<dyn Stream>>> {
-        let (stream, _) = Self::accept(self)?;
-        Ok(if is_me(&stream) {
-            Some(Arc::new(stream))
-        } else {
-            None
-        })
+        Ok(accept(self)?.map(|stream| Arc::new(stream) as Arc<dyn Stream>))
     }
 }
 
@@ -95,7 +100,7 @@ impl Stream for UnixStream {
     }
 
     fn program(&self) -> String {
-        program_of(self)
+        program_of(self, &Proc)
     }
 }
 

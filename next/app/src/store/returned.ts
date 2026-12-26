@@ -1,7 +1,8 @@
 // What a write of this window took out of the file, and how it gets back: the
 // comments when a change is undone, and after a trial that nobody kept.
-import { changesOf, rebaseOn, takenBack, write, type Comment, type EditChange, type Written } from '../backend/changes.ts';
+import { changesOf, rebaseOn, spotOf, takenBack, write, type Comment, type EditChange, type Written } from '../backend/changes.ts';
 import { readFile } from '../backend/engine.ts';
+import { oncePerSpot } from './fit.ts';
 import { ruleAt, sameAction, type Keymap } from '../model/keymap.ts';
 
 /** A text that this window put into the file, over the text `was`. */
@@ -13,6 +14,25 @@ export interface Write {
 const MOST_WRITES = 20;
 
 export const remembered = (writes: Write[], { text, was }: Write): Write[] => [...writes, { text, was }].slice(-MOST_WRITES);
+
+/** A comment that is gone, and how often the file had its words. */
+export type Lost = Comment & { had: number };
+
+/** Lines that end with this comment. A `#` in quotes begins none. */
+const timesIn = (file: string, words: string): number =>
+  file.split('\n').filter((line) => line.trimEnd().endsWith(words) && !line.trimEnd().slice(0, -words.length).replace(/"[^"]*"|'[^']*'/g, '').includes('#')).length;
+
+export const lostFrom = (file: string, comments: Comment[]): Lost[] => comments.map((c) => ({ ...c, had: timesIn(file, c.text.trimEnd()) }));
+
+/** Those that `file` lacks. The same words can stand above another rule, too:
+ * so it is counted. */
+function stillLost(comments: Lost[], file: string): Lost[] {
+  return [...new Set(comments.map((c) => c.text))].flatMap((text) => {
+    const same = comments.filter((c) => c.text === text);
+    const lacks = Math.max(...same.map((c) => c.had)) - timesIn(file, text.trimEnd());
+    return same.slice(0, Math.max(0, lacks));
+  });
+}
 
 const commentsIn = (text: string): string[] => text.split('\n').flatMap((line) => line.match(/#.*/)?.[0].trimEnd() ?? []);
 
@@ -52,7 +72,7 @@ export function withComments(current: string, writes: Write[], goal: Keymap, pla
     base = older;
     const written = write(older, changesOf(read.keymap, goal));
     if (written.good && hasMore(written.text, best.text)) {
-      best = { ...written, removed: plain.removed.filter((r) => !written.text.includes(r.text)) };
+      best = { ...written, removed: stillLost(lostFrom(current, plain.removed), written.text) };
     }
   }
   return best;
@@ -62,13 +82,29 @@ export function withComments(current: string, writes: Write[], goal: Keymap, pla
 export interface Unreturned {
   /** From the rules of the trial back to those of before. */
   back: EditChange[];
-  comments: Comment[];
+  comments: Lost[];
 }
+
+/** Of two trials: who had nothing back from the first still lacks that after
+ * the second. Where both left something, the first says what was there before. */
+export const both = (first: Unreturned | null, second: Unreturned): Unreturned => ({
+  back: oncePerSpot([...(first?.back ?? []), ...second.back]),
+  comments: [...(first?.comments ?? []), ...second.comments],
+});
 
 /** What of it the file still lacks. */
 export function lacking({ back, comments }: Unreturned, file: Keymap, text: string): Unreturned {
   const { applies, conflicts } = rebaseOn(back, file);
-  return { back: [...applies, ...conflicts.map((c) => c.change)], comments: comments.filter((c) => !text.includes(c.text)) };
+  return { back: [...applies, ...conflicts.map((c) => c.change)], comments: stillLost(comments, text) };
 }
+
+/** After `kept`, which somebody chose since: what was at those places is decided. */
+export function afterKeeping(left: Unreturned | null, kept: EditChange[]): Unreturned | null {
+  const chosen = new Set(kept.map(spotOf));
+  return left && { ...left, back: left.back.filter((c) => !chosen.has(spotOf(c))) };
+}
+
+/** Only its comments: the rules are decided. */
+export const commentsOf = (left: Unreturned | null): Unreturned | null => (left?.comments.length ? { back: [], comments: left.comments } : null);
 
 export const nothingLacks = ({ back, comments }: Unreturned): boolean => !back.length && !comments.length;

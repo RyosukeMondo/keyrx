@@ -4,15 +4,13 @@ import { useEffect, type KeyboardEvent } from 'react';
 import { works } from '../store/state.ts';
 import { useApp, useStore, useWords } from './context.ts';
 import { focusOn } from './focus.ts';
+import { isAdrift } from './keep-focus.ts';
 
 /** Seconds at which a screen reader is told. */
 const TELL = [15, 10, 5];
 
 /** The focus is on nothing, or on a button that this question takes away. */
-const isLost = (): boolean => {
-  const { activeElement } = document;
-  return activeElement === null || activeElement === document.body || ['apply', 'keep', 'back'].includes(activeElement.id);
-};
+const isLost = (): boolean => isAdrift() || ['apply', 'keep', 'back'].includes(document.activeElement?.id ?? '');
 
 /** An Enter that is still held from the button before is no answer. */
 const newPress = (event: KeyboardEvent) => { if (event.repeat) event.preventDefault(); };
