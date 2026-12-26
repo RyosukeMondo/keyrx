@@ -1,0 +1,74 @@
+// What a write of this window took out of the file, and how it gets back: the
+// comments when a change is undone, and after a trial that nobody kept.
+import { changesOf, rebaseOn, takenBack, write, type Comment, type EditChange, type Written } from '../backend/changes.ts';
+import { readFile } from '../backend/engine.ts';
+import { ruleAt, sameAction, type Keymap } from '../model/keymap.ts';
+
+/** A text that this window put into the file, over the text `was`. */
+export interface Write {
+  text: string;
+  was: string;
+}
+
+const MOST_WRITES = 20;
+
+export const remembered = (writes: Write[], { text, was }: Write): Write[] => [...writes, { text, was }].slice(-MOST_WRITES);
+
+const commentsIn = (text: string): string[] => text.split('\n').flatMap((line) => line.match(/#.*/)?.[0].trimEnd() ?? []);
+
+/** Whether `a` has every comment of `b`, and more. */
+function hasMore(a: string, b: string): boolean {
+  const left = commentsIn(a);
+  const all = commentsIn(b).every((comment) => {
+    const at = left.indexOf(comment);
+    if (at >= 0) left.splice(at, 1);
+    return at >= 0;
+  });
+  return all && left.length > 0;
+}
+
+/** A rule that the write took out is not to come back as something else: the
+ * comment above it was about what it did then. */
+function otherwise({ was, text }: Write, goal: Keymap): boolean {
+  const [before, after] = [readFile(was), readFile(text)];
+  if (!before.good || !after.good) return true;
+  return changesOf(before.keymap, after.keymap).some((c) => {
+    if (c.what !== 'rule' || c.now !== null) return false;
+    const now = ruleAt(goal, c);
+    return now !== undefined && !sameAction(now.action, c.was);
+  });
+}
+
+/** `plain` with the comments of rules that are back, which earlier writes had
+ * taken along: those writes are taken back in the text, the latest first, and
+ * the changes to `goal` made in that. */
+export function withComments(current: string, writes: Write[], goal: Keymap, plain: Written & { good: true }): Written & { good: true } {
+  let base = current;
+  let best = plain;
+  for (const earlier of [...writes].reverse()) {
+    const older = otherwise(earlier, goal) ? null : takenBack(base, earlier.text, earlier.was);
+    const read = older === null ? null : readFile(older);
+    if (older === null || !read?.good) continue;
+    base = older;
+    const written = write(older, changesOf(read.keymap, goal));
+    if (written.good && hasMore(written.text, best.text)) {
+      best = { ...written, removed: plain.removed.filter((r) => !written.text.includes(r.text)) };
+    }
+  }
+  return best;
+}
+
+/** What a trial that nobody kept left in the file. */
+export interface Unreturned {
+  /** From the rules of the trial back to those of before. */
+  back: EditChange[];
+  comments: Comment[];
+}
+
+/** What of it the file still lacks. */
+export function lacking({ back, comments }: Unreturned, file: Keymap, text: string): Unreturned {
+  const { applies, conflicts } = rebaseOn(back, file);
+  return { back: [...applies, ...conflicts.map((c) => c.change)], comments: comments.filter((c) => !text.includes(c.text)) };
+}
+
+export const nothingLacks = ({ back, comments }: Unreturned): boolean => !back.length && !comments.length;

@@ -10,7 +10,7 @@ mod keeper;
 pub mod script;
 pub mod shape;
 
-pub use edit::{apply, changes, edit, inverse, rebase};
+pub use edit::{apply, changes, edit, inverse, rebase, take_back};
 pub use files::{
     action_kinds, fits, key_names, keymap_of, notes, problems, readable_keys, text_of,
 };

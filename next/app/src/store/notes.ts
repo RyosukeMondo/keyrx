@@ -6,6 +6,7 @@ import type { Comment } from '../backend/changes.ts';
 import type { SavedRecording, TrialEnd } from '../backend/types.ts';
 import type { Texts } from '../words/ja.ts';
 import type { Words } from '../words/words.ts';
+import { unreturnedOf } from './doc.ts';
 import { failureText, matters } from './failure.ts';
 import { pendingOf } from './pending.ts';
 import { docOf, draftOf, type State } from './state.ts';
@@ -73,7 +74,8 @@ export function textOf(s: State, note: Note, t: Texts, keeps: 'service' | 'page'
     }
     case 'back': {
       const stopped = note.before.stopped && s.status.mode === 'paused';
-      return `${t.trial.ended[note.how === 'kept' ? 'other' : note.how]}${stopped ? t.trial.stoppedAgain : ''}${rest(s, note.profile, t)}`;
+      const file = unreturnedOf(s.docs[note.profile] ?? null) ? t.unreturned.note : '';
+      return `${t.trial.ended[note.how === 'kept' ? 'other' : note.how]}${stopped ? t.trial.stoppedAgain : ''}${file}${rest(s, note.profile, t)}`;
     }
     case 'reloaded': return t.trial.reloaded(pendingOf(s, note.profile).count);
     case 'overtaken': return t.elsewhere.overtaken;

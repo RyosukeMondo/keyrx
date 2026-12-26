@@ -24,6 +24,11 @@ export class Ledger {
   private good = new Map<string, Keymap>();
   private readonly w: Worker;
   private count = 0;
+  /** The file while nothing was on trial, and as this window's trial began. */
+  private readonly calm = new Map<string, string>();
+  private readonly tried = new Map<string, string>();
+  /** What others saved, word for word. */
+  private readonly theirs = new Map<string, string>();
   /** Lines that somebody took away on purpose. */
   private readonly out = new Set<string>();
 
@@ -38,6 +43,11 @@ export class Ledger {
       if (!worker.s.docs[name]) return;
       // It is news against what stood there, which can be what is on trial.
       if (!this.isNews(name) && before !== undefined) this.seen.set(name, before);
+      // Nobody else wrote this: a trial of this window was taken out again, so
+      // what others did is news against the file of before it.
+      const back = text !== this.theirs.get(name) && worker.world.truth().until === null && this.seen.get(name) === this.tried.get(name);
+      const calm = this.calm.get(name);
+      if (back && calm !== undefined) this.seen.set(name, calm);
       this.outside.set(name, text);
     });
   }
@@ -68,6 +78,7 @@ export class Ledger {
 
   /** `text` was saved elsewhere, and all of it is meant. */
   wrote(name: string, text: string): void {
+    this.theirs.set(name, text);
     this.lines.set(name, new Set(text.split('\n').filter((line) => line.includes('# note') && !this.out.has(line))));
   }
 
@@ -88,6 +99,10 @@ export class Ledger {
   remember(): void {
     for (const [name, doc] of Object.entries(this.w.s.docs)) {
       if (!this.seen.has(name)) this.seen.set(name, this.w.calmFiles.get(name) ?? this.now(name));
+      if (this.w.world.truth().until === null) {
+        this.calm.set(name, this.now(name));
+        this.tried.delete(name);
+      } else if (!this.tried.has(name) && this.w.s.trial?.profile === name) this.tried.set(name, this.now(name));
       // One with mistakes says nothing: what is wanted is told by the one before.
       const good = keymapIn(this.w.calmFiles.get(name) ?? '') ?? this.good.get(name) ?? null;
       if (good) this.good.set(name, good);

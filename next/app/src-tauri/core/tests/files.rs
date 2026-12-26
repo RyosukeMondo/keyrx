@@ -312,3 +312,31 @@ fn what_was_typed_under_other_rules_goes_to_files_beside_it() {
     ];
     assert_eq!(all, expected);
 }
+
+const BEFORE: &str = "version = 1\n[[keyboard]]\n[keyboard.keys]\n# why A\nA = \"B\"\nC = \"D\"\n";
+
+/// Saved during a trial: the end of the trial takes out only what it put in.
+#[test]
+fn a_trial_is_taken_out_of_a_file_that_was_saved_meanwhile() {
+    let place = Place::new();
+    let tried = BEFORE.replace("# why A\nA = \"B\"\n", "");
+    let theirs = format!("{tried}H = \"I\"\n");
+    let both = format!("{BEFORE}H = \"I\"\n");
+    // By the end of the trial, by a refusal, and by the next window.
+    for how in 0..3 {
+        fs::write(place.at("work.toml"), BEFORE).unwrap();
+        let files = place.files();
+        assert!(files.changed().is_empty() || how > 0);
+        let begun = files.begin("work", &tried, BEFORE, 1).unwrap();
+        fs::write(place.at("work.toml"), &theirs).unwrap();
+        match how {
+            0 => files.ended(1, false),
+            1 => files.refused(begun),
+            _ => {
+                drop(files);
+                place.files();
+            }
+        }
+        assert_eq!(place.text("work.toml"), both, "{how}");
+    }
+}

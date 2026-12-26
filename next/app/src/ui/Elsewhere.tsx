@@ -1,7 +1,7 @@
 // The file was saved elsewhere: said at once, also during a trial, with what
 // changed; and where both sides changed the same place, somebody chooses.
 import { changesOf, spotOf } from '../backend/changes.ts';
-import type { Doc } from '../store/doc.ts';
+import { unreturnedOf, type Doc } from '../store/doc.ts';
 import { sameKeymap } from '../model/keymap.ts';
 import { pendingBetween } from '../store/pending.ts';
 import { docOf, triedOf } from '../store/state.ts';
@@ -69,13 +69,38 @@ function News({ doc }: { doc: Doc }) {
   );
 }
 
+/** What a trial left in the file, and the way to have it back. */
+function NotBack({ doc }: { doc: Doc }) {
+  const s = useApp();
+  const store = useStore();
+  const words = useWords();
+  const { unreturned: t, comments } = words.t;
+  const left = unreturnedOf(doc);
+  if (!left || s.status.trialLeft !== null) return null;
+  const split = doc.applied.keyboards.length > 1;
+  const act = (run: () => void) => () => { run(); focusOn('#running'); };
+  return (
+    <div id="unreturned">
+      <h2>{t.title}</h2>
+      {left.back.length > 0 && <p>{t.rules}</p>}
+      <ul>{left.back.map((change) => <li key={spotOf(change)}>{whoseText(words, split, change.match)}{changeText(words, doc.applied, change, true)}</li>)}</ul>
+      {left.comments.length > 0 && <p>{t.comments}</p>}
+      <ul>{left.comments.map(({ line, text }) => <li key={line}><code>{comments.line(line, text)}</code></li>)}</ul>
+      <p className="ways">
+        <button type="button" id="put-back" disabled={!left.back.length} onClick={act(() => store.putBack())}>{t.put}</button>
+        <button type="button" id="leave-file" onClick={act(() => store.leaveFile())}>{t.leave}</button>
+      </p>
+    </div>
+  );
+}
+
 export function Elsewhere() {
   const doc = docOf(useApp());
-  const told = doc && (doc.news !== null || doc.conflicts.length > 0);
+  const told = doc && (doc.news !== null || doc.conflicts.length > 0 || unreturnedOf(doc) !== null);
   // It is there before anything is in it, so that a screen reader tells it.
   return (
     <section id="elsewhere" className="elsewhere" role="status">
-      {told && <>{doc.conflicts.length > 0 && <Conflicts doc={doc} />}<News doc={doc} /></>}
+      {told && <><NotBack doc={doc} />{doc.conflicts.length > 0 && <Conflicts doc={doc} />}<News doc={doc} /></>}
     </section>
   );
 }
