@@ -16,6 +16,8 @@ impl<O> Asking<'_, O> {
         let failed = |why: String| Fault::new(FaultKind::Files, why);
         let open = match self.system.in_front {
             Where::Apart(open) => open,
+            // To find the name for a rule.
+            Where::Inside(open) if show => open,
             Where::Inside(_) => return Err(failed("the service looks by itself here".into())),
             Where::Nowhere(why) => return Err(failed(why.into())),
         };

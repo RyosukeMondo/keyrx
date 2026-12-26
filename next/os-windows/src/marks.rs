@@ -54,6 +54,7 @@ pub fn from(extra: usize, injected: bool, list: &[Marked]) -> From {
             return found;
         }
     }
+    // The lower half is not looked at: that driver leaves there what was.
     match (value >> 16) as u16 {
         0 => From::NoMark,
         number => find(list, Driver::KbdAddId, number),

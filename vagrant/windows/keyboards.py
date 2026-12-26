@@ -4,8 +4,10 @@
   keyboards.py list                        the keyboards
   keyboards.py press KBD CHORD...          press and release, one chord after the other: a  shift+a  ctrl+alt+delete
   keyboards.py down KBD KEY... | up KBD KEY...
-  keyboards.py type KBD TEXT               small letters, digits, space and newline only (the rest depends on the layout)
+  keyboards.py type KBD TEXT               letters, digits, space and newline only (the rest depends on the layout)
+  keyboards.py type KBD -                  the same, TEXT from standard input: a password is then in no list of processes
   keyboards.py unplug KBD | plug KBD [PORT]
+  keyboards.py click X Y                   the mouse, in pixels of the screen: only that brings a window to the front surely
   keyboards.py shot FILE.png               the screen
   keyboards.py boot-cd                     answer "Press any key to boot from CD"
   keyboards.py qemu-args                   for the Vagrantfile
@@ -96,9 +98,10 @@ def text_chords(text):
     names = {" ": "spc", "\n": "ret"}
     chords = []
     for letter in text:
-        if letter not in names and not (letter.isascii() and (letter.islower() or letter.isdigit())):
-            raise ValueError(f"cannot type {letter!r}: use press")
-        chords.append(names.get(letter, letter))
+        if letter not in names and not (letter.isascii() and letter.isalnum()):
+            # Not which one: the text can be a password.
+            raise ValueError("can type only letters, digits, space and newline: use press")
+        chords.append(names.get(letter) or (f"shift+{letter.lower()}" if letter.isupper() else letter))
     return chords
 
 
@@ -114,6 +117,16 @@ def send(qemu, keyboard, steps, pause):
     for key, down in steps:
         qemu.call("input-send-event", **key_message(keyboard, key, down))
         time.sleep(pause)
+
+
+def click(qemu, x, y, size=(1280, 800)):
+    """The tablet counts 0 to 32767 over the whole screen, whose size Windows keeps at 1280 x 800."""
+    places = [{"type": "abs", "data": {"axis": axis, "value": at * 32767 // whole}}
+              for axis, at, whole in zip("xy", (x, y), size)]
+    qemu.call("input-send-event", events=places)
+    for down in (True, False):
+        time.sleep(0.05)
+        qemu.call("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": down}}])
 
 
 def boot_cd(seconds=60):
@@ -142,7 +155,8 @@ def work_keyboard(command, keyboard, rest):
             Qemu().call("device_add", **usb_device(keyboard, rest[0] if rest else None))
         return
     if command == "type":
-        steps = [step for chord in text_chords(" ".join(rest)) for step in chord_steps(chord)]
+        text = sys.stdin.read().removesuffix("\n") if rest == ["-"] else " ".join(rest)
+        steps = [step for chord in text_chords(text) for step in chord_steps(chord)]
     elif command == "press":
         steps = [step for chord in rest for step in chord_steps(chord)]
     else:
@@ -160,6 +174,8 @@ def main(arguments):
             print(f"{name}  USB port {device['port']}, serial {device.get('serial', 'made by QEMU from the port')}")
     elif command == "boot-cd":
         boot_cd()
+    elif command == "click" and len(rest) == 2:
+        click(Qemu(), int(rest[0]), int(rest[1]))
     elif command == "shot" and len(rest) == 1:
         Qemu().call("screendump", filename=rest[0], device="screen", format="png")
     elif command in ("press", "down", "up", "type", "plug", "unplug") and rest:

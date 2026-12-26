@@ -149,6 +149,12 @@ fn is(error: &Error, number: u32) -> bool {
     error.raw_os_error() == Some(number.cast_signed())
 }
 
+/// Whoever has the name can have said that one pipe is enough: then Windows
+/// says "busy" and not "denied".
+fn taken(error: &Error) -> bool {
+    is(error, ERROR_ACCESS_DENIED) || is(error, ERROR_PIPE_BUSY)
+}
+
 fn failed(error: u32) -> Error {
     match error {
         ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED | ERROR_NO_DATA => {
@@ -244,11 +250,11 @@ impl Door {
         let mut tries = 0;
         let first = loop {
             match door.instance(true) {
-                Err(e) if is(&e, ERROR_ACCESS_DENIED) && tries < TRIES => {
+                Err(e) if taken(&e) && tries < TRIES => {
                     tries += 1;
                     std::thread::sleep(TRY_AGAIN);
                 }
-                Err(e) if is(&e, ERROR_ACCESS_DENIED) => {
+                Err(e) if taken(&e) => {
                     let at = at.display();
                     return Err(format!("{at}: another service or program uses it"));
                 }

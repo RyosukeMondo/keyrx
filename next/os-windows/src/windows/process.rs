@@ -22,7 +22,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::memory::Shared;
-use super::{drivers, eyes, hook, look, machine, now, pipe};
+use super::{drivers, ending, eyes, hook, look, machine, now, pipe};
 use crate::front::Front;
 use crate::life::{Life, Pulse};
 use crate::machine::Machine as _;
@@ -63,15 +63,14 @@ pub fn open() -> std::result::Result<Windows<machine::Real>, OsError> {
     let machine = machine::Real::open(&front, shared.board)?;
     let _ = HOOK_THREAD.set(machine.hook_thread());
     let wake = machine.waker();
-    let end = Box::new(end_in_order);
-    eyes::watch_keys(Arc::clone(&front), Arc::clone(&wake), end)?;
+    eyes::watch_keys(Arc::clone(&front), Arc::clone(&wake))?;
     // After the window that hears of changes, so that none is missed.
     let seen = drivers::follow(&front, wake)?;
     Ok(Windows::new(machine, front, shared.board, seen))
 }
 
-/// The user signs out, or closes the console window: Windows ends this process
-/// as soon as this returns.
+/// The user signs out, switches the computer off, or closes the console window:
+/// Windows ends this process as soon as this returns.
 fn end_in_order() {
     if let Some(stop) = STOP.get() {
         stop();
@@ -157,6 +156,7 @@ impl Platform for Pc {
         if unsafe { SetConsoleCtrlHandler(Some(on_console), 1) } == 0 {
             return Err(super::why());
         }
+        ending::watch(end_in_order)?;
         if let Some(shared) = SHARED.get().filter(|s| s.watchdog.is_some()) {
             std::thread::Builder::new().spawn(move || follow_the_watchdog(shared))?;
         }

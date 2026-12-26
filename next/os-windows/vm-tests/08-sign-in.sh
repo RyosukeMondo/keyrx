@@ -13,6 +13,8 @@ use vm; desk "Start-Process -WindowStyle Minimized $there\\kanata.exe -ArgumentL
 check "it stands by: $(mode)" '[ "$(mode)" = standing_by ]'
 k resume > /dev/null; check "use it anyway: $(mode)" '[ "$(mode)" = remapping ]'
 check "the other one still runs" 'admin "(Get-Process kanata).Count" | grep -q 1'
+admin 'Stop-Process -Force -Name kanata -ErrorAction SilentlyContinue'
 k autostart off
 check "off again" '[ -z "$(desk "(Get-ItemProperty $run_key).keyrx")" ]'
+works 'at the end'
 test_ends

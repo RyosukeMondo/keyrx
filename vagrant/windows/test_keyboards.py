@@ -1,5 +1,7 @@
 """python3 vagrant/windows/test_keyboards.py: what is sent to QEMU, without a QEMU."""
+import io
 import unittest
+from unittest import mock
 
 import keyboards
 
@@ -47,9 +49,17 @@ class Keyboards(unittest.TestCase):
                          [("shift", True), ("a", True), ("a", False), ("shift", False)])
 
     def test_letters_that_depend_on_the_layout_are_refused(self):
-        for text in ("A", "@", "é"):
-            with self.assertRaises(ValueError):
+        for text in ("a@", "é"):
+            with self.assertRaises(ValueError) as refused:
                 keyboards.text_chords(text)
+            self.assertNotIn(text[-1], str(refused.exception))
+
+    def test_a_password_comes_from_standard_input(self):
+        qemu = Recorder()
+        with mock.patch.object(keyboards, "Qemu", lambda: qemu), mock.patch("sys.stdin", io.StringIO("aB1\n")), \
+                mock.patch.dict("os.environ", KEYRX_KEY_MS="0"):
+            keyboards.main(["type", "ps2", "-"])
+        self.assertEqual([key for _, _, key, down in qemu.sent if down], ["a", "shift", "b", "1"])
 
     def test_plugging_into_another_port_keeps_the_rest(self):
         self.assertEqual(keyboards.usb_device("kbd1", 8), {**keyboards.usb_device("kbd1"), "port": "8"})
