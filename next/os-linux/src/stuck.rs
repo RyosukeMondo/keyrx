@@ -6,18 +6,14 @@
 //! *is* up it throws away. So the key goes down once more while the keyboard is
 //! still ours, which nobody else sees, and comes up when it is not. The others
 //! get the release that they miss, and no press.
-
 use std::os::fd::{BorrowedFd, RawFd};
 
 use evdev::{EventType, InputEvent, Synchronization};
+use keyrx_engine::Micros;
 
+use crate::clock;
 use crate::handover::is_key;
 use crate::node::is_loss;
-
-/// The value of the report that ends what we say ourselves. The kernel hands it
-/// on as it is, and only if it did not throw all of the keys before it away. The
-/// reports of a keyboard have 0, those of its auto-repeat 1.
-const OURS: i32 = 0x6b78;
 
 /// Keeps `down`, the keys that are down for others, after they got `seen`.
 /// If the kernel could not keep all of that, it can be any key of the moment:
@@ -40,47 +36,50 @@ pub fn note(down: &mut Vec<u16>, seen: &[InputEvent], more: &[InputEvent]) {
     }
 }
 
-/// Says that `codes` go down. The keyboard has to be ours. A file that was
-/// opened only for reading refuses.
-pub fn press(fd: RawFd, codes: &[u16]) -> std::io::Result<()> {
-    say(fd, codes, 1, OURS)
+/// Says that `codes` go down, and returns the time just before. The keyboard has
+/// to be ours. A file that was opened only for reading refuses.
+pub fn press(fd: RawFd, codes: &[u16]) -> std::io::Result<Micros> {
+    let at = clock::now();
+    say(fd, codes, 1).map(|()| at)
 }
 
 /// Says that `codes` come up. The keyboard has to be free.
 pub fn release(fd: RawFd, codes: &[u16]) -> std::io::Result<()> {
-    say(fd, codes, 0, 0)
+    say(fd, codes, 0)
 }
 
-/// Takes our own presses of `codes` out of what the taker read, and returns
-/// those that the kernel took. A key that somebody pressed a moment before us
-/// is not among them: it is down, and its release will come.
-pub fn take_out(read: &mut Vec<InputEvent>, codes: &[u16]) -> Vec<u16> {
-    let is_ours = |e: &InputEvent| {
-        e.event_type() == EventType::SYNCHRONIZATION
-            && e.code() == Synchronization::SYN_REPORT.0
-            && e.value() == OURS
-    };
-    let Some(end) = read.iter().rposition(is_ours) else {
-        // If the kernel threw the report away, better one release too many.
-        let lost = read.iter().any(is_loss);
-        return if lost { codes.to_vec() } else { Vec::new() };
-    };
-    let of_a_report = |e: &InputEvent| e.event_type() == EventType::SYNCHRONIZATION;
-    let before = read.iter().take(end).rposition(of_a_report);
-    let ours = before.map_or(0, |at| at + 1)..end;
-    let (mut pressed, mut at) = (Vec::new(), 0);
+/// Takes our own presses of `codes` out of what the taker read after [`press`]
+/// said them at `since`, and returns those that the kernel took. A key that
+/// somebody pressed a moment before us is not among them: it is down, its event
+/// is older, and its release will come.
+///
+/// Told by the time, not by our report: a report of the keyboard can come
+/// between our keys and our `SYN_REPORT`. It takes our keys with it, and the
+/// kernel drops the end that is left alone.
+pub fn take_out(read: &mut Vec<InputEvent>, codes: &[u16], since: Micros) -> Vec<u16> {
+    // If the kernel threw something away, better one release too many.
+    let lost = read.iter().any(is_loss);
+    let mut pressed = Vec::new();
     read.retain(|event| {
-        let is_it = ours.contains(&at) && is_key(event) && codes.contains(&event.code());
-        at += 1;
-        if is_it {
-            pressed.push(event.code());
+        let code = event.code();
+        let ours = is_key(event)
+            && event.value() == 1
+            && codes.contains(&code)
+            && !pressed.contains(&code)
+            && clock::stamp(event.timestamp()) >= since;
+        if ours {
+            pressed.push(code);
         }
-        !is_it
+        !ours
     });
-    pressed
+    if lost {
+        codes.to_vec()
+    } else {
+        pressed
+    }
 }
 
-fn say(fd: RawFd, codes: &[u16], value: i32, end: i32) -> std::io::Result<()> {
+fn say(fd: RawFd, codes: &[u16], value: i32) -> std::io::Result<()> {
     if codes.is_empty() {
         return Ok(());
     }
@@ -89,7 +88,7 @@ fn say(fd: RawFd, codes: &[u16], value: i32, end: i32) -> std::io::Result<()> {
         push(&mut bytes, EventType::KEY, code, value);
     }
     let report = Synchronization::SYN_REPORT.0;
-    push(&mut bytes, EventType::SYNCHRONIZATION, report, end);
+    push(&mut bytes, EventType::SYNCHRONIZATION, report, 0);
     write(fd, &bytes)
 }
 
@@ -119,8 +118,19 @@ mod tests {
         InputEvent::new(EventType::KEY, code, value)
     }
 
-    fn report(value: i32) -> InputEvent {
-        InputEvent::new(EventType::SYNCHRONIZATION, 0, value)
+    fn report() -> InputEvent {
+        InputEvent::new(EventType::SYNCHRONIZATION, 0, 0)
+    }
+
+    /// A key event of some microsecond.
+    fn key_at(at: i64, code: u16, value: i32) -> InputEvent {
+        let (tv_sec, tv_usec) = (0, at);
+        InputEvent::from(nix::libc::input_event {
+            time: nix::libc::timeval { tv_sec, tv_usec },
+            type_: EventType::KEY.0,
+            code,
+            value,
+        })
     }
 
     fn lost() -> InputEvent {
@@ -152,20 +162,30 @@ mod tests {
 
     #[test]
     fn our_own_presses_are_nobodys() {
-        let of_somebody = [key(29, 0), report(0), key(30, 1), report(0)];
+        let of_somebody = [key_at(1, 29, 0), report(), key_at(2, 30, 1), report()];
         let mut read = of_somebody.to_vec();
-        read.extend([key(29, 1), report(OURS), key(30, 0), report(0)]);
-        assert_eq!(take_out(&mut read, &[29, 42]), [29], "42 was down already");
+        read.extend([key_at(10, 29, 1), report(), key_at(11, 30, 0), report()]);
+        let taken = take_out(&mut read, &[29, 42], 10);
+        assert_eq!(taken, [29], "42 was down already");
         assert_eq!(keys(&read), [(29, 0), (30, 1), (30, 0)]);
+    }
+
+    /// A report of the keyboard came between our keys and the end of ours: it
+    /// took our keys with it, and the kernel drops the end that is left alone.
+    #[test]
+    fn our_press_is_found_in_a_report_of_the_keyboard() {
+        let mut read = vec![key_at(10, 29, 1), key_at(10, 30, 1), report()];
+        assert_eq!(take_out(&mut read, &[29], 10), [29]);
+        assert_eq!(keys(&read), [(30, 1)]);
     }
 
     #[test]
     fn a_press_that_the_kernel_did_not_take_is_not_ours() {
-        // Somebody was faster, so the kernel threw ours away with its report.
-        let mut read = vec![key(29, 0), report(0), key(29, 1), report(0)];
-        assert_eq!(take_out(&mut read, &[29]), [0_u16; 0]);
+        // Somebody was faster, so the kernel threw ours away.
+        let mut read = vec![key_at(8, 29, 0), report(), key_at(9, 29, 1), report()];
+        assert_eq!(take_out(&mut read, &[29], 10), [0_u16; 0]);
         assert_eq!(keys(&read), [(29, 0), (29, 1)]);
         read.push(lost());
-        assert_eq!(take_out(&mut read, &[29]), [29], "nobody knows");
+        assert_eq!(take_out(&mut read, &[29], 10), [29], "nobody knows");
     }
 }

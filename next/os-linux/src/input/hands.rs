@@ -89,13 +89,13 @@ impl Input {
         }
         at(Moment::BeforePress);
         let _ = self.device.read_all(mine);
-        self.mute = stuck::press(self.device.fd(), codes).is_err();
+        let said = stuck::press(self.device.fd(), codes);
+        self.mute = said.is_err();
         let mut read = Vec::new();
         let _ = self.device.read_all(&mut read);
-        let pressed = if self.mute {
-            Vec::new()
-        } else {
-            stuck::take_out(&mut read, codes)
+        let pressed = match said {
+            Ok(since) => stuck::take_out(&mut read, codes, since),
+            Err(_) => Vec::new(),
         };
         mine.extend(read);
         pressed
