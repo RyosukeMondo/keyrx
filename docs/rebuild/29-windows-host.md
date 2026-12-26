@@ -341,6 +341,13 @@ built or run: **all of this is tried with pretend drivers only.**
 
 ## Progress
 
+**The fourth outside review**, of these repairs, found two more, both repaired: a key that repeats in the moment of a pause stayed down, and after a pause the gate still believed what
+it had seen before the hook was off. In the random tests the hand now also moves while keyrx sends, and one set of rules changes Shift itself.
+
+**A keyboard pulled out while a key is held** (`vm-tests/29-unplug.sh`, *real*): Windows keeps the key down until it is pressed once more, with keyrx and without it.
+
+**The trial for a real PC**: `tools/trial/`, put together by `tools/trial/pack.sh`; `vm-tests/28-trial.sh` uses it as its user does.
+
 **The third outside review** (`next/os-windows/review3/README.md`): findings 1 to 6 are repaired or written down here. `tests/random_desk.rs` is the test that was missing.
 
 2026-12-26: all of `vm-tests` ran on real Windows, see "Results on real Windows"; rules for one program. Before: stages 1 to 5, the Wine trials, keyboard numbers, the

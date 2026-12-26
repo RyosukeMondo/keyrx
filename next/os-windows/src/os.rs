@@ -126,6 +126,10 @@ impl<M: Machine> Windows<M> {
     fn unhook_if_idle(&mut self) {
         if self.hooked && self.front.lock().gate.is_idle() {
             self.hooked = self.machine.hook(false).is_err();
+            if !self.hooked {
+                // From here on keys move that it does not see.
+                self.front.lock().gate.is_blind();
+            }
             self.check.restart();
         }
     }
@@ -219,21 +223,23 @@ impl<M: Machine> Os for Windows<M> {
             let came = self.front.lock().gate.closes(&down);
             let Some(came) = came else { break };
             for Stroke { place, kind, .. } in came {
+                // A key that the rules held was released already: neither its
+                // repeat nor its release is news. Its next press is.
                 let was_down = down.contains(&place);
+                if was_down != (kind != Kind::Down) {
+                    continue;
+                }
                 match kind {
                     Kind::Down => down.push(place),
                     Kind::Up => down.retain(|key| *key != place),
                     Kind::Again => {}
                 }
-                // The release of a key that the rules held was sent already.
                 let is_down = kind != Kind::Up;
-                if is_down != was_down || kind == Kind::Again && was_down {
-                    let press = Press {
-                        place,
-                        down: is_down,
-                    };
-                    self.output.send(&mut self.machine, &[press]);
-                }
+                let press = Press {
+                    place,
+                    down: is_down,
+                };
+                self.output.send(&mut self.machine, &[press]);
             }
         }
         self.output.hand_over(&down);

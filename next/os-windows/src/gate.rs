@@ -174,9 +174,16 @@ impl Gate {
     /// Releases may have been missed: nothing is known any more.
     pub fn forget(&mut self) {
         self.let_go_of_all();
+        self.is_blind();
+        self.gave_up = false;
+    }
+
+    /// Keys move that it does not see, so what it knows of them is no longer true.
+    pub fn is_blind(&mut self) {
         self.down.clear();
         self.tapped = None;
-        self.gave_up = false;
+        self.lifts = [None; 2];
+        self.pad_went_up = None;
     }
 
     #[must_use]

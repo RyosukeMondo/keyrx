@@ -57,20 +57,20 @@ impl Pc {
         };
         let Some(shift) = lifted else { return };
         let plain = Raw::default();
-        // It says the same as the key that it came for.
+        // It says the same as the key that it came for. After the release of a
+        // hand it never said that a program sent it.
         let sent = Raw {
-            injected: true,
+            injected: extra != 0,
             extra,
             ..plain
         };
-        let usual = if extra == 0 { plain } else { sent };
         let ways = match chance % 8 {
             1 => vec![marked()],
             2 => vec![plain],
             3 => vec![sent],
             4 => vec![plain, sent],
             5 => vec![sent, plain],
-            _ => vec![usual],
+            _ => vec![sent],
         };
         for how in ways {
             self.shift_moves(shift, true, how);

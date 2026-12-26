@@ -15,6 +15,9 @@ enum Step {
     Key(usize),
     /// The key pressed last repeats.
     Repeat,
+    /// The same two, but while keyrx sends something.
+    KeyMeanwhile(usize),
+    RepeatMeanwhile,
     /// The loop runs, some ms later.
     Turn(u64),
     Lock(bool),
@@ -30,6 +33,8 @@ const KEYS: [&str; 12] = [
     "CapsLock", "A", "Space", "LShift", "LCtrl", "RCtrl", "LAlt", "RAlt", "RShift", "Numpad4",
     "Numpad8", "C",
 ];
+/// Shift itself has a rule, and a key of the number pad gives it.
+const SHIFT_RULES: &str = "LShift = \"Numpad4\"\nRShift = \"F\"\nNumpad8 = \"LShift\"\nA = \"B\"";
 const RULES: &str = "CapsLock = \"LCtrl\"\nA = \"B\"\n\
     Space = { tap = \"Space\", hold = \"LShift\", after = 200 }";
 
@@ -43,6 +48,8 @@ struct Allowed {
     num_lock: bool,
     /// The loop runs after every step.
     prompt: bool,
+    /// [`SHIFT_RULES`].
+    shift_has_a_rule: bool,
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -52,6 +59,8 @@ fn step() -> impl Strategy<Value = Step> {
         3 => (9..11usize).prop_map(Step::Key),
         7 => (1..KEYS.len()).prop_map(Step::Key),
         3 => Just(Step::Repeat),
+        3 => (0..KEYS.len()).prop_map(Step::KeyMeanwhile),
+        2 => Just(Step::RepeatMeanwhile),
         5 => (0..400u64).prop_map(Step::Turn),
         1 => any::<bool>().prop_map(Step::Lock),
         1 => any::<bool>().prop_map(Step::Administrator),
@@ -71,7 +80,11 @@ struct Desk {
 
 impl Desk {
     fn new(allowed: Allowed, japanese: bool, chance: u64) -> Self {
-        let b = Bench::new(RULES);
+        let b = Bench::new(if allowed.shift_has_a_rule {
+            SHIFT_RULES
+        } else {
+            RULES
+        });
         b.pc.layout(japanese);
         if allowed.num_lock {
             b.pc.num_lock_on();
@@ -90,6 +103,13 @@ impl Desk {
     }
 
     fn key(&mut self, key: usize) {
+        let down = self.moves(key);
+        while self.b.pc.hand_moves() {}
+        self.b.pc.key(place(KEYS[key]), down);
+    }
+
+    /// Whether the key goes down.
+    fn moves(&mut self, key: usize) -> bool {
         let was_down = self.down.contains(&key);
         self.down.retain(|one| *one != key);
         if was_down {
@@ -98,7 +118,7 @@ impl Desk {
             self.down.push(key);
             self.last = Some(key);
         }
-        self.b.pc.key(place(KEYS[key]), !was_down);
+        !was_down
     }
 
     fn foreign(&mut self, down: bool) {
@@ -111,8 +131,18 @@ impl Desk {
         match step {
             Step::Key(key) => self.key(key),
             Step::Repeat => {
+                while b.pc.hand_moves() {}
                 if let Some(last) = self.last {
                     b.pc.key(place(KEYS[last]), true);
+                }
+            }
+            Step::KeyMeanwhile(key) => {
+                let down = self.moves(key);
+                self.b.pc.key_meanwhile(place(KEYS[key]), down);
+            }
+            Step::RepeatMeanwhile => {
+                if let Some(last) = self.last {
+                    b.pc.key_meanwhile(place(KEYS[last]), true);
                 }
             }
             Step::Turn(ms) => b.pass(ms * 1_000),
@@ -151,6 +181,7 @@ impl Desk {
                 self.b.turn();
             }
         }
+        while self.b.pc.hand_moves() {}
         // Each repeat is a round of the loop of its own.
         (0..60).for_each(|_| self.b.pass(100_000));
     }
@@ -191,7 +222,7 @@ fn what_is_wrong(steps: &[Step], allowed: Allowed, japanese: bool, chance: u64) 
         return Some(format!("A gives {plain:?}"));
     }
     let shifted = desk.types("+LShift +A -A -LShift +RShift +A -A -RShift");
-    if shifted != [(1, "B".to_owned()), (1, "B".to_owned())] {
+    if !allowed.shift_has_a_rule && shifted != [(1, "B".to_owned()), (1, "B".to_owned())] {
         return Some(format!("Shift and A give {shifted:?}"));
     }
     let left = desk.b.pc.held();
@@ -230,6 +261,7 @@ const NOTHING: Allowed = Allowed {
     foreign: false,
     num_lock: false,
     prompt: false,
+    shift_has_a_rule: false,
 };
 
 nothing_stays! {
@@ -240,7 +272,8 @@ nothing_stays! {
     pause: Allowed { pause: true, num_lock: true, ..NOTHING };
     another_layout: Allowed { layout: true, ..NOTHING };
     other_programs: Allowed { foreign: true, ..NOTHING };
+    rules_for_shift: Allowed { shift_has_a_rule: true, pause: true, num_lock: true, ..NOTHING };
     everything: Allowed {
-        out_of_sight: true, pause: true, layout: true, foreign: true, num_lock: true, prompt: false
+        out_of_sight: true, pause: true, layout: true, foreign: true, num_lock: true, ..NOTHING
     };
 }

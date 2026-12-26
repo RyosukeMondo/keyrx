@@ -22,7 +22,7 @@ function Wait-Until([int]$Tenths, [scriptblock]$Is) {
 
 function Start-Trial {
     if (Test-Path $folder) { Write-Host '前の試用が残っています。先に stop.cmd を開いてください。'; return 1 }
-    if (Get-Process keyrx -ErrorAction SilentlyContinue) { Write-Host 'ほかの keyrx が動いています。それを終えてから、もう一度開いてください。'; return 1 }
+    if (Get-Process keyrx, keyrx-background -ErrorAction SilentlyContinue) { Write-Host 'ほかの keyrx が動いています。それを終えてから、もう一度開いてください。'; return 1 }
     New-Item -ItemType Directory "$folder\profiles" | Out-Null
     Copy-Item "$PSScriptRoot\keyrx.exe", "$PSScriptRoot\keyrx-background.exe" $folder
     Copy-Item "$PSScriptRoot\trial.toml" "$folder\profiles"
@@ -54,6 +54,7 @@ function Start-Trial {
     }
     Write-Host ''
     Write-Host '手順書のとおりにキーを試します。10分たつと、ひとりでに終わります。この窓は閉じてもかまいません。'
+    Write-Host '終わったら、stop.cmd で片付けます（ひとりでに終わった時も）。'
     Write-Host '困ったら: 左右の Ctrl と Esc を一緒に、または Esc だけを 5 秒。'
     return 0
 }

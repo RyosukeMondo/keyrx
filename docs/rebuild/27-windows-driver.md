@@ -302,8 +302,26 @@ Build 26300.9457, each start from a snapshot. **It loads and works with Memory I
 
 `ps2` counts as built in, so `install` refuses it; for this test its name was written by hand with `Write-Names`.
 
-**Not tried:** hibernation with a key held (this VM has no sleep), broken start and the way back, the 20 tests of `vm-tests.md` not named here, `verifier /query` at
-the end, and of `next/os-windows/vm-tests` all but 01 (passed with four marked keyboards, 16 checks).
+## Faults with the driver in, 2026-12-26
+
+`next/windows-driver/test/vm/faults.sh`, 0.1.3.0, build 26300.9457, from the snapshot `reinstalled`, Verifier on, Memory Integrity on (off for hibernation).
+After each fault every keyboard has to type "a" into a window.
+
+| Fault | Seen |
+|---|---|
+| `kbd1` out and in 40 times, its key held, two others typing | 1,722 of 1,722 keys of the others came; all four type; 4 marks, 4 numbers; no crash |
+| the worker of keyrx killed while a rule holds B | B is let go, a new worker comes, the rule works again |
+| all of keyrx killed at once | every keyboard types as printed. **B stays down until it is pressed once**: nobody is left to let it go |
+| hibernation with CapsLock = Ctrl held on `kbd1`, Memory Integrity off | nothing stays down, the marks are there, the rule works on `kbd1` only, no crash |
+| Windows starts without test signing, so the driver cannot load | the 3 marked keyboards are dead, also after the sign-in. The unmarked one types; a marked one without a serial number types in another port |
+| the way back from there: `remove`, plug in again | all four type, no name left |
+| `verifier /query` at the end | `keyrxmark.sys` was watched, nothing found, no minidump |
+
+**Memory Integrity and hibernation do not go together in this VM**: Windows restarts hard in place of it, event 41 with `BugcheckCode=0`. The snapshot `guarded`, without our
+driver, does the same, so it says nothing about the driver.
+
+**Not tried:** sleep (this VM has none), hibernation with Memory Integrity, 200 times out and in, a file of the driver that is missing or damaged, the way back by mouse only and by
+the offline registry, and the tests of `vm-tests.md` not named here.
 
 **Slow VM.** With Memory Integrity a new PowerShell takes 5 s here. Online, with all processors at 100 %, the watchdog of keyrx ended its worker once as frozen
 (loop late by 1.2 s); offline this was not seen again in two runs. Whether only the VM is to blame is not known.
@@ -311,8 +329,8 @@ the end, and of `next/os-windows/vm-tests` all but 01 (passed with four marked k
 ## Progress
 
 - Done: facts, design, driver, tests on Linux, two reviews (the second: "a throw-away VM: yes; a real PC: no", repaired since), licence, test signature and scripts for the VM (tried on Linux only).
-- Next: the VM; its tests; then the helper and the comparison in `next/os-windows`.
-- Weakest points: the way of the mark to the hook is only reported; hibernation and a broken start were never tried;
+- Done in the VM: marks, rules for one keyboard, the faults above. Next, only if it is wanted: the helper and the comparison in `next/os-windows`.
+- Weakest points: everything was seen in one VM, never on a real PC; sleep was never tried;
   whether WHCP accepts a filter that a program attaches.
 
 [cls]: https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-class-drivers

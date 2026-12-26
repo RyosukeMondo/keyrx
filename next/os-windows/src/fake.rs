@@ -46,6 +46,8 @@ struct World {
     /// Not 0: how Windows gives Shift back is left to chance, see [`Pc::fickle`].
     chance: u64,
     seen: Vec<Seen>,
+    /// What a hand does while keyrx sends, one after each call.
+    meanwhile: std::collections::VecDeque<(Place, bool)>,
 }
 
 /// What a program makes of a press: which Shift keys are down, and the key.
@@ -220,6 +222,18 @@ impl Pc {
         self.key_from(0, place, down);
     }
 
+    /// The same, but at the moment when keyrx has sent something the next time:
+    /// a hand does not wait until the loop is done.
+    pub fn key_meanwhile(&self, place: Place, down: bool) {
+        self.world().meanwhile.push_back((place, down));
+    }
+
+    /// The next move of [`Pc::key_meanwhile`] happens now; `false`: none is left.
+    pub fn hand_moves(&self) -> bool {
+        let next = self.world().meanwhile.pop_front();
+        next.map(|(place, down)| self.key(place, down)).is_some()
+    }
+
     /// The same on a keyboard that a driver marks: `extra` is what it writes.
     pub fn key_from(&self, extra: usize, place: Place, down: bool) {
         self.world().used += 1;
@@ -316,6 +330,7 @@ impl Machine for Pc {
         front.while_sending(presses, self, |events| {
             events.iter().for_each(|event| self.strike(event));
         });
+        self.hand_moves();
         presses.len()
     }
 
