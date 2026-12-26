@@ -109,6 +109,24 @@ def is_plugged(qemu, keyboard):
     return any(item["name"] == keyboard for item in qemu.call("qom-list", path="/machine/peripheral"))
 
 
+def played(word):
+    """`+a` goes down, `-a` up, `150` waits so many milliseconds."""
+    if word.isdigit():
+        return int(word) / 1000
+    if len(word) < 2 or word[0] not in "+-":
+        raise ValueError(f"play knows +KEY, -KEY and milliseconds, not {word!r}")
+    return word[1:], word[0] == "+"
+
+
+def play(qemu, keyboard, words, pause):
+    """A whole round in one call, so that the times between its keys are those that were asked for."""
+    for step in [played(word) for word in words]:
+        if isinstance(step, float):
+            time.sleep(step)
+        else:
+            send(qemu, keyboard, [step], pause)
+
+
 def send(qemu, keyboard, steps, pause):
     """One event at a time: a USB keyboard of QEMU holds 16 events, is read every 8 ms, and drops what is too many."""
     if keyboard != "ps2" and not is_plugged(qemu, keyboard):
@@ -154,6 +172,9 @@ def work_keyboard(command, keyboard, rest):
         else:
             Qemu().call("device_add", **usb_device(keyboard, rest[0] if rest else None))
         return
+    if command == "play":
+        play(Qemu(), keyboard, rest, pause)
+        return
     if command == "type":
         text = sys.stdin.read().removesuffix("\n") if rest == ["-"] else " ".join(rest)
         steps = [step for chord in text_chords(text) for step in chord_steps(chord)]
@@ -178,7 +199,7 @@ def main(arguments):
         click(Qemu(), int(rest[0]), int(rest[1]))
     elif command == "shot" and len(rest) == 1:
         Qemu().call("screendump", filename=rest[0], device="screen", format="png")
-    elif command in ("press", "down", "up", "type", "plug", "unplug") and rest:
+    elif command in ("press", "down", "up", "type", "play", "plug", "unplug") and rest:
         work_keyboard(command, rest[0], rest[1:])
     else:
         sys.exit(__doc__)

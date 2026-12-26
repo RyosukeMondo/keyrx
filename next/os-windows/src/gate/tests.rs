@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+use super::made_up::R_ALT;
 use super::*;
 use proptest::prelude::*;
 
@@ -57,6 +58,7 @@ fn a_key_held_while_it_is_let_go_stays_silent_until_its_release() {
     let mut gate = taken();
     gate.see(ONE, &raw(A, true), 1);
     drop(gate.let_go(ONE));
+    assert_eq!(gate.closes(&[]), None);
     assert!(!gate.is_idle());
     assert_eq!(
         gate.see(ONE, &raw(A, true), 500_000),
@@ -106,10 +108,11 @@ fn the_ctrl_of_altgr_is_stopped_unless_we_send_altgr() {
     let ctrl = raw((0x21D, 0xA2), true);
     assert_eq!(gate.see(ONE, &ctrl, 1), Verdict::Stop);
     assert!(!gate.has_strokes(), "it is no key");
-    gate.sending.alt = true;
+    gate.sends_alt = true;
     assert_eq!(gate.see(ONE, &ctrl, 2), Verdict::Pass);
-    gate.sending.alt = false;
+    gate.sends_alt = false;
     drop(gate.let_go(ONE));
+    assert_eq!(gate.closes(&[]), None);
     assert_eq!(gate.see(ONE, &ctrl, 3), Verdict::Pass);
 }
 
@@ -162,6 +165,7 @@ fn each_keyboard_is_taken_for_itself() {
     // B is still down on the first one.
     assert_eq!(gate.see(ONE, &raw(B, true), 8), Verdict::Stop);
     drop(gate.let_go(ONE));
+    assert_eq!(gate.closes(&[]), None);
     assert!(!gate.is_idle(), "until B is released");
     gate.see(ONE, &raw(B, false), 9);
     assert!(gate.is_idle());
@@ -255,4 +259,33 @@ proptest! {
             }
         }
     }
+}
+
+/// `AltGr` went down where the gate did not see it, and the programs perhaps did.
+#[test]
+fn a_ctrl_of_altgr_that_nobody_saw_go_down_may_go_up() {
+    let mut gate = taken();
+    assert_eq!(gate.see(ONE, &raw((0x21D, 0xA2), false), 1), Verdict::Pass);
+    gate.take(ONE, [R_ALT], 2);
+    for down in [true, false] {
+        let ctrl = gate.see(ONE, &raw((0x21D, 0xA2), down), 3);
+        assert_eq!(ctrl, Verdict::Pass, "the programs hold AltGr");
+    }
+}
+
+/// The hand presses 8 again while the loop still sends its first release, which
+/// Windows made anew: it is not the end of the second press.
+#[test]
+fn a_release_that_the_loop_sends_is_not_one_of_the_hand() {
+    const EIGHT: (u32, u32) = (0x48, 0x26);
+    let mut gate = taken();
+    gate.see(ONE, &raw(EIGHT, true), 1);
+    gate.sends_up.push(Place(0x48));
+    assert_eq!(gate.see(ONE, &raw(EIGHT, false), 2), Verdict::Pass, "ours");
+    assert_eq!(
+        gate.see(ONE, &raw(EIGHT, false), 3),
+        Verdict::Stop,
+        "the hand"
+    );
+    assert_eq!(kinds(&mut gate), [(0x48, Kind::Down), (0x48, Kind::Up)]);
 }

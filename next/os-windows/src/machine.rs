@@ -12,6 +12,15 @@ pub struct Press {
     pub down: bool,
 }
 
+/// What changes the keys of the number pad.
+pub trait Pad {
+    /// The Shift keys that are down for the programs.
+    fn shifts(&self) -> Vec<Place>;
+
+    /// Whether `NumLock` is on. This costs more than the other one.
+    fn num_lock(&self) -> bool;
+}
+
 pub trait Machine {
     /// Microseconds on a clock that never goes back; the hook uses it, too.
     fn now(&self) -> Micros;

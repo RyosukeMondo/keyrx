@@ -7,7 +7,7 @@
 //!                           front, numlock, and which Ctrl, Shift, Alt and Win are down.
 //!                           Never another key: it runs while a password is typed
 //! trial --sign-in-screen    yes or no
-//! trial --raw FILE          every key as a hook gets it: scan, vk, flags
+//! trial --raw FILE          every key as a hook gets it: scan, vk, flags, `dwExtraInfo`
 //! trial --both FILE [eat]   the same, and beside it (`raw`) every key as Raw Input gets it;
 //!                           with `eat` the hook stops every key; with `arm MODIFIER` it
 //!                           also sends, after each real press of a key that has no release
@@ -287,9 +287,13 @@ mod windows {
             if let Some(file) = FILE.get() {
                 let up = if key.flags & 0x80 == 0 { '+' } else { '-' };
                 let (scan, vk, flags) = (key.scanCode, key.vkCode, key.flags);
+                let from = match key.dwExtraInfo {
+                    0 => String::new(),
+                    extra => format!(" extra{extra:x}"),
+                };
                 writeln!(
                     file.lock().unwrap(),
-                    "{up} scan{scan:x} vk{vk:02x} flags{flags:02x}"
+                    "{up} scan{scan:x} vk{vk:02x} flags{flags:02x}{from}"
                 )
                 .unwrap();
             }

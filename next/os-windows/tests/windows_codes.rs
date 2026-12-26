@@ -10,7 +10,7 @@ use keyrx_host::orders::Order;
 use keyrx_os_windows::front::ASKS_FOR_RELEASE;
 use keyrx_os_windows::gate::Verdict;
 use keyrx_os_windows::keys::{Raw, BREAK};
-use keyrx_os_windows::machine::{Machine as _, Press};
+use keyrx_os_windows::machine::Machine as _;
 
 fn event(scan: u32, vk: u32, down: bool) -> Raw {
     Raw {
@@ -155,27 +155,6 @@ fn half_and_full_width_held_down_is_sent_twice_and_not_more() {
 }
 
 #[test]
-fn shift_goes_up_around_a_key_of_the_number_pad() {
-    let mut b = Bench::new("A = \"B\"");
-    b.key("LShift", true);
-    let lift = |b: &mut Bench, down| hook(b, 0x22A, 0xA0, false, down);
-    assert_eq!(lift(&mut b, false), Verdict::Stop, "for the real key");
-    assert_eq!(lift(&mut b, true), Verdict::Stop);
-    let four = [Press {
-        place: place("Numpad4"),
-        down: true,
-    }];
-    let front = std::sync::Arc::clone(&b.pc.front);
-    let passed = front.while_sending(&four, |_| lift(&mut b, false));
-    assert_eq!(passed, Verdict::Pass, "for the one that is sent");
-    assert_eq!(lift(&mut b, true), Verdict::Pass, "and it comes back");
-    assert_eq!(lift(&mut b, false), Verdict::Stop);
-    // It is no reason to let the Ctrl of AltGr pass.
-    let ctrl = front.while_sending(&four, |_| hook(&mut b, 0x21D, 0xA2, false, true));
-    assert_eq!(ctrl, Verdict::Stop);
-}
-
-#[test]
 fn ctrl_and_pause_is_break() {
     let mut b = Bench::new("A = \"B\"");
     b.key("LCtrl", true);
@@ -300,4 +279,34 @@ fn each_of_two_keyboards_ends_its_own_caps_lock() {
     assert!(b.pc.held().is_empty() && b.board.held().is_empty());
     b.key("CapsLock", false);
     assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+}
+
+/// The layout that promised the release is gone, and the new one says nothing.
+#[test]
+fn a_held_caps_lock_ends_when_the_layout_changes() {
+    for (before, after) in [(false, true), (true, false)] {
+        let mut b = Bench::new("CapsLock = \"LCtrl\"");
+        b.pc.layout(before);
+        b.pass(300_000);
+        b.key("CapsLock", true);
+        assert_eq!(b.pc.held(), [place("LCtrl")], "{before}");
+        b.pc.layout(after);
+        b.pass(300_000);
+        assert!(b.pc.held().is_empty(), "{before}: {:?}", b.pc.held());
+        b.key("CapsLock", false);
+        b.pass(300_000);
+        assert!(b.pc.held().is_empty() && b.board.held().is_empty());
+    }
+}
+
+/// Its release takes the promise away from the key that a hand still holds.
+#[test]
+fn a_release_of_caps_lock_by_another_program_does_not_leave_ctrl_down() {
+    let mut b = holding();
+    b.pc.foreign(place("CapsLock"), false);
+    b.turn();
+    b.key("CapsLock", false);
+    b.pass(1_000_000);
+    assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+    assert!(b.board.held().is_empty());
 }

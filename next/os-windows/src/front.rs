@@ -7,11 +7,11 @@ use keyrx_engine::Micros;
 
 use crate::caps::Caps;
 use crate::drivers::Seen;
-use crate::gate::{Gate, Sending, Verdict};
+use crate::gate::{Gate, Verdict};
 use crate::keys::{Place, Raw, CAPS_LOCK};
-use crate::machine::Press;
+use crate::machine::{Pad, Press};
 use crate::roster::{Roster, Slot};
-use crate::sent::{Event, Sender};
+use crate::sent::{Around, Event, Sender, SHIFTS};
 
 #[derive(Debug, Default)]
 pub struct Inner {
@@ -46,9 +46,7 @@ impl Inner {
 
     fn see(&mut self, raw: &Raw, at: Micros) -> Verdict {
         let from = self.roster.slot_of(raw);
-        let verdict = self.gate.see(from, raw, at);
-        self.sender.saw(raw, verdict);
-        verdict
+        self.gate.see(from, raw, at)
     }
 }
 
@@ -64,6 +62,9 @@ pub struct Front {
 
 /// `dwExtraInfo` of everything keyrx sends: "KY". The driver writes "KX".
 pub const OURS: usize = 0x4B59_0001;
+/// The same for keys of the number pad. When Windows moves Shift for such a key,
+/// that Shift says this, too, and so it is known.
+pub const OURS_ON_THE_PAD: usize = 0x4B59_0004;
 /// Of the key that asks whether the hook is there.
 pub const QUESTION: usize = 0x4B59_0002;
 
@@ -90,7 +91,8 @@ impl Front {
             return Verdict::Stop;
         }
         self.caps.saw(raw);
-        if raw.injected && raw.extra == ASKS_FOR_RELEASE {
+        // Also the Ctrl that Windows makes up beside a right Alt of these.
+        if raw.extra == ASKS_FOR_RELEASE {
             return Verdict::Stop;
         }
         if raw.injected && raw.extra == OURS && self.caps.is_too_much(raw) {
@@ -104,6 +106,7 @@ impl Front {
             (held || begins || raw.place() != CAPS_LOCK, held)
         };
         // A release is handled first: another keyboard may still hold the key.
+        let by_number = raw.injected && raw.extra == OURS;
         let asks_after = raw.place() == CAPS_LOCK && !raw.down;
         let mut raw = *raw;
         if !asks_after
@@ -120,11 +123,14 @@ impl Front {
                 inner.gate.end(CAPS_LOCK, at);
             }
             let verdict = inner.see(&raw, at);
-            (verdict, inner.gate.holds(CAPS_LOCK))
+            (verdict, inner.gate.holds(CAPS_LOCK), at)
         };
-        let (verdict, held) = self.with(see).unwrap_or((Verdict::Pass, false));
-        if asks_after && !raw.injected && self.caps.must_ask(&raw, held) {
+        let (verdict, held, at) = self.with(see).unwrap_or((Verdict::Pass, false, 0));
+        if asks_after && !by_number && self.caps.must_ask(&raw, held) {
             ask();
+            if !self.caps.is_promised() {
+                self.with(|inner| inner.gate.end(CAPS_LOCK, at));
+            }
         }
         verdict
     }
@@ -146,26 +152,56 @@ impl Front {
         self.seen.load(Ordering::Acquire)
     }
 
-    /// Runs `send`, which gets the events for `presses`. Windows makes up keys meanwhile, a
-    /// left Ctrl for `AltGr` and Shift for the number pad, and these have to
-    /// pass.
-    pub fn while_sending<T>(&self, presses: &[Press], send: impl FnOnce(&[Event]) -> T) -> T {
+    /// Runs `send`, which gets the events for `presses`. Windows makes up a left Ctrl for
+    /// `AltGr` meanwhile, and that has to pass.
+    pub fn while_sending<T>(
+        &self,
+        presses: &[Press],
+        pad: &impl Pad,
+        send: impl FnOnce(&[Event]) -> T,
+    ) -> T {
         const ALT_GR: Place = Place(0xE038);
-        let sending = Sending {
-            alt: presses.iter().any(|p| p.place == ALT_GR),
-            pad: presses.iter().any(|p| p.place.is_on_the_pad()),
-        };
-        let nothing = Sending::default();
+        let alt = presses.iter().any(|p| p.place == ALT_GR);
+        let up = presses.iter().filter(|p| !p.down).map(|p| p.place);
+        let up: Vec<Place> = up.filter(|place| place.is_on_the_pad()).collect();
+        let around = self.around(presses, pad);
+        let is_plain = !alt && up.is_empty();
         let events = {
             let mut inner = self.lock();
-            inner.gate.sending = sending;
-            inner.sender.events(presses)
+            inner.gate.sends_alt = alt;
+            inner.gate.sends_up.extend(up);
+            inner.sender.events(presses, around)
         };
         let sent = send(&events);
-        if sending != nothing {
-            self.lock().gate.sending = nothing;
+        if !is_plain {
+            let mut inner = self.lock();
+            inner.gate.sends_alt = false;
+            inner.gate.sends_up.clear();
         }
         sent
+    }
+
+    /// `NumLock` matters only beside a Shift, whoever holds it.
+    fn around(&self, presses: &[Press], pad: &impl Pad) -> Around {
+        if !presses.iter().any(|p| p.place.is_on_the_pad()) {
+            return Around::default();
+        }
+        let shifts = pad.shifts();
+        let comes = presses.iter().any(|p| SHIFTS.contains(&p.place));
+        let by_hand = || {
+            let inner = self.lock();
+            SHIFTS.iter().any(|shift| inner.gate.holds(*shift))
+        };
+        let num_lock = (!shifts.is_empty() || comes || by_hand()) && pad.num_lock();
+        Around { shifts, num_lock }
+    }
+
+    /// The layout of the window in front, looked at now and then: Windows does
+    /// not tell when it changes.
+    pub fn layout_is(&self, japanese: bool, now: Micros) {
+        if self.caps.layout_is(japanese) {
+            self.lock().gate.end(CAPS_LOCK, now);
+        }
     }
 
     /// Something happened that the hook did not see: another desktop, sleep,

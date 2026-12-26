@@ -1,0 +1,26 @@
+--- a/next/os-windows/src/fake.rs
++++ b/next/os-windows/src/fake.rs
+@@ -149,7 +149,7 @@
+             vk,
+             extended: send.extended,
+             down,
+-            injected: extra == OURS || extra == ASKS_FOR_RELEASE,
++            injected: extra == OURS || extra == ASKS_FOR_RELEASE || extra == 0x777,
+             extra,
+         })
+     }
+@@ -247,6 +247,14 @@
+         self.strike(&Event::hidden(Press { place, down }, extra));
+     }
+ 
++    /// Reviewer: another program sends this by its scan code.
++    pub fn foreign(&self, place: Place, down: bool) {
++        self.strike(&Event::hidden(Press { place, down }, 0x777));
++    }
++    pub fn layout(&self, japanese: bool) {
++        self.world().japanese = japanese;
++    }
++
+     #[must_use]
+     pub fn lamp(&self) -> bool {
+         self.world().lamp

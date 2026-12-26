@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT OR AGPL-3.0-or-later -->
 # Test plan for the VM
 
-Not run yet. The design and how to get a VM: `docs/rebuild/27-windows-driver.md`.
+Only 0, 1, 3 and parts of 4, 4b, 5c, 10 were run (2026-12-26). Results, the design and how to get a VM: `docs/rebuild/27-windows-driver.md`.
 
 Take a snapshot first. Test 0 comes **before the first load of the driver**. `K1` marked, `K2` not, `K3` same model as `K1`, marked.
 Everything is installed and removed with `vm/keyrx-vm.ps1`. After each test look at `status`: `Silent` and `Doubled` must be empty, no crash.
@@ -28,3 +28,5 @@ Everything is installed and removed with `vm/keyrx-vm.ps1`. After each test look
 | 10a | make the spare a mouse with a keyboard collection; unplug the spare, start keyrx | refused as a spare; warning |
 | 11 | open the interface of the driver as a normal user | same refusal as for Windows' own keyboard interface |
 | 12 | real laptop, not the daily one: Bluetooth, PS/2 built-in, sleep | as 1, 5, 6 |
+
+Parts of 5, 6, 8, 9 and a crash of keyrx run by themselves: `test/vm/faults.sh`. A draft for a real PC (Japanese): `real-pc.ja.md`.
