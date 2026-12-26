@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT OR AGPL-3.0-or-later
 # What can go wrong with the driver in, and after each fault every keyboard has to type. Only in the test VM.
 #   WORK=... KEYRX_VM=.../quick-vm.py KEYRX_VM_SCRIPT=.../windows-vm.sh KEYRX_VM_PASSWORD=... bash faults.sh [PART...]
-# Parts, in this order: plug crash hibernate signature verifier. `signature` starts Windows without test signing, so
+# Parts: plug crash verifier signature, and by itself hibernate. `signature` starts Windows without test signing, so
 # that the driver cannot load, takes the way back, and leaves a Windows without the driver: restore the snapshot after it.
 . "$(dirname "$0")/../../../os-windows/vm-tests/lib.sh"
 rounds=${KEYRX_PLUGS:-40}
@@ -65,8 +65,9 @@ crash() {
   healthy "after the crashes"; all_type "without keyrx" ps2 kbd1 kbd2 kbd3
 }
 
+# With Memory Integrity this VM restarts in place of it, without the driver just the same: start it with KEYRX_VM_NESTED=0.
 hibernate() {
-  is_off() { "$KEYRX_VM_SCRIPT" status 2> /dev/null | grep -q '^VM: *off'; }
+  is_off() { [ -z "$(ssh "$KEYRX_VM_HOST" docker ps -q --filter name=keyrx-winvm)" ]; }
   desktop() { admin 'Get-Process explorer | ForEach-Object { "$($_.Id) $($_.StartTime.Ticks)" }'; }
   local old new; admin 'powercfg /hibernate on'
   rules_for_one; watch; old=$(desktop)
@@ -106,6 +107,6 @@ verifier() {
 
 "$vm" copy "$work"/keyrx.exe "$work"/keyrx-background.exe "$work"/desk.exe "$work"/trial.exe vm:C:/keyrx-tools/
 at_first=$(facts); need "the driver works: $at_first" '[[ "$at_first" == *"silent=0 doubled=0 problem=0"* && "$at_first" != *numbers=0* ]]'
-[ $# -gt 0 ] || set -- plug crash hibernate verifier signature
+[ $# -gt 0 ] || set -- plug crash verifier signature
 for part; do echo "-- $part"; "$part"; done
 test_ends
