@@ -8,7 +8,8 @@ keyrx() {
 }
 # How many keyboards have CapsLock as F20 (0x70000006F), which keyrx sets.
 borrowed() {
-    hidutil property --matching '{"PrimaryUsagePage":1,"PrimaryUsage":6}' \
-        --get UserKeyMapping | grep -c 30064771183 || true
+    set_now=$(hidutil property --matching '{"PrimaryUsagePage":1,"PrimaryUsage":6}' \
+        --get UserKeyMapping) || { echo "?"; return; }
+    printf '%s\n' "$set_now" | grep -c 30064771183 || true
 }
 runs() { pgrep -f "$app/Contents/MacOS/keyrx" >/dev/null; }

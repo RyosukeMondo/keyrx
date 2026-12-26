@@ -26,6 +26,8 @@ pub struct MacOs<M: Machine> {
     tapped: bool,
     /// No other keyrx has the keyboards.
     claimed: bool,
+    /// Other keyboards are taken than those whose keys are borrowed.
+    codes_are_old: bool,
     /// Keyboards that went, and the host was not told yet.
     gone: Vec<Slot>,
     view: View,
@@ -37,9 +39,9 @@ impl<M: Machine> MacOs<M> {
     pub fn new(mut machine: M, front: Arc<Front>, board: &'static Board) -> Self {
         let is_alone = machine.claim() == Ok(true);
         let plugged = machine.keyboards(if is_alone {
-            Codes::Own
+            &Codes::Own
         } else {
-            Codes::Untouched
+            &Codes::Untouched
         });
         machine.unclaim();
         front.lock().roster.change(plugged);
@@ -49,6 +51,7 @@ impl<M: Machine> MacOs<M> {
             output: Output::new(board),
             tapped: false,
             claimed: false,
+            codes_are_old: false,
             gone: Vec::new(),
             view: View::default(),
             look_at: 0,
@@ -87,7 +90,6 @@ impl<M: Machine> MacOs<M> {
         self.tapped = on;
         if on {
             self.look();
-            self.give_codes();
         } else {
             self.give_codes();
             self.machine.tap(false)?;
@@ -97,19 +99,23 @@ impl<M: Machine> MacOs<M> {
         Ok(())
     }
 
-    /// Only while keyrx gets the keys: else they have to do what is printed on
-    /// them, also in the field for a password.
+    /// Only where and while keyrx gets the keys: else they have to do what is
+    /// printed on them, also in the field for a password.
     fn codes(&self) -> Codes {
-        match (self.claimed, self.tapped && !self.view.is_blind()) {
-            (false, _) => Codes::Untouched,
-            (true, false) => Codes::Own,
-            (true, true) => Codes::Borrowed,
+        if !self.claimed {
+            return Codes::Untouched;
         }
+        if !self.tapped || self.view.is_blind() {
+            return Codes::Own;
+        }
+        let inner = self.front.lock();
+        Codes::Borrowed(inner.roster.senders(|slot| inner.gate.has(slot)))
     }
 
     /// Looks at the keyboards that are there, too.
     fn give_codes(&mut self) {
-        let plugged = self.machine.keyboards(self.codes());
+        self.codes_are_old = false;
+        let plugged = self.machine.keyboards(&self.codes());
         let mut inner = self.front.lock();
         let gone = inner.roster.change(plugged);
         gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
@@ -123,17 +129,17 @@ impl<M: Machine> MacOs<M> {
         let changed = blind != self.view.is_blind();
         self.output.caps_lock = view.caps_lock;
         self.output.blind = blind;
-        {
-            let mut inner = self.front.lock();
-            inner.blind = blind;
-            inner.lost_sight |= lost;
-        }
         let every = if blind { LOOK_BLIND } else { LOOK };
         self.look_at = self.machine.now().saturating_add(every);
         self.view = view;
+        // Before the first key is stopped: what is stopped until the host hears
+        // of the change is lost.
         if changed {
             self.give_codes();
         }
+        let mut inner = self.front.lock();
+        inner.blind = blind;
+        inner.lost_sight |= lost;
     }
 
     fn look_around(&mut self) -> Result<(), OsError> {
@@ -224,11 +230,13 @@ impl<M: Machine> Os for MacOs<M> {
         let down = self.machine.down().into_iter();
         let down = down.filter(|place| !ours.is_held(*place));
         self.front.lock().gate.take(Slot(id.0), down);
+        self.codes_are_old = true;
         Ok(Taken::Yes)
     }
 
     fn let_go(&mut self, id: KeyboardId) -> Vec<(Micros, Signal)> {
         let last = self.front.lock().gate.let_go(Slot(id.0));
+        self.codes_are_old = true;
         last.into_iter().map(Self::event).collect()
     }
 
@@ -237,6 +245,9 @@ impl<M: Machine> Os for MacOs<M> {
             self.tap(false)?;
         }
         self.look_around()?;
+        if self.tapped && self.codes_are_old {
+            self.give_codes();
+        }
         self.output.settle(&mut self.machine);
         if !self.is_news() {
             let look = self.tapped.then_some(self.look_at);

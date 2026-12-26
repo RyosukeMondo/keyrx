@@ -294,13 +294,15 @@ impl Machine for Mac {
         self.world().view.clone()
     }
 
-    fn keyboards(&mut self, codes: Codes) -> Vec<Plugged> {
+    fn keyboards(&mut self, codes: &Codes) -> Vec<Plugged> {
         let mut world = self.world();
         for board in &mut world.boards {
             let (pairs, meaning) = match codes {
                 Codes::Untouched => continue,
-                Codes::Own => (returned(&board.mapped), Meaning::default()),
-                Codes::Borrowed => borrowed(&board.mapped, board.pc),
+                Codes::Borrowed(on) if on.contains(&board.plugged.sender) => {
+                    borrowed(&board.mapped, board.pc)
+                }
+                Codes::Own | Codes::Borrowed(_) => (returned(&board.mapped), Meaning::default()),
             };
             board.mapped.pairs = pairs;
             board.plugged.meaning = Meaning {

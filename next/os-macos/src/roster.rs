@@ -70,6 +70,12 @@ impl Roster {
         (self.rest, meaning)
     }
 
+    /// The numbers in the registry of the keyboards for which `is` is true.
+    pub fn senders(&self, is: impl Fn(Slot) -> bool) -> Vec<u64> {
+        let of = self.plugged.iter().filter(|(_, slot)| is(*slot));
+        of.map(|(one, _)| one.sender).collect()
+    }
+
     /// Whether macOS did not say where the latest key came from.
     #[must_use]
     pub const fn is_unsure(&self) -> bool {

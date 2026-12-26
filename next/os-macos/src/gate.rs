@@ -108,16 +108,24 @@ impl Gate {
         !self.taken.is_empty()
     }
 
+    #[must_use]
+    pub fn has(&self, slot: Slot) -> bool {
+        self.taken.contains(&slot)
+    }
+
     /// Whether it let go by itself, because the loop was late.
     #[must_use]
     pub const fn gave_up(&self) -> bool {
         self.gave_up
     }
 
-    /// Whether the tap has nothing left to do.
+    /// Whether the tap has nothing left to do. If the gate gave up, the host
+    /// has to hear of it first: it still believes that it has the keyboards.
     #[must_use]
     pub fn is_idle(&self) -> bool {
-        self.taken.is_empty() && self.down.iter().all(|held| held.went == Verdict::Pass)
+        !self.gave_up
+            && self.taken.is_empty()
+            && self.down.iter().all(|held| held.went == Verdict::Pass)
     }
 
     #[must_use]

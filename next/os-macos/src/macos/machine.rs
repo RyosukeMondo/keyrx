@@ -153,7 +153,7 @@ fn only_one() -> Result<Option<File>, OsError> {
 /// keyboards, what is borrowed is its own.
 pub fn give_back() {
     if let Ok(Some(_only_one)) = only_one() {
-        drop(hid::keyboards(Codes::Own));
+        drop(hid::keyboards(&Codes::Own));
     }
 }
 
@@ -187,7 +187,7 @@ impl Machine for Real {
         }
     }
 
-    fn keyboards(&mut self, codes: Codes) -> Vec<Plugged> {
+    fn keyboards(&mut self, codes: &Codes) -> Vec<Plugged> {
         hid::keyboards(codes)
     }
 
@@ -222,8 +222,15 @@ impl Machine for Real {
     }
 
     fn claim(&mut self) -> Result<bool, OsError> {
-        if self.only_one.is_none() {
+        // One that starts asks for a moment only, to give back what was left.
+        for _ in 0..10 {
+            if self.only_one.is_some() {
+                break;
+            }
             self.only_one = only_one()?;
+            if self.only_one.is_none() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
         Ok(self.only_one.is_some())
     }
@@ -254,7 +261,7 @@ mod tests {
     impl Real {
         fn keyboards_are_borrowed(&self) -> bool {
             let _ = self;
-            hid::keyboards(Codes::Untouched)
+            hid::keyboards(&Codes::Untouched)
                 .iter()
                 .any(|k| k.meaning.caps_is_borrowed)
         }

@@ -112,3 +112,35 @@ fn what_is_released_while_keyrx_is_paused_changes_no_later_key() {
     let flags: Vec<_> = b.mac.typed().iter().map(|typed| typed.flags).collect();
     assert_eq!(flags, [0, 0]);
 }
+
+#[test]
+fn a_loop_that_hangs_releases_all_and_its_rules_come_back() {
+    let mut b = Bench::new("C = \"D\"");
+    b.key("A", true);
+    b.key("LShift", true);
+    // The loop does not turn meanwhile.
+    b.mac.key(APPLE, place("B"), true);
+    b.mac.pass(1_500_000);
+    b.mac.key(APPLE, place("B"), false);
+    b.mac.key(APPLE, place("A"), false);
+    b.mac.key(APPLE, place("LShift"), false);
+    b.turn();
+    b.typed();
+    b.pass(2_000_000);
+    assert_eq!(b.typed(), "", "nothing repeats");
+    assert!(b.is_clean(), "{:?}", b.mac.held());
+    b.tap("C");
+    assert_eq!(b.typed(), "+D -D");
+}
+
+#[test]
+fn a_keyboard_without_rules_keeps_its_caps_lock() {
+    let text =
+        "version = 1\n[[keyboard]]\nmatch = \"USB*\"\n[keyboard.keys]\nCapsLock = \"Escape\"\n";
+    let mut b = Bench::with_text(text);
+    b.tap("CapsLock");
+    assert_eq!(b.typed(), "+CapsLock");
+    b.key_on(PC, "CapsLock", true);
+    b.key_on(PC, "CapsLock", false);
+    assert_eq!(b.typed(), "+Escape -Escape");
+}

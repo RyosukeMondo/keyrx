@@ -176,7 +176,7 @@ fn list_of(pairs: &[Pair]) -> CFRetained<Pairs> {
 /// See [`crate::machine::Machine::keyboards`]. A keyboard is only touched if
 /// something is different.
 #[must_use]
-pub fn keyboards(codes: Codes) -> Vec<Plugged> {
+pub fn keyboards(codes: &Codes) -> Vec<Plugged> {
     let look = |service: &Service| {
         let (now, pc) = (service.mapped(), !service.is_apple());
         let nothing = Meaning {
@@ -185,8 +185,8 @@ pub fn keyboards(codes: Codes) -> Vec<Plugged> {
         };
         let (pairs, meaning) = match codes {
             Codes::Untouched => return service.plugged(nothing),
-            Codes::Own => (returned(&now), nothing),
-            Codes::Borrowed => borrowed(&now, pc),
+            Codes::Borrowed(on) if on.contains(&service.id()) => borrowed(&now, pc),
+            Codes::Own | Codes::Borrowed(_) => (returned(&now), nothing),
         };
         let done = pairs == now.pairs || service.map(&pairs);
         service.plugged(if done { meaning } else { nothing })
@@ -268,7 +268,7 @@ mod tests {
             assert!(service.mapped().pairs.len() < 100);
             service.is_apple();
         }
-        for keyboard in keyboards(Codes::Untouched) {
+        for keyboard in keyboards(&Codes::Untouched) {
             assert!(keyboard.sender != 0);
         }
     }

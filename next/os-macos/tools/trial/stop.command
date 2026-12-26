@@ -20,10 +20,10 @@ while runs; do
 done
 # Only the permission of this one program.
 tccutil reset Accessibility org.keyrx.service || true
-if [ "$(borrowed)" = 0 ]; then
-    echo "caps lock は、元のキーに戻っています。"
-else
-    echo "caps lock が、まだ keyrx の借りたままです。Mac を再起動すると元に戻ります。"
-fi
+case "$(borrowed)" in
+    0) echo "caps lock は、元のキーに戻っています。" ;;
+    "?") echo "caps lock が元に戻ったかを、確かめられませんでした。効かない時は Mac を再起動してください。" ;;
+    *) echo "caps lock が、まだ keyrx の借りたままです。Mac を再起動すると元に戻ります。" ;;
+esac
 rm -r "$app" "$folder"
 echo "終わりました。keyrx の app、許可、設定を消しました。"

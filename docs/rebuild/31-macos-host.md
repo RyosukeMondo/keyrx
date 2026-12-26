@@ -4,8 +4,8 @@ Crate `next/os-macos`: the same host, engine, profiles, trials, recorder, CLI an
 differs. Everything here works without a fee, without an application to Apple and without a driver.
 
 **No real key has gone through this yet, and the Mac it was built on has no keyboard.** So listing, naming and borrowing the keys of a real
-keyboard, the flags and the keyboard number of its events, and the lamp of CapsLock were never seen; the same calls were only tried on the sensors and
-buttons that every Mac has. *(trial)* waits for real keys: see "The trial with real keys".
+keyboard, the flags and the keyboard number of its events, and the lamp of CapsLock were never seen; reading was only tried on the sensors and
+buttons that every Mac has; setting a key mapping and switching the lamp have never run at all. *(trial)* waits for real keys: see "The trial with real keys".
 
 ## What is used, and why
 
@@ -46,7 +46,7 @@ has to send the keys: the same driver. Nothing of this was bought, asked for or 
   変換, 無変換 and カタカナひらがな of a Japanese PC keyboard have no code at all and are borrowed as F19, F18 and F17. What the user has set with
   `hidutil` or under "Modifier Keys" stays. The borrowed keys are given back at pause, stop, crash, the next start and while macOS hides keys; a restart
   of the Mac clears them, too. A second keyrx of the same user leaves them alone.
-- **CapsLock is borrowed also if no rule names it.** Then keyrx switches the lamp itself, so the setting of macOS that changes the input source with
+- **On a keyboard with rules, CapsLock is borrowed also if no rule names it.** Then keyrx switches the lamp itself, so the setting of macOS that changes the input source with
   CapsLock does not work while keyrx is on. Use a rule instead, such as `CapsLock = "Hangeul"`.
 - **Key names.** 英数 is `Hanja` and かな is `Hangeul`: the same USB codes have these names on Linux and Windows.
 - **Out of sight** (locked, another user, sleep, a protected password field): releases can be missed there. The loop then acts as if the keyboards were
@@ -84,6 +84,7 @@ and the window say it with the name of the program. Some programs forget to end 
   keyboard has them.
 - A rule for `fn`/🌐: it passes and counts as held.
 - F13, F14 and F15 of a PC keyboard are PrintScreen, ScrollLock and Pause for keyrx: macOS gives both the same code.
+- The window asks about changes that are not applied at ⌘Q and at its red button, not when the Dock or a logout ends it.
 - Keys that no name fits (brightness, Mission Control) pass.
 
 ## Permission and signature
@@ -116,6 +117,7 @@ nothing here can:
 
 - [ ] that `keyrx devices` lists the keyboard by its name
 - [ ] whether real events carry the number of their keyboard (`keyrx status` says so if not)
+- [ ] that `stop.command` finds CapsLock given back: what `hidutil` prints for a real keyboard was never seen
 - [ ] CapsLock held and tapped, its lamp; left and right Command
 - [ ] JIS signs, 英数 and かな with an input method
 - [ ] repeat, a password field, lock and unlock, sleep

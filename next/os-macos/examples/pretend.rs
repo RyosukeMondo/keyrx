@@ -81,7 +81,7 @@ mod pretend {
         fn look(&mut self) -> View {
             self.mac.look()
         }
-        fn keyboards(&mut self, codes: Codes) -> Vec<Plugged> {
+        fn keyboards(&mut self, codes: &Codes) -> Vec<Plugged> {
             self.mac.keyboards(codes)
         }
         fn send(&mut self, presses: &[Press]) {

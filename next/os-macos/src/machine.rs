@@ -21,13 +21,14 @@ pub struct Press {
 }
 
 /// What the keys say that macOS does not tell properly.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Codes {
     /// Whatever they say now.
     Untouched,
     /// Their own, also if a keyrx before this one had borrowed others.
     Own,
-    Borrowed,
+    /// Borrowed ones on the keyboards with these numbers, their own on others.
+    Borrowed(Vec<u64>),
 }
 
 pub trait Machine {
@@ -51,7 +52,7 @@ pub trait Machine {
     fn look(&mut self) -> View;
 
     /// The keyboards that are plugged in, after their keys got these codes.
-    fn keyboards(&mut self, codes: Codes) -> Vec<Plugged>;
+    fn keyboards(&mut self, codes: &Codes) -> Vec<Plugged>;
 
     /// Sends in this order. macOS does not say whether it took them.
     fn send(&mut self, presses: &[Press]);

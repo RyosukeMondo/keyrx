@@ -45,7 +45,7 @@ pub fn main() -> std::process::ExitCode {
 
 fn keyboards() -> Result<Vec<Keyboard>, OsError> {
     let mut roster = Roster::default();
-    roster.change(hid::keyboards(crate::machine::Codes::Untouched));
+    roster.change(hid::keyboards(&crate::machine::Codes::Untouched));
     Ok(roster.keyboards())
 }
 
