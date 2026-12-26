@@ -70,6 +70,12 @@ impl Roster {
         (self.rest, meaning)
     }
 
+    /// The one for keys that belong to no known keyboard.
+    #[must_use]
+    pub const fn rest(&self) -> Slot {
+        self.rest
+    }
+
     /// The numbers in the registry of the keyboards for which `is` is true.
     pub fn senders(&self, is: impl Fn(Slot) -> bool) -> Vec<u64> {
         let of = self.plugged.iter().filter(|(_, slot)| is(*slot));

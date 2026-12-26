@@ -85,6 +85,7 @@ and the window say it with the name of the program. Some programs forget to end 
 - A rule for `fn`/🌐: it passes and counts as held.
 - F13, F14 and F15 of a PC keyboard are PrintScreen, ScrollLock and Pause for keyrx: macOS gives both the same code.
 - The window asks about changes that are not applied at ⌘Q and at its red button, not when the Dock or a logout ends it.
+- The same modifier on two keyboards, one of them held since before keyrx took them, can stay down for a program until the next key.
 - Keys that no name fits (brightness, Mission Control) pass.
 
 ## Permission and signature
@@ -112,7 +113,8 @@ permission belongs to the terminal and so to everything in it: use the app.
 
 ## The trial with real keys
 
-`tools/trial`: `start.command`, `stop.command`, ends by itself after 10 minutes. Put the folder and the result of `bundle.sh` side by side. It answers what
+`tools/trial`, with the steps in `README.ja.md`: `start.command`, `status.command`, `stop.command`; it ends by itself after 10 minutes. `bundle.sh` puts
+the app beside them. It answers what
 nothing here can:
 
 - [ ] that `keyrx devices` lists the keyboard by its name
@@ -123,4 +125,5 @@ nothing here can:
 - [ ] repeat, a password field, lock and unlock, sleep
 - [ ] ⌘Q in the window with a change that is not applied
 - [ ] that the permission given to a running service is noticed, and one that is taken away
+- [ ] pause while CapsLock or 変換 is held: its code changes then
 - [ ] left Shift held on two keyboards; a keyboard switched on while typing

@@ -119,6 +119,8 @@ impl<M: Machine> MacOs<M> {
         let mut inner = self.front.lock();
         let gone = inner.roster.change(plugged);
         gone.iter().for_each(|slot| inner.gate.unplugged(*slot));
+        // Its first key may have come before it was known.
+        inner.lost_sight |= !gone.is_empty() && inner.gate.holds_of(inner.roster.rest());
         self.gone.extend(gone);
     }
 
@@ -315,6 +317,13 @@ impl<M: Machine> Os for MacOs<M> {
                 "{by} asks for a password (Secure Input): macOS hides all keys from keyrx, so \
                  they type as they are printed. If nothing asks for one, quit and open {by}"
             ));
+        }
+        if self.tapped && self.front.lock().roster.is_unsure() {
+            notes.push(
+                "macOS did not say which keyboard the latest key came from; rules for one \
+                 keyboard, and CapsLock with them, may not work"
+                    .into(),
+            );
         }
         let times = self.front.times_switched_off();
         if times > 0 {

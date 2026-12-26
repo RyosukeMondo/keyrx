@@ -77,7 +77,6 @@ impl Gate {
         if !self.taken.contains(&slot) {
             self.taken.push(slot);
         }
-        self.gave_up = false;
     }
 
     /// Its keys pass from now on. Returns what was not fetched yet.
@@ -106,6 +105,12 @@ impl Gate {
     #[must_use]
     pub fn is_taken(&self) -> bool {
         !self.taken.is_empty()
+    }
+
+    /// Whether a key of this keyboard is down.
+    #[must_use]
+    pub fn holds_of(&self, slot: Slot) -> bool {
+        self.down.iter().any(|held| held.from == Some(slot))
     }
 
     #[must_use]

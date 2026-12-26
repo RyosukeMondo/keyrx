@@ -144,3 +144,28 @@ fn a_keyboard_without_rules_keeps_its_caps_lock() {
     b.key_on(PC, "CapsLock", false);
     assert_eq!(b.typed(), "+Escape -Escape");
 }
+
+#[test]
+fn a_keyboard_that_goes_with_its_first_key_down_leaves_nothing() {
+    let mut b = Bench::new("");
+    b.mac.plug(77, "Keyboard by Bluetooth", false);
+    b.mac.key(77, place("A"), true);
+    b.turn();
+    b.mac.unplug(77);
+    b.turn();
+    b.typed();
+    b.pass(2_000_000);
+    assert_eq!(b.typed(), "");
+    assert!(b.is_clean(), "{:?}", b.mac.held());
+}
+
+#[test]
+fn it_says_when_keys_do_not_name_their_keyboard() {
+    let mut b = Bench::new("");
+    b.tap("A");
+    assert!(b.status().notes.is_empty());
+    b.mac.nameless();
+    b.tap("A");
+    let notes = b.status().notes.join(" ");
+    assert!(notes.contains("did not say which keyboard"), "{notes}");
+}
