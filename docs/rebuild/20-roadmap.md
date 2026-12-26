@@ -7,12 +7,12 @@
 | Engine, TOML, recordings | merged; two outside reviews, 0 blocking left; explanations checked against the facts in 1,000,000 random cases |
 | Scripts (Rhai) | merged; two outside reviews, 0 blocking left. Move to Rhai 1.27 when the old crates go |
 | Linux service | merged; four outside reviews; the last one says fit for daily use (with pretend keyboards; systemd on a real machine, real keyboards and suspend are not checked); the way out survives a worker that dies or hangs, no key twice at the give-back (5 of 200 under load, now 0 of 800). Rules for one program work on X11, sway and KDE (tried without a screen), not on GNOME with Wayland. Only pretend keyboards so far. A key tapped while a keyboard is taken or given back and the PC stalls (up to 20 ms, forced) no longer stays down: 73 -> 6 until the next press, 4 -> 0 at the end, for 9 lost of 4,022 taps; without stalls all zero; reviewed twice, 0 blocking. Traced again: 12 of 12 lost taps are a limit of the kernel, and nothing stays wrong after one; at the speed of a hand 0 of 464 with the same stalls (`21-linux-host.md`) |
-| App | merged, with the repairs of the fifth walk (rules and comments are no longer lost: 58,247 random cases, 0 lost). No sixth fresh walk yet; not tried as a real Tauri window with the service |
+| App | merged, with the repairs of the fifth walk (rules and comments are no longer lost: 58,247 random cases, 0 lost). The sixth fresh walk and four outside reviews of the repairs after it are in `26-app.md`. Not tried as a real Tauri window with the service |
 | Release line | two packages for Linux, `keyrx-service` and `keyrx-app` (deb, tar), built twice with the same bytes, installed, removed and started by systemd in containers; Windows: only the lab tool; never tried on a real desktop; CI file never run on GitHub |
 | Windows, telling keyboards apart | measured on the owner's PC: without a driver the keyboard is never known in time (0 of 52), so rules for one keyboard need a driver: `kbdaddid`, read by keyrx |
 | Windows driver | our own only for the test Windows, not to grow: 0.1.3.0 loads there with Driver Verifier and Memory Integrity on; 20,000 of 20,000 events carried the right keyboard number; keyrx rules for one keyboard worked. Faults tried in the VM: 40 times unplugged with a key held, service killed, start without test signing, hibernation: all keyboards stay usable (`27-windows-driver.md`). Sleep cannot be tried in this VM |
 | Windows host | merged: works without a driver on real Windows 11 in the test VM (`29-windows-host.md`), looked at from outside after each repair, 0 blocking left. Shift with the number pad, keys at a pause and a slow hook of another program are repaired. A package for a trial on a real PC is ready (`next/os-windows/tools/trial/`); never on a real PC yet. Rules for single keyboards tried with pretend drivers and the test driver only |
-| macOS | another worker built it on the branch `rebuild/2026-12-macos` (document 31 there): not merged here, no real key has gone through it yet |
+| macOS | merged (`31-macos-host.md`): the same host without a driver, tested with pretend keyboards; no real key has gone through it yet. A trial for the owner is made by `next/os-macos/tools/trial/pack.sh` |
 
 Before a release: the old workflows `release.yml` and `build-installer.yml`
 publish on tags `v*.*.*` and must be switched off.
@@ -32,7 +32,7 @@ publish on tags `v*.*.*` and must be switched off.
 | **3. App** | chosen mockup in Tauri 2; a fresh person or Claude does the five jobs without help and can say *why* for a wrong key; the save dialog names the letters that stay readable and asks; explanations arrive as parts, not text, so all screens use the same words; window visible in under 500 ms; keyboard only and a screen reader reach everything |
 | **4. Daily use on linux-5090** | the owner chooses the day; the old daemon stays installed and one command goes back; 14 days without returning to it |
 | **5. Windows** | tested on the Dell with files built elsewhere: hook survives a forced timeout, sleep, UAC and sign-out; JIS keys; list of games and windows that do not work is measured, not guessed |
-| **6. macOS** | the same list on a Mac; whether one is available is unknown (`?`) |
+| **6. macOS** | the same list on a Mac |
 | **7. Remove and release** | old crates, `.krx`, old screens gone (Rhai lives on in `keyrx-script`); documents checked for dead paths by a test; CI on; release by the owner |
 
 Sizes, to judge effort (new source lines, estimated from the parts that are

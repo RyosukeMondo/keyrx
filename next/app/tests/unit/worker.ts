@@ -5,6 +5,7 @@ import type { Reason } from '../../src/backend/reason.ts';
 import type { Truth } from '../../src/backend/lab.ts';
 import type { Keymap } from '../../src/model/keymap.ts';
 import { draftOf, isScript } from '../../src/store/state.ts';
+import { unreturnedOf } from '../../src/store/doc.ts';
 import { wouldLose } from '../../src/store/leaving.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { chordActs } from './chord-work.ts';
@@ -318,9 +319,11 @@ export class Worker {
     this.drafts = now;
     this.log.unsaved = [...now.keys()];
     const warns = wouldLose(this.s);
+    // What a trial left behind is only in the list of it (`left-behind.test.ts`).
+    const needs = now.size > 0 || Object.values(this.s.docs).some((doc) => unreturnedOf(doc) !== null);
     return [
       ...gone,
-      ...(warns === now.size > 0 ? [] : [`${warns ? 'NEEDLESS QUESTION' : 'NO QUESTION'} before the window closes: ${[...now.keys()].join()}`]),
+      ...(warns === needs ? [] : [`${warns ? 'NEEDLESS QUESTION' : 'NO QUESTION'} before the window closes: ${[...now.keys()].join()}`]),
     ];
   }
 

@@ -495,3 +495,10 @@ A fourth one, on the repairs of those: **2 blocking, 2 important, all repaired**
 The walk of this round (12 jobs): 0 blocking. It found that applying with Enter could put the focus on "undo" instead of on the
 answer: the new keeper of the focus and the question ran against each other. Now what the keeper gave is nobody's choice
 (`kept.spec.ts`, `chord.spec.ts` and `access.spec.ts` 8 times each). Before, these failed in some of the runs.
+
+The random test of what the window says (`truth.test.ts`) runs seeds 1 to 60. With more seeds two wrong pictures are known; both were
+there before these repairs (same seeds on 5785873f), nothing is lost by them, and they are **not repaired**:
+
+- seed 164: another program asks for plain keys while keyrx is stopped by the emergency keys and a field of the window listens. When it goes on,
+  the window takes that for its own wish and says "working", until its next look at who asked
+- seed 313: with keyboards that differ and rules switched off for some, the picture still names what a key does now
