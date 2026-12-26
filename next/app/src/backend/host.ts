@@ -23,7 +23,7 @@ const RENEW = 2000;
 /** Milliseconds between two steps of a countdown on the screen. */
 const TICK = 250;
 
-const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, notes: [] };
+const OFFLINE: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, frontFrom: null, notes: [] };
 
 type Why = Extract<Answer, { is: 'why' }>;
 
@@ -49,7 +49,7 @@ const placesIn = (keymap: Keymap, file: string): Place[] => keymap.keyboards.fla
 
 /** A rule for all applications but some is off, too, while none is known. */
 const appsOff = ({ app_rules_off: off }: HostStatus): Status['appRulesOff'] =>
-  off ? { rules: off.rules + (off.everywhere ?? 0), because: off.because, ...(off.reason ? { reason: off.reason } : {}) } : null;
+  off ? { rules: off.rules, because: off.because, ...(off.reason ? { reason: off.reason } : {}) } : null;
 
 const formOf = (form: string): Form => (form === 'toml' ? 'toml' : 'script');
 
@@ -192,7 +192,7 @@ export function createHost(wire: Wire, options: HostOptions = {}): Backend {
     // A field of this window that listens is no news for the user.
     const mode: Mode = mine && status.mode === 'plain_keys' ? 'remapping' : MODES.find((m) => m === status.mode) ?? 'unknown';
     tell({
-      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [], appRulesOff: appsOff(status), notes: sentences(status),
+      mode, profile: status.profile, running, others: status.other_remappers ?? [], stuck: status.stuck_keys ?? [], rulesOff: status.rules_off ?? [], appRulesOff: appsOff(status), frontFrom: status.in_front_from ?? null, notes: sentences(status),
       recordingFor: status.recording && !own ? status.recording_for ?? '' : null,
       keyboards: status.keyboards.map((d) => ({ name: d.name, is: d.state === 'not_chosen' ? 'left' : d.state === 'failed' ? 'failed' : 'used', problem: d.problem, ...(d.reason ? { reason: d.reason } : {}) })),
     });

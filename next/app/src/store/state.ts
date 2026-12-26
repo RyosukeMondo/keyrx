@@ -93,7 +93,7 @@ export interface State {
   busy: boolean;
 }
 
-export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, notes: [] };
+export const OFFLINE_STATUS: Status = { mode: 'offline', full: false, profile: null, running: null, trialLeft: null, keyboards: null, recording: null, recordingLeft: null, recordingFor: null, ended: null, confirming: null, refused: null, refusedBecause: null, others: [], stuck: [], rulesOff: [], appRulesOff: null, frontFrom: null, notes: [] };
 
 export const firstState = (prefs: Prefs): State => ({
   ready: false, prefs, status: OFFLINE_STATUS, profiles: [], open: null, docs: {}, bad: {}, match: '*', when: [],

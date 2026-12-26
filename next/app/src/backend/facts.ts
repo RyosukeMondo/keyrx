@@ -28,7 +28,8 @@ type Of =
   | { what: 'waits'; key: KeyName; press: boolean; behind: KeyName; keyboard: number; chord: boolean }
   | { what: 'still_counts'; key: KeyName; keyboard: number; chord_of: KeyName | null }
   | { what: 'in_time_for'; modifier: KeyName; keyboard: number }
-  | { what: 'skipped'; rule: RuleRef; term: number }
+  /** `unknown`: nobody knew whether the condition holds. */
+  | { what: 'skipped'; rule: RuleRef; term: number; unknown: boolean }
   | { what: 'matched'; rule: RuleRef }
   | { what: 'released_as_pressed'; key: KeyName; rule: RuleRef | null }
   | { what: 'gathers'; key: KeyName; within: number }

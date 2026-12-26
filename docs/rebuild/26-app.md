@@ -230,6 +230,7 @@ never failed, and no question about drafts; so it could not find what a fourth w
 | `record.saved` `record.fileStays` `record.nothing` | the file was written; nothing was typed yet | `State.saved` |
 | `record.judged` | the rules changed while it recorded, and the keys below were judged by those of this profile | `Backend.recorded`, a part for each set of rules |
 | `top.notCounted` | the service does not count its crashes, so it changes nothing | `Status.notes` |
+| `top.keysLost` | it stopped because more was typed in a hang than the computer keeps | `Status.notes` |
 | `notices.service` | the service says so now, and no other line on the screen does | `Status.notes` |
 | `record.because.away` `record.refused.away` `record.refused.no_keyboard` | the screen is locked; there is no keyboard to record | `Status.ended`, `Status.refused` |
 | `record.left` | the recording ends by itself after so many minutes that have begun, in the last minute seconds | `Status.recordingLeft`, `model/time.ts` |

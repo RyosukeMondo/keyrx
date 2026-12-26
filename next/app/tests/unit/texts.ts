@@ -43,6 +43,7 @@ export const ELSEWHERE: Record<string, string> = {
   'apps.because.page': 'unit/apps.test.ts',
   'apps.depends': 'unit/apps.test.ts',
   'apps.inTry': 'unit/apps.test.ts',
+  'apps.from': 'unit/apps.test.ts',
   'advice.': 'unit/advice.test.ts',
   'tryIt.now': 'unit/reason.test.ts',
   'tryIt.kind.': 'unit/inforce.test.ts',

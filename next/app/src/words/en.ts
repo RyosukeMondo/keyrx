@@ -110,6 +110,7 @@ export const en: Texts = {
     unused: (others) => `No profile in use yet: ${without(others)}`,
     plainKeys: (others) => `Another program is reading the keys: ${without(others)} for now`,
     crashed: (others) => `Stopped after several crashes: ${without(others)}`,
+    keysLost: (others) => `Stopped to be safe, because some of what was typed is not known: ${without(others)}`,
     notCounted: (others) => `Stopped to be safe, because crashes cannot be counted: ${without(others)}`,
     offline: 'Cannot reach the keyrx service',
     full: 'The keyrx service has no place for this window',

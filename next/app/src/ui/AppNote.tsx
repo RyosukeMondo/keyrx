@@ -15,6 +15,7 @@ export function AppNote({ when }: { when: Term[] }) {
     <p className="hint" data-app-note={how.is}>
       {how.is === 'unknown' && <>{apps.unknown(how.off.rules)}{backend.kind === 'lab' ? apps.because.page : <>{apps.because.off}<Mistake message={how.off.because} reason={how.off.reason} /> </>}</>}
       {how.is === 'depends' && apps.depends}
+      {how.is !== 'depends' && s.status.frontFrom !== null && apps.from(s.status.frontFrom)}
       {apps.inTry}
     </p>
   );

@@ -6,12 +6,12 @@ type Plain =
   // A keyboard could not be taken.
   | 'another_keyrx' | 'held_by_another' | 'gone'
   // What the user should know.
-  | 'emergency_keys' | 'kept_damaged'
+  | 'emergency_keys' | 'keys_lost' | 'kept_damaged'
   // The program in front is not known.
   | 'apps_not_running' | 'apps_ended' | 'apps_silent' | 'not_asked_yet' | 'gnome_wayland' | 'kde_desktop_file' | 'kde_switched_off'
-  | 'desktop_tells_nobody' | 'desktop_silent' | 'no_window_manager' | 'window_manager_silent'
+  | 'desktop_tells_nobody' | 'desktop_silent' | 'no_window_manager' | 'window_manager_silent' | 'program_without_name'
   // A request failed.
-  | 'service_ends' | 'keys_do_not_answer' | 'apps_taken' | 'record_taken' | 'record_asked' | 'no_keyboard' | 'session_away' | 'session_unknown'
+  | 'service_ends' | 'keys_do_not_answer' | 'record_taken' | 'record_asked' | 'no_keyboard' | 'session_away' | 'session_unknown'
   | 'records_nothing' | 'no_rules' | 'rules_unknown' | 'no_trial' | 'profile_reading';
 
 export type Known =
@@ -24,7 +24,9 @@ export type Known =
   | { kind: 'kept_changed' | 'profile_has_problems'; profile: string }
   | { kind: 'kept_unusable'; profile: string; because: Reason }
   | { kind: 'rules_off'; match: string; rules: number; places: Place[]; because: Reason }
-  | { kind: 'program_unknown'; rules: number; places: Place[]; everywhere?: number; because: Reason }
+  | { kind: 'program_unknown'; rules: number; places: Place[]; because: Reason }
+  | { kind: 'apps_taken'; program: string }
+  | { kind: 'keys_stay_down'; keys: string[] }
   | { kind: 'ask_again_later'; seconds: number }
   | { kind: 'no_such_profile'; profile: string; folder: string }
   | { kind: 'profile_slow'; profile: string; limit_ms: number }

@@ -26,6 +26,8 @@ export const DESK: PlugState[] = [{ name: 'Desk Keyboard', state: 'ok' }, { name
 /** As the service says it. */
 export const PROBLEM = 'another program holds it';
 
+/** The program that tells which application is in front. */
+export const TELLS = '/usr/bin/keyrx (77)';
 /** The seconds to confirm a recording, and how long the keys are held. */
 const CONFIRM = { keys: ['Enter', 'Space'], hold_seconds: 0.03, seconds: 2, notice: true };
 /** The seconds that a recording lasts at most. */
@@ -35,6 +37,9 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const files = new Map([...demoFiles()].map(([name, f]) => [name, { form: f.form === 'script' ? 'rhai' : 'toml', file: f.file, text: f.text }]));
   let inUse: string | null = active;
   let blocked: Block = null;
+  /** Why it stopped, if not by the user. */
+  let stops: Reason | null = null;
+  const said = () => [...(stops && blocked && blocked !== 'paused' ? [stops] : []), ...host.notes];
   let alike = false;
   let plain = false;
   let others = false;
@@ -76,12 +81,12 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
   const status = (): HostStatus => ({
     mode: mode(), profile: inUse, running: mode() === 'remapping' ? rulesNow() : null, returns: mode() === 'plain_keys' ? rulesNow() : null,
     keyboards: host.desk.map(({ name, state }) => ({ name, state: state === 'ok' ? (mode() === 'remapping' ? 'held' : 'untouched') : state, problem: state === 'failed' ? PROBLEM : null, ...(state === 'failed' ? { reason: { kind: 'held_by_another' } } : {}) })),
-    notes: host.notes.map((note) => `in English: ${note.kind}`), reasons: host.notes,
+    notes: said().map((note) => `in English: ${note.kind}`), reasons: said(),
     trial_seconds_left: trial ? (trial.until - performance.now()) / 1000 : null,
     recording: recorder !== null || theirs !== null, recording_for: recorder ? '/usr/bin/keyrx-app (1)' : theirs,
     recording_seconds_left: recorder ? (recordUntil - performance.now()) / 1000 : theirs === null ? null : 60, record_seconds_left: confirming?.left() ?? null, session: host.session,
     ...(remappers.length ? { other_remappers: remappers } : {}), ...(stuck.length ? { stuck_keys: stuck } : {}),
-    ...appsOff(),
+    ...appsOff(), ...(host.front === null ? { in_front_from: TELLS } : {}),
     ...(host.offNow().length ? { rules_off: offRules() } : {}),
   });
 
@@ -220,7 +225,7 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
       case 'keep': end(true, 'kept'); return { is: 'done' };
       case 'back': end(false, 'asked'); return { is: 'done' };
       case 'pause': blocked = 'paused'; forget(); return { is: 'done' };
-      case 'resume': blocked = null; host.notes = host.notes.filter((n) => n.kind !== 'crashes_not_counted'); allowed = [...new Set([...allowed, ...remappers])]; return { is: 'done' };
+      case 'resume': blocked = null; allowed = [...new Set([...allowed, ...remappers])]; return { is: 'done' };
       case 'record':
         if (ask.on) return record();
         forget('asked');
@@ -254,9 +259,11 @@ export function fakeHost(active = 'はじめて', seconds = 0.4): FakeHost {
     plug: (desk) => tellAfter(() => {
       host.desk = desk;
     }),
-    note: (notes) => tellAfter(() => { host.notes = [...host.notes.filter((n) => n.kind === 'crashes_not_counted'), ...notes]; }),
-    uncounted: () => tellAfter(() => { blocked = 'pass_through'; host.notes = [...host.notes, { kind: 'crashes_not_counted', detail: 'no space' }]; forget(); }),
-    block: (how) => tellAfter(() => { blocked = how; forget(); }),
+    said,
+    note: (notes) => tellAfter(() => { host.notes = notes; }),
+    uncounted: () => tellAfter(() => { [blocked, stops] = ['pass_through', { kind: 'crashes_not_counted', detail: 'no space' }]; forget(); }),
+    lost: () => tellAfter(() => { [blocked, stops] = ['emergency', { kind: 'keys_lost' }]; forget(); }),
+    block: (how) => tellAfter(() => { [blocked, stops] = [how, null]; forget(); }),
     runs: (name, text) => tellAfter(() => {
       if (trial) end(false, 'replaced');
       saved(name, text);

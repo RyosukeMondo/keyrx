@@ -46,11 +46,13 @@ describe('rules for one application', () => {
     const { note } = await windowOn('service', null);
     expect(note()?.[1]).toBe('known');
     expect(note()?.[2]).not.toContain('働きません');
+    expect(note()?.[2]).toContain('/usr/bin/keyrx (77)');
   });
   it('not known: which rules it touches, and why', async () => {
     const { note, store } = await windowOn('service', REASON);
     expect(note()?.[1]).toBe('unknown');
     expect(note()?.[2]).toContain('<q lang="en">some reason</q>');
+    expect(note()?.[2]).not.toContain('知らせているのは');
     expect(note()?.[2]).toContain('アプリを指定したルール 2個は、いま働きません（「…以外のアプリ」のルールも）');
     // Those for all but some are off as well, and it says so beside them.
     for (const [apps, on] of [[['code*'], true], [['chromium'], false]] as const) {
@@ -74,7 +76,7 @@ describe('rules for one application', () => {
       const [card] = typed.cards();
       typed.free();
       expect(card?.sent).toEqual(['A']);
-      expect(card?.because[0]).toMatchObject({ say: 'unchanged', with: { but: { not: { block: 0, rule: 0 }, term: 0 } } });
+      expect(card?.because[0]).toMatchObject({ say: 'unchanged', with: { but: { not: { block: 0, rule: 0 }, term: 0, unknown: true } } });
     }
   });
   it('in English, too', async () => {

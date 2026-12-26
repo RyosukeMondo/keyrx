@@ -24,6 +24,10 @@ export interface FakeHost extends Wire {
   uncounted: () => void;
   /** Stopped by the emergency keys, or after too many crashes. */
   block: (how: 'emergency' | 'pass_through') => void;
+  /** It hung, and more was typed than the computer keeps. */
+  lost: () => void;
+  /** All that it says now: its notes, and why it stopped. */
+  said: () => Reason[];
   /** Another window has applied and kept these rules. */
   runs: (name: string, text: string) => void;
   /** Another window tries them; nobody keeps them there. */

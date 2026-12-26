@@ -19,6 +19,7 @@ const say = (elsewhere: Else): Say => ({
   cannot_lock: ({ detail }) => `ほかの keyrx と同時に使わないための印を、付けられません（${detail}）。`,
 
   emergency_keys: () => '非常キーが押されたので、どのキーボードも使っていません。再開すると、また使います。',
+  keys_lost: () => 'keyrx がしばらく動けず、その間に、パソコンが覚えておける数より多くのキーが打たれました（1つを押したままでも、そうなります）。非常キーも打たれたかもしれないので、どのキーボードも使っていません。再開すると、また使います。',
   crashed: ({ times }) => `続けて ${times}回、異常終了したので、どのキーボードにも触れていません。再開すると、もう一度使ってみます。`,
   crashes_not_counted: ({ detail }) => `異常終了の回数を数えられないので、どのキーボードにも触れていません（${detail}）。再開すると、それでも使います。`,
   stands_by: ({ programs }) => `${programs.join('、')} もキーを変えるので、keyrx は待っています。`,
@@ -28,7 +29,7 @@ const say = (elsewhere: Else): Say => ({
   kept_changed: ({ profile }) => `設定「${profile}」のファイルは、使い続けることにした時から変わっています。keyrx は、その時の内容で始めました。`,
   kept_unusable: ({ profile, because }) => `設定「${profile}」のファイルは、いま使えません。keyrx は、使い続けることにした時の内容で始めました。理由: ${nested(because, elsewhere)}`,
   rules_off: ({ match, rules, because }) => `「${match}」だけのルール ${rules}個は、いま働きません: ${nested(because, elsewhere)}`,
-  program_unknown: ({ rules, everywhere = 0, because }) => `前面のアプリが分からないので、アプリを指定したルール ${rules + everywhere}個は、いま働きません: ${nested(because, elsewhere)}`,
+  program_unknown: ({ rules, because }) => `前面のアプリが分からないので、アプリを指定したルール ${rules}個は、いま働きません: ${nested(because, elsewhere)}`,
 
   apps_not_running: () => '前面のアプリを見分けるプログラム（keyrx apps）が、いまの画面で動いていません。',
   apps_ended: () => '前面のアプリを見分けるプログラム（keyrx apps）が、終わりました。',
@@ -42,9 +43,12 @@ const say = (elsewhere: Else): Say => ({
   no_window_manager: () => '教えてくれるウィンドウマネージャーが動いていません（EWMH）。',
   window_manager_silent: () => 'ウィンドウマネージャーが教えません（_NET_ACTIVE_WINDOW）。',
 
+  program_without_name: () => '前面のウィンドウのプログラムが、名前を教えません。',
+
   service_ends: () => 'keyrx 本体は、いま終わるところです。',
   keys_do_not_answer: () => 'keyrx 本体の、キーを受け持つ部分が答えません。',
-  apps_taken: () => '前面のアプリは、もう別のプログラムが知らせています。',
+  keys_stay_down: ({ keys }) => `ほかのプログラムには、${keys.join('、')} が押されたままになっています。keyrx には、それを直すためにキーボードへ書き込む権限がありません。keyrx を一時停止して、そのキーを一度押して離してから、再開してください。`,
+  apps_taken: ({ program }) => `前面のアプリは、もう別のプログラム（${program}）が知らせています。`,
   ask_again_later: ({ seconds }) => `前の確かめで、2つのキーが押されませんでした。${seconds}秒待ってから、もう一度押してください。`,
   record_taken: () => 'もう別のプログラムが記録しています。',
   record_asked: () => '別のプログラムが、記録を確かめるキーを待っています。',

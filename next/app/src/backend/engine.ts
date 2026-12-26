@@ -18,12 +18,6 @@ export const loadEngine = async (): Promise<void> => {
   await init();
 };
 
-/** The page sees no application, so rules that ask for one never apply here.
- * The engine alone takes "in none of these" for true then. */
-const blind = (keymap: Keymap): string => JSON.stringify({
-  keyboards: keymap.keyboards.map((b) => ({ ...b, rules: b.rules.map((r) => ({ ...r, when: r.when.map((t) => (t.is === 'app' && !t.on ? { ...t, on: true, apps: t.apps.map((name) => `!${name}`) } : t)) })) })),
-});
-
 const parse = <T>(json: string): T => JSON.parse(json) as T;
 
 export function readFile(text: string): Read {
@@ -97,7 +91,7 @@ export interface Kept {
 
 /** The recorder of the service, for a keyboard called `name`. */
 export function keepTyping(keymap: Keymap, name: string, at: number): Kept {
-  const keeper = Keeper.start(blind(keymap), name, at);
+  const keeper = Keeper.start(JSON.stringify(keymap), name, at);
   return {
     key: (time, key, press) => keeper.key(time, key, press),
     passes: (time) => keeper.passes(time),
@@ -115,7 +109,7 @@ export const laterBy = <C extends RawCard>(card: C, by: number): C => ({
 
 /** The keys of a part of a recording, whose first key was at `since`. */
 export function cardsIn({ recording, keymap, began, until, over }: Part<unknown>, name: string, since: number): Card[] {
-  const lab = Lab.of(blind(keymap), name, false);
+  const lab = Lab.of(JSON.stringify(keymap), name, false);
   lab.look_at(recording(false), until - began);
   const cards = withModifiers(parse(lab.cards()), parse(lab.sent()));
   lab.free();
@@ -128,7 +122,7 @@ export function cardsIn({ recording, keymap, began, until, over }: Part<unknown>
 /** A keyboard called `name` with this keymap; times are microseconds. */
 export function typeWith(keymap: Keymap, name: string): Typed {
   // The words of the engine's own cards are not used.
-  const lab = Lab.of(blind(keymap), name, false);
+  const lab = Lab.of(JSON.stringify(keymap), name, false);
   const explained = (cards: string, sent: string, by: Keymap) => withWhy(withModifiers(parse(cards), parse(sent)), by);
   return {
     key: (at, key, press) => void lab.key(at, key, press),
@@ -136,7 +130,7 @@ export function typeWith(keymap: Keymap, name: string): Typed {
     due: () => lab.next_deadline(),
     cards: () => explained(lab.cards(), lab.sent(), keymap),
     cardsWith: (other) => {
-      const json = blind(other);
+      const json = JSON.stringify(other);
       return explained(lab.cards_of(json), lab.sent_of(json), other);
     },
     recording: (masked) => lab.recording(masked),

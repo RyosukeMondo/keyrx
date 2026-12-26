@@ -41,8 +41,9 @@ export interface HostStatus {
   other_remappers?: string[];
   stuck_keys?: string[];
   rules_off?: RulesOff[];
-  /** `everywhere`: those for all programs but some, if they are counted apart. */
-  app_rules_off?: { rules: number; everywhere?: number; because: string; reason?: Reason };
+  app_rules_off?: { rules: number; because: string; reason?: Reason };
+  /** The program that tells which application is in front. */
+  in_front_from?: string;
   notes?: string[];
   /** The same as `notes`, in the same order. */
   reasons?: Reason[];

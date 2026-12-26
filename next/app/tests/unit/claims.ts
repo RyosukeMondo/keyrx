@@ -161,8 +161,9 @@ export const CLAIMS: Record<string, Judge> = {
   'top.failed': (c) => c.truth.rules !== null && !anyHeld(c) && c.world.desk().some((d) => d.state === 'failed'),
   'top.leftAlone': (c) => c.truth.rules !== null && c.world.desk().length > 0 && c.world.desk().every((d) => d.state === 'not_chosen'),
   'top.paused': (c, [o]: [string[]]) => c.world.mode() === 'paused' && without(c, o),
-  'top.emergency': (c, [o]: [string[]]) => c.world.mode() === 'emergency' && without(c, o),
+  'top.emergency': (c, [o]: [string[]]) => c.world.mode() === 'emergency' && without(c, o) && !noted(c).some((n) => n.kind === 'keys_lost'),
   'top.crashed': (c, [o]: [string[]]) => c.world.mode() === 'pass_through' && without(c, o) && !noted(c).some((n) => n.kind === 'crashes_not_counted'),
+  'top.keysLost': (c, [o]: [string[]]) => c.world.mode() === 'emergency' && without(c, o) && noted(c).some((n) => n.kind === 'keys_lost'),
   'top.notCounted': (c, [o]: [string[]]) => c.world.mode() === 'pass_through' && without(c, o) && noted(c).some((n) => n.kind === 'crashes_not_counted'),
   'top.unused': (c, [o]: [string[]]) => c.world.mode() === 'no_profile' && without(c, o),
   'top.plainKeys': (c, [o]: [string[]]) => without(c, o) && !c.truth.paused,
@@ -349,7 +350,7 @@ const tellsOfChanges = (c: Case) => {
   return said === parts(c).filter((part, i, all) => otherThan(all[i - 1], part)).length;
 };
 
-const noted = (c: Case) => (lives(c) ? c.world.service?.wire.notes ?? [] : []);
+const noted = (c: Case) => (lives(c) ? c.world.service?.wire.said() ?? [] : []);
 
 function hasBlock(keymap: Keymap | null, match: string): boolean {
   return keymap?.keyboards.some((b) => b.match === match) ?? false;

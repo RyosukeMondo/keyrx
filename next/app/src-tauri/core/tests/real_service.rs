@@ -63,7 +63,7 @@ fn rules_for_an_application_come_with_the_reason_why_they_are_off() {
     let text = with("B = \"C\"\n[[keyboard.when]]\napp = \"code*\"\n[keyboard.when.keys]\nA = \"Escape\"\n[[keyboard.when]]\napp = \"!code*\"\n[keyboard.when.keys]\nD = \"Escape\"");
     s.tries(&text).unwrap();
     let off = s.ask(&Ask::Status)["app_rules_off"].take();
-    assert_eq!((&off["rules"], &off["everywhere"]), (&1.into(), &1.into()));
+    assert_eq!(off["rules"], 2);
     assert_eq!(off["because"], NOT_ASKED.to_string());
     assert_eq!(off["reason"]["kind"], "not_asked_yet");
     s.ask(&Ask::Back);

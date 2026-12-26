@@ -36,8 +36,8 @@ describe('a sentence of the service', () => {
     expect(said).toMatch(/[ぁ-ん].*。$/);
     expect(said).not.toMatch(/undefined|\[object|NaN/);
     for (const [field, value] of one.facts) {
-      if (field === 'places' || field === 'everywhere') continue;
-      const wanted = field === 'because' ? '拡張機能' : field === 'limit_ms' ? '4.711' : one.kind === 'program_unknown' ? '9422' : Array.isArray(value) ? 'FACT、OTHER' : String(value);
+      if (field === 'places') continue;
+      const wanted = field === 'because' ? '拡張機能' : field === 'limit_ms' ? '4.711' : Array.isArray(value) ? 'FACT、OTHER' : String(value);
       expect(said, field).toContain(wanted);
     }
   });
