@@ -101,7 +101,7 @@ permission belongs to the terminal and so to everything in it: use the app.
 | What | How |
 |---|---|
 | the same settings files give the same keys at the same time as on Linux and Windows | `tests/same_result.rs`: every key of 9 scripts of hands, three pretend computers |
-| left and right modifiers, 英数/かな/JIS signs, repeat, sleep, lock, Secure Input, permission taken away, borrowed keys | `tests/whole.rs`, on a pretend Mac |
+| left and right modifiers, 英数/かな/JIS signs, repeat, sleep, lock, Secure Input, permission taken away, borrowed keys | `tests/whole.rs` and `tests/letting_go.rs`, on a pretend Mac |
 | two keyboards, two keyrx, a keyboard that has just come | `tests/several.rs` |
 | killed and frozen workers and watchdogs | `tests/processes.rs`, real processes, pretend keyboard |
 | key codes, flags | against the tables of macOS itself, `src/macos/event.rs` |
