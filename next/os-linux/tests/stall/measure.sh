@@ -13,7 +13,9 @@ cd "$(dirname "$0")/../../../.."
 mkdir -p target
 snap=$(mktemp -d "$PWD/target/snap.XXXXXX")
 trap 'rm -rf -- "$snap"' EXIT
-git archive "${1:-HEAD}" | tar -x -C "$snap"
+# -m: the files are as new as the copy. With the times of the commit cargo would
+# take what another commit left in the shared target folder for up to date.
+git archive "${1:-HEAD}" | tar -xm -C "$snap"
 cp next/os-linux/tests/stall/attack.rs "$snap/next/os-linux/tests/attack.rs"
 python3 - "$snap" <<'P'
 import os, sys
