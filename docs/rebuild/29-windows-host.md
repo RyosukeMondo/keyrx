@@ -347,6 +347,7 @@ it had seen before the hook was off. In the random tests the hand now also moves
 **A hook of another program that is set after keyrx and is slow** (`vm-tests/30-skipped.sh`, *real*). Measured with a hook that stops every key: up to 250 ms Windows
 obeys; after about 300 ms the programs get the key although the hook stops it later, and some releases (3 of 3 at 900 ms) are never told. Before the repair keys came twice
 and Ctrl from a rule could stay down (3 of 3 rounds); now a press that comes too late passes (0 of 3).
+Not covered: somebody made `LowLevelHooksTimeout` in the registry shorter than 250 ms (not measured).
 What is left: if a press came in time and its release is never told, what the rule gave stays down until that key is pressed once more. Raw Input tells exactly these keys, with the
 same time, but `tools/check_exe.py` forbids it on purpose; whether to allow it is a decision of the owner.
 
