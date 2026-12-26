@@ -275,6 +275,26 @@ fn a_press_that_is_still_held_when_ours_ends_is_gone_without_a_trace() {
     assert_eq!(player.theirs(), []);
 }
 
+/// The other limit, and no order of calls removes it: a release that fell into
+/// the grab can be told only after the keyboard is free. Who taps the key again
+/// before that is seen by the others as pressing a key that is down. Nothing
+/// stays down, and no press is missing.
+#[test]
+#[ignore = "needs /dev/uinput: scripts/uinput-tests.sh keyrx_os_linux"]
+fn a_tap_before_the_release_could_be_told_joins_the_one_before() {
+    use Moment::{BeforeGrab, BeforeReturn, Returned};
+    let _limit = Limit::new();
+    let (came, player) = Desk::new().play(&[
+        (BeforeGrab, 0, &[(K, 1)]),
+        // Held when we looked, so no press of ours could cover it.
+        (BeforeReturn, 0, &[(K, 0)]),
+        (Returned, 0, &[(K, 1), (K, 0)]),
+    ]);
+    assert_eq!(came.theirs, [(K, 1), (K, 1), (K, 0)]);
+    assert_eq!(came.typed, [0_u16; 0]);
+    assert_eq!(player.input.stuck, [0_u16; 0]);
+}
+
 /// A pause can come before the next try. The keys that are down for the others
 /// are not forgotten with it, and neither is a key that is held just then.
 #[test]
