@@ -220,6 +220,10 @@ The scripts were compared by reading with `scripts/windows-vm.sh` of `rebuild/20
 2026-12-26, Windows 11 Enterprise evaluation, Japanese, **build 26300.10251** in the VM of `vagrant/windows` (KVM on a PC that has other work). Programs built from `ad5da42d`,
 all tests one after the other; 16 and 26 after them, on the same programs, because 16 had a fault in the script and 26 was new. The first trials ran on build 26300.9457; Windows updated itself in between.
 
+**Again on 2026-12-26 in the afternoon, build 26300.9457, programs of `6f14693e`, all 30 tests in one run: 29 ok, 0 with a fault, 19 (sleep) skipped, 376 checks.** New in it: 27 number pad with a Shift
+made by a rule (104 s), 28 the trial for a real PC (94 s), 29 a keyboard pulled out (60 s), 30 a slow hook set after keyrx (91 s). The hour of load: 0 restarts, 0 of 323 rounds with wrong keys. After a
+sign-in keyrx runs within 7 to 13 s here; until then keys are plain. The table is the run before:
+
 | Test | Result | s |
 |---|---|---|
 | 10 unit tests in Windows | ok | 21 |
