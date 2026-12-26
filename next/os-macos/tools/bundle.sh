@@ -14,6 +14,9 @@ cd "$(dirname "$0")/../../.."
 target=${CARGO_TARGET_DIR:-target}
 version=$(cargo metadata --no-deps --format-version 1 |
     python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "keyrx-os-macos"))')
+# Paths of this Mac stay out of the program.
+export RUSTFLAGS="--remap-path-prefix=$PWD=/keyrx --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo \
+--remap-path-prefix=$(rustc --print sysroot)=/rust"
 cargo build --release --locked -p keyrx-os-macos --bin keyrx-macos
 
 app="$out/keyrx service.app"
