@@ -1,5 +1,6 @@
 // Where the keyboard goes after a choice. With a mouse or a real key, the next
 // thing is a field that listens; with Tab and Enter the focus stays near.
+import { isAdrift } from './keep-focus.ts';
 import type { MouseEvent } from 'react';
 
 export const EAR = 'ear';
@@ -18,8 +19,9 @@ export function focusOn(selector: string): void {
   const gone = new AbortController();
   latest = gone;
   const from = document.activeElement;
-  // What had the focus may be gone with the drawing; then the page has it.
-  const isStill = () => [from, document.body, null].includes(document.activeElement);
+  // What had the focus may be gone with the drawing; then the page has it, or
+  // what is beside it, which nobody chose either.
+  const isStill = () => document.activeElement === from || isAdrift();
   const leave = () => gone.abort();
   document.addEventListener('pointerdown', leave, { capture: true, signal: gone.signal });
   document.addEventListener('keydown', (e) => { if (e.key === 'Tab') leave(); }, { capture: true, signal: gone.signal });

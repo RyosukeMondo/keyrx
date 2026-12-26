@@ -24,8 +24,7 @@ export interface Conflict {
   there: There;
   /** The change for what is there now; null: it cannot be made any more. */
   mine: EditChange | null;
-  /** Made together with `mine`, and what then goes with them. */
-  along?: EditChange[];
+  /** What then goes with it. */
   goes?: EditChange[];
 }
 

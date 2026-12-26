@@ -480,3 +480,18 @@ tests in `outside.test.ts` and `told.test.ts` that failed before (15 failures, n
 
 Not repaired: a set of keys with an off switch inside it (`Q = { toggle = "nav" }` in `nav`) whose way in was removed
 stays in the file, and the window does not say that nothing leads there. Nothing is lost by it.
+
+### And once more
+
+A fourth one, on the repairs of those: **2 blocking, 2 important, all repaired**, tests in `left-behind.test.ts`.
+
+- blocking: with three switches in each other, one answer took away what another had promised to keep. The questions are
+  now made from what would be gone if everything of this window were written. A random test (`questions.test.ts`) had
+  121 cases in 64,139 where a new rule went unnamed; now 0
+- blocking: rules listed as not back were no reason to ask before closing
+- keeping something else took that list away; now only the places that were kept
+- comments could drop out of the list when the file was unreadable as the trial ended
+
+The walk of this round (12 jobs): 0 blocking. It found that applying with Enter could put the focus on "undo" instead of on the
+answer: the new keeper of the focus and the question ran against each other. Now what the keeper gave is nobody's choice
+(`kept.spec.ts`, `chord.spec.ts` and `access.spec.ts` 8 times each). Before, these failed in some of the runs.

@@ -41,74 +41,56 @@ function takenFrom(change: EditChange): string | null {
   return was !== undefined && (change.now ? switches(change.now)?.layer : undefined) !== was ? was : null;
 }
 
-/** The rules of `base` that `goes` would leave without a key that switches to
- * them, and takes along without having named them. */
-function strays(base: Keymap, goes: EditChange[]): Stray[] {
-  const after = withChanges(base, goes);
+/** The rules of `base` that `mine` would leave without a key that switches to
+ * them, and that nobody was told of. */
+function strays(base: Keymap, mine: EditChange[], told: Set<string>): Stray[] {
+  const after = withChanges(base, mine);
   const live = effective(after);
-  const named = new Set(goes.map(spotOf));
   return after.keyboards.flatMap((block) => {
     const kept = new Set((live.keyboards.find((b) => b.match === block.match)?.rules ?? []).map((r) => JSON.stringify(r)));
     const change = (rule: Rule): Stray => ({ what: 'rule', ...addressIn(block.match, rule), was: rule.action, now: null });
-    return block.rules.filter((r) => !kept.has(JSON.stringify(r))).map(change).filter((c) => !named.has(spotOf(c)));
+    return block.rules.filter((r) => !kept.has(JSON.stringify(r))).map(change).filter((c) => !told.has(spotOf(c)));
   });
 }
 
-interface Held { switchers: EditChange[]; along: EditChange[]; unknown: Stray[] }
-
-/** Holds back the switches whose removal would take unnamed rules along. */
-function held(base: Keymap, goes: EditChange[]): Held {
-  const named = new Set(goes.map(spotOf));
-  let left = goes;
-  const switchers: EditChange[] = [];
-  const along: EditChange[] = [];
-  const unknown = new Map<string, Stray>();
-  for (;;) {
-    const lost = strays(base, left);
-    const layers = new Set(lost.flatMap(layersOf));
-    const now = left.filter((c) => layers.has(takenFrom(c) ?? ''));
-    if (!now.length) return { switchers, along, unknown: [...unknown.values()] };
-    lost.filter((s) => !named.has(spotOf(s))).forEach((s) => unknown.set(spotOf(s), s));
-    const under = left.filter((c) => c.what === 'rule' && c.now === null && layersOf(c).some((l) => layers.has(l)) && !now.includes(c));
-    switchers.push(...now);
-    along.push(...under);
-    left = left.filter((c) => !now.includes(c) && !under.includes(c));
-  }
-}
-
-const inside = (c: EditChange, layer: string | null): boolean => c.what === 'rule' && layersOf(c).some((l) => l === layer);
-
-/** `change` and the switches that go with it, because it leads to them. */
-function chain(change: EditChange, switchers: EditChange[]): EditChange[] {
-  const all = [change];
+/** `layer` and every layer that a key in it leads to. */
+function below(base: Keymap, layer: string): Set<string> {
+  const rules = base.keyboards.flatMap((b) => b.rules);
+  const all = new Set([layer]);
   // It grows while it is walked through.
-  for (const outer of all) all.push(...switchers.filter((c) => !all.includes(c) && inside(c, takenFrom(outer))));
+  for (const at of all) {
+    for (const rule of rules.filter((r) => r.when.some((t) => t.is === 'layer' && t.on && t.layer === at))) {
+      const next = switches(rule.action)?.layer;
+      if (next !== undefined) all.add(next);
+    }
+  }
   return all;
 }
 
-/** One question for each key that somebody took a switch from, so that no
- * answer decides about a key that it does not name. */
-function questions({ switchers, along, unknown }: Held, own: EditChange[]): Conflict[] {
-  const mine = new Set(own.map(spotOf));
-  const asked = switchers.filter((c) => mine.has(spotOf(c)));
-  const reached = new Set(asked.flatMap((c) => chain(c, switchers)));
-  return [...asked, ...switchers.filter((c) => !reached.has(c))].map((change) => {
-    const all = chain(change, switchers);
-    const goes = <T extends EditChange>(from: T[]) => from.filter((c) => all.some((s) => inside(c, takenFrom(s))));
-    return { change, there: { unknown: goes(unknown) }, mine: change, along: all.filter((c) => c !== change && !mine.has(spotOf(c))), goes: goes(along) };
+/** One question for each key that somebody took a switch from, if rules would
+ * go with it that nobody was told of. It names them all, so that no answer
+ * decides about something that it does not say. */
+function questions(base: Keymap, mine: EditChange[], goes: EditChange[]): Conflict[] {
+  const unknown = strays(base, mine, new Set(goes.map(spotOf)));
+  if (!unknown.length) return [];
+  return mine.flatMap((change) => {
+    const layer = takenFrom(change);
+    if (layer === null) return [];
+    const all = below(base, layer);
+    const inside = <T extends EditChange>(changes: T[]) => changes.filter((c) => c.what === 'rule' && layersOf(c).some((l) => all.has(l)));
+    const lost = inside(unknown);
+    return lost.length ? [{ change, there: { unknown: lost }, mine: change, goes: inside(goes) }] : [];
   });
 }
 
 export function fit({ own, goes }: Wish, base: Keymap): Fitted {
   const mine = rebaseOn(own, base);
-  const going = rebaseOn(oncePerSpot([...goes, ...own.filter((c) => takenFrom(c) !== null)]), base);
-  const asked = held(base, going.applies);
-  const { switchers } = asked;
-  const stays = new Set(switchers.map(spotOf));
-  const draft = withChanges(base, mine.applies.filter((c) => !stays.has(spotOf(c))));
+  const going = rebaseOn(oncePerSpot([...goes, ...own]), base);
+  const asked = questions(base, mine.applies, going.applies);
+  const stays = new Set(asked.map((c) => spotOf(c.change)));
   return {
-    draft,
-    conflicts: [...mine.conflicts.filter((c) => !stays.has(spotOf(c.change))), ...questions(asked, own)],
+    draft: withChanges(base, mine.applies.filter((c) => !stays.has(spotOf(c)))),
+    conflicts: [...mine.conflicts, ...asked],
     shared: mine.already_there,
     sharedGoes: going.already_there,
   };

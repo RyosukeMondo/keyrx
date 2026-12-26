@@ -49,7 +49,7 @@ export const newDoc = (loaded: GoodProfile): Doc => ({ loaded, applied: loaded.k
 /** The changes of this window, wherever they stand now. */
 function allOf(doc: Doc): Wish {
   const { own, goes } = wishOf(doc.applied, doc.draft);
-  const asked = doc.conflicts.flatMap((c) => [c.change, ...(c.along ?? [])]);
+  const asked = doc.conflicts.map((c) => c.change);
   return {
     own: oncePerSpot([...own, ...asked, ...doc.shared]),
     goes: oncePerSpot([...goes, ...asked, ...doc.conflicts.flatMap((c) => c.goes ?? []), ...doc.shared, ...doc.sharedGoes]),
@@ -130,7 +130,7 @@ export function reread(doc: Doc, loaded: GoodProfile, wrote: Wrote | null, kept:
 export function chosen(doc: Doc, conflict: Conflict, mine: boolean): Doc {
   const conflicts = doc.conflicts.filter((c) => c !== conflict);
   const change = mine ? conflict.mine : null;
-  return change ? { ...doc, conflicts, draft: forced([change, ...(conflict.along ?? [])], doc.draft), past: [...doc.past, doc.draft], future: [] } : { ...doc, conflicts };
+  return change ? { ...doc, conflicts, draft: forced([change], doc.draft), past: [...doc.past, doc.draft], future: [] } : { ...doc, conflicts };
 }
 
 const results = new WeakMap<Doc, Written>();

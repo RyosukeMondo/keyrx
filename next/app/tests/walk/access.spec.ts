@@ -164,7 +164,10 @@ test('at 200 % nothing is wider than the window', async ({ user: { page } }) => 
 test('a dialog gives the focus back to the button that opened it', async ({ user: { page } }) => {
   await page.click('.cap[data-key="CapsLock"]');
   await page.click('[data-kind="swap"]');
+  // The field listens from the next picture on, which a robot can outrun.
+  await expect(page.locator('#ear')).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(page.locator('#start')).toBeEnabled();
   for (const id of ['profile', 'keyboard', 'look', 'demo', 'start']) {
     await page.focus(`#${id}`);
     await page.keyboard.press('Enter');

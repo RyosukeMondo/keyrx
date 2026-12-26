@@ -1,6 +1,6 @@
 // What a write of this window took out of the file, and how it gets back: the
 // comments when a change is undone, and after a trial that nobody kept.
-import { changesOf, rebaseOn, takenBack, write, type Comment, type EditChange, type Written } from '../backend/changes.ts';
+import { changesOf, rebaseOn, spotOf, takenBack, write, type Comment, type EditChange, type Written } from '../backend/changes.ts';
 import { readFile } from '../backend/engine.ts';
 import { oncePerSpot } from './fit.ts';
 import { ruleAt, sameAction, type Keymap } from '../model/keymap.ts';
@@ -18,7 +18,9 @@ export const remembered = (writes: Write[], { text, was }: Write): Write[] => [.
 /** A comment that is gone, and how often the file had its words. */
 export type Lost = Comment & { had: number };
 
-const timesIn = (file: string, words: string): number => file.split('\n').filter((line) => line.trimEnd().endsWith(words)).length;
+/** Lines that end with this comment. A `#` in quotes begins none. */
+const timesIn = (file: string, words: string): number =>
+  file.split('\n').filter((line) => line.trimEnd().endsWith(words) && !line.trimEnd().slice(0, -words.length).replace(/"[^"]*"|'[^']*'/g, '').includes('#')).length;
 
 export const lostFrom = (file: string, comments: Comment[]): Lost[] => comments.map((c) => ({ ...c, had: timesIn(file, c.text.trimEnd()) }));
 
@@ -94,6 +96,12 @@ export const both = (first: Unreturned | null, second: Unreturned): Unreturned =
 export function lacking({ back, comments }: Unreturned, file: Keymap, text: string): Unreturned {
   const { applies, conflicts } = rebaseOn(back, file);
   return { back: [...applies, ...conflicts.map((c) => c.change)], comments: stillLost(comments, text) };
+}
+
+/** After `kept`, which somebody chose since: what was at those places is decided. */
+export function afterKeeping(left: Unreturned | null, kept: EditChange[]): Unreturned | null {
+  const chosen = new Set(kept.map(spotOf));
+  return left && { ...left, back: left.back.filter((c) => !chosen.has(spotOf(c))) };
 }
 
 /** Only its comments: the rules are decided. */

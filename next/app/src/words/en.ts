@@ -194,7 +194,7 @@ export const en: Texts = {
     hand: { left: 'left', right: 'right', either: 'either' },
     openSet: (phrase) => `Choose the keys ${phrase}`,
     openSetCount: (n) => (n ? `${n} chosen` : 'None chosen yet. As it is, nothing happens'),
-    orphans: (n) => `${n} rule(s) are without a use now: no key leads to them. The button beside “Apply to the keyboard” lists them.`,
+    orphans: (n, inFile) => `${n} rule(s) are without a use now: no key leads to them. ${inFile ? 'Applying removes them from the file, too. ' : ''}The button beside “Apply to the keyboard” lists them.`,
     meterIdle: 'Press it in “Try” and this shows how long it is held.',
     meterTap: (ms) => `${ms} ms — let go now for a tap`,
     meterHold: (ms) => `${ms} ms — it is a hold`,

@@ -206,7 +206,7 @@ export const ja = {
     hand: { left: '左', right: '右', either: 'どちらでも' },
     openSet: (phrase: string) => `${phrase}のキーを決める`,
     openSetCount: (n: number) => (n ? `${n}個決めてあります` : 'まだ1つも決めていません。このままでは何も起きません'),
-    orphans: (n: number) => `ここに入るキーがなくなり、使えないルールが ${n}個あります。「キーボードに反映する」の隣のボタンで見られます。`,
+    orphans: (n: number, inFile: number) => `ここに入るキーがなくなり、使えないルールが ${n}個あります。${inFile ? '反映すると、ファイルからも消えます。' : ''}「キーボードに反映する」の隣のボタンで見られます。`,
     meterIdle: '「ためす」で押すと、押している時間がここに伸びます。',
     meterTap: (ms: number) => `${ms} ミリ秒 — 今離すと「軽く」`,
     meterHold: (ms: number) => `${ms} ミリ秒 — 「押し続け」になりました`,
