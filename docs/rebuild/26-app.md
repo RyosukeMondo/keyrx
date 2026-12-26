@@ -403,18 +403,18 @@ file. Keeping a trial, recording and closing in the usual way were only tested w
 
 The times of the window are of the first version, not measured again.
 
-Checks of 2026-12-25, after the fourth walk of a first-time user (`pnpm check`, `pnpm walk`):
+Checks of 2026-12-26, after a recording that goes on across changes and the kinds of the
+sentences of the service (`pnpm check`, `pnpm walk`):
 
 | Check | Result |
 |---|---|
-| unit tests | 272 of 272, with the two of "What the screen claims": 652 of 652 pairs of states that can be, and 4,800 random steps (40 and 60 seeds, 48 steps) |
-| the same two on the app as it was before (`0fd80a03`) | they find seven of the eight blocking points of that walk: 385 times no question before closing, 14 changes lost, and false texts about the keyboards, the trial and the try-it field |
-| walks in a browser | 104 of 104; 38 of them ask axe, 0 violations |
-| the walk for narrow windows on the app before | 8 of its 18 fail, the eighth point |
-| engine for the page | 9 of 9, not run again since |
-| shell without a window | 42 of 42; some of them talk to the real service on a pretend computer |
+| unit tests | the last whole run had one failure, a claim that the random work of the demo did not reach (repaired in the test, that file passed alone since); a whole run after it is still to come |
+| more random work (`KEYRX_FIRST=61 KEYRX_SEEDS=300 vitest run tests/unit/truth.test.ts`) | seeds 61 to 300 in both worlds, 48 steps each. Seeds 48, 77, 98 and 111 found four faults, repaired since; after the last change 61 to 110 and 161 to 300 were run again, clean |
+| walks in a browser | 149 of 149; axe 0 violations |
+| engine for the page | 11 of 11 |
+| shell without a window, some with the real service on a pretend computer | all passed, clippy clean; not run again after the merge of the newest service |
 | the real window (`tests/shell/close.sh`) | asks before it closes with a change, stays, closes when told so, and at once with nothing to lose |
-| parts broken on purpose, one at a time | of 29 for this round 23 were noticed; after two tests, a stricter judge and a check that what has to be said is there, all 29 |
+| parts broken on purpose, one at a time | 5 of 5 in the shell noticed. In the page 43: 14 were missed at first and 6 not tried by the long run (4 texts to break had changed, 2 came after its end); with new tests each of these 20 was noticed when tried alone |
 
 ## Needed from others
 
