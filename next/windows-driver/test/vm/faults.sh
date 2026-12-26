@@ -24,7 +24,7 @@ all_type() { # WHEN KEYBOARD...
   check "$when: nothing stays down: $(held)" '[ -z "$(held)" ]'; no_window
 }
 healthy() { # WHEN
-  now=$(facts); check "$1: $now" '[ "$now" = "$before" ]'
+  now=$(facts); check "$1: $now" '[ "$now" = "$at_first" ]'
 }
 rules_for_one() {
   local one part
@@ -98,11 +98,11 @@ signature() {
 verifier() {
   said=$(admin 'verifier /querysettings; verifier /query'); echo "$said" | sed 's/^/      /' | head -60
   check "Driver Verifier watched keyrxmark" 'grep -qi keyrxmark <<< "$said"'
-  check "no minidump: $(admin '(Get-ChildItem C:\Windows\Minidump -ErrorAction SilentlyContinue).Name')" '[ "$(facts | cut -d" " -f1)" = "$(cut -d" " -f1 <<< "$before")" ]'
+  check "no minidump: $(admin '(Get-ChildItem C:\Windows\Minidump -ErrorAction SilentlyContinue).Name')" '[ "$(facts | cut -d" " -f1)" = "$(cut -d" " -f1 <<< "$at_first")" ]'
 }
 
 "$vm" copy "$work"/keyrx.exe "$work"/keyrx-background.exe "$work"/desk.exe "$work"/trial.exe vm:C:/keyrx-tools/
-before=$(facts); need "the driver works: $before" '[[ "$before" == *"silent=0 doubled=0 problem=0"* && "$before" != *numbers=0* ]]'
+at_first=$(facts); need "the driver works: $at_first" '[[ "$at_first" == *"silent=0 doubled=0 problem=0"* && "$at_first" != *numbers=0* ]]'
 [ $# -gt 0 ] || set -- plug crash hibernate verifier signature
 for part; do echo "-- $part"; "$part"; done
 test_ends
