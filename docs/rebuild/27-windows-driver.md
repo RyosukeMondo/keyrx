@@ -10,7 +10,7 @@ found, *I* = our inference, **M** = measured here. Continues `24-windows-keyboar
 ## Answer
 
 - **Needed:** measured on the owner's PC, Raw Input never came in time (document 24, second run). **Possible:** `next/windows-driver/`
-  (driver 351 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **It was never installed, loaded or run.**
+  (driver 351 lines of C) compiles on Linux, Microsoft's InfVerif calls the INF valid. **In the test Windows it works: see "0.1.3.0 in the test Windows".**
 - **Only on external keyboards the user chose.** The built-in one is never marked. This makes a lock-out unlikely, not impossible.
 - **Windows can take the driver off a keyboard again** (driver update, another USB port). The keyboard then types, its own rules stop,
   keyrx says so and offers one click to repair.
@@ -221,7 +221,7 @@ reports and cannot write `ExtraInformation` (*I*). It could announce "keyboard 2
 | `build.sh` in a container, no network: clang-cl 19, WDK and SDK 10.0.28000.3231 from NuGet, `/W4 /WX /kernel /guard:cf` | no warning; `keyrxmark.sys` 22,016 bytes, unsigned. Container: `debian:stable-slim` with clang, clang-tools, lld, llvm; `LLVM=-19` |
 | Microsoft's `infverif.exe` in Wine, `/w` and `/h` | valid; three broken or class-wide variants refused by `/w` |
 | `clang-cl --analyze` | nothing reported; a planted null pointer is found. It knows no Windows rules such as IRQL. (The clang-tidy run named here before had checked nothing) |
-| `build.sh`, then `vm/sign.sh` twice, in the container of `Dockerfile`, no network | no warning; `keyrxmark.sys` 24,984 bytes with the test signature; `osslsigncode` accepts the signature and finds the `.sys` in the catalog. It cannot check the INF against the catalog. A key folder inside a repository, or inside the folder for the VM (or the other way round), is refused: `test/test_sign.sh` |
+| `build.sh`, then `vm/sign.sh` twice, in the container of `Dockerfile`, no network | no warning; `keyrxmark.sys` 23,960 bytes (0.1.3.0) with the test signature; `osslsigncode` accepts the signature and finds the `.sys` in the catalog. It cannot check the INF against the catalog. A key folder inside a repository, or inside the folder for the VM (or the other way round), is refused: `test/test_sign.sh` |
 | `test/test_vm.ps1`, PowerShell 7.4 on a pretend Windows | the commands, each twice; 40 refusals change nothing; 22 mistakes put into `lib.ps1` by hand all caught (two only after the test was improved); the analyzer finds nothing PowerShell 5.1 lacks |
 | **Loaded, run; `/analyze`, CodeQL, Driver Verifier, HLK** | **not done**; need Windows |
 
@@ -255,11 +255,64 @@ New after the first review: driver installed again (4a), other port (4b), upgrad
 place (4c), AltGr, number pad, Japanese keys and Filter Keys (2), way back without any keyboard (8, 9), number 1 again (10), false spare (10a);
 after the second: the name twice (5a), low resources (5b), removal while typing (5c).
 
+## First load in the test Windows, 2026-12-26
+
+Windows 11 Enterprise evaluation, Japanese, **build 26300.9457**, VM of `vagrant/windows`. **Result: 0.1.2.0 cannot be loaded.** Cause found, repaired
+in 0.1.3.0 (next section).
+
+| Step | Seen |
+|---|---|
+| Test signing | on, certificate in Root and TrustedPublisher. Secure Boot was off already; nothing else was switched off. Snapshot `test-signing` |
+| Memory integrity, Driver Verifier | both active before the first load: `SecurityServicesRunning` {1, 2}, `VirtualizationBasedSecurityStatus` 2; `verifier /standard` for `keyrxmark`, `wdf01000`, `kbdclass`, `kbdhid`. Snapshot `guarded`. The VM needs `KEYRX_VM_NESTED=1` for it |
+| `install` for `kbd1` only, plugged in again | package accepted; driver not loaded: event 219, 0xC000026C, code 39; `sc start`: error 487. `kbd1` had no driver any more, `status` said `Problem` 39 and `Silent` |
+| The same file with memory integrity off | the same error 487, so memory integrity is not the reason |
+| Trial files, loaded by hand, memory integrity **off** | lld sets the flag "terminal server aware"; without it the driver starts (3 files, all with the sections merged; no keyboard on it) |
+| One trial file, only that flag cleared | **bug check 0x1A** (0x101B, base + 0x8000, .., 0xC0000005) while Windows loaded it. The address is the section `.retplne`, which lld writes without the right to read |
+
+Both are faults of the linking, not of `driver.c`: no line of it had run. `build.sh` now clears the flag and merges those sections;
+`test/check_sys.py` refuses a file with either fault (it refuses 0.1.2.0 and the file of the bug check).
+Minidump and trial files: `~/.local/share/keyrx-rebuild/driver-build/bugcheck`; snapshot `bugcheck`.
+
+**Raw Input, measured without a driver:** a hook that stops every key of the four keyboards (40 presses): hook 80 events, **Raw Input 0**, window 0. Without
+stopping (200 presses): hook 400, Raw Input 400, window 399 (the missing one is not explained). So Raw Input cannot name the keyboard of a key that keyrx stops.
+
+**Not tried:** memory integrity with a driver that loads, marks in the hook, 10,000 keys, plugging, restart, rules for one keyboard, `remove`, all faults, `next/os-windows/vm-tests`.
+The tools for the marks are ready: `test/vm/Watch.cs` and `test/vm/many.py`; `many.py check` was only seen to refuse events without marks.
+This says nothing about kbdaddid, except that rules for one keyboard need some driver.
+
+## 0.1.3.0 in the test Windows, 2026-12-26
+
+Build 26300.9457, each start from a snapshot. **It loads and works with Memory Integrity and Driver Verifier (standard) on.** No bug check with it
+(0 minidumps in all runs). `driver.c` is unchanged since the review. Raw files: `~/.local/share/keyrx-rebuild/driver-build/results-0.1.3.0`.
+
+| Question | Seen |
+|---|---|
+| One keyboard first | `kbd1` marked, number 1; the 300 events of the other three had no mark |
+| 10,000 presses, `ps2`, `kbd1`, `kbd2`, `kbd3` at once | 20,000 of 20,000 events in the hook, in order, each with the number of its keyboard |
+| `dwExtraInfo` before the decision | yes: the hook stopped only the keyboard with number 2 (100 of 400 events), decided by the mark |
+| Keys that the hook stops | not in Raw Input: 0 of 400; with one keyboard stopped, 300 of 400. Keys let through carry the mark there, too |
+| The missing window event of 400 | Windows joins presses of one key that wait in the queue; the message says how many. 19,935 messages, their counts add up to 20,000; 65 stood for more than one |
+| Number after plugging in again, or after a restart | **another number**, always the right keyboard. So a number may never be stored, only the path of the keyboard |
+| Other port | with a serial number (`kbd1`, port 8): marked. Without (`kbd3`, port 7): a new device, types, no mark; back in its port: marked |
+| keyrx, rules for `kbd1` only (`test/vm/rules.sh`) | A = B and CapsLock = Ctrl there; `kbd2`, `kbd3`, `ps2` plain; A on both at once is kept apart; works again after `kbd1` was pulled out and put in |
+| `remove` while B was held on `kbd1` and 1,500 presses ran on the others | every event of the others arrived; `kbd1` types after plugging in; no `UpperFilters` value left; `ServiceLeaving` true |
+| `install` without a restart | refused with the right text, exit 1 |
+| After the restart | no service, no numbers; all four keyboards plain; keyrx says that the 2 rules are off and why |
+| `install` again | numbers 1, 2, 3 again |
+
+`ps2` counts as built in, so `install` refuses it; for this test its name was written by hand with `Write-Names`.
+
+**Not tried:** hibernation with a key held (this VM has no sleep), broken start and the way back, the 20 tests of `vm-tests.md` not named here, `verifier /query` at
+the end, and of `next/os-windows/vm-tests` all but 01 (passed with four marked keyboards, 16 checks).
+
+**Slow VM.** With Memory Integrity a new PowerShell takes 5 s here. Online, with all processors at 100 %, the watchdog of keyrx ended its worker once as frozen
+(loop late by 1.2 s); offline this was not seen again in two runs. Whether only the VM is to blame is not known.
+
 ## Progress
 
 - Done: facts, design, driver, tests on Linux, two reviews (the second: "a throw-away VM: yes; a real PC: no", repaired since), licence, test signature and scripts for the VM (tried on Linux only).
 - Next: the VM; its tests; then the helper and the comparison in `next/os-windows`.
-- Weakest points: the way of the mark to the hook is only reported; no line of the driver and of `vm/windows.ps1` ever ran on Windows;
+- Weakest points: the way of the mark to the hook is only reported; hibernation and a broken start were never tried;
   whether WHCP accepts a filter that a program attaches.
 
 [cls]: https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/keyboard-and-mouse-class-drivers
