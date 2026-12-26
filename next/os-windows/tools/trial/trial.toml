@@ -1,0 +1,8 @@
+version = 1
+
+[[keyboard]]
+match = "*"
+
+[keyboard.keys]
+CapsLock = { tap = "Escape", hold = "LCtrl" }
+Space = { tap = "Space", hold = "LShift" }

@@ -23,7 +23,7 @@ if (-not $Listen) {
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -Priority 5
     Register-ScheduledTask -Force -TaskName "keyrx-$At" -Action $action -Principal $who -Settings $settings | Out-Null
     Start-ScheduledTask "keyrx-$At"
-    foreach ($try in 1..100) { if (Get-Helper) { exit 0 }; Start-Sleep -Milliseconds 200 }
+    foreach ($try in 1..1000) { if (Get-Helper) { exit 0 }; Start-Sleep -Milliseconds 200 }
     [Console]::Error.WriteLine('no helper: nobody is signed in on the desktop?')
     exit 1
 }

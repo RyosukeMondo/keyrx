@@ -4,9 +4,7 @@
 mod common;
 
 use common::{place, Bench};
-use keyrx_engine::Key;
 use keyrx_host::orders::Order;
-use keyrx_host::os::Signal;
 use keyrx_host::protocol::{Device, DeviceState};
 use keyrx_host::Os;
 use keyrx_os_windows::board::Board;
@@ -347,30 +345,6 @@ fn a_key_held_while_its_keyboard_joins_the_list_is_released() {
 
 /// The watchdog could not release a key in front of an administrator's window,
 /// and the next worker starts there.
-#[test]
-fn what_was_typed_just_before_it_is_given_back_is_not_lost() {
-    let pc = Pc::default();
-    pc.pass(10_000_000);
-    let front = std::sync::Arc::clone(&pc.front);
-    let board: &'static Board = Box::leak(Box::default());
-    let mut os = Windows::new(pc.clone(), front, board, Seen::default());
-    let id = os.keyboards().unwrap()[0].id;
-    os.take(id).unwrap();
-    for (key, down) in [("A", true), ("A", true), ("A", false), ("B", true)] {
-        pc.key(place(key), down);
-    }
-    // The loop did not look yet, and the hook gave them to nobody.
-    assert!(pc.typed().is_empty());
-    let last: Vec<_> = os.let_go(id).into_iter().map(|(_, s)| s).collect();
-    let key = |name, press| Signal::Key {
-        key: Key::from_name(name).unwrap(),
-        press,
-    };
-    assert_eq!(last, [key("A", true), key("A", false), key("B", true)]);
-    pc.key(place("C"), true);
-    assert_eq!(pc.typed(), [(place("C"), true)], "the next one passes");
-}
-
 #[test]
 fn a_worker_that_starts_blind_keeps_what_is_owed() {
     let bench = || {

@@ -11,7 +11,8 @@
 //!                down
 //! desk --front   prints the class of the window in front
 //! desk --send CODE...   sends scan codes, `-CODE` for a release, like any program;
-//!                       `vCODE`, `-vCODE`: the number of a key in Windows
+//!                       `vCODE`, `-vCODE`: the number of a key in Windows;
+//!                       `vCODE:SCAN`: with its place, as keyrx sends it. All in one call
 //! ```
 #![allow(unsafe_code, clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -61,7 +62,7 @@ mod windows {
             }
             Some("--end") => println!("{}", end(words[1].parse().unwrap())),
             Some("--front") => println!("{}", front()),
-            Some("--send") => words.iter().skip(1).for_each(|word| send(word)),
+            Some("--send") => send(&words[1..]),
             Some("--delay") => {
                 std::thread::spawn(hook);
                 window(&words[1]);
@@ -92,26 +93,40 @@ mod windows {
         String::from_utf16_lossy(&name[..length.max(0) as usize])
     }
 
-    fn send(word: &str) {
+    fn send(words: &[String]) {
+        let inputs: Vec<INPUT> = words.iter().map(|word| input(word)).collect();
+        // SAFETY: the structures live until the call returns.
+        let sent = unsafe {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                size_of::<INPUT>() as i32,
+            )
+        };
+        println!("{sent}");
+    }
+
+    fn input(word: &str) -> INPUT {
         let up = word.starts_with('-');
         let code = word.trim_start_matches('-');
-        let (code, by_scan) = code.strip_prefix('v').map_or((code, true), |c| (c, false));
-        let code = u16::from_str_radix(code, 16).unwrap();
+        let number = |code| u16::from_str_radix(code, 16).unwrap();
+        let (vk, scan) = match code.strip_prefix('v').map(|code| code.split_once(':')) {
+            None => (0, number(code)),
+            Some(Some((vk, scan))) => (number(vk), number(scan)),
+            Some(None) => (number(&code[1..]), 0),
+        };
         let ki = KEYBDINPUT {
-            wVk: if by_scan { 0 } else { code },
-            wScan: if by_scan { code } else { 0 },
-            dwFlags: if by_scan { KEYEVENTF_SCANCODE } else { 0 }
+            wVk: vk,
+            wScan: scan,
+            dwFlags: if vk == 0 { KEYEVENTF_SCANCODE } else { 0 }
                 | if up { KEYEVENTF_KEYUP } else { 0 },
             time: 0,
-            dwExtraInfo: 0,
+            dwExtraInfo: 0x777,
         };
-        let input = INPUT {
+        INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 { ki },
-        };
-        // SAFETY: one structure, which lives until the call returns.
-        let sent = unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
-        println!("{sent}");
+        }
     }
 
     fn window(file: &str) {

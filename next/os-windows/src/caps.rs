@@ -11,6 +11,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+use crate::front::OURS;
 use crate::keys::{Place, Raw, CAPS_LOCK, VK_CAPITAL};
 use crate::machine::Press;
 
@@ -29,6 +30,9 @@ pub const ASK_FOR_RELEASE: [Press; 7] = [
     press(LEFT_SHIFT, false),
 ];
 
+const JAPANESE: u8 = 1;
+const OTHER: u8 = 2;
+
 const fn press(place: Place, down: bool) -> Press {
     Press { place, down }
 }
@@ -40,6 +44,8 @@ pub struct Caps {
     promised: AtomicBool,
     /// One bit for each of [`HIDERS`] that is down for the layout.
     down: AtomicU8,
+    /// 0: not known.
+    layout: AtomicU8,
     /// The last one that keyrx sent has no release, so the programs must not
     /// get one either.
     sent_as_a_tap: AtomicBool,
@@ -66,7 +72,10 @@ impl Caps {
     pub fn saw(&self, raw: &Raw) {
         let place = raw.place();
         self.moved(place, raw.down);
-        if place == CAPS_LOCK {
+        // A release that keyrx sends goes by number, and the layout does not
+        // see it.
+        let by_number = raw.injected && raw.extra == OURS && !raw.down;
+        if place == CAPS_LOCK && !by_number {
             let tells = raw.down && !raw.has_no_release();
             self.promised.store(tells, Ordering::Relaxed);
         }
@@ -92,6 +101,19 @@ impl Caps {
     /// it that is still open has to end now, for nobody will end it later.
     pub fn breaks_off(&self, raw: &Raw) -> bool {
         raw.down && HIDERS.contains(&raw.place()) && !self.is_promised()
+    }
+
+    /// The window in front has this layout now; `true`: another one than before,
+    /// and one of the two is Japanese. A release can be missed already, so
+    /// nothing that was promised counts any more.
+    pub fn layout_is(&self, japanese: bool) -> bool {
+        let now = if japanese { JAPANESE } else { OTHER };
+        let before = self.layout.swap(now, Ordering::Relaxed);
+        let is_new = before != 0 && before != now;
+        if is_new {
+            self.promised.store(false, Ordering::Relaxed);
+        }
+        is_new
     }
 
     /// The event as if the layout had made an ordinary key of it.

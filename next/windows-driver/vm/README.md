@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT OR AGPL-3.0-or-later -->
 # The driver in the test VM
 
-**Never tried on Windows.** Checked on Linux only: `../check.sh`. The driver has a self-made test signature. It loads only with
+Tried in the test Windows only: `docs/rebuild/27-windows-driver.md`. The driver has a self-made test signature. It loads only with
 test signing on and Secure Boot off. Switch that on **only in the test VM, never on a PC in use.**
 
 ## On Linux

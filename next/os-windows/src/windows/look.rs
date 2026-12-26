@@ -16,6 +16,7 @@ use windows_sys::Win32::System::StationsAndDesktops::{
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
 use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
 use super::{last_error, Handle};
@@ -87,6 +88,21 @@ pub fn front_is_elevated() -> bool {
         (Err(ERROR_ACCESS_DENIED), _) => true,
         _ => false,
     }
+}
+
+/// `None`: no window is in front, or it has no layout.
+pub fn layout_in_front_is_japanese() -> Option<bool> {
+    const LANGUAGE: usize = 0x3FF;
+    const JAPANESE: usize = 0x11;
+    // SAFETY: only asks for numbers.
+    let layout = unsafe {
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), null_mut());
+        (thread != 0).then(|| GetKeyboardLayout(thread))
+    };
+    let layout = layout.map(|layout| layout as usize);
+    layout
+        .filter(|layout| *layout != 0)
+        .map(|layout| layout & LANGUAGE == JAPANESE)
 }
 
 /// How much the program in front is trusted, or the number of the error.

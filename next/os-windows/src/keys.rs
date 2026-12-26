@@ -217,10 +217,14 @@ impl Raw {
         self.scan & MADE_UP != 0 || self.extended && self.scan == 0x2A
     }
 
-    /// One of the two Shift keys.
+    /// The left Shift is 0, the right one 1.
     #[must_use]
-    pub fn is_shift(&self) -> bool {
-        matches!(self.scan & 0xFF, 0x2A | 0x36)
+    pub fn shift_side(&self) -> Option<usize> {
+        match self.scan & 0xFF {
+            0x2A => Some(0),
+            0x36 => Some(1),
+            _ => None,
+        }
     }
 
     /// The key it is about.

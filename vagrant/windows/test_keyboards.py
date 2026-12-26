@@ -48,6 +48,16 @@ class Keyboards(unittest.TestCase):
         self.assertEqual([step[2:] for step in self.sent("kbd1", "shift+a")],
                          [("shift", True), ("a", True), ("a", False), ("shift", False)])
 
+    def test_a_round_is_played_with_its_pauses(self):
+        qemu = Recorder()
+        with mock.patch.object(keyboards.time, "sleep") as slept:
+            keyboards.play(qemu, "ps2", ["+spc", "150", "+kp_4", "-kp_4", "-spc"], 0.02)
+        self.assertEqual([step[2:] for step in qemu.sent],
+                         [("spc", True), ("kp_4", True), ("kp_4", False), ("spc", False)])
+        self.assertEqual([call.args[0] for call in slept.call_args_list], [0.02, 0.15, 0.02, 0.02, 0.02])
+        with self.assertRaises(ValueError):
+            keyboards.play(qemu, "ps2", ["spc"], 0)
+
     def test_letters_that_depend_on_the_layout_are_refused(self):
         for text in ("a@", "é"):
             with self.assertRaises(ValueError) as refused:

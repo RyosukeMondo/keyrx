@@ -7,11 +7,13 @@ use keyrx_host::os::{OsError, Waker};
 
 use crate::caps::ASK_FOR_RELEASE;
 use crate::drivers::{Plugged, Theirs};
-use crate::front::{Front, ASKS_FOR_RELEASE, OURS, QUESTION};
+use crate::front::{Front, ASKS_FOR_RELEASE, OURS, OURS_ON_THE_PAD, QUESTION};
 use crate::gate::Verdict;
 use crate::keys::{Place, Raw, CAPS_LOCK, VK_CAPITAL};
-use crate::machine::{Machine, Press};
-use crate::sent::{arrow, Event};
+use crate::machine::{Machine, Pad, Press};
+use crate::sent::{arrow, Event, SHIFTS};
+
+mod pad;
 
 #[derive(Debug, Default)]
 struct World {
@@ -41,7 +43,11 @@ struct World {
     num_lock: bool,
     /// This Shift is up for a key of the number pad.
     lifted: Option<Place>,
+    /// Not 0: how Windows gives Shift back is left to chance, see [`Pc::fickle`].
+    chance: u64,
     seen: Vec<Seen>,
+    /// What a hand does while keyrx sends, one after each call.
+    meanwhile: std::collections::VecDeque<(Place, bool)>,
 }
 
 /// What a program makes of a press: which Shift keys are down, and the key.
@@ -55,6 +61,14 @@ pub struct Pc {
 }
 
 impl World {
+    /// 0 as long as nothing is left to chance (xorshift).
+    fn next(&mut self) -> u64 {
+        self.chance ^= self.chance << 13;
+        self.chance ^= self.chance >> 7;
+        self.chance ^= self.chance << 17;
+        self.chance
+    }
+
     fn arrive(&mut self, place: Place, raw: &Raw) {
         self.typed.push((place, raw.down));
         let was_down = self.down.contains(&place);
@@ -74,10 +88,13 @@ impl World {
 
 const LEFT_CTRL: Place = Place(0x1D);
 const ALT_GR: Place = Place(0xE038);
-const SHIFTS: [Place; 2] = [Place(0x2A), Place(0x36)];
 const MADE_UP: u32 = 0x200;
+/// `dwExtraInfo` of another program that sends keys.
+const FOREIGN: usize = 0x777;
 /// Added to the arrow of a pretend number pad.
 const DIGITS: u32 = 0x1000;
+/// The number of a key in Windows.
+const FIRST_DIGIT: u16 = 0x60;
 
 impl Pc {
     fn world(&self) -> MutexGuard<'_, World> {
@@ -134,6 +151,9 @@ impl Pc {
         let (Press { place, down }, extra) = (event.press, event.extra);
         let send = place.send();
         let vk = match (event.vk, place) {
+            (Some(vk), place) if place.is_on_the_pad() && vk >= FIRST_DIGIT => {
+                DIGITS + u32::from(arrow(place).unwrap_or(0))
+            }
             (Some(vk), _) => vk.into(),
             (_, CAPS_LOCK) => self.caps_lock(down)?,
             (_, place) if place.is_on_the_pad() => {
@@ -149,7 +169,7 @@ impl Pc {
             vk,
             extended: send.extended,
             down,
-            injected: extra == OURS || extra == ASKS_FOR_RELEASE,
+            injected: [OURS, OURS_ON_THE_PAD, ASKS_FOR_RELEASE, FOREIGN].contains(&extra),
             extra,
         })
     }
@@ -160,53 +180,8 @@ impl Pc {
         }
     }
 
-    /// Windows lets this Shift go up around a key of the number pad.
-    fn shift_moves(&self, place: Place, down: bool, made_up: u32) {
-        self.move_raw(place, down);
-        let raw = Raw {
-            scan: u32::from(place.0) | made_up,
-            vk: 0xA0 + u32::from(place == SHIFTS[1]),
-            down,
-            ..Raw::default()
-        };
-        self.event(&raw, place);
-    }
-
-    /// A key moves, by a hand or by a program.
-    fn strike(&self, event: &Event) {
-        let Press { place, down } = event.press;
-        self.made_up(event.extra, place, down);
-        let pad = place.is_on_the_pad();
-        let (lifted, held) = {
-            let mut world = self.world();
-            let shift = world.raw.iter().copied().find(|p| SHIFTS.contains(p));
-            let lifts = pad && down && event.vk.is_none() && world.num_lock;
-            let held = shift.filter(|_| lifts && world.lifted.is_none());
-            let lifted = world.lifted;
-            if !pad {
-                world.lifted = None;
-            }
-            (lifted, held)
-        };
-        if let (Some(shift), false) = (lifted, pad) {
-            self.shift_moves(shift, true, MADE_UP);
-        }
-        if let Some(shift) = held {
-            self.shift_moves(shift, false, MADE_UP);
-            self.world().lifted = Some(shift);
-        }
-        self.move_raw(place, down);
-        if let Some(raw) = self.raw(event) {
-            self.event(&raw, place);
-        }
-        if let (Some(shift), true, false) = (lifted, pad, down) {
-            self.world().lifted = None;
-            self.shift_moves(shift, true, 0);
-        }
-    }
-
     /// The lamp of the number pad is on.
-    pub fn num_lock(&self) {
+    pub fn num_lock_on(&self) {
         self.world().num_lock = true;
     }
 
@@ -218,7 +193,13 @@ impl Pc {
 
     /// From now on it has the Japanese layout.
     pub fn japanese(&self) {
-        self.world().japanese = true;
+        self.layout(true);
+        self.front.layout_is(true, self.now());
+    }
+
+    /// The user takes another layout; nobody is told.
+    pub fn layout(&self, japanese: bool) {
+        self.world().japanese = japanese;
     }
 
     /// Before `AltGr` moves, Windows says that the left Ctrl did.
@@ -239,6 +220,18 @@ impl Pc {
     /// Somebody presses, holds or releases a key.
     pub fn key(&self, place: Place, down: bool) {
         self.key_from(0, place, down);
+    }
+
+    /// The same, but at the moment when keyrx has sent something the next time:
+    /// a hand does not wait until the loop is done.
+    pub fn key_meanwhile(&self, place: Place, down: bool) {
+        self.world().meanwhile.push_back((place, down));
+    }
+
+    /// The next move of [`Pc::key_meanwhile`] happens now; `false`: none is left.
+    pub fn hand_moves(&self) -> bool {
+        let next = self.world().meanwhile.pop_front();
+        next.map(|(place, down)| self.key(place, down)).is_some()
     }
 
     /// The same on a keyboard that a driver marks: `extra` is what it writes.
@@ -315,6 +308,8 @@ impl Machine for Pc {
     }
 
     fn look_around(&mut self) -> bool {
+        let japanese = self.world().japanese;
+        self.front.layout_is(japanese, self.now());
         let mut world = self.world();
         let on = world.elevated;
         if std::mem::replace(&mut world.told, on) != on {
@@ -332,9 +327,10 @@ impl Machine for Pc {
             return presses.len();
         }
         let front = Arc::clone(&self.front);
-        front.while_sending(presses, |events| {
+        front.while_sending(presses, self, |events| {
             events.iter().for_each(|event| self.strike(event));
         });
+        self.hand_moves();
         presses.len()
     }
 
@@ -364,6 +360,18 @@ impl Machine for Pc {
 
     fn claim(&mut self) -> Result<bool, OsError> {
         Ok(!self.world().another)
+    }
+}
+
+impl Pad for Pc {
+    fn shifts(&self) -> Vec<Place> {
+        let world = self.world();
+        let is_down = |shift: &Place| world.down.contains(shift);
+        SHIFTS.into_iter().filter(is_down).collect()
+    }
+
+    fn num_lock(&self) -> bool {
+        self.world().num_lock
     }
 }
 

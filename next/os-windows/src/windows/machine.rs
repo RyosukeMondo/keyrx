@@ -12,9 +12,9 @@ use windows_sys::Win32::System::Threading::{
     TIMER_ALL_ACCESS,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetLastInputInfo, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD,
-    KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, LASTINPUTINFO,
-    MAPVK_VK_TO_VSC_EX,
+    GetAsyncKeyState, GetKeyState, GetLastInputInfo, MapVirtualKeyW, SendInput, INPUT, INPUT_0,
+    INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
+    LASTINPUTINFO, MAPVK_VK_TO_VSC_EX, VK_LSHIFT, VK_NUMLOCK, VK_RSHIFT,
 };
 
 use super::hook::HookThread;
@@ -23,8 +23,8 @@ use crate::board::Board;
 use crate::caps::ASK_FOR_RELEASE;
 use crate::front::{Front, ASKS_FOR_RELEASE, QUESTION};
 use crate::keys::{never_ends, Place, Raw};
-use crate::machine::{Machine, Press};
-use crate::sent::Event;
+use crate::machine::{Machine, Pad, Press};
+use crate::sent::{Event, SHIFTS};
 
 /// One keyrx for each session: two would stop each other's keys.
 const ONLY_ONE: &str = "Local\\keyrx-next-keyboard";
@@ -161,6 +161,30 @@ pub fn down() -> Vec<Place> {
     (FIRST..0xFF).filter(is_down).map(place).collect()
 }
 
+/// Asks Windows about single keys.
+struct Keys;
+
+impl Pad for Keys {
+    fn shifts(&self) -> Vec<Place> {
+        let numbers = [VK_LSHIFT, VK_RSHIFT];
+        // SAFETY: only asks for a number.
+        let is_down = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
+        let both = SHIFTS.into_iter().zip(numbers);
+        both.filter(|(_, vk)| is_down(*vk))
+            .map(|(place, _)| place)
+            .collect()
+    }
+
+    /// Windows keeps the lamps of a thread as they were when it last read its
+    /// messages, and this one reads none. A new thread gets them as they are.
+    fn num_lock(&self) -> bool {
+        // SAFETY: only asks for a number.
+        let ask = || unsafe { GetKeyState(i32::from(VK_NUMLOCK)) } & 1 != 0;
+        let asked = std::thread::Builder::new().spawn(ask);
+        asked.is_ok_and(|asked| asked.join().unwrap_or(false))
+    }
+}
+
 impl Machine for Real {
     fn now(&self) -> Micros {
         now()
@@ -201,11 +225,14 @@ impl Machine for Real {
     }
 
     fn look_around(&mut self) -> bool {
+        if let Some(japanese) = super::look::layout_in_front_is_japanese() {
+            self.front.layout_is(japanese, now());
+        }
         super::eyes::look(&[])
     }
 
     fn send(&mut self, presses: &[Press]) -> usize {
-        self.front.while_sending(presses, send_events)
+        self.front.while_sending(presses, &Keys, send_events)
     }
 
     fn used(&self) -> u32 {

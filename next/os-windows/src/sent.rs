@@ -4,12 +4,11 @@
 //!
 //! - `CapsLock` on a Japanese layout: see [`crate::caps::ASK_FOR_RELEASE`].
 //! - The number pad with `NumLock`: beside Shift, Windows lets Shift go up, gives
-//!   an arrow, and presses Shift again. It does that once, for the real key; the
-//!   one that is sent would be Shift with an arrow, which selects text.
+//!   an arrow, and presses Shift again. It does so for the real key and for the
+//!   one that is sent, and not always in the same way. So keyrx does it itself.
 
-use crate::front::{ASKS_FOR_RELEASE, OURS};
-use crate::gate::Verdict;
-use crate::keys::{Place, Raw, CAPS_LOCK, VK_CAPITAL};
+use crate::front::{ASKS_FOR_RELEASE, OURS, OURS_ON_THE_PAD};
+use crate::keys::{Place, CAPS_LOCK, VK_CAPITAL};
 use crate::machine::Press;
 
 /// One event for Windows.
@@ -60,7 +59,7 @@ impl Event {
     }
 }
 
-const SHIFTS: [Place; 2] = [Place(0x2A), Place(0x36)];
+pub const SHIFTS: [Place; 2] = [Place(0x2A), Place(0x36)];
 
 /// The arrow or the like on a key of the number pad.
 pub(crate) fn arrow(place: Place) -> Option<u16> {
@@ -80,91 +79,86 @@ pub(crate) fn arrow(place: Place) -> Option<u16> {
     })
 }
 
-/// What is known about both Shift keys and the number pad.
+/// The digit on the same key.
+fn digit(place: Place) -> Option<u16> {
+    const FIRST: u16 = 0x60;
+    Some(match place.0 {
+        0x47..=0x49 => FIRST + 7 + (place.0 - 0x47),
+        0x4B..=0x4D => FIRST + 4 + (place.0 - 0x4B),
+        0x4F..=0x51 => FIRST + 1 + (place.0 - 0x4F),
+        0x52 => FIRST,
+        0x53 => 0x6E, // the point
+        _ => return None,
+    })
+}
+
+/// What Windows would do by itself around a key of the number pad.
+#[derive(Clone, Debug, Default)]
+pub struct Around {
+    /// The Shift keys that are down for the programs.
+    pub shifts: Vec<Place>,
+    pub num_lock: bool,
+}
+
+/// Remembers only which number a key went down with. Whether Shift is down is
+/// asked each time: Windows moves it in more ways than can be followed.
 #[derive(Debug, Default)]
 pub struct Sender {
-    /// Windows let it go up for a real key of the number pad.
-    lifted: [bool; 2],
-    /// The other programs believe that it is down.
-    seen_down: [bool; 2],
-    /// The one that keyrx let go up for a key it sent.
-    ours: Option<Place>,
-    /// Keys that were sent as arrows and are down.
-    arrows: Vec<Place>,
+    down: Vec<(Place, u16)>,
 }
 
 impl Sender {
-    /// For the hook: what came, and whether the programs get it.
-    pub fn saw(&mut self, raw: &Raw, verdict: Verdict) {
-        let Some(side) = SHIFTS.iter().position(|shift| *shift == raw.place()) else {
-            return;
-        };
-        if let (false, Some(lifted)) = (raw.injected, self.lifted.get_mut(side)) {
-            *lifted = raw.is_made_up() && !raw.down;
-        }
-        if let (Verdict::Pass, Some(seen)) = (verdict, self.seen_down.get_mut(side)) {
-            *seen = raw.down;
-        }
-    }
-
-    fn to_lift(&self) -> Option<Place> {
-        let mut sides = SHIFTS.iter().zip(self.lifted.iter().zip(&self.seen_down));
-        let side = sides.find(|(_, (lifted, seen))| **lifted && **seen);
-        side.map(|(shift, _)| *shift)
-    }
-
     /// What to send for these.
-    pub fn events(&mut self, presses: &[Press]) -> Vec<Event> {
+    pub fn events(&mut self, presses: &[Press], mut around: Around) -> Vec<Event> {
         let mut events = Vec::with_capacity(presses.len() + 1);
         for press in presses {
-            self.one(*press, &mut events);
+            let Press { place, down } = *press;
+            if place.is_on_the_pad() {
+                self.on_the_pad(*press, &around, &mut events);
+                continue;
+            }
+            if SHIFTS.contains(&place) {
+                around.shifts.retain(|shift| *shift != place);
+                if down {
+                    around.shifts.push(place);
+                }
+            }
+            if down && place == CAPS_LOCK {
+                // With a release before it, it is again what it is without keyrx,
+                // whatever was asked. The hook stops this one.
+                let release = Press { place, down: false };
+                events.push(Event::hidden(release, ASKS_FOR_RELEASE));
+            }
+            events.push(Event::of(*press));
         }
         events
     }
 
-    fn one(&mut self, press: Press, events: &mut Vec<Event>) {
+    /// Shift goes up before it and comes down after it, press and release, all in
+    /// one call: so Windows finds no Shift to move, and nothing is left to be
+    /// done later.
+    fn on_the_pad(&mut self, press: Press, around: &Around, events: &mut Vec<Event>) {
         let Press { place, down } = press;
-        let mut event = Event::of(press);
-        if SHIFTS.contains(&place) {
-            // It moves itself now. The key of the number pad goes on as Windows
-            // sees it.
-            self.ours = None;
-            self.arrows.clear();
-        } else if let (true, Some(vk)) = (self.is_arrow(press), arrow(place)) {
-            event.vk = Some(vk);
-            if down && !self.arrows.contains(&place) {
-                self.arrows.push(place);
-                if let (None, Some(shift)) = (self.ours, self.to_lift()) {
-                    self.ours = Some(shift);
-                    events.push(Event::more(shift, false));
-                }
-            }
-            events.push(event);
-            if !down {
-                self.arrows.retain(|key| *key != place);
-                if self.arrows.is_empty() {
-                    self.shift_comes_back(events);
-                }
-            }
-            return;
-        } else if down {
-            self.shift_comes_back(events);
+        let shifts: &[Place] = if around.num_lock { &around.shifts } else { &[] };
+        let known = self.down.iter().position(|(key, _)| *key == place);
+        let known = known.map(|at| self.down.swap_remove(at).1);
+        let vk = match (down, shifts.is_empty()) {
+            (false, _) => known,
+            (true, false) => arrow(place),
+            // A Shift that only the hand holds, not the programs, would make an
+            // arrow of it.
+            (true, true) => digit(place).filter(|_| around.num_lock),
+        };
+        if let (true, Some(vk)) = (down, vk) {
+            self.down.push((place, vk));
         }
-        if down && place == CAPS_LOCK {
-            // With a release before it, it is again what it is without keyrx,
-            // whatever was asked. The hook stops this one.
-            let release = Press { place, down: false };
-            events.push(Event::hidden(release, ASKS_FOR_RELEASE));
-        }
-        events.push(event);
-    }
-
-    fn is_arrow(&self, press: Press) -> bool {
-        let lifts = self.ours.is_some() || self.to_lift().is_some();
-        self.arrows.contains(&press.place) || press.down && press.place.is_on_the_pad() && lifts
-    }
-
-    fn shift_comes_back(&mut self, events: &mut Vec<Event>) {
-        events.extend(self.ours.take().map(|shift| Event::more(shift, true)));
+        events.extend(shifts.iter().map(|shift| Event::more(*shift, false)));
+        let extra = OURS_ON_THE_PAD;
+        events.push(Event {
+            vk,
+            extra,
+            ..Event::of(press)
+        });
+        events.extend(shifts.iter().map(|shift| Event::more(*shift, true)));
     }
 }

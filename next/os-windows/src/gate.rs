@@ -12,6 +12,9 @@ use keyrx_engine::Micros;
 use crate::keys::{Place, Raw};
 use crate::roster::Slot;
 
+mod made_up;
+use made_up::Lift;
+
 /// A keyboard repeats a key first after at most a second, then faster. If it
 /// comes later than this, its release was missed and it is a new press.
 const REPEATS_WITHIN: Micros = 2_500_000;
@@ -60,19 +63,13 @@ struct Held {
     went: Verdict,
 }
 
-/// What the loop sends at this moment, if Windows makes up other keys for it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Sending {
-    /// `RAlt`: a left Ctrl comes with it on some layouts.
-    pub alt: bool,
-    /// The number pad: with `NumLock`, Shift goes up around such a key.
-    pub pad: bool,
-}
-
 #[derive(Debug, Default)]
 pub struct Gate {
     /// The keyboards whose keys go to the loop.
     taken: Vec<Slot>,
+    /// Given back, but older keys of them are still to be sent, so new ones wait
+    /// behind those.
+    closing: Vec<Slot>,
     /// The keyboard that stands for all without a mark.
     rest: Option<Slot>,
     /// Keys that are down.
@@ -81,9 +78,18 @@ pub struct Gate {
     tapped: Option<(Slot, Place, Micros)>,
     /// The loop was late, so the keys pass.
     gave_up: bool,
-    pub sending: Sending,
-    /// A made-up release of Shift passed, so its press has to pass, too.
-    shift_is_lifted: bool,
+    /// The loop sends `RAlt` at this moment: a left Ctrl comes with it on some
+    /// layouts.
+    pub sends_alt: bool,
+    /// Keys of the number pad whose release the loop sends at this moment. Beside
+    /// a Shift of the hand Windows makes that release anew, and it says no more
+    /// that a program sent it. One of the hand that comes first may take its
+    /// place: both say the same.
+    pub sends_up: Vec<Place>,
+    /// Of the left and the right Shift.
+    lifts: [Option<Lift>; 2],
+    /// When a key of the number pad went up last, whoever sent it.
+    pad_went_up: Option<Micros>,
     queue: VecDeque<Stroke>,
 }
 
@@ -103,24 +109,49 @@ impl Gate {
                 });
             }
         }
+        self.closing.retain(|s| *s != slot);
         if !self.taken.contains(&slot) {
             self.taken.push(slot);
         }
         self.gave_up = false;
     }
 
-    /// Its keys pass from now on. Returns the strokes that were not fetched: the
-    /// hook stopped them, so nobody else got them.
+    /// Its keys pass as soon as [`Gate::closes`] says so. Returns the strokes that
+    /// were not fetched: the hook stopped them, so nobody else got them.
     #[must_use]
     pub fn let_go(&mut self, slot: Slot) -> Vec<Stroke> {
+        if self.taken.contains(&slot) {
+            self.closing.push(slot);
+        }
         self.taken.retain(|s| *s != slot);
         let (its, others) = self.queue.drain(..).partition(|stroke| stroke.from == slot);
         self.queue = others;
         Vec::from(its)
     }
 
+    /// What came since [`Gate::let_go`], to be sent as it is. `None`: nothing
+    /// did, and from this moment on every key passes. Of `sent`, the keys that
+    /// were sent down in this way, the programs get the real release then.
+    pub fn closes(&mut self, sent: &[Place]) -> Option<Vec<Stroke>> {
+        let is_closing = |stroke: &Stroke| self.closing.contains(&stroke.from);
+        let (came, others) = self.queue.drain(..).partition(is_closing);
+        self.queue = others;
+        let came = Vec::from(came);
+        if !came.is_empty() {
+            return Some(came);
+        }
+        for held in &mut self.down {
+            if self.closing.contains(&held.to) && sent.contains(&held.place) {
+                held.went = Verdict::Pass;
+            }
+        }
+        self.closing.clear();
+        None
+    }
+
     pub fn let_go_of_all(&mut self) {
         self.taken.clear();
+        self.closing.clear();
         self.queue.clear();
     }
 
@@ -129,6 +160,7 @@ impl Gate {
     pub fn list_changed(&mut self, gone: &[Slot], rest: Slot) {
         self.rest = Some(rest);
         self.taken.retain(|slot| !gone.contains(slot));
+        self.closing.retain(|slot| !gone.contains(slot));
         self.queue.retain(|stroke| !gone.contains(&stroke.from));
         // The host ends what they held. Of a press that passed, the other
         // programs still have to see the release.
@@ -142,9 +174,16 @@ impl Gate {
     /// Releases may have been missed: nothing is known any more.
     pub fn forget(&mut self) {
         self.let_go_of_all();
+        self.is_blind();
+        self.gave_up = false;
+    }
+
+    /// Keys move that it does not see, so what it knows of them is no longer true.
+    pub fn is_blind(&mut self) {
         self.down.clear();
         self.tapped = None;
-        self.gave_up = false;
+        self.lifts = [None; 2];
+        self.pad_went_up = None;
     }
 
     #[must_use]
@@ -161,7 +200,8 @@ impl Gate {
     /// Whether the hook has nothing left to do.
     #[must_use]
     pub fn is_idle(&self) -> bool {
-        self.taken.is_empty() && self.down.iter().all(|held| held.went == Verdict::Pass)
+        let is_free = self.taken.is_empty() && self.closing.is_empty();
+        is_free && self.down.iter().all(|held| held.went == Verdict::Pass)
     }
 
     #[must_use]
@@ -185,11 +225,21 @@ impl Gate {
 
     /// A key moved on this keyboard.
     pub fn see(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
+        if !raw.down && raw.place().is_on_the_pad() {
+            self.pad_went_up = Some(at);
+            if let Some(ours) = self.sends_up.iter().position(|p| *p == raw.place()) {
+                self.sends_up.swap_remove(ours);
+                return Verdict::Pass;
+            }
+        }
+        if let Some(verdict) = self.shift_of_windows(from, raw, at) {
+            return verdict;
+        }
         if raw.injected {
             return Verdict::Pass;
         }
         if raw.is_made_up() {
-            return self.made_up(from, raw);
+            return self.made_up_ctrl(from, raw);
         }
         if self.oldest().is_some_and(|old| at > old + LOOP_IS_LATE) {
             self.let_go_of_all();
@@ -238,33 +288,20 @@ impl Gate {
         }
     }
 
-    /// It belongs to a key that is stopped, or to one that is being sent.
-    fn made_up(&mut self, from: Slot, raw: &Raw) -> Verdict {
-        let passes = if raw.is_shift() {
-            self.sending.pad || self.shift_is_lifted
-        } else {
-            self.sending.alt
-        };
-        if raw.is_shift() && passes {
-            self.shift_is_lifted = !raw.down;
-        }
-        if passes {
-            Verdict::Pass
-        } else {
-            self.verdict(from)
-        }
-    }
-
     fn verdict(&self, from: Slot) -> Verdict {
-        if self.taken.contains(&from) {
+        if self.stops_all_of(from) {
             Verdict::Stop
         } else {
             Verdict::Pass
         }
     }
 
+    fn stops_all_of(&self, slot: Slot) -> bool {
+        self.taken.contains(&slot) || self.closing.contains(&slot)
+    }
+
     fn say(&mut self, at: Micros, from: Slot, place: Place, kind: Kind) {
-        if self.taken.contains(&from) {
+        if self.stops_all_of(from) {
             self.queue.push_back(Stroke {
                 at,
                 from,

@@ -51,11 +51,16 @@ for dir in $include; do flags="$flags /imsvc $dir"; done
 "llvm-rc$llvm" /nologo /C 65001 /I "$sdk/Include/$kit/um" /I "$sdk/Include/$kit/shared" /I "$here" \
     /FO "$out/keyrxmark.res" "$here/keyrxmark.rc"
 
-"lld-link$llvm" /nologo /WX /driver /subsystem:native,10.0 /entry:FxDriverEntry /nodefaultlib /machine:x64 \
+# lld marks a driver for terminal servers, and keeps notes of Microsoft's library as sections that nobody may read. The
+# linker of Microsoft does neither, and Windows does not load such a file: test/check_sys.py.
+"lld-link$llvm" /nologo /WX /driver /tsaware:no \
+    /merge:.retplne=.rdata /merge:_guard_check_icall_=.rdata /merge:_guard_dispatch_icall_=.rdata \
+    /subsystem:native,10.0 /entry:FxDriverEntry /nodefaultlib /machine:x64 \
     /nxcompat /dynamicbase /guard:cf /release /Brepro /debug "/pdb:$out/keyrxmark.pdb" /pdbaltpath:keyrxmark.pdb \
     /section:INIT,ERD "/out:$out/keyrxmark.sys" "$out/driver.obj" "$out/keyrxmark.res" \
     "/libpath:$wdk/Lib/$kit/km/x64" "/libpath:$wdk/Lib/wdf/kmdf/x64/$kmdf" \
     ntoskrnl.lib hal.lib wdfdriverentry.lib wdfldr.lib bufferoverflowfastfailk.lib
 
+python3 -I "$here/test/check_sys.py" "$out/keyrxmark.sys"
 cp "$here/keyrxmark.inf" "$out/"
 sha256sum "$out/keyrxmark.sys"
