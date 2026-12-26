@@ -94,10 +94,31 @@ and switches CapsLock on. The password is then refused *(real)*; Windows writes 
 fact and nothing can be sent to that screen, so keyrx cannot prevent it. What helps: press CapsLock (Shift+CapsLock on a Japanese keyboard) once. With Win+L from the
 same keyboard it does not happen, because L is the last key then.
 
+**Any other key with a rule** does the same *(read in the review, not tried)*: held as the last key when the screen locks, it repeats there as it is
+printed. Space held as Ctrl types spaces into the password field. Status says it while a window of an administrator is in front. Text for the app, beside a rule for a key
+to hold, only on Windows: "画面をロックする前に、押しているキーを離してください。押したままだと、パスワードの欄にその文字が入ります。" / "Let go of all keys before the screen
+locks. A key that is still held types into the password field."
+
 ## Shift with the number pad
 
-*(real)* With `NumLock` on, Windows lets Shift go up around a key of the number pad and gives an arrow. It does that once, for the real key, which the hook stops; the key that
-keyrx sends would be Shift with an arrow and select text. `sent.rs` therefore lets Shift go up itself, sends the arrow, and presses Shift again.
+*(real, 2026-12-26, build 26300.9457, `vm-tests/27-pad-and-rules.sh` prints it)* With `NumLock` on, Windows moves Shift around keys of the number pad:
+
+| What happens | What the hook gets |
+|---|---|
+| Shift down, a key of the pad goes down | Shift up, marked as made up (`scan 22a`), then the arrow |
+| then any other key moves | first Shift down, marked |
+| then the key of the pad goes up | the release, then Shift down **without a mark**, like one of a hand |
+| Shift down, the key of the pad only goes up | Shift up (marked), the release, Shift down |
+| the same for a key that a program sends, by place or by number | the same, but the last Shift is "injected" and has the `dwExtraInfo` of that key; its release has lost both |
+| two releases at once, a real and a sent one | Shift comes back twice |
+
+Windows looks at the Shift of the hand, also when a hook stopped it. Before the repair a Shift from a rule (Space held) stayed down for ever after two presses of 4, seen in real
+Windows; and with LShift = X the programs were left with a Shift.
+
+- `sent.rs` takes Shift out itself, before **and** after press and release, all in one call. It asks Windows for Shift and `NumLock` each time and remembers neither.
+- Keys of the pad have a mark of their own (`OURS_ON_THE_PAD`), so a Shift that says the same was made by Windows.
+- `gate.rs` remembers that a Shift is lifted, and whether the programs saw it. A press without a mark counts as "given back" only within 50 ms after a key of the pad went up.
+- A program sees Shift move once more between press and release of the arrow than without keyrx. The keys and the Shift they come with are the same (test 13).
 
 ## Layers of safety
 
@@ -263,6 +284,9 @@ This Windows did not take a slow hook away; when the hook is removed on purpose,
 
 **Starts.** 30 starts with the first press at a random time from 0 to 5 s: none lost, and status never said "remapping" too early. It says so after 0.4 to 0.6 s (in an earlier run up to 2.6 s); a key before that arrives plain.
 
+**Order at a pause.** Keys that come while the last ones are still being sent wait behind them (`Os::is_given_back`); before, they overtook them. What was typed just before the
+lock screen is handed out first.
+
 **`let_go`.** With the loop slowed on purpose, 30 keys typed over a pause: the version before the repair lost 4 to 8 in each round; now 0 in 10 rounds.
 
 ## Before a release
@@ -317,7 +341,7 @@ built or run: **all of this is tried with pretend drivers only.**
 
 ## Progress
 
-**Open: the third outside review, with one blocking finding: `next/os-windows/review3/README.md`.**
+**The third outside review** (`next/os-windows/review3/README.md`): findings 1 to 6 are repaired or written down here. `tests/random_desk.rs` is the test that was missing.
 
 2026-12-26: all of `vm-tests` ran on real Windows, see "Results on real Windows"; rules for one program. Before: stages 1 to 5, the Wine trials, keyboard numbers, the
 repairs after two outside reviews. Open: the two programs in the release list, a sign in the tray, a real PC, the text about CapsLock in the app.

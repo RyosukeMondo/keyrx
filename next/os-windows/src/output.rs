@@ -152,6 +152,14 @@ impl Output {
         }
     }
 
+    /// A hand holds these now, not keyrx: the programs get the real release.
+    pub fn hand_over(&mut self, places: &[Place]) {
+        places
+            .iter()
+            .for_each(|place| self.board.note(*place, false));
+        self.last = self.last.filter(|last| !places.contains(last));
+    }
+
     /// Whether there are releases to send once more.
     #[must_use]
     pub fn is_owing(&self) -> bool {

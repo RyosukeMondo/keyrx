@@ -1,6 +1,6 @@
 # Third outside review: open work
 
-State: **nothing of this is repaired yet.** The reviewed commit is 2413f77b. Verdict: the owner can try it on a daily PC without a driver, once finding 1 is
+State on 2026-12-26: **repaired** (1 to 4 in the code, 5 is `tests/random_desk.rs`, 6 is a text). What is below is how it was. The reviewed commit is 2413f77b. Verdict: the owner can try it on a daily PC without a driver, once finding 1 is
 repaired. The reviewer's cases are here as text, so that the test run stays green:
 
 ```bash

@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+use super::made_up::R_ALT;
 use super::*;
 use proptest::prelude::*;
 
@@ -57,6 +58,7 @@ fn a_key_held_while_it_is_let_go_stays_silent_until_its_release() {
     let mut gate = taken();
     gate.see(ONE, &raw(A, true), 1);
     drop(gate.let_go(ONE));
+    assert_eq!(gate.closes(&[]), None);
     assert!(!gate.is_idle());
     assert_eq!(
         gate.see(ONE, &raw(A, true), 500_000),
@@ -110,6 +112,7 @@ fn the_ctrl_of_altgr_is_stopped_unless_we_send_altgr() {
     assert_eq!(gate.see(ONE, &ctrl, 2), Verdict::Pass);
     gate.sends_alt = false;
     drop(gate.let_go(ONE));
+    assert_eq!(gate.closes(&[]), None);
     assert_eq!(gate.see(ONE, &ctrl, 3), Verdict::Pass);
 }
 
@@ -162,6 +165,7 @@ fn each_keyboard_is_taken_for_itself() {
     // B is still down on the first one.
     assert_eq!(gate.see(ONE, &raw(B, true), 8), Verdict::Stop);
     drop(gate.let_go(ONE));
+    assert_eq!(gate.closes(&[]), None);
     assert!(!gate.is_idle(), "until B is released");
     gate.see(ONE, &raw(B, false), 9);
     assert!(gate.is_idle());

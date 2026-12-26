@@ -87,6 +87,18 @@ impl<M: Machine> Windows<M> {
         events.push(Event::KeyboardsChanged);
     }
 
+    /// What was typed before the hook lost its sight comes first, or it would be
+    /// lost. What repeats does not matter any more.
+    fn unread(&self) -> Vec<Event> {
+        let mut inner = self.front.lock();
+        let mut strokes = Vec::new();
+        while inner.lost_sight && inner.gate.has_strokes() {
+            strokes.extend(inner.gate.fetch());
+        }
+        strokes.retain(|stroke| stroke.kind != Kind::Again);
+        strokes.into_iter().map(Self::event).collect()
+    }
+
     /// `false`: nothing happened to the keyboards.
     fn keyboards_changed(&mut self, now: Micros, events: &mut Vec<Event>) -> bool {
         let mut inner = self.front.lock();
@@ -198,6 +210,34 @@ impl<M: Machine> Os for Windows<M> {
         typed.map(named).collect()
     }
 
+    /// Keys that came while the host sent the older ones are sent behind them, as
+    /// they are printed. When none is left, the next one passes.
+    fn is_given_back(&mut self) {
+        let mut down: Vec<Place> = Vec::new();
+        loop {
+            let came = self.front.lock().gate.closes(&down);
+            let Some(came) = came else { break };
+            for Stroke { place, kind, .. } in came {
+                let was_down = down.contains(&place);
+                match kind {
+                    Kind::Down => down.push(place),
+                    Kind::Up => down.retain(|key| *key != place),
+                    Kind::Again => {}
+                }
+                // The release of a key that the rules held was sent already.
+                let is_down = kind != Kind::Up;
+                if is_down != was_down || kind == Kind::Again && was_down {
+                    let press = Press {
+                        place,
+                        down: is_down,
+                    };
+                    self.output.send(&mut self.machine, &[press]);
+                }
+            }
+        }
+        self.output.hand_over(&down);
+    }
+
     fn wait(&mut self, until: Option<Micros>, events: &mut Vec<Event>) -> Result<Micros, OsError> {
         self.unhook_if_idle();
         self.look_around();
@@ -218,6 +258,7 @@ impl<M: Machine> Os for Windows<M> {
         }
         self.output.blind = self.front.lock().blind;
         let now = self.machine.now();
+        events.extend(self.unread());
         if self.keyboards_changed(now, events) {
             return Ok(now);
         }
@@ -269,7 +310,7 @@ impl<M: Machine> Os for Windows<M> {
 
     fn notes(&self) -> Vec<String> {
         let blind = "a window of an administrator is in front: Windows hides its keys from \
-                     keyrx, so they type as they are printed";
+                     keyrx, so they type as they are printed, and so does a key that is still held";
         let again = "Windows had taken the keyboard hook away, and it was set again";
         let blind = self.output.blind.then(|| blind.to_owned());
         let stuck = self.output.stuck().map(|(_, name)| name);

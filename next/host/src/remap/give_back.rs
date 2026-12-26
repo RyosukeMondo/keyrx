@@ -11,7 +11,9 @@ use super::{signal_of, Remap};
 impl<O: Os> Remap<O> {
     pub(super) fn let_go(&mut self, id: KeyboardId) -> Result<(), OsError> {
         let last = self.os.let_go(id);
-        self.after(id, last)
+        let typed = self.after(id, last);
+        self.os.is_given_back();
+        typed
     }
 
     /// After a keyboard was given back: its last keys, and no key stays down.
@@ -65,7 +67,9 @@ impl<O: Os> Remap<O> {
                 result = result.and(self.send(&[signal]));
             }
         }
-        result.and(self.release_all())
+        result = result.and(self.release_all());
+        self.os.is_given_back();
+        result
     }
 
     /// Gives all keyboards back and leaves no key down.
@@ -76,7 +80,9 @@ impl<O: Os> Remap<O> {
             result = result.and(self.after(id, last));
         }
         self.retry_at = None;
-        result.and(self.release_all())
+        result = result.and(self.release_all());
+        self.os.is_given_back();
+        result
     }
 
     /// The keyboard is gone, with everything it held.

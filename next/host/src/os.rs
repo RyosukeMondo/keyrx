@@ -144,6 +144,11 @@ pub trait Os {
     /// with the times: no other program got it, so it would be lost.
     fn let_go(&mut self, keyboard: KeyboardId) -> Vec<(Micros, Signal)>;
 
+    /// Everything that was typed on the keyboards before [`Os::let_go`] is sent
+    /// now, and all that was held is released. A system that goes on to stop
+    /// keys until then, so that none overtakes the others, ends that here.
+    fn is_given_back(&mut self) {}
+
     /// Sleeps until something happens, the time is `until`, or it is woken,
     /// and adds what happened to `events`, ordered by time.
     ///
