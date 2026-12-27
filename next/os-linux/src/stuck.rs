@@ -240,6 +240,20 @@ mod tests {
         assert_eq!(take_out(&mut read, &[29], 10), [29], "nobody knows");
     }
 
+    /// Somebody holds the key, so the kernel dropped our press, and the key repeats.
+    /// Nobody has to release it for them.
+    #[test]
+    fn a_repeat_is_not_our_press() {
+        let mut read = vec![key_at(11, 29, 2), report()];
+        assert_eq!(take_out(&mut read, &[29], 10), [0_u16; 0]);
+        assert_eq!(keys(&read), [(29, 2)]);
+        // Ours repeats, too: one press was ours, and nothing else is taken out.
+        let mut read = vec![key_at(10, 29, 1), key_at(11, 29, 2), key_at(12, 29, 0)];
+        read.push(key_at(13, 29, 1));
+        assert_eq!(take_out(&mut read, &[29], 10), [29]);
+        assert_eq!(keys(&read), [(29, 2), (29, 0), (29, 1)]);
+    }
+
     /// A keyboard can say "up" for a key that is up already, which ends our
     /// press and looks like the rest of a tap.
     #[test]
