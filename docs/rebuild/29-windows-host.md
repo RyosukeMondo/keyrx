@@ -385,6 +385,8 @@ what asks would reach the programs.
 
 Limits: Raw Input does not tell of the Shift that Windows makes up around the number pad. If such a Shift goes past while Windows waits for less than 250 ms and the real Shift
 belongs to keyrx because of a pause, Shift stays down until it is pressed once more.
+Two keyboards with the same key held: one without a mark cannot be told from the others, so a tap on it ends the key. With marks this happens only if the hook hears of a whole
+stroke after Raw Input told the next one. Several strokes of one key within one tick of the clock (10 to 16 ms) can be counted wrongly until its next stroke.
 
 **A keyboard pulled out while a key is held** (`vm-tests/29-unplug.sh`, *real*): Windows keeps the key down until it is pressed once more, with keyrx and without it.
 
