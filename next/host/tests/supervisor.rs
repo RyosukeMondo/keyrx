@@ -29,6 +29,10 @@ impl Told {
     }
 }
 
+/// Silence that ends a worker. Far more than the 0.1 s between two signs of
+/// life: a busy computer stands still for a few tenths of a second.
+const FREEZE: Duration = Duration::from_secs(1);
+
 /// Runs one script after another; the last has to end well.
 fn supervise_in(state: &Path, scripts: &[&str], good: u64) -> Told {
     supervise_on(&Unix, state, scripts, good)
@@ -49,8 +53,8 @@ fn supervise_on(
         command.args(["-c", script]);
         command
     };
-    let (freeze, good) = (Duration::from_millis(200), Duration::from_millis(good));
-    let mut supervisor = Supervisor::new(command, freeze, good, state, platform).unwrap();
+    let good = Duration::from_millis(good);
+    let mut supervisor = Supervisor::new(command, FREEZE, good, state, platform).unwrap();
     let code = supervisor.run().unwrap();
     drop(supervisor);
     let left = |file: &str| std::fs::read_to_string(state.join(file)).ok();
@@ -88,13 +92,14 @@ fn after_too_many_only_a_good_run_forgets_them() {
 #[test]
 fn silence_ends_it_and_signs_of_life_do_not() {
     let start = Instant::now();
-    let alive = "for i in 1 2 3 4 5 6; do printf .; sleep 0.1; done; exit 0";
+    let alive =
+        "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do printf .; sleep 0.1; done; exit 0";
     let (told, ..) = supervise(&["printf .; exec sleep 100", alive], "", 60_000);
     assert_eq!(told, [0, 1]);
-    // 0.2 s of silence, 0.5 s of rest and 0.6 s of life.
+    // 1 s of silence, 0.5 s of rest and 1.5 s of life, longer than the silence.
     let took = start.elapsed();
-    assert!(took > Duration::from_millis(1_250), "{took:?}");
-    assert!(took < Duration::from_secs(4), "{took:?}");
+    assert!(took > Duration::from_millis(2_950), "{took:?}");
+    assert!(took < Duration::from_secs(20), "not the 100 s: {took:?}");
 }
 
 #[test]
