@@ -130,14 +130,15 @@ fn a_profile_can_be_a_link_to_a_profile_only() {
 }
 
 /// Every example, and one with everything the examples lack.
-fn scripts() -> Vec<PathBuf> {
+/// `test`: each one gets a folder of its own, for they run at the same time.
+fn scripts(test: &str) -> Vec<PathBuf> {
     let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut scripts: Vec<_> = std::fs::read_dir(examples)
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| Form::of(path) == Some(Form::Script))
         .collect();
-    let folder = folder("all");
+    let folder = folder(&format!("all-{test}"));
     file(
         &folder,
         "more.rhai",
@@ -165,7 +166,7 @@ fn scripts() -> Vec<PathBuf> {
 #[test]
 fn an_editable_copy_does_the_same() {
     let host = Host::only(Arc::new(NoFiles));
-    for path in scripts() {
+    for path in scripts("an_editable_copy_does_the_same") {
         let script = load(&path).unwrap();
         let text = editable_copy(&script, "my\nscript.rhai").unwrap();
         assert!(text.starts_with("# Made from the script myscript.rhai.\n"));
@@ -262,7 +263,10 @@ fn apart(path: &Path) -> Result<Loaded, Vec<Problem>> {
 fn a_script_read_in_another_process_is_the_same() {
     let folder = folder("apart");
     let mut paths = Vec::new();
-    for (at, path) in scripts().iter().enumerate() {
+    for (at, path) in scripts("a_script_read_in_another_process_is_the_same")
+        .iter()
+        .enumerate()
+    {
         let copy = folder.join(format!("{at}.rhai"));
         let more = path.with_file_name("more.rhai");
         if more.exists() {
