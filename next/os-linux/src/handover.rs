@@ -42,24 +42,41 @@ fn same(a: &InputEvent, b: &InputEvent) -> bool {
     of(a) == of(b)
 }
 
-/// Where `event` is among `all`, or would be by its time.
-fn place(all: &[InputEvent], event: &InputEvent) -> usize {
-    let is_it = |e: &InputEvent| same(e, event);
-    let by_time = || all.partition_point(|e| e.timestamp() < event.timestamp());
-    all.iter().position(is_it).unwrap_or_else(by_time)
+/// Where `event` would be among `all`, by its time.
+fn by_time(all: &[InputEvent], event: &InputEvent) -> usize {
+    all.partition_point(|e| e.timestamp() < event.timestamp())
+}
+
+/// How many are the same from the beginning.
+fn alike<'a>(
+    a: impl Iterator<Item = &'a InputEvent>,
+    b: impl Iterator<Item = &'a InputEvent>,
+) -> usize {
+    a.zip(b).take_while(|(a, b)| same(a, b)).count()
 }
 
 /// What came to the taker only, when it took the keyboard: all after the last
 /// that the witness got. The witness was read after the grab, so it is the last
 /// for all others. What the kernel could not keep for it is older.
 pub fn missed_since_grab(mut taker: Vec<InputEvent>, witness: &[InputEvent]) -> Vec<InputEvent> {
-    let last = witness.iter().rfind(|e| !is_loss(e));
-    // Reports of the same microsecond are all the same, and the last one counts: a
-    // grab takes far longer, so none after it has this time.
-    let from = last.map_or(0, |last| {
-        let after = taker.iter().rposition(|e| same(e, last));
-        after.map_or_else(|| place(&taker, last), |at| at + 1)
-    });
+    let Some(end) = witness.iter().rposition(|e| !is_loss(e)) else {
+        return taker;
+    };
+    let (seen, _) = witness.split_at(end + 1);
+    // Reports of one microsecond are all the same. What came before them tells
+    // which of them it is.
+    let before = |at: &usize| {
+        let (all, _) = taker.split_at(at + 1);
+        alike(all.iter().rev(), seen.iter().rev())
+    };
+    let place = (0..taker.len())
+        .filter(|at| before(at) > 0)
+        .max_by_key(before);
+    let from = match (place, seen.last()) {
+        (Some(at), _) => at + 1,
+        (None, Some(last)) => by_time(&taker, last),
+        (None, None) => 0,
+    };
     taker.split_off(from.min(taker.len()))
 }
 
@@ -82,7 +99,18 @@ pub fn missed_before_return(
         Some(first) if is_loss(first) => {
             taker.partition_point(|e| clock::stamp(e.timestamp()) < asked)
         }
-        Some(first) => place(&taker, first),
+        Some(first) => {
+            // As above, by what comes after. The first of equals: a key that is
+            // lost is better than one that is typed twice.
+            let after = |at: &usize| {
+                let (_, rest) = taker.split_at(*at);
+                alike(rest.iter(), witness.iter())
+            };
+            let places = (0..taker.len()).rev().filter(|at| after(at) > 0);
+            places
+                .max_by_key(after)
+                .unwrap_or_else(|| by_time(&taker, first))
+        }
     };
     taker.truncate(until);
     taker
@@ -157,23 +185,61 @@ mod tests {
         assert_eq!(missed(&[key(6, 30, 0)]), [1, 2, 3, 4, 5]);
     }
 
+    fn report(at: i64) -> InputEvent {
+        let (tv_sec, tv_usec, type_) = (0, at, EventType::SYNCHRONIZATION.0);
+        let (time, code, value) = (timeval { tv_sec, tv_usec }, 0, 0);
+        InputEvent::from(input_event {
+            time,
+            type_,
+            code,
+            value,
+        })
+    }
+
     /// Two strokes within one microsecond end with the same report.
     #[test]
     fn a_key_of_the_same_moment_that_the_others_got_is_not_missed() {
-        let report = |at| {
-            let (tv_sec, tv_usec, type_) = (0, at, EventType::SYNCHRONIZATION.0);
-            let (time, code, value) = (timeval { tv_sec, tv_usec }, 0, 0);
-            InputEvent::from(input_event {
-                time,
-                type_,
-                code,
-                value,
-            })
-        };
         let seen = [key(1, 42, 1), report(1), key(1, 56, 1), report(1)];
         let mut taker = seen.to_vec();
         taker.extend([key(9, 30, 1), report(9)]);
         assert_eq!(times(&missed_since_grab(taker, &seen)), [9, 9]);
+    }
+
+    /// The keyboard changes hands between the reports of one microsecond.
+    #[test]
+    fn a_key_of_the_same_moment_that_nobody_got_is_missed() {
+        let all = [
+            [key(1, 30, 1), report(1)],
+            [key(1, 30, 0), report(1)],
+            [key(1, 48, 1), report(1)],
+        ]
+        .concat();
+        for cut in [2, 4, 6] {
+            let missed = missed_since_grab(all.clone(), &all[..cut]);
+            assert_eq!(missed.len(), all.len() - cut, "taken after {cut}");
+        }
+        // Both begin with the same mark of the scan code.
+        let scan = InputEvent::new(EventType::MISC, 4, 30);
+        let scan = same_moment(scan, 1);
+        let all = [
+            [scan, key(1, 30, 1), report(1)],
+            [scan, key(1, 30, 0), report(1)],
+        ]
+        .concat();
+        for cut in [0, 3] {
+            let missed = missed_before_return(all.clone(), &all[cut..], 0);
+            assert_eq!(missed.len(), cut, "given back after {cut}");
+        }
+    }
+
+    fn same_moment(event: InputEvent, at: i64) -> InputEvent {
+        let (tv_sec, tv_usec, type_) = (0, at, event.event_type().0);
+        InputEvent::from(input_event {
+            time: timeval { tv_sec, tv_usec },
+            type_,
+            code: event.code(),
+            value: event.value(),
+        })
     }
 
     #[test]
