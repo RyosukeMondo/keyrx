@@ -337,3 +337,25 @@ fn ctrl_beside_caps_lock_does_not_stay_when_the_layout_is_not_known() {
     assert!(b.board.held().is_empty(), "{:?}", b.board.held());
     assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
 }
+
+/// Its release may be told by nobody, so nothing may wait for it.
+#[test]
+fn a_caps_lock_that_went_past_does_not_pass_for_ever() {
+    for (slow, impatient) in [(true, false), (false, true)] {
+        let mut b = Bench::new("CapsLock = \"LCtrl\"");
+        b.pc.layout(true);
+        b.pass(300_000);
+        b.pc.slow(slow);
+        b.pc.impatient(impatient);
+        b.key("CapsLock", true);
+        b.key("CapsLock", false);
+        b.pc.slow(false);
+        b.pc.impatient(false);
+        b.pass(300_000);
+        drop(b.pc.typed());
+        b.key("CapsLock", true);
+        assert_eq!(b.typed(), "+LCtrl", "{slow} {impatient}");
+        b.key("CapsLock", false);
+        assert_eq!(b.typed(), "-LCtrl", "{slow} {impatient}");
+    }
+}

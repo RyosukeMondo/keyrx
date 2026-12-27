@@ -99,18 +99,18 @@ fn what_was_held_before_a_pause_is_not_believed_after_it() {
 #[test]
 fn a_shift_that_was_due_before_a_pause_is_not_waited_for() {
     let mut b = Bench::new("LShift = \"Numpad4\"");
-    b.pc.layout(true);
     b.pc.num_lock_on();
-    // The hook stays on until it is up.
+    // The hook stays on for it, until another layout ends it: no key moves then.
     b.pc.key(place("CapsLock"), true);
     b.order(Order::Pause);
     b.pc.key(place("LShift"), true);
     b.pc.key(place("Numpad1"), true);
-    b.pc.key(place("CapsLock"), false);
+    b.pc.layout(true);
     (0..5).for_each(|_| b.pass(250_000));
     assert!(!b.pc.is_hooked());
     b.pc.key(place("LShift"), false);
     b.pc.key(place("Numpad1"), false);
+    b.pc.key(place("CapsLock"), false);
     b.order(Order::Resume);
     for (key, down) in [
         ("LShift", true),

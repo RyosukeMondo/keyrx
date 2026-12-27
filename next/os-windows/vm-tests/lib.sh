@@ -68,9 +68,11 @@ in_use() { k --json status | grep -q "\"profile\":\"$wanted\""; }
 use() {
   wanted=$1
   stay "$exe -ArgumentList 'profiles use $1'"
-  within 10 in_use
-  k profiles keep > /dev/null
+  # Not `in_use`: an older version with this name can be in use before the trial
+  # begins. Then nothing is kept, and the older one comes back after 15 seconds.
+  need "the trial of '$1' is kept" 'within 10 is_kept'
 }
+is_kept() { [ "$(desk "& $exe profiles keep | Out-Null; \$LASTEXITCODE" | tail -n 1)" = 0 ]; }
 stop() { k stop > /dev/null; sleep 1; }
 window() { stay "$there\\desk.exe -ArgumentList $got"; sleep 1; in_front; }
 # Windows lets no program take the front by itself, so somebody clicks on it.

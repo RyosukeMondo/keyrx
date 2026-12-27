@@ -54,6 +54,14 @@ fn what_went_past_on_one_keyboard_is_not_said_of_another() {
     let mut gate = taken();
     gate.went_by(DESK, &c(true, 10), 1);
     assert_eq!(gate.see(PAD, &c(true, 10), 1), Verdict::Stop);
+    gate.see(PAD, &c(false, 11), 1);
+    drop(kinds(&mut gate));
+    // What is told of one is not forgotten for the other either.
+    gate.went_by(PAD, &c(true, 12), 1);
+    gate.went_by(DESK, &c(true, 13), 1);
+    assert_eq!(gate.see(PAD, &c(true, 12), 1), Verdict::Pass);
+    gate.see(PAD, &c(false, 14), 1);
+    gate.see(PAD, &c(true, 15), 1);
     let late = Raw {
         late: true,
         ..c(true, 20)
