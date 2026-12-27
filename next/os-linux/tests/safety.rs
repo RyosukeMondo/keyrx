@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::Signal;
 use nix::unistd::Pid;
 use pretend::service::{faulty, rules, until_plain, Service, KEYRX};
-use pretend::{pause, wait_until, Eyes, Pretend};
+use pretend::{pause, wait_until, word, Eyes, Pretend};
 
 const HOSTILE: &str = "Escape = \"A\"\nLCtrl = \"B\"\nRCtrl = \"C\"\nF13 = \"D\"";
 
@@ -46,6 +46,9 @@ fn layer_1_both_ctrl_and_escape() {
     println!("emergency keys to plain keyboard: {time:?}");
     wait_until("the emergency", || service.mode() == "emergency");
     // What was typed in the moment of the give-back is plain, too.
+    wait_until("the releases", || {
+        out.look().last().is_some_and(|seen| word(seen) == "-B")
+    });
     let typed = out.typed().replace(" +F13 -F13", "");
     assert_eq!(typed, "+B +C -C -B");
     service.ok(&["resume"]);
