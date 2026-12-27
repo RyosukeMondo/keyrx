@@ -120,6 +120,7 @@ within() { # SECONDS CONDITION
 # front. So these two write to files, which are read from outside. The brackets
 # matter: without them the file is empty until status has its answer.
 watch() {
+  no_watch
   desk_admin "Start-Process -WindowStyle Hidden $there\\trial.exe -ArgumentList '--watch $there\\state.txt'"
   stay "powershell -ArgumentList '-Command','while (1) { (& $exe status 2>&1) | Out-File -Encoding utf8 $there\\status.txt; Start-Sleep 1 }'"
   sleep 3
@@ -127,7 +128,7 @@ watch() {
 # Only what the watcher wrote in the last two seconds; else "stale", which is
 # no state at all.
 state() {
-  admin "foreach (\$try in 1..3) {
+  admin "foreach (\$try in 1..15) {
     \$line = Get-Content $there\\state.txt -ErrorAction SilentlyContinue | Select-Object -Last 1
     \$now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     if (\$line -match '^at=(\d+) ' -and [Math]::Abs(\$now - [long]\$Matches[1]) -lt 2000) { return \$line }
