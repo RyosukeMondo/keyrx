@@ -11,9 +11,10 @@ desk_admin "Start-Process -WindowStyle Hidden $there\\desk.exe -ArgumentList $hi
 need "a window of an administrator is in front: $(state)" 'is front=keyrx-desk && is trust=3000'
 keys up kbd1 caps_lock; sleep 1; stuck=$(down_now)
 echo "after the release, Windows holds: ${stuck:-nothing}"
-check "status says that an administrator is in front" 'said | grep -q administrator'
+told=$(said); echo "status: $told"
+check "status says that an administrator is in front" 'grep -q administrator <<< "$told"'
 if [ -n "$stuck" ]; then
-  check "status says what helps" 'said | grep -q "real left Shift once"'
+  check "status says what helps" 'grep -q "real left Shift once" <<< "$told"'
   keys press kbd1 shift; sleep .5
   check "the real key helps: $(down_now)" '[ -z "$(down_now)" ]'
 fi

@@ -110,10 +110,11 @@ within() { # SECONDS CONDITION
 }
 
 # Asking on the desktop opens a window there, and that would be the one in
-# front. So these two write to files, which are read from outside.
+# front. So these two write to files, which are read from outside. The brackets
+# matter: without them the file is empty until status has its answer.
 watch() {
   desk_admin "Start-Process -WindowStyle Hidden $there\\trial.exe -ArgumentList '--watch $there\\state.txt'"
-  stay "powershell -ArgumentList '-Command','while (1) { & $exe status 2>&1 | Out-File -Encoding utf8 $there\\status.txt; Start-Sleep 1 }'"
+  stay "powershell -ArgumentList '-Command','while (1) { (& $exe status 2>&1) | Out-File -Encoding utf8 $there\\status.txt; Start-Sleep 1 }'"
   sleep 3
 }
 # Only what the watcher wrote in the last two seconds; else "stale", which is
@@ -128,7 +129,15 @@ state() {
 }
 is() { state | grep -Eq "(^| )$1( |\$)"; } # NAME=VALUE
 down_now() { state | sed 's/.* held=\([^ ]*\) .*/\1/'; }
-said() { sleep 2; admin "Get-Content $there\\status.txt"; }
+# What status said last. It is being written when there is nothing in it.
+said() {
+  sleep 2
+  admin "foreach (\$try in 1..5) {
+    \$text = Get-Content $there\\status.txt -ErrorAction SilentlyContinue
+    if (\$text) { return \$text }
+    Start-Sleep -Milliseconds 300 }
+    'status.txt is empty'"
+}
 
 # A password goes only to the screen where Windows asks for one: its program
 # must have the screen, and no window or hook that writes keys may be there. It
