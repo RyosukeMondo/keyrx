@@ -98,10 +98,17 @@ lamp_off() {
 # 0: all was tried and is right. 1: a fault. 3: something was not tried.
 test_ends() {
   hands_off
-  stop; lamp_off; no_window; no_trial
+  stop; lamp_off; no_window; no_watch; no_trial
   [ "$fails" = 0 ] || exit 1
   [ "$skipped" = 0 ] || exit 3
   exit 0
+}
+# The loop of `watch` starts keyrx.exe every second, and the trial for a real PC
+# does not begin while any keyrx runs.
+no_watch() {
+  admin "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" |
+    Where-Object { \$_.CommandLine -like '*while (1)*status.txt*' -and \$_.ProcessId -ne \$PID } |
+    ForEach-Object { Stop-Process -Force -Id \$_.ProcessId -ErrorAction SilentlyContinue }" > /dev/null
 }
 no_trial() { admin 'Get-Process trial* -ErrorAction SilentlyContinue | Stop-Process -Force' > /dev/null; }
 within() { # SECONDS CONDITION
