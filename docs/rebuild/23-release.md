@@ -239,10 +239,13 @@ reproducible.
 ## CI (`.github/workflows/next.yml`)
 
 Jobs `check`, `package` (90 minutes at most: the first run builds images;
-keeps the files and the window's picture 14 days), `windows-tests`, `uinput`
+keeps the files and the window's picture 14 days), `app` (the window: unit
+tests, its core, walks in a browser), `windows-tests`, `macos-tests`, `uinput`
 (allowed to fail) and `draft-release` (only by hand with the box ticked; the
 only one that may write). Actions pinned by commit SHA. `lint.sh` passes
-(actionlint, shellcheck). `deny.sh` passes today. **The workflow never ran.**
+(actionlint, shellcheck). `deny.sh` passes today. It runs for
+every push since 27 December 2026; what the first runs found was in the tests,
+not in the programs.
 
 ## Found on the way (not this package's folders)
 
@@ -253,7 +256,7 @@ only one that may write). Actions pinned by commit SHA. `lint.sh` passes
 
 ## Not checked
 
-- Anything on real Windows, GitHub, a real desktop or a real keyboard.
+- Anything of the packages on real Windows, a real desktop or a real keyboard.
 - The unit on a real computer. In the booted container there is no udevd (the
   test gives the nodes their groups itself), no logind, no desktop, no key is
   pressed, and Docker's seccomp and AppArmor are off; the container has

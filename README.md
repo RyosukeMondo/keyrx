@@ -9,6 +9,10 @@
 
 KeyRx2 is a cross-platform keyboard remapping system that provides powerful customization beyond basic key rebinding. It features custom modifiers (layers), tap-hold dual-function keys, conditional mappings, and device-specific configurations.
 
+> **A rebuild is under way in [`next/`](next).** It is a new engine, settings in one TOML file, an app that explains why a key did what it did, and services
+> for Linux, Windows and macOS. It is tested with pretend keyboards and not released; everything below is about the present version.
+> Start with [`docs/rebuild/README.md`](docs/rebuild/README.md); how far it is: [`docs/rebuild/20-roadmap.md`](docs/rebuild/20-roadmap.md).
+
 ## Features
 
 - **Custom Modifiers (Layers)**: Create up to 255 custom modifiers for layer-based layouts (Vim-style navigation, symbol layers, etc.)

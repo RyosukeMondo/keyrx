@@ -1,6 +1,6 @@
 # keyrx rebuild, December 2026
 
-Branch `rebuild/2026-12`, local commits only. Where the work stands and what is
+On `main` since 27 December 2026; nothing is released. Where the work stands and what is
 next: "State" in `20-roadmap.md`.
 
 ## まとめ（日本語）

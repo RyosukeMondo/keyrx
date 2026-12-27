@@ -367,9 +367,21 @@ it had seen before the hook was off. In the random tests the hand now also moves
 **A hook of another program that is set after keyrx and is slow** (`vm-tests/30-skipped.sh`, *real*). Measured with a hook that stops every key: up to 250 ms Windows
 obeys; after about 300 ms the programs get the key although the hook stops it later, and some releases (3 of 3 at 900 ms) are never told. Before the repair keys came twice
 and Ctrl from a rule could stay down (3 of 3 rounds); now a press that comes too late passes (0 of 3).
-Not covered: somebody made `LowLevelHooksTimeout` in the registry shorter than 250 ms (not measured).
-What is left: if a press came in time and its release is never told, what the rule gave stays down until that key is pressed once more. Raw Input tells exactly these keys, with the
-same time, but `tools/check_exe.py` forbids it on purpose; whether to allow it is a decision of the owner.
+
+**Raw Input tells what went past** (`gate/past.rs`, `windows/past.rs`; the owner allowed it on 2026-12-27). Windows gives it exactly the keys that no hook stopped, with the
+same time, but only after the hook was done, so it decides nothing and corrects afterwards:
+
+- a release that nobody told the hook ends what the rule holds, and the next stroke of that key has its rule again;
+- a press with the time of one that the hook "stopped" went to the programs all the same, so its release is for them, too. This also covers a `LowLevelHooksTimeout`
+  that somebody made shorter than the 250 ms of `is_late`: that number is now only the quicker way to know.
+- It listens only while the hook is set. Of each key it keeps the time of the last press and the last release, in memory, and nothing else.
+- Windows does not call a hook for a window of a process that asked for Raw Input. keyrx has no window; `vm-tests/31-own-window.sh` starts it in a terminal and types there.
+
+The layout is asked for the release of `CapsLock` only where the layout is Japanese or not known yet: the others tell every release. And not when Windows does not wait, for
+what asks would reach the programs.
+
+Limits: Raw Input does not tell of the Shift that Windows makes up around the number pad. If such a Shift goes past while Windows waits for less than 250 ms and the real Shift
+belongs to keyrx because of a pause, Shift stays down until it is pressed once more.
 
 **A keyboard pulled out while a key is held** (`vm-tests/29-unplug.sh`, *real*): Windows keeps the key down until it is pressed once more, with keyrx and without it.
 
