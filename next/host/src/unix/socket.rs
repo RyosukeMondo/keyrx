@@ -88,11 +88,11 @@ impl Stream for UnixStream {
     }
 
     fn read_within(&self, limit: Option<Duration>) -> IoResult<()> {
-        self.set_read_timeout(limit)
+        limit_of_the_living(self.set_read_timeout(limit))
     }
 
     fn write_within(&self, limit: Duration) -> IoResult<()> {
-        self.set_write_timeout(Some(limit))
+        limit_of_the_living(self.set_write_timeout(Some(limit)))
     }
 
     fn close(&self) {
@@ -101,6 +101,15 @@ impl Stream for UnixStream {
 
     fn program(&self) -> String {
         program_of(self, &Proc)
+    }
+}
+
+/// macOS takes no limit once the other side has closed (`EINVAL`), although there
+/// may be more to read. Nothing waits then, so none is needed.
+fn limit_of_the_living(set: IoResult<()>) -> IoResult<()> {
+    match set {
+        Err(e) if cfg!(target_os = "macos") && e.kind() == ErrorKind::InvalidInput => Ok(()),
+        other => other,
     }
 }
 
