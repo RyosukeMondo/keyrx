@@ -47,7 +47,7 @@ fn layer_1_both_ctrl_and_escape() {
     wait_until("the emergency", || service.mode() == "emergency");
     // What was typed in the moment of the give-back is plain, too.
     wait_until("the releases", || {
-        out.look().last().is_some_and(|seen| word(seen) == "-B")
+        out.look().iter().any(|seen| word(seen) == "-B")
     });
     let typed = out.typed().replace(" +F13 -F13", "");
     assert_eq!(typed, "+B +C -C -B");

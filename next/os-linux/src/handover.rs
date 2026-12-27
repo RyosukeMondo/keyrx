@@ -54,9 +54,11 @@ fn place(all: &[InputEvent], event: &InputEvent) -> usize {
 /// for all others. What the kernel could not keep for it is older.
 pub fn missed_since_grab(mut taker: Vec<InputEvent>, witness: &[InputEvent]) -> Vec<InputEvent> {
     let last = witness.iter().rfind(|e| !is_loss(e));
+    // Reports of the same microsecond are all the same, and the last one counts: a
+    // grab takes far longer, so none after it has this time.
     let from = last.map_or(0, |last| {
-        let place = place(&taker, last);
-        place + usize::from(taker.get(place).is_some_and(|e| same(e, last)))
+        let after = taker.iter().rposition(|e| same(e, last));
+        after.map_or_else(|| place(&taker, last), |at| at + 1)
     });
     taker.split_off(from.min(taker.len()))
 }
@@ -153,6 +155,25 @@ mod tests {
         assert_eq!(missed(&[loss(4), all[4]]), [1], "by the time");
         // The witness was read last and saw one more.
         assert_eq!(missed(&[key(6, 30, 0)]), [1, 2, 3, 4, 5]);
+    }
+
+    /// Two strokes within one microsecond end with the same report.
+    #[test]
+    fn a_key_of_the_same_moment_that_the_others_got_is_not_missed() {
+        let report = |at| {
+            let (tv_sec, tv_usec, type_) = (0, at, EventType::SYNCHRONIZATION.0);
+            let (time, code, value) = (timeval { tv_sec, tv_usec }, 0, 0);
+            InputEvent::from(input_event {
+                time,
+                type_,
+                code,
+                value,
+            })
+        };
+        let seen = [key(1, 42, 1), report(1), key(1, 56, 1), report(1)];
+        let mut taker = seen.to_vec();
+        taker.extend([key(9, 30, 1), report(9)]);
+        assert_eq!(times(&missed_since_grab(taker, &seen)), [9, 9]);
     }
 
     #[test]
