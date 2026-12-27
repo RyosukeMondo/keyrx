@@ -94,7 +94,21 @@ Section "Uninstall"
     SetErrorLevel 2
     Abort
   removed:
-  Delete "$INSTDIR\uninstall.exe"
+  ; This is a copy of uninstall.exe, which may still be about to end, and Windows
+  ; deletes no program that runs. An update runs in its place and replaces it.
+  ${GetParameters} $1
+  ClearErrors
+  ${GetOptions} $1 "/UPDATE" $0
+  IfErrors 0 gone
+  StrCpy $2 100
+  again:
+    ClearErrors
+    Delete "$INSTDIR\uninstall.exe"
+    IfErrors 0 gone
+    Sleep 100
+    IntOp $2 $2 - 1
+    IntCmp $2 0 gone gone again
+  gone:
   ; Only if empty: what the user put there stays.
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"

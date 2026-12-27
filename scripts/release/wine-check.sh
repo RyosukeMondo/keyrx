@@ -34,9 +34,12 @@ for p in $PROGRAMS; do
     echo "started under Wine: $p.exe"
 done
 echo "the user's own file" >$dir/mine.txt
+# On a busy computer uninstall.exe ends late. Here somebody holds it for 3 s.
+wine cmd /c "ping -n 4 127.0.0.1 >nul <$(winepath -w $dir/uninstall.exe)" </dev/null &
+sleep 1
 wine $dir/uninstall.exe /S </dev/null
 # The uninstaller copies itself away and goes on after it has returned.
-sleep 5; wineserver -w
+wait; sleep 5; wineserver -w
 left=$(cd $dir && find . -mindepth 1 | sort)
 [ "$left" = ./mine.txt ] || { echo "FAIL: left in the folder: $left"; exit 1; }
 ! wine reg query "$key" </dev/null >/dev/null 2>&1 || { echo "FAIL: uninstall entry left"; exit 1; }
