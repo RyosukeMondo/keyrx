@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: ci-setup.sh [windows-target] [wasm] [cargo-xwin] [cargo-deny] [wasm-pack]
+# Usage: ci-setup.sh [windows-target] [wasm] [cargo-xwin] [cargo-deny] [wasm-pack] [pnpm]
 # Installs the pinned toolchain and tools on a CI runner (user-local, no root).
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -18,6 +18,7 @@ for want in "$@"; do
         cargo-xwin) install cargo-xwin "$CARGO_XWIN_VERSION" ;;
         cargo-deny) install cargo-deny "$CARGO_DENY_VERSION" ;;
         wasm-pack) install wasm-pack "$WASM_PACK_VERSION" ;;
+        pnpm) npm install -g "pnpm@$PNPM_VERSION" ;;
         *) die "unknown tool '$want'" ;;
     esac
 done
