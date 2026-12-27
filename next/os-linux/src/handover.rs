@@ -47,12 +47,15 @@ fn by_time(all: &[InputEvent], event: &InputEvent) -> usize {
     all.partition_point(|e| e.timestamp() < event.timestamp())
 }
 
-/// How many are the same from the beginning.
+/// How many are the same from the beginning. A mark of a loss ends it: each file
+/// loses events of its own.
 fn alike<'a>(
     a: impl Iterator<Item = &'a InputEvent>,
     b: impl Iterator<Item = &'a InputEvent>,
 ) -> usize {
-    a.zip(b).take_while(|(a, b)| same(a, b)).count()
+    a.zip(b)
+        .take_while(|(a, b)| same(a, b) && !is_loss(a))
+        .count()
 }
 
 /// What came to the taker only, when it took the keyboard: all after the last
@@ -230,6 +233,14 @@ mod tests {
             let missed = missed_before_return(all.clone(), &all[cut..], 0);
             assert_eq!(missed.len(), cut, "given back after {cut}");
         }
+    }
+
+    /// Each file loses events of its own, so two marks of a loss prove nothing.
+    #[test]
+    fn marks_of_a_loss_do_not_tell_where_a_keyboard_changed_hands() {
+        let taker = vec![loss(1), report(1), key(1, 48, 1), report(1)];
+        let missed = missed_since_grab(taker, &[loss(1), report(1)]);
+        assert_eq!(times(&missed), [0_u128; 0], "it would be typed twice");
     }
 
     fn same_moment(event: InputEvent, at: i64) -> InputEvent {
