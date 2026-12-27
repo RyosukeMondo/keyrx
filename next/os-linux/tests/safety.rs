@@ -167,6 +167,8 @@ fn layer_3_a_loop_that_hangs_is_noticed_although_the_process_lives() {
     let time = until_plain(&mut k, &mut plain, start);
     println!("hanging loop to plain keyboard: {time:?} (limit 0.6 s)");
     assert!(time < Duration::from_millis(1_000));
+    service.wait_until_held();
+    assert!(!service.said().contains("crashed"), "{}", service.said());
 }
 
 #[test]

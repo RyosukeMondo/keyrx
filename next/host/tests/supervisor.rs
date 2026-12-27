@@ -233,6 +233,12 @@ fn a_worker_is_told_how_often_it_was_started_again_and_why() {
     let (crashed, frozen) = ("it crashed".to_owned(), "it was frozen".to_owned());
     assert_eq!(again, [None, Some((1, crashed)), Some((2, frozen))]);
 
+    // It noticed the hang itself and said so before its end.
+    let scripts = ["printf H; exit 1", "exit 0"];
+    let told = supervise_in(folder.path(), &scripts, 60_000);
+    let (_, why) = told.starts[1].again.clone().unwrap();
+    assert_eq!(why, "it was frozen");
+
     let told = supervise_on(&HELD_UP, folder.path(), &["exit 1", "exit 0"], 60_000);
     let (_, why) = told.starts[1].again.clone().unwrap();
     assert!(why.contains("another program"), "{why}");

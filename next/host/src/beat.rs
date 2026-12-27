@@ -17,6 +17,9 @@ pub struct Sign {
     /// It was asked to end and does so now. Nothing starts again after it,
     /// however it ends.
     pub stopping: bool,
+    /// The loop hangs, and this process ends itself. Without a new [`Sign::block`]
+    /// what was said of it before stays true.
+    pub hangs: bool,
 }
 
 /// Where the loop shows that it is alive.
@@ -28,15 +31,23 @@ pub trait Beat {
     fn next(&self) -> Micros;
 }
 
-/// What the watchdog reads: alive; alive, and a key was handled; ending.
+/// What the watchdog reads: alive; alive, and a key was handled; ending; ending
+/// because the loop hangs.
 pub const ALIVE: u8 = b'.';
 pub const USED: u8 = b'k';
 pub const STOPPING: u8 = b'S';
+pub const HANGS: u8 = b'H';
 
 /// A sign on its way to the watchdog.
 #[must_use]
 pub fn letters(sign: Sign) -> [u8; 2] {
     let life = match sign {
+        Sign {
+            hangs: true,
+            block: None,
+            ..
+        } => return [HANGS; 2],
+        Sign { hangs: true, .. } => HANGS,
         Sign { stopping: true, .. } => STOPPING,
         Sign { used: true, .. } => USED,
         _ => ALIVE,

@@ -124,12 +124,18 @@ pub fn watch(
         wait_for_silence(since, &at, freeze);
         let block = look.unread().asks_for_plain_keys();
         let _for_ever = turn.lock().unwrap_or_else(PoisonError::into_inner);
-        if block.is_some() {
-            // The other one belongs to the thread that hangs.
-            if let Ok(mut last) = platform.beat(freeze) {
-                let sign = Sign::default();
-                last.beat(0, Sign { block, ..sign });
-            }
+        // The other one belongs to the thread that hangs.
+        if let Ok(mut last) = platform.beat(freeze) {
+            let hangs = true;
+            let sign = Sign::default();
+            last.beat(
+                0,
+                Sign {
+                    block,
+                    hangs,
+                    ..sign
+                },
+            );
         }
         say("the part that handles keys hangs, so the service ends itself");
         platform.end_at_once();

@@ -228,7 +228,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         Sign {
             used: self.used,
             block: before.unwrap_or(self.block),
-            stopping: false,
+            ..Sign::default()
         }
     }
 

@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::beat::{STOPPING, USED};
+use crate::beat::{HANGS, STOPPING, USED};
 use crate::files::replace;
 use crate::platform::Platform;
 use crate::protocol::Reason;
@@ -128,6 +128,8 @@ struct Watch<'a> {
     deadline: Instant,
     first_key: Option<Instant>,
     stopping: bool,
+    /// It said that it ends because its loop hangs.
+    hangs: bool,
 }
 
 impl<C: FnMut(&Start) -> Command> Supervisor<C> {
@@ -260,6 +262,7 @@ impl<C: FnMut(&Start) -> Command> Supervisor<C> {
             deadline: Instant::now() + START,
             first_key: None,
             stopping: false,
+            hangs: false,
         };
         let mut good = false;
         let ended = loop {
@@ -325,6 +328,7 @@ impl Watch<'_> {
         if self.first_key.is_none() && bytes.contains(&USED) {
             self.first_key = Some(Instant::now());
         }
+        self.hangs |= bytes.contains(&HANGS);
         if bytes.contains(&STOPPING) && !self.stopping {
             self.stopping = true;
             self.deadline = Instant::now() + STOP;
@@ -366,6 +370,7 @@ impl Watch<'_> {
             Some(0) => Ended::Well,
             Some(code) if code == i32::from(CANNOT_START) => Ended::CannotStart,
             _ if self.stopping => Ended::Well,
+            _ if self.hangs => Ended::Frozen,
             _ => Ended::Crashed,
         })
     }
