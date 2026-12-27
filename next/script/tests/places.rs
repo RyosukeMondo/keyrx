@@ -4,7 +4,7 @@
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, MAIN_SEPARATOR};
 use std::sync::Arc;
 
 use common::{inside, with};
@@ -74,7 +74,8 @@ struct Folders(&'static [(&'static str, &'static str)]);
 
 impl Importer for Folders {
     fn import(&self, from: &str, path: &str, _: usize) -> Result<Imported, String> {
-        let name = Path::new(from).with_file_name(path).display().to_string();
+        let name = Path::new(from).with_file_name(path);
+        let name = name.display().to_string().replace(MAIN_SEPARATOR, "/");
         let file = self.0.iter().find(|(known, _)| *known == name);
         let (_, text) = file.ok_or_else(|| format!("no {name}"))?;
         let text = (*text).to_owned();
