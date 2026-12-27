@@ -171,3 +171,26 @@ fn the_release_of_the_stroke_before_does_not_end_a_press_that_went_past() {
     assert!(!gate.is_down(c(true, 0).place()));
     assert!(kinds(&mut gate).is_empty());
 }
+
+/// The same key on two keyboards, all told late. The second press is not one of the
+/// first keyboard, so the release of that one still ends its own.
+#[test]
+fn a_press_that_went_past_on_one_keyboard_does_not_renew_that_of_another() {
+    let rest = Slot(9);
+    let mut gate = taken();
+    gate.list_changed(&[], rest);
+    gate.take(PAD, [], (0, 0));
+    gate.take(rest, [], (0, 0));
+    let late = |raw| Raw { late: true, ..raw };
+    gate.see(PAD, &late(c(true, 10)), 1);
+    gate.see(rest, &late(c(true, 30)), 3);
+    for (from, raw) in [
+        (PAD, c(true, 10)),
+        (PAD, c(false, 20)),
+        (rest, c(true, 30)),
+        (rest, c(false, 40)),
+    ] {
+        gate.went_by(from, &raw, 5);
+    }
+    assert_eq!(gate.see(PAD, &c(true, 60_000), 60_000_000), Verdict::Stop);
+}

@@ -137,7 +137,7 @@ impl Gate {
             };
             if held.went == Verdict::Pass {
                 // Perhaps it is the next stroke, and then only its release ends it.
-                if is_since(raw.time, held.time) {
+                if held.to == from && is_since(raw.time, held.time) {
                     (held.time, held.at) = (raw.time, at);
                 }
                 return Verdict::Pass;
