@@ -98,3 +98,60 @@ fn an_old_release_ends_no_new_press() {
     gate.see(PAD, &c(true, later), 596 * HOUR);
     assert_eq!(kinds(&mut gate), [Kind::Down]);
 }
+
+/// Whole strokes on the desk, of which the hook hears nothing, all, or late.
+#[test]
+fn strokes_that_go_past_on_the_desk_leave_the_pad_alone() {
+    let (down, up) = (c(true, 20), c(false, 30));
+    let (again, end) = (c(true, 40), c(false, 50));
+    // `true`: the hook hears it; `false`: Raw Input tells it.
+    let orders: [&[(bool, &Raw)]; 4] = [
+        &[(false, &down), (false, &up)],
+        &[(false, &down), (true, &up), (false, &up)],
+        &[(false, &down), (false, &up), (true, &down), (true, &up)],
+        &[
+            (true, &down),
+            (true, &up),
+            (true, &again),
+            (true, &end),
+            (false, &down),
+            (false, &up),
+            (false, &again),
+            (false, &end),
+        ],
+    ];
+    for order in orders {
+        let mut gate = taken();
+        gate.see(PAD, &c(true, 10), 1);
+        for (hook, raw) in order {
+            if *hook {
+                gate.see(DESK, raw, 2);
+            } else {
+                gate.went_by(DESK, raw, 2);
+            }
+        }
+        assert_eq!(kinds(&mut gate), [Kind::Down], "{order:?}");
+        gate.see(PAD, &c(false, 60), 3);
+        assert_eq!(kinds(&mut gate), [Kind::Up], "{order:?}");
+    }
+}
+
+/// Without a mark nobody knows which keyboard it is, so a release whose press was
+/// not told ends the press of any keyboard: better too early than never.
+#[test]
+fn a_release_without_a_press_of_its_own_ends_any_press() {
+    let rest = Slot(9);
+    // Its last stroke is over, or its press was told under another list.
+    for is_over in [true, false] {
+        let mut gate = taken();
+        gate.went_by(rest, &c(true, 5), 1);
+        if is_over {
+            gate.went_by(rest, &c(false, 6), 1);
+        } else {
+            gate.list_changed(&[], rest);
+        }
+        gate.see(PAD, &c(true, 10), 2);
+        gate.went_by(rest, &c(false, 30), 3);
+        assert_eq!(kinds(&mut gate), [Kind::Down, Kind::Up], "{is_over}");
+    }
+}

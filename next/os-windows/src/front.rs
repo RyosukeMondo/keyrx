@@ -100,7 +100,7 @@ impl Front {
         }
         let is_past =
             |inner: &mut Inner| raw.late || inner.gate.is_past(inner.roster.slot_of(raw), raw);
-        let is_late = raw.down && !raw.injected && self.with(is_past) == Some(true);
+        let is_late = raw.down && raw.is_no_program() && self.with(is_past) == Some(true);
         let raw = &Raw {
             late: is_late,
             ..*raw

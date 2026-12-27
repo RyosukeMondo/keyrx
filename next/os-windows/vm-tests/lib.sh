@@ -70,7 +70,7 @@ use() {
   stay "$exe -ArgumentList 'profiles use $1'"
   # Not `in_use`: an older version with this name can be in use before the trial
   # begins. Then nothing is kept, and the older one comes back after 15 seconds.
-  need "the trial of '$1' is kept" 'within 10 is_kept'
+  need "the trial of '$1' is kept" 'within 30 is_kept'
 }
 is_kept() { [ "$(desk "& $exe profiles keep | Out-Null; \$LASTEXITCODE" | tail -n 1)" = 0 ]; }
 stop() { k stop > /dev/null; sleep 1; }

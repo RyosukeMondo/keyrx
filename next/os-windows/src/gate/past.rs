@@ -21,7 +21,7 @@ const COUNTS_FOR: Micros = 3_600_000_000;
 /// press of another keyboard.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Past {
-    pub(super) from: Slot,
+    from: Slot,
     place: Place,
     /// The programs got this press, or repeat.
     down: Option<u32>,
@@ -29,6 +29,25 @@ pub(super) struct Past {
     up: Option<(u32, Micros)>,
     /// The hook heard of this release.
     heard: Option<u32>,
+}
+
+impl Past {
+    /// Whether this release ends a press of this keyboard that the programs got,
+    /// and so nothing else.
+    fn is_told(&self, release: u32) -> bool {
+        let Some(down) = self.down.filter(|down| is_since(release, *down)) else {
+            return false;
+        };
+        let ends = [self.heard, self.up.map(|(up, _)| up)];
+        let ended = |up: &u32| *up != release && is_since(*up, down) && is_since(release, *up);
+        !ends.iter().flatten().any(ended)
+    }
+}
+
+impl Held {
+    fn can_be_of(&self, from: Slot) -> bool {
+        self.to == from || !self.only_there
+    }
 }
 
 /// Whether `time` is not before `other`, on a clock that begins again at 0.
@@ -52,12 +71,15 @@ impl Gate {
             return is_news;
         }
         let past = self.past_of(from, place);
+        let is_told = past.is_told(raw.time);
         past.up = Some((raw.time, at));
         if past.heard == Some(raw.time) {
             return false;
         }
         let open = self.down.len();
-        self.is_over(from, place, raw.time, at);
+        self.up_if(from, place, at, |held| {
+            is_since(raw.time, held.time) && (!is_told || held.can_be_of(from))
+        });
         self.down.len() != open
     }
 
@@ -94,11 +116,14 @@ impl Gate {
     pub(super) fn goes_up(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
         let place = raw.place();
         let past = self.past_of(from, place);
+        let is_told = past.is_told(raw.time);
         past.heard = Some(raw.time);
         if past.up.is_some_and(|(up, _)| up == raw.time) {
             return self.up_if(from, place, at, |held| held.to == from);
         }
-        self.up(from, place, at)
+        // The slot for all without a mark can be several keyboards.
+        let is_told = is_told && self.rest != Some(from);
+        self.up_if(from, place, at, |held| !is_told || held.can_be_of(from))
     }
 
     /// Windows did not wait for the hook, so the programs saw this press, whatever

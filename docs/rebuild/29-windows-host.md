@@ -374,7 +374,8 @@ same time, but only after the hook was done, so it decides nothing and corrects 
 - a release that nobody told the hook ends what the rule holds, and the next stroke of that key has its rule again;
 - a press with the time of one that the hook "stopped" went to the programs all the same, so its release is for them, too. This also covers a `LowLevelHooksTimeout`
   that somebody made shorter than the 250 ms of `is_late`: that number is now only the quicker way to know.
-- the hook and Raw Input often both tell of a release. It counts once, and for its own keyboard: a tap on one keyboard ends no key that is held on another.
+- the hook and Raw Input often both tell of a release. It counts once, and for its own keyboard: a tap on one keyboard ends no key that is held on another. Only a release without a known press, on a keyboard without a mark,
+  ends any press of that key: better too early than never.
 - It listens only while the hook is set. Of each key of each keyboard it keeps the last times, in memory, and nothing else; a release counts for an hour at most.
 - Windows does not call a hook for a window of a process that asked for Raw Input. keyrx has no window; `vm-tests/31-own-window.sh` starts it in a terminal and types there.
 

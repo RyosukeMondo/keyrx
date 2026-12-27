@@ -180,7 +180,9 @@ impl Gate {
         // programs still have to see the release.
         let lost = |held: &Held| held.went == Verdict::Stop && gone.contains(&held.to);
         self.down.retain(|held| !lost(held));
-        self.past.retain(|past| !gone.contains(&past.from));
+        // A keyboard that had no number can have one now, so a press and its release
+        // would count for two.
+        self.past.clear();
         for held in &mut self.down {
             held.only_there = false;
         }
@@ -258,7 +260,7 @@ impl Gate {
         let is_late = raw.late || self.is_past(from, raw);
         // A Shift that Windows makes up is really down for the programs, too.
         let counts = !raw.is_made_up() || raw.shift_side().is_some() && !raw.extended;
-        if is_late && raw.down && !raw.injected && counts {
+        if is_late && raw.down && raw.is_no_program() && counts {
             return self.went_past(from, raw, at);
         }
         if let Some(verdict) = self.shift_of_windows(from, raw, at) {

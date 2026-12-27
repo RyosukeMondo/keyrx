@@ -7,6 +7,8 @@
 
 use keyrx_engine::Key;
 
+use crate::front::OURS_ON_THE_PAD;
+
 /// A key of a keyboard, or one to send.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Place(pub u16);
@@ -280,6 +282,13 @@ impl Raw {
             (_, true) => EXTENDED | scan,
             (_, false) => scan,
         })
+    }
+
+    /// Whether a hand moved it, or Windows itself: a Shift that comes back after a
+    /// key of the number pad says that a program sent it if one sent that key.
+    #[must_use]
+    pub fn is_no_program(&self) -> bool {
+        !self.injected || self.extra == OURS_ON_THE_PAD && self.shift_side().is_some()
     }
 
     /// On a Japanese layout Windows tells a hook that these keys were pressed,

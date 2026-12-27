@@ -257,3 +257,25 @@ fn a_shift_of_windows_that_went_past_gets_its_release() {
     b.key("Numpad4", false);
     assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
 }
+
+/// The same for one that comes back after a key that keyrx sent, and so says that
+/// a program sent it, too (found by `random_desk.rs`).
+#[test]
+fn a_shift_that_comes_back_past_a_slow_hook_gets_its_release() {
+    let space = r#"Space = { tap = "Space", hold = "LShift", after = 200 }"#;
+    let mut b = Bench::new(space);
+    b.pc.num_lock_on();
+    b.pc.key(place("Numpad4"), true);
+    b.pc.key(place("Space"), true);
+    b.turn();
+    b.pc.key(place("RShift"), true);
+    b.pc.slow(true);
+    b.order(Order::Pause);
+    b.pc.slow(false);
+    b.key("RShift", false);
+    b.order(Order::Resume);
+    b.key("Space", false);
+    b.key("Numpad4", false);
+    b.pass(100_000);
+    assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+}
