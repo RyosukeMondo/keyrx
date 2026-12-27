@@ -146,7 +146,13 @@ password=${KEYRX_VM_PASSWORD:-}
 unset KEYRX_VM_PASSWORD
 sign_in_screen() { [ "$(admin "& $there\\trial.exe --sign-in-screen")" = yes ]; }
 writes_keys() { [ "$(admin '@(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "desk.exe" -or $_.CommandLine -match "--raw" }).Count')" != 0 ]; }
-refuse() { echo "WRONG $1: the password is NOT typed"; fails=$((fails + 1)); test_ends; }
+# The screen stays locked then, and the next tests would fall over it. So they
+# get a Windows that started anew.
+refuse() {
+  echo "WRONG $1: the password is NOT typed; $(state)"
+  "$vm" screenshot "$work/wrong-$(basename "$0" .sh)-$fails.png" || true
+  fails=$((fails + 1)); hands_off; restart; test_ends
+}
 type_password() { # [another one than that of the test user]
   local secret=${1:-$password}
   [ -n "$secret" ] || skip 'KEYRX_VM_PASSWORD is not set'
@@ -155,7 +161,7 @@ type_password() { # [another one than that of the test user]
   keys press ps2 esc; sleep 3
   # The picture with the clock lies over it and swallows what is typed. It comes
   # back by Esc, or late after a hibernation.
-  local try; for try in 1 2 3 4 5; do
+  local try; for try in {1..20}; do
     is desktop=true || break
     keys press ps2 ctrl; sleep 2
   done
