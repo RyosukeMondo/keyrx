@@ -132,11 +132,14 @@ impl Gate {
     pub(super) fn went_past(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
         let place = raw.place();
         while let Some(known) = self.find(from, place) {
-            if self
-                .down
-                .get(known)
-                .is_none_or(|held| held.went == Verdict::Pass)
-            {
+            let Some(held) = self.down.get_mut(known) else {
+                return Verdict::Pass;
+            };
+            if held.went == Verdict::Pass {
+                // Perhaps it is the next stroke, and then only its release ends it.
+                if is_since(raw.time, held.time) {
+                    (held.time, held.at) = (raw.time, at);
+                }
                 return Verdict::Pass;
             }
             let held = self.down.remove(known);

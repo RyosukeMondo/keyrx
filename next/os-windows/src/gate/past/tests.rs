@@ -155,3 +155,19 @@ fn a_release_without_a_press_of_its_own_ends_any_press() {
         assert_eq!(kinds(&mut gate), [Kind::Down, Kind::Up], "{is_over}");
     }
 }
+
+/// Two strokes go past. The hook does not hear the first release, and Raw Input
+/// tells it after the second press, which goes on.
+#[test]
+fn the_release_of_the_stroke_before_does_not_end_a_press_that_went_past() {
+    let mut gate = taken();
+    let late = |raw| Raw { late: true, ..raw };
+    gate.see(PAD, &late(c(true, 10)), 1);
+    gate.see(PAD, &late(c(true, 30)), 3);
+    gate.went_by(PAD, &c(true, 10), 3);
+    gate.went_by(PAD, &c(false, 20), 3);
+    assert_eq!(gate.see(PAD, &c(true, 40), 4), Verdict::Pass, "it repeats");
+    assert_eq!(gate.see(PAD, &c(false, 50), 5), Verdict::Pass);
+    assert!(!gate.is_down(c(true, 0).place()));
+    assert!(kinds(&mut gate).is_empty());
+}
