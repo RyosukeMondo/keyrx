@@ -266,6 +266,18 @@ screen stayed locked, and 27 to 30 fell over that. The test had typed the passwo
 in 7 of 8 runs: at the sixth hibernation in one session no connection to the VM came back, and what ran after it could not start. The reason is
 most likely that of the next paragraph, and then it is not keyrx. Before the repair 26 had failed in 2 of 5.
 
+**All again on 28 December**, with Raw Input (24f0ade7): of 31 tests 22 passed at once, with the hour of load (16) among them, 19 was skipped and 8 did not pass.
+With repaired tests and the same product code all 8 passed: 04 six times, 26 four times, 28, 30 three times each, 17 once, 27 once, 29 and 31 twice.
+
+| Test | Why it did not pass | Sure? |
+|---|---|---|
+| 04 | read `status.txt` while it was empty: 22 of 942 readings were, 4 of 956 after the repair, and it reads again now | likely; nobody kept what it read |
+| 17 | waited for a service that is meant not to start | yes |
+| 26 | the picture with the clock stayed for more than 10 s after the hibernation | what was seen; **why is not known** |
+| 27 to 31 | the screen was still locked after 26 | likely; all passed later |
+| 28, second round | the loops of `watch` were never ended: nine of them started `keyrx.exe` every second, and the trial refuses beside another keyrx | yes, counted: 9 before, 0 after |
+| 30, second round | one round of three gave no measurement ("stale") on a busy Windows | likely |
+
 **Windows hangs in this VM while it comes back from a hibernation, without keyrx.** From `clean`, with no process of keyrx, hibernated again and again: 18 times
 it came back, the 19th time not (26 December, build 26300.9457). It stood at the picture of the start: two screenshots two minutes apart are the same file, the disk had been idle for
 147 s, the processors were busy (1.6 of 4), and Windows answered no new connection at all. Vagrant ends the VM after 600 s of that, hence "the VM is off". Old connections were not the
