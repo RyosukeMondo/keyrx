@@ -262,7 +262,7 @@ fn beside_a_ctrl_the_layout_is_always_asked() {
     let bench = |japanese| {
         let b = Bench::new(rules);
         b.pc.layout(japanese);
-        b.pc.front.layout_is(japanese, b.pc.now());
+        b.pc.front.layout_is(Some(japanese), b.pc.now());
         b
     };
     assert!(!asked(&bench(true)), "it was promised already");
@@ -318,4 +318,22 @@ fn a_release_of_caps_lock_by_another_program_does_not_leave_ctrl_down() {
     b.pass(1_000_000);
     assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
     assert!(b.board.held().is_empty());
+}
+
+/// The window in front was read as English, but the layout is Japanese.
+#[test]
+fn ctrl_beside_caps_lock_does_not_stay_when_the_layout_is_not_known() {
+    let mut b = Bench::new("CapsLock = \"LCtrl\"");
+    b.pc.front.layout_is(Some(false), 0);
+    b.pc.layout(true);
+    for (key, down) in [
+        ("CapsLock", true),
+        ("LCtrl", true),
+        ("CapsLock", false),
+        ("LCtrl", false),
+    ] {
+        b.key(key, down);
+    }
+    assert!(b.board.held().is_empty(), "{:?}", b.board.held());
+    assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
 }

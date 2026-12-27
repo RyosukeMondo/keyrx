@@ -217,7 +217,7 @@ impl Pc {
     /// From now on it has the Japanese layout.
     pub fn japanese(&self) {
         self.layout(true);
-        self.front.layout_is(true, self.now());
+        self.front.layout_is(Some(true), self.now());
     }
 
     /// The user takes another layout; nobody is told.
@@ -327,7 +327,7 @@ impl Machine for Pc {
 
     fn look_around(&mut self) -> bool {
         let japanese = self.world().japanese;
-        self.front.layout_is(japanese, self.now());
+        self.front.layout_is(Some(japanese), self.now());
         let mut world = self.world();
         let on = world.elevated;
         if std::mem::replace(&mut world.told, on) != on {

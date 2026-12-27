@@ -8,21 +8,30 @@
 
 use keyrx_engine::Micros;
 
-use super::{Gate, Held, Verdict};
+use super::{Gate, Held, Kind, Verdict};
 use crate::keys::{Place, Raw};
 use crate::roster::Slot;
 
-/// The times of the last press, or repeat, and of the last release of a key that
-/// the programs got.
+/// What is remembered of a release is good for this long. The clock of Windows
+/// begins again at 0 after 49 days, so later an old one would look like a new one.
+const COUNTS_FOR: Micros = 3_600_000_000;
+
+/// The last times of one key of one keyboard. A release can come both ways, from
+/// the hook and from Raw Input, and must count once: the second one would end the
+/// press of another keyboard.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Past {
+    pub(super) from: Slot,
     place: Place,
+    /// The programs got this press, or repeat.
     down: Option<u32>,
-    up: Option<u32>,
+    /// The programs got this release, and when keyrx was told.
+    up: Option<(u32, Micros)>,
+    /// The hook heard of this release.
+    heard: Option<u32>,
 }
 
-/// Whether `time` is not before `other`. The clock of Windows begins again at 0
-/// after 49 days.
+/// Whether `time` is not before `other`, on a clock that begins again at 0.
 fn is_since(time: u32, other: u32) -> bool {
     time.wrapping_sub(other) <= u32::MAX / 2
 }
@@ -32,51 +41,83 @@ impl Gate {
     /// pass this is no news. Returns whether it was.
     pub fn went_by(&mut self, from: Slot, raw: &Raw, at: Micros) -> bool {
         let place = raw.place();
-        let known = self.past.iter().position(|past| past.place == place);
-        let mut past = known.map_or(
-            Past {
-                place,
-                down: None,
-                up: None,
-            },
-            |known| self.past.swap_remove(known),
-        );
-        let last = if raw.down {
-            &mut past.down
-        } else {
-            &mut past.up
-        };
-        *last = Some(raw.time);
-        self.past.push(past);
-        let open = self.down.len();
         if raw.down {
-            let is_it = |held: &Held| held.place == place && held.time == raw.time;
-            let mut stopped = self.down.iter().filter(|held| held.went == Verdict::Stop);
-            let is_news = stopped.any(is_it);
+            self.past_of(from, place).down = Some(raw.time);
+            let open = self.find(from, place).and_then(|held| self.down.get(held));
+            let is_news =
+                open.is_some_and(|held| held.went == Verdict::Stop && held.time == raw.time);
             if is_news {
                 self.went_past(from, raw, at);
             }
             return is_news;
         }
-        self.is_over(from, raw.place(), raw.time, at);
+        let past = self.past_of(from, place);
+        past.up = Some((raw.time, at));
+        if past.heard == Some(raw.time) {
+            return false;
+        }
+        let open = self.down.len();
+        self.is_over(from, place, raw.time, at);
         self.down.len() != open
+    }
+
+    fn past_of(&mut self, from: Slot, place: Place) -> &mut Past {
+        let is_it = |past: &Past| (past.from, past.place) == (from, place);
+        let last = self.past.iter().position(is_it);
+        let past = last.map_or(
+            Past {
+                from,
+                place,
+                down: None,
+                up: None,
+                heard: None,
+            },
+            |last| self.past.swap_remove(last),
+        );
+        self.past.push_mut(past)
+    }
+
+    fn past(&self, from: Slot, place: Place) -> Option<&Past> {
+        let mut past = self.past.iter();
+        past.find(|past| (past.from, past.place) == (from, place))
     }
 
     /// Whether the programs are known to have this press, before a hook was asked.
     #[must_use]
-    pub fn is_past(&self, raw: &Raw) -> bool {
+    pub fn is_past(&self, from: Slot, raw: &Raw) -> bool {
+        let past = self.past(from, raw.place());
+        past.is_some_and(|past| past.down == Some(raw.time))
+    }
+
+    /// The hook hears of a release. If Raw Input told of it before, it is over
+    /// already for everybody but this keyboard.
+    pub(super) fn goes_up(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
         let place = raw.place();
-        let mut past = self.past.iter();
-        past.any(|past| past.place == place && past.down == Some(raw.time))
+        let past = self.past_of(from, place);
+        past.heard = Some(raw.time);
+        if past.up.is_some_and(|(up, _)| up == raw.time) {
+            return self.up_if(from, place, at, |held| held.to == from);
+        }
+        self.up(from, place, at)
     }
 
     /// Windows did not wait for the hook, so the programs saw this press, whatever
     /// the hook says now. It is theirs until its release, and if the loop has the
-    /// key, that is over.
+    /// key of this keyboard, that is over.
     pub(super) fn went_past(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
         let place = raw.place();
-        self.end(place, at);
-        if self.find(from, place).is_none() && !raw.has_no_release() {
+        while let Some(known) = self.find(from, place) {
+            if self
+                .down
+                .get(known)
+                .is_none_or(|held| held.went == Verdict::Pass)
+            {
+                return Verdict::Pass;
+            }
+            let held = self.down.remove(known);
+            self.say(at, held.to, place, Kind::Up);
+        }
+        if !raw.has_no_release() {
             self.down.push(Held {
                 to: from,
                 only_there: true,
@@ -95,10 +136,10 @@ impl Gate {
             return;
         }
         let place = raw.place();
-        let past = self.past.iter().find(|past| past.place == place);
+        let up = self.past(from, place).and_then(|past| past.up);
+        let up = up.filter(|(_, told)| at.saturating_sub(*told) < COUNTS_FOR);
         // One of the same moment is of the stroke before.
-        let up = past.and_then(|past| past.up);
-        if let Some(up) = up.filter(|up| *up != raw.time && is_since(*up, raw.time)) {
+        if let Some((up, _)) = up.filter(|(up, _)| *up != raw.time && is_since(*up, raw.time)) {
             self.is_over(from, place, up, at);
         }
     }
@@ -108,3 +149,6 @@ impl Gate {
         self.up_if(from, place, at, |held| is_since(time, held.time));
     }
 }
+
+#[cfg(test)]
+mod tests;

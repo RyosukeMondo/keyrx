@@ -108,7 +108,9 @@ impl Stream for UnixStream {
 /// may be more to read. Nothing waits then, so none is needed.
 fn limit_of_the_living(set: IoResult<()>) -> IoResult<()> {
     match set {
-        Err(e) if cfg!(target_os = "macos") && e.kind() == ErrorKind::InvalidInput => Ok(()),
+        Err(e) if cfg!(target_os = "macos") && e.raw_os_error() == Some(nix::libc::EINVAL) => {
+            Ok(())
+        }
         other => other,
     }
 }

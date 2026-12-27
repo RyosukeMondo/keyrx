@@ -98,7 +98,8 @@ impl Front {
         if raw.injected && raw.extra == OURS && self.caps.is_too_much(raw) {
             return Verdict::Stop;
         }
-        let is_past = |inner: &mut Inner| raw.late || inner.gate.is_past(raw);
+        let is_past =
+            |inner: &mut Inner| raw.late || inner.gate.is_past(inner.roster.slot_of(raw), raw);
         let is_late = raw.down && !raw.injected && self.with(is_past) == Some(true);
         let raw = &Raw {
             late: is_late,
@@ -220,8 +221,8 @@ impl Front {
     }
 
     /// The layout of the window in front, looked at now and then: Windows does
-    /// not tell when it changes.
-    pub fn layout_is(&self, japanese: bool, now: Micros) {
+    /// not tell when it changes. `None`: it cannot be read.
+    pub fn layout_is(&self, japanese: Option<bool>, now: Micros) {
         if self.caps.layout_is(japanese) {
             self.lock().gate.end(CAPS_LOCK, now);
         }

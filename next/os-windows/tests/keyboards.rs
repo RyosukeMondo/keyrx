@@ -386,3 +386,19 @@ fn a_worker_that_starts_blind_keeps_what_is_owed() {
         assert!(pc.held().is_empty() && turn(&pc).is_empty());
     }
 }
+
+/// The hook lets the key of the desk keyboard pass, and Raw Input tells of it, too.
+#[test]
+fn a_tap_on_one_keyboard_does_not_release_the_key_of_another() {
+    let rules = "version = 1\n[[keyboard]]\nmatch = \"*Keypad*\"\n[keyboard.keys]\nC = \"LCtrl\"\n";
+    let mut b = Bench::with(rules, look(&three()));
+    let mut key = |path, down| {
+        b.pc.key_from(mark(path), place("C"), down);
+        b.turn();
+        b.typed()
+    };
+    assert_eq!(key(PAD, true), "+LCtrl");
+    assert_eq!(key(DESK, true), "+C");
+    assert_eq!(key(DESK, false), "-C");
+    assert_eq!(key(PAD, false), "-LCtrl");
+}

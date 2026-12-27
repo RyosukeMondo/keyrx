@@ -95,7 +95,7 @@ pub struct Gate {
     lifts: [Option<Lift>; 2],
     /// When a key of the number pad went up last, whoever sent it.
     pad_went_up: Option<Micros>,
-    /// What Raw Input told last of each key.
+    /// The last times of each key, for those that go past the hook.
     past: Vec<Past>,
     queue: VecDeque<Stroke>,
 }
@@ -180,6 +180,7 @@ impl Gate {
         // programs still have to see the release.
         let lost = |held: &Held| held.went == Verdict::Stop && gone.contains(&held.to);
         self.down.retain(|held| !lost(held));
+        self.past.retain(|past| !gone.contains(&past.from));
         for held in &mut self.down {
             held.only_there = false;
         }
@@ -254,7 +255,7 @@ impl Gate {
             }
         }
         // Raw Input can say so while the hook is still at work.
-        let is_late = raw.late || self.is_past(raw);
+        let is_late = raw.late || self.is_past(from, raw);
         // A Shift that Windows makes up is really down for the programs, too.
         let counts = !raw.is_made_up() || raw.shift_side().is_some() && !raw.extended;
         if is_late && raw.down && !raw.injected && counts {
@@ -287,7 +288,7 @@ impl Gate {
             // Only its press counts.
             (false, true, None) => self.verdict(from),
             (true, false, _) => self.down(from, raw, at),
-            (false, _, _) => self.up(from, place, at),
+            (false, _, _) => self.goes_up(from, raw, at),
         }
     }
 

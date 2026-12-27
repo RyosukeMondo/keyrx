@@ -228,9 +228,8 @@ impl Machine for Real {
     }
 
     fn look_around(&mut self) -> bool {
-        if let Some(japanese) = super::look::layout_in_front_is_japanese() {
-            self.front.layout_is(japanese, now());
-        }
+        let japanese = super::look::layout_in_front_is_japanese();
+        self.front.layout_is(japanese, now());
         super::eyes::look(&[])
     }
 

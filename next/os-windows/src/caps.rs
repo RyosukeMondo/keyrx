@@ -32,6 +32,8 @@ pub const ASK_FOR_RELEASE: [Press; 7] = [
 
 const JAPANESE: u8 = 1;
 const OTHER: u8 = 2;
+/// It was another one, but the window in front does not say.
+const PERHAPS_OTHER: u8 = 3;
 
 const fn press(place: Place, down: bool) -> Press {
     Press { place, down }
@@ -77,6 +79,10 @@ impl Caps {
         let by_number = raw.injected && raw.extra == OURS && !raw.down;
         if place == CAPS_LOCK && !by_number {
             let tells = raw.down && !raw.has_no_release();
+            if raw.down && !raw.injected && !tells {
+                // Only a Japanese one says so.
+                self.layout.store(JAPANESE, Ordering::Relaxed);
+            }
             self.promised.store(tells, Ordering::Relaxed);
         }
     }
@@ -137,10 +143,19 @@ impl Caps {
     /// The window in front has this layout now; `true`: another one than before,
     /// and one of the two is Japanese. A release can be missed already, so
     /// nothing that was promised counts any more.
-    pub fn layout_is(&self, japanese: bool) -> bool {
+    /// `None`: it does not say.
+    pub fn layout_is(&self, japanese: Option<bool>) -> bool {
+        const ORDER: Ordering = Ordering::Relaxed;
+        let Some(japanese) = japanese else {
+            let _ = self
+                .layout
+                .compare_exchange(OTHER, PERHAPS_OTHER, ORDER, ORDER);
+            return false;
+        };
         let now = if japanese { JAPANESE } else { OTHER };
-        let before = self.layout.swap(now, Ordering::Relaxed);
-        let is_new = before != 0 && before != now;
+        let before = self.layout.swap(now, ORDER);
+        let is_other = |layout| matches!(layout, OTHER | PERHAPS_OTHER);
+        let is_new = before != 0 && is_other(before) == japanese;
         if is_new {
             self.promised.store(false, Ordering::Relaxed);
         }
@@ -169,3 +184,6 @@ impl Caps {
         !raw.down && self.sent_as_a_tap.load(Ordering::Relaxed)
     }
 }
+
+#[cfg(test)]
+mod tests;

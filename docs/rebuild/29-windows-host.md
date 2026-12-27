@@ -374,10 +374,12 @@ same time, but only after the hook was done, so it decides nothing and corrects 
 - a release that nobody told the hook ends what the rule holds, and the next stroke of that key has its rule again;
 - a press with the time of one that the hook "stopped" went to the programs all the same, so its release is for them, too. This also covers a `LowLevelHooksTimeout`
   that somebody made shorter than the 250 ms of `is_late`: that number is now only the quicker way to know.
-- It listens only while the hook is set. Of each key it keeps the time of the last press and the last release, in memory, and nothing else.
+- the hook and Raw Input often both tell of a release. It counts once, and for its own keyboard: a tap on one keyboard ends no key that is held on another.
+- It listens only while the hook is set. Of each key of each keyboard it keeps the last times, in memory, and nothing else; a release counts for an hour at most.
 - Windows does not call a hook for a window of a process that asked for Raw Input. keyrx has no window; `vm-tests/31-own-window.sh` starts it in a terminal and types there.
 
-The layout is asked for the release of `CapsLock` only where the layout is Japanese or not known yet: the others tell every release. And not when Windows does not wait, for
+The layout is asked for the release of `CapsLock` where it is Japanese or not known: the others tell every release. A window that does not say its layout makes it unknown, and
+a `CapsLock` that arrives without a release shows that it is Japanese, whatever was read before. And not when Windows does not wait, for
 what asks would reach the programs.
 
 Limits: Raw Input does not tell of the Shift that Windows makes up around the number pad. If such a Shift goes past while Windows waits for less than 250 ms and the real Shift
