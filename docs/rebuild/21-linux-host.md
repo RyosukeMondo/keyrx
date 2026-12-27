@@ -46,6 +46,7 @@ used: all tests make pretend keyboards.
   Ctrl+\ and closing the terminal end both in order. Both keep their memory from
   other programs and from the swap disk.
 - **Bytes on the pipe** to the watchdog: `.` alive, `k` alive and a key was used,
+  `H` the loop hangs and the worker ends itself, so nobody calls it a crash;
   then what blocks it: `P` pause, `E` emergency keys, `R` nothing, `C` crashes.
   So the next worker, or the next watchdog (`state/block`), begins as this one
   ended.
