@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Usage: next-packages.sh linux|windows
+# Usage: next-packages.sh linux|windows|macos
 # "-p NAME" for every next/* crate that builds and tests on that system: the
 # other systems' next/os-* crates and the app (build-app.sh) are left out.
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-[ $# -eq 1 ] || die "usage: next-packages.sh linux|windows"
+[ $# -eq 1 ] || die "usage: next-packages.sh linux|windows|macos"
 os=$1
 # Windows runners may only know it as "python".
 python=$(command -v python3 || command -v python) || die "Python 3 is not installed"
@@ -21,7 +21,7 @@ for package in json.load(sys.stdin)["packages"]:
     other = folder.startswith("os-") and folder.split("-")[1] != os_name
     if folder == "app" or other:
         continue
-    if os_name == "windows" and folder == "migrate":
+    if os_name != "linux" and folder == "migrate":
         continue  # checks against the old compiler; Linux covers it
     print("-p")
     print(package["name"])

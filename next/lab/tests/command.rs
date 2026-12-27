@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
+use std::path::MAIN_SEPARATOR;
 use std::process::{Command, Output};
 
 const CONFIG: &str = "version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n\
@@ -129,7 +130,7 @@ fn a_script_is_explained_with_file_and_line() {
     ] {
         let found = lab(&["explain", recording, "--config", script, language]);
         let text = String::from_utf8(found.stdout).unwrap();
-        let place = format!("[{folder}/moves.rhai:3]");
+        let place = format!("[{folder}{MAIN_SEPARATOR}moves.rhai:3]");
         let line = text.lines().find(|l| l.contains(wanted)).unwrap();
         assert!(line.contains(&place), "{text}");
         assert!(!text.contains("[line ") && !text.contains("行目"), "{text}");
@@ -140,7 +141,8 @@ fn a_script_is_explained_with_file_and_line() {
 
     let checked = lab(&["check", script]);
     let text = String::from_utf8(checked.stdout).unwrap();
-    let note = format!("note: {folder}/script.rhai:6: no rule is for layer \"md_01\"");
+    let note =
+        format!("note: {folder}{MAIN_SEPARATOR}script.rhai:6: no rule is for layer \"md_01\"");
     assert!(
         text.starts_with("3 rules, 2 layers\n") && text.contains(&note),
         "{text}"

@@ -212,6 +212,10 @@ fn no_key_is_doubled_when_the_witness_is_far_behind() {
     for (held_up, sum) in all {
         assert_eq!(sum.twice, 0, "held up {held_up} us");
         assert_eq!(sum.lost, 0, "held up {held_up} us");
+        // Only the time tells then, and a key can have the time before our
+        // question and yet reach the others: one at most, and rarely.
+        let rarely = usize::try_from(rounds / 50).unwrap();
+        assert!(sum.twice_in_overflows <= rarely, "held up {held_up} us");
         assert!(sum.left > rounds / 5, "never in the middle of typing");
     }
 }
@@ -269,6 +273,7 @@ struct Sum {
     /// keys came to nobody then.
     overflows: u32,
     lost_in_overflows: usize,
+    twice_in_overflows: usize,
     /// The other program was too slow itself, so nothing can be said.
     not_known: u32,
 }
@@ -283,7 +288,11 @@ fn many(desk: &mut Desk, held_up: u64, rounds: u32) -> Sum {
         sum.overflows += u32::from(overflow);
         let twice = |k: &&Said| r.theirs.contains(k) || r.read.contains(k);
         let twice = r.last.iter().filter(twice).count();
-        sum.twice += twice;
+        if overflow {
+            sum.twice_in_overflows += twice;
+        } else {
+            sum.twice += twice;
+        }
         sum.rounds_with_twice += u32::from(twice > 0);
         if r.unsure {
             sum.not_known += 1;

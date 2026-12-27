@@ -50,7 +50,7 @@ try {
   await page.click('#record');
   await page.keyboard.down('Space');
   await page.waitForTimeout(320);
-  assert.match(await row(0).innerText(), /押したまま[\s\S]*200 ミリ秒を過ぎても/);
+  assert.match(await row(0).innerText(), /押したまま[\s\S]*200 ミリ秒の時点で、まだ押されていました/);
   await page.keyboard.press('h');
   await page.keyboard.up('Space');
   assert.match(await row(1).innerText(), /H\s*→\s*←/);
