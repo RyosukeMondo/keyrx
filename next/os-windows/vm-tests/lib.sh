@@ -49,7 +49,7 @@ ends() { log | grep -c 'crashed;\|frozen and is ended'; }
 excused() { log | grep -c 'not counted as a crash'; }
 # NAME: `run`, and this profile is tried and kept. It proves that keyrx runs.
 start() {
-  launch "$1"
+  launch; use "$1"
   need "keyrx runs with '$wanted': process $(worker), $(mode)" '[[ "$(worker)" =~ ^[0-9]+$ ]] && [ "$(mode)" = remapping ] && in_use'
 }
 # The rules work, seen from a program. Every profile here has A = B.
@@ -57,12 +57,12 @@ works() { # WHEN
   window; clear; keys press kbd1 a; got_now=$(typed); no_window
   check "$1: A gives B: $got_now" '[ "$got_now" = "+30 -30" ]'
 }
+# Only `run`. It may be meant not to start.
 launch() {
   desk "\$env:KEYRX_TIMES = 1; ${FAULT:-}
     Start-Process -WindowStyle Hidden $exe -ArgumentList 'run --all-keyboards --profiles $there\\profiles' \
       -RedirectStandardError $there\\run.log -RedirectStandardOutput $there\\run.out"
   sleep 3
-  use "$1"
 }
 in_use() { k --json status | grep -q "\"profile\":\"$wanted\""; }
 use() {
