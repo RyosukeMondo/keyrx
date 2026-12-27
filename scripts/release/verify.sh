@@ -15,7 +15,7 @@ cd "$REPO"
 
 run_fmt() { cargo fmt "${packages[@]}" -- --check; }
 run_clippy() { nice -n 10 cargo clippy -j "$JOBS" --locked "${packages[@]}" --all-targets -- -D warnings; }
-run_test() { nice -n 10 cargo test -j "$JOBS" --locked "${packages[@]}"; }
+run_test() { nice -n 10 cargo test -j "$JOBS" --locked --no-fail-fast "${packages[@]}"; }
 
 case $step in
     fmt | clippy | test) "run_$step" ;;

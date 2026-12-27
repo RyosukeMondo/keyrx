@@ -2,7 +2,7 @@
 //! their own.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 use std::process::Command;
 use std::sync::Arc;
 
@@ -31,14 +31,19 @@ fn file(folder: &Path, name: &str, text: &str) -> PathBuf {
 }
 
 fn texts(problems: &[Problem], folder: &Path) -> Vec<String> {
-    let folder = format!("{}/", folder.display());
-    let texts = problems.iter().map(|p| p.to_string().replace(&folder, ""));
+    let texts = problems.iter().map(|p| inside(&p.to_string(), folder));
     texts.collect()
 }
 
 fn place(loaded: &Loaded, rule: u32, folder: &Path) -> String {
     let place = loaded.places.of(0, RuleId(rule)).unwrap().to_string();
-    place.replace(&format!("{}/", folder.display()), "")
+    inside(&place, folder)
+}
+
+/// Without the folder, and with the signs between folders that Linux has.
+fn inside(text: &str, folder: &Path) -> String {
+    let folder = format!("{}{MAIN_SEPARATOR}", folder.display());
+    text.replace(&folder, "").replace(MAIN_SEPARATOR, "/")
 }
 
 #[test]
