@@ -123,3 +123,37 @@ fn only_the_japanese_keys_have_no_release() {
         assert_eq!(hook(scan, extended, vk).has_no_release(), expected);
     }
 }
+
+/// The numbers are those of `RAWKEYBOARD` for a USB and a PS/2 keyboard.
+#[test]
+fn raw_input_names_the_same_key_as_the_hook() {
+    const UP: u16 = 1;
+    const E0: u16 = 2;
+    const E1: u16 = 4;
+    let key = |make, flags, vk| Raw::told(make, flags, vk, 0, 7).map(|raw| (raw.place(), raw.down));
+    let place = |name| Place::of_key(Key::from_name(name).unwrap()).unwrap();
+    for (make, flags, vk, name) in [
+        (0x1E, 0, 0x41, "A"),
+        (0x1D, 0, 0x11, "LCtrl"),
+        (0x1D, E0, 0x11, "RCtrl"),
+        (0x2A, 0, 0x10, "LShift"),
+        (0x36, 0, 0x10, "RShift"),
+        (0x38, E0, 0x12, "RAlt"),
+        (0x4B, 0, 0x64, "Numpad4"),
+        (0x4B, E0, 0x25, "Left"),
+        (0x1C, E0, 0x0D, "NumpadEnter"),
+        (0x45, 0, 0x90, "NumLock"),
+        (0x1D, E1, 0x13, "Pause"),
+        (0x37, E0, 0x2C, "PrintScreen"),
+        (0x5B, E0, 0x5B, "LMeta"),
+        (0, 0, 0xB3, "MediaPlayPause"),
+    ] {
+        assert_eq!(key(make, flags, vk), Some((place(name), true)), "{name}");
+        assert_eq!(key(make, flags | UP, vk), Some((place(name), false)));
+    }
+    // What a PS/2 keyboard says around the arrows, and after Pause.
+    assert_eq!(key(0x2A, E0, 0xFF), None);
+    assert_eq!(key(0x45, 0, 0xFF), None);
+    let raw = Raw::told(0x1E, 0, 0x41, 0x4B58_0002, 7).unwrap();
+    assert_eq!((raw.extra, raw.time, raw.injected), (0x4B58_0002, 7, false));
+}

@@ -176,3 +176,84 @@ fn a_press_that_went_past_gets_its_release() {
     b.key("A", false);
     assert_eq!(b.typed(), "+B -B");
 }
+
+/// The hook got the press, but the release went past it and nobody told. Raw Input
+/// did, and that is enough: no other key has to be pressed.
+#[test]
+fn a_release_that_went_past_ends_what_the_rule_holds() {
+    for behind in [0, 1] {
+        let mut b = Bench::new("C = \"LCtrl\"");
+        b.pc.tells_after(behind);
+        b.pc.key(place("LShift"), true); // so that the release of C is lost
+        b.key("C", true);
+        b.pc.slow(true);
+        b.key("C", false);
+        b.pc.slow(false);
+        b.pc.tells_after(0);
+        b.turn();
+        assert_eq!(b.pc.held(), [place("LShift")]);
+        assert!(b.board.held() == [place("LShift")], "{:?}", b.board.held());
+        drop(b.pc.typed());
+        b.key("C", true);
+        b.key("C", false);
+        assert_eq!(b.typed(), "+LCtrl -LCtrl");
+    }
+}
+
+/// `LowLevelHooksTimeout` is shorter than keyrx believes. Only Raw Input knows then
+/// that the programs have the key.
+#[test]
+fn a_key_past_an_impatient_windows_stays_with_the_programs() {
+    let mut b = Bench::new("A = \"B\"\nC = \"LCtrl\"");
+    b.pc.impatient(true);
+    for key in ["A", "C", "A", "C"] {
+        b.key(key, true);
+        b.key(key, true);
+        b.key(key, false);
+        b.turn();
+        assert!(b.pc.held().is_empty(), "{key}: {:?}", b.pc.held());
+    }
+    assert_eq!(b.typed(), "+A +A -A +C +C -C +A +A -A +C +C -C");
+    b.pc.impatient(false);
+    b.key("A", true);
+    b.key("A", false);
+    assert_eq!(b.typed(), "+B -B");
+}
+
+/// Raw Input is behind: a release of the stroke before must not end this one.
+#[test]
+fn an_old_release_does_not_end_a_new_press() {
+    let mut b = Bench::new("C = \"LCtrl\"");
+    b.pc.tells_after(1);
+    b.pc.slow(true);
+    b.key("C", true);
+    b.key("C", false);
+    b.pc.slow(false);
+    drop(b.pc.typed());
+    b.key("C", true);
+    b.pc.tells_after(0);
+    b.turn();
+    assert_eq!(b.typed(), "+LCtrl");
+    b.key("C", false);
+    assert_eq!(b.typed(), "-LCtrl");
+}
+
+/// Shift was pressed for keyrx, and a pause leaves it to the hook until it is up.
+/// The one that Windows makes up after the number pad went past, so its release is
+/// for the programs.
+#[test]
+fn a_shift_of_windows_that_went_past_gets_its_release() {
+    let mut b = Bench::new("LShift = \"LCtrl\"");
+    b.pc.num_lock_on();
+    b.key("LShift", true);
+    b.order(Order::Pause);
+    b.key("Numpad4", true);
+    b.pc.slow(true);
+    b.key("C", true);
+    b.key("C", false);
+    b.pc.slow(false);
+    assert!(b.pc.held().contains(&place("LShift")));
+    b.key("LShift", false);
+    b.key("Numpad4", false);
+    assert!(b.pc.held().is_empty(), "{:?}", b.pc.held());
+}

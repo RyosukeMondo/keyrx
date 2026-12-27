@@ -15,6 +15,16 @@ fn marked() -> Raw {
 }
 
 impl Pc {
+    #[must_use]
+    pub fn lamp(&self) -> bool {
+        self.world().lamp
+    }
+
+    /// The lamp of the number pad is on.
+    pub fn num_lock_on(&self) {
+        self.world().num_lock = true;
+    }
+
     /// Windows moves this Shift for a key of the number pad.
     fn shift_moves(&self, place: Place, down: bool, how: Raw) {
         self.move_raw(place, down);
@@ -24,7 +34,7 @@ impl Pc {
             down,
             ..how
         };
-        self.event(&raw, place);
+        self.event(&raw, place, false);
     }
 
     fn lift(&self) {
@@ -94,7 +104,7 @@ impl Pc {
         }
         self.move_raw(place, down);
         if let Some(raw) = self.raw(event) {
-            self.event(&self.as_told(raw), place);
+            self.event(&self.as_told(raw), place, !raw.injected);
         }
         if pad && !down {
             self.give_back_after(event.extra);

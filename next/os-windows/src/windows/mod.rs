@@ -10,6 +10,7 @@ mod hook;
 pub mod look;
 mod machine;
 mod memory;
+mod past;
 pub mod pipe;
 mod prepare;
 mod process;

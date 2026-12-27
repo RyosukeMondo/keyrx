@@ -190,7 +190,9 @@ user32.dll GetForegroundWindow
 user32.dll GetKeyState
 user32.dll GetKeyboardLayout
 user32.dll GetLastInputInfo
+user32.dll GetMessageTime
 user32.dll GetMessageW
+user32.dll GetRawInputData
 user32.dll GetUserObjectInformationW
 user32.dll GetWindowThreadProcessId
 user32.dll MapVirtualKeyW
@@ -198,6 +200,7 @@ user32.dll OpenInputDesktop
 user32.dll PeekMessageW
 user32.dll PostThreadMessageW
 user32.dll RegisterClassW
+user32.dll RegisterRawInputDevices
 user32.dll SendInput
 user32.dll SetWinEventHook
 user32.dll SetWindowsHookExW

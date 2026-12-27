@@ -72,6 +72,13 @@ Decided 2026-12-25, after the measurement:
   screen goes to the owner first; optional diagnostic data is not sent; at least 4 GB of memory stay free on the host.
 - Order of the tests there: snapshot right after the installation, the version without a driver, then the test-signed driver.
 
+## Decided on 2026-12-27
+
+- **keyrx may read Raw Input on Windows**, to know which keys went past its hook (`29-windows-host.md`). Kept as small as the reason: only while the hook is
+  set, only in memory, only the last times of a key; nothing is written or sent.
+- **Linux, Windows and macOS all go on, on `main`, with commits and pushes as the work goes.** Before this the rebuild was only local. Still the owner's alone:
+  version tags and releases, real keyboards, and the keyrx that runs on the owner's PC.
+
 ## Proposed, not decided by the owner: yamy (2026-12-25)
 
 Reasons and numbers: `28-yamy.md`. Nothing here is built, and nothing was tried on Windows.

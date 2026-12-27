@@ -19,6 +19,7 @@ const PAUSE: u16 = 0x45;
 const NUM_LOCK: u16 = 0xE045;
 const PRINT_SCREEN: u16 = 0xE037;
 const VK_NUMLOCK: u32 = 0x90;
+const VK_PAUSE: u32 = 0x13;
 
 /// Place, virtual key, key; sorted by place. With a virtual key it is sent by
 /// that one, because the scan code alone does not mean it, or not on every
@@ -208,9 +209,40 @@ pub struct Raw {
     pub extra: usize,
     /// The hook is asked so late that Windows did not wait: the programs have it.
     pub late: bool,
+    /// When Windows got it from the keyboard, in its milliseconds.
+    pub time: u32,
 }
 
 impl Raw {
+    /// A key as Raw Input tells it (`RAWKEYBOARD`). `None`: no key moved, the
+    /// keyboard only said more about the one before or after.
+    #[must_use]
+    pub fn told(make: u16, flags: u16, vk: u16, extra: u32, time: u32) -> Option<Self> {
+        const UP: u16 = 1;
+        const E0: u16 = 2;
+        const E1: u16 = 4;
+        const NO_KEY: u16 = 0xFF;
+        // Pause says "E1 1D" and then "45"; a hook gets only the second one.
+        let is_pause = flags & E1 != 0;
+        if vk == NO_KEY && !is_pause {
+            return None;
+        }
+        let raw = Self {
+            scan: if is_pause {
+                u32::from(PAUSE)
+            } else {
+                u32::from(make)
+            },
+            vk: if is_pause { VK_PAUSE } else { u32::from(vk) },
+            extended: flags & E0 != 0,
+            down: flags & UP == 0,
+            extra: extra as usize,
+            time,
+            ..Self::default()
+        };
+        (!raw.is_made_up()).then_some(raw)
+    }
+
     /// Windows makes some events itself: the left Ctrl before `AltGr`, and
     /// Shift around keys of the number pad. No key moved.
     #[must_use]

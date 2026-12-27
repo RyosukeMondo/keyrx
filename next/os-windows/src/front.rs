@@ -98,6 +98,15 @@ impl Front {
         if raw.injected && raw.extra == OURS && self.caps.is_too_much(raw) {
             return Verdict::Stop;
         }
+        let is_past = |inner: &mut Inner| raw.late || inner.gate.is_past(raw);
+        let is_late = raw.down && !raw.injected && self.with(is_past) == Some(true);
+        let raw = &Raw {
+            late: is_late,
+            ..*raw
+        };
+        if is_late {
+            self.caps.went_past(raw);
+        }
         // Sent by us it needs no release; pressed for others, neither.
         let is_wanted = |inner: &mut Inner| {
             let held = inner.gate.holds(CAPS_LOCK);
@@ -111,6 +120,7 @@ impl Front {
         let asks_after = raw.place() == CAPS_LOCK && !raw.down;
         let mut raw = *raw;
         if !asks_after
+            && !is_late
             && matches!(self.with(is_wanted), Some((true, held)) if self.caps.must_ask(&raw, held))
         {
             ask();
@@ -134,6 +144,18 @@ impl Front {
             }
         }
         verdict
+    }
+
+    /// Raw Input says that the programs got this event of a keyboard. Returns
+    /// whether that was news, so that the loop has something to do.
+    pub fn went_by(&self, raw: &Raw, now: impl FnOnce() -> Micros) -> bool {
+        let mut inner = self.lock();
+        let (from, at) = (inner.roster.slot_of(raw), now());
+        let is_news = inner.gate.went_by(from, raw, at);
+        if !raw.down && !inner.gate.is_down(raw.place()) {
+            self.caps.went_up(raw.place());
+        }
+        is_news
     }
 
     /// For the hook, which must not wait long.

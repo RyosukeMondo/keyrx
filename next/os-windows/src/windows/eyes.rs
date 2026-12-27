@@ -17,7 +17,7 @@ use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassW,
     DBT_DEVNODES_CHANGED, EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_FOREGROUND, MSG,
-    PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WINEVENT_OUTOFCONTEXT, WM_DEVICECHANGE,
+    PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, WINEVENT_OUTOFCONTEXT, WM_DEVICECHANGE, WM_INPUT,
     WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_POPUP, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
     WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
@@ -123,6 +123,7 @@ fn run(ready: &SyncSender<std::io::Result<()>>) {
             let how = WINEVENT_OUTOFCONTEXT;
             SetWinEventHook(event, event, null_mut(), Some(on_event), 0, 0, how);
         }
+        super::past::window_is(window);
         look(&[News::Locked(is_locked())]);
         let _ = ready.send(Ok(()));
         let mut message: MSG = std::mem::zeroed();
@@ -168,6 +169,16 @@ unsafe fn window() -> std::io::Result<HWND> {
     }
 }
 
+/// The programs got a key.
+fn went_by(more: LPARAM) {
+    let (Some(eyes), Some(raw)) = (EYES.get(), super::past::read(more)) else {
+        return;
+    };
+    if eyes.front.went_by(&raw, super::now) {
+        (eyes.wake)();
+    }
+}
+
 /// What can be asked at any time comes with every message.
 /// Says whether the window in front takes no keys.
 pub fn look(news: &[News]) -> bool {
@@ -185,6 +196,9 @@ unsafe extern "system" fn on_message(
     what: WPARAM,
     more: LPARAM,
 ) -> LRESULT {
+    if message == WM_INPUT {
+        went_by(more);
+    }
     let what_happened = u32::try_from(what).unwrap_or(0);
     if (message, what_happened) == (WM_DEVICECHANGE, DBT_DEVNODES_CHANGED) {
         super::drivers::changed();

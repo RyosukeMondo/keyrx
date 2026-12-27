@@ -27,7 +27,7 @@ fn kinds(gate: &mut Gate) -> Vec<(u16, Kind)> {
 
 fn taken() -> Gate {
     let mut gate = Gate::default();
-    gate.take(ONE, [], 0);
+    gate.take(ONE, [], (0, 0));
     gate
 }
 
@@ -35,7 +35,7 @@ fn taken() -> Gate {
 fn keys_pass_until_it_is_taken_and_then_go_to_the_loop() {
     let mut gate = Gate::default();
     assert_eq!(gate.see(ONE, &raw(A, true), 1), Verdict::Pass);
-    gate.take(ONE, [Place(0x2A)], 1);
+    gate.take(ONE, [Place(0x2A)], (1, 0));
     assert_eq!(gate.see(ONE, &raw(B, true), 2), Verdict::Stop);
     assert_eq!(gate.see(ONE, &raw(A, true), 2), Verdict::Pass, "it repeats");
     let shift = raw((0x2A, 0xA0), true);
@@ -135,7 +135,7 @@ fn a_loop_that_hangs_loses_the_keyboard() {
     assert_eq!(gate.see(ONE, &raw(A, false), 999_999), Verdict::Stop);
     assert_eq!(gate.see(ONE, &raw(B, true), 1_000_001), Verdict::Pass);
     assert!(gate.gave_up() && !gate.is_taken() && !gate.has_strokes());
-    gate.take(ONE, [], 0);
+    gate.take(ONE, [], (0, 0));
     assert!(!gate.gave_up());
 }
 
@@ -156,7 +156,7 @@ fn each_keyboard_is_taken_for_itself() {
     assert_eq!(gate.see(ONE, &raw(A, false), 3), Verdict::Stop);
     assert_eq!(gate.see(TWO, &raw(A, false), 4), Verdict::Pass);
     gate.see(ONE, &raw(B, true), 5);
-    gate.take(TWO, [], 6);
+    gate.take(TWO, [], (6, 0));
     gate.see(TWO, &raw(A, true), 7);
     let from: Vec<_> = gate.queue.iter().map(|s| s.from).collect();
     assert_eq!(from, [ONE, ONE, ONE, TWO]);
@@ -179,7 +179,7 @@ fn a_held_key_that_gets_another_keyboard_goes_on_where_it_was() {
     gate.list_changed(&[], REST);
     gate.see(ONE, &raw(A, true), 1);
     gate.list_changed(&[], REST);
-    gate.take(TWO, [], 2);
+    gate.take(TWO, [], (2, 0));
     assert_eq!(gate.see(TWO, &raw(A, true), 3), Verdict::Stop);
     assert_eq!(gate.see(TWO, &raw(A, false), 4), Verdict::Stop);
     let all: Vec<_> = gate.queue.iter().map(|s| (s.from, s.kind)).collect();
@@ -192,7 +192,7 @@ fn a_held_key_that_gets_another_keyboard_goes_on_where_it_was() {
     let mut gate = Gate::default();
     assert_eq!(gate.see(ONE, &raw(A, true), 1), Verdict::Pass);
     gate.list_changed(&[ONE], REST);
-    gate.take(TWO, [], 2);
+    gate.take(TWO, [], (2, 0));
     assert_eq!(gate.see(TWO, &raw(A, true), 3), Verdict::Pass);
     // Long after, too.
     assert_eq!(gate.see(TWO, &raw(A, true), 9_000_000), Verdict::Pass);
@@ -203,7 +203,7 @@ fn a_held_key_that_gets_another_keyboard_goes_on_where_it_was() {
 #[test]
 fn a_release_of_nobody_ends_every_press_of_that_key() {
     let mut gate = taken();
-    gate.take(TWO, [], 0);
+    gate.take(TWO, [], (0, 0));
     gate.list_changed(&[], Slot(9));
     gate.see(ONE, &raw(A, true), 1);
     gate.see(TWO, &raw(A, true), 2);
@@ -239,7 +239,7 @@ proptest! {
         let mut went: [Option<Verdict>; 4] = [None; 4];
         for (at, step) in steps.iter().enumerate() {
             match *step {
-                Step::Take => gate.take(ONE, [], at as Micros),
+                Step::Take => gate.take(ONE, [], (at as Micros, 0)),
                 Step::LetGo => drop(gate.let_go(ONE)),
                 Step::Key(key, down) => {
                     // A person can only release what is down.
@@ -266,7 +266,7 @@ proptest! {
 fn a_ctrl_of_altgr_that_nobody_saw_go_down_may_go_up() {
     let mut gate = taken();
     assert_eq!(gate.see(ONE, &raw((0x21D, 0xA2), false), 1), Verdict::Pass);
-    gate.take(ONE, [R_ALT], 2);
+    gate.take(ONE, [R_ALT], (2, 0));
     for down in [true, false] {
         let ctrl = gate.see(ONE, &raw((0x21D, 0xA2), down), 3);
         assert_eq!(ctrl, Verdict::Pass, "the programs hold AltGr");

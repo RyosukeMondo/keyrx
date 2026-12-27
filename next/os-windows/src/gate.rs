@@ -12,8 +12,11 @@ use keyrx_engine::Micros;
 use crate::keys::{Place, Raw};
 use crate::roster::Slot;
 
+mod ends;
 mod made_up;
+mod past;
 use made_up::Lift;
+use past::Past;
 
 /// A keyboard repeats a key first after at most a second, then faster. If it
 /// comes later than this, its release was missed and it is a new press.
@@ -60,6 +63,8 @@ struct Held {
     only_there: bool,
     place: Place,
     at: Micros,
+    /// The same on the clock of Windows: of its press, or of its last repeat.
+    time: u32,
     went: Verdict,
 }
 
@@ -90,13 +95,21 @@ pub struct Gate {
     lifts: [Option<Lift>; 2],
     /// When a key of the number pad went up last, whoever sent it.
     pad_went_up: Option<Micros>,
+    /// What Raw Input told last of each key.
+    past: Vec<Past>,
     queue: VecDeque<Stroke>,
 }
 
 impl Gate {
-    /// `down`: what is held at this moment. The other programs saw it pressed,
-    /// so they get its release, too.
-    pub fn take(&mut self, slot: Slot, down: impl IntoIterator<Item = Place>, at: Micros) {
+    /// `down`: what is held at this moment, which is `at` for keyrx and not before
+    /// `time` for Windows. The other programs saw it pressed, so they get its
+    /// release, too.
+    pub fn take(
+        &mut self,
+        slot: Slot,
+        down: impl IntoIterator<Item = Place>,
+        (at, time): (Micros, u32),
+    ) {
         for place in down {
             if self.down.iter().all(|held| held.place != place) {
                 let went = Verdict::Pass;
@@ -105,6 +118,7 @@ impl Gate {
                     only_there: false,
                     place,
                     at,
+                    time,
                     went,
                 });
             }
@@ -184,6 +198,7 @@ impl Gate {
         self.tapped = None;
         self.lifts = [None; 2];
         self.pad_went_up = None;
+        self.past.clear();
     }
 
     #[must_use]
@@ -225,6 +240,12 @@ impl Gate {
 
     /// A key moved on this keyboard.
     pub fn see(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
+        let verdict = self.look(from, raw, at);
+        self.is_over_already(from, raw, at);
+        verdict
+    }
+
+    fn look(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
         if !raw.down && raw.place().is_on_the_pad() {
             self.pad_went_up = Some(at);
             if let Some(ours) = self.sends_up.iter().position(|p| *p == raw.place()) {
@@ -232,7 +253,11 @@ impl Gate {
                 return Verdict::Pass;
             }
         }
-        if raw.late && raw.down && !raw.injected && !raw.is_made_up() {
+        // Raw Input can say so while the hook is still at work.
+        let is_late = raw.late || self.is_past(raw);
+        // A Shift that Windows makes up is really down for the programs, too.
+        let counts = !raw.is_made_up() || raw.shift_side().is_some() && !raw.extended;
+        if is_late && raw.down && !raw.injected && counts {
             return self.went_past(from, raw, at);
         }
         if let Some(verdict) = self.shift_of_windows(from, raw, at) {
@@ -254,14 +279,14 @@ impl Gate {
         let held = self.find(from, place).and_then(|held| self.down.get(held));
         let since = held.map(|held| at.saturating_sub(held.at));
         match (raw.down, raw.has_no_release(), since) {
-            (true, true, Some(since)) if since < REPEATS_WITHIN => self.down(from, place, at),
+            (true, true, Some(since)) if since < REPEATS_WITHIN => self.down(from, raw, at),
             (true, true, _) => {
                 self.up(from, place, at);
                 self.tap(from, place, at)
             }
             // Only its press counts.
             (false, true, None) => self.verdict(from),
-            (true, false, _) => self.down(from, place, at),
+            (true, false, _) => self.down(from, raw, at),
             (false, _, _) => self.up(from, place, at),
         }
     }
@@ -279,34 +304,6 @@ impl Gate {
     pub fn holds(&self, place: Place) -> bool {
         let mut down = self.down.iter();
         down.any(|held| held.place == place && held.went == Verdict::Stop)
-    }
-
-    /// Ends every press of this key that was stopped: nothing will tell its
-    /// release.
-    pub fn end(&mut self, place: Place, at: Micros) {
-        let lost = |held: &mut Held| held.place == place && held.went == Verdict::Stop;
-        let lost: Vec<Held> = self.down.extract_if(.., lost).collect();
-        for held in lost {
-            self.say(at, held.to, place, Kind::Up);
-        }
-    }
-
-    /// Windows did not wait for the hook, so the programs saw this press, whatever
-    /// the hook says now. It is theirs until its release, and if the loop has the
-    /// key, that is over.
-    fn went_past(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
-        let place = raw.place();
-        self.end(place, at);
-        if self.find(from, place).is_none() && !raw.has_no_release() {
-            self.down.push(Held {
-                to: from,
-                only_there: true,
-                place,
-                at,
-                went: Verdict::Pass,
-            });
-        }
-        Verdict::Pass
     }
 
     fn verdict(&self, from: Slot) -> Verdict {
@@ -345,9 +342,11 @@ impl Gate {
             .or_else(|| of(&|held| is_rest(from) || is_rest(held.to)))
     }
 
-    fn down(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
+    fn down(&mut self, from: Slot, raw: &Raw, at: Micros) -> Verdict {
+        let (place, time) = (raw.place(), raw.time);
         let known = self.find(from, place);
         if let Some(held) = known.and_then(|known| self.down.get_mut(known)) {
+            held.time = time;
             let before = std::mem::replace(&mut held.at, at);
             let (went, to) = (held.went, held.to);
             // The other programs hold it, so they need its release, however
@@ -367,32 +366,12 @@ impl Gate {
             only_there: true,
             place,
             at,
+            time,
             went,
         };
         self.down.push(new);
         self.say(at, from, place, Kind::Down);
         went
-    }
-
-    /// A release ends the press of its own keyboard. Where that is not sure, it
-    /// ends every press of this key: one that ends too early begins again with
-    /// its next repeat, but one that nobody ends stays for ever.
-    fn up(&mut self, from: Slot, place: Place, at: Micros) -> Verdict {
-        let is_it = |held: &Held| held.place == place;
-        let own = |held: &Held| is_it(held) && held.to == from;
-        let is_sure = self.down.iter().any(own);
-        let ends = |held: &mut Held| if is_sure { own(held) } else { is_it(held) };
-        let ended: Vec<Held> = self.down.extract_if(.., ends).collect();
-        let mut went = None;
-        for held in ended {
-            if held.went == Verdict::Stop {
-                self.say(at, held.to, place, Kind::Up);
-                went = went.or(Some(Verdict::Stop));
-            } else {
-                went = Some(Verdict::Pass);
-            }
-        }
-        went.unwrap_or(Verdict::Pass)
     }
 
     /// A key without a release: pressed and released at once.

@@ -81,15 +81,46 @@ impl Caps {
         }
     }
 
+    /// This key is up, and the hook did not hear of it.
+    pub fn went_up(&self, place: Place) {
+        self.moved(place, false);
+        if place == CAPS_LOCK {
+            self.promised.store(false, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the layout would keep the release of `CapsLock` for itself from this
+    /// event on. Only a Japanese one does; it is looked at now and then, and
+    /// [`Caps::layout_is`] ends what a change left open.
+    fn hides(&self, raw: &Raw) -> bool {
+        self.may_hide() && raw.down && HIDERS.contains(&raw.place())
+    }
+
+    fn may_hide(&self) -> bool {
+        self.layout.load(Ordering::Relaxed) != OTHER
+    }
+
+    fn is_beside_one(&self) -> bool {
+        self.down.load(Ordering::Relaxed) != 0
+    }
+
+    /// Windows did not wait for the hook at this event, so it would not stop what
+    /// asks for the release either. One of [`HIDERS`] breaks the promise then.
+    pub fn went_past(&self, raw: &Raw) {
+        if self.hides(raw) {
+            self.promised.store(false, Ordering::Relaxed);
+        }
+    }
+
     /// Whether the layout has to be asked at this event, after [`Caps::saw`].
     /// `held`: a press of it is stopped and not over.
     pub fn must_ask(&self, raw: &Raw, held: bool) -> bool {
         let promised = self.promised.load(Ordering::Relaxed);
         match raw.place() {
-            CAPS_LOCK if raw.down => !promised || self.down.load(Ordering::Relaxed) != 0,
+            CAPS_LOCK if raw.down => !promised || self.may_hide() && self.is_beside_one(),
             // Another keyboard can hold it, too, and the layout tells once.
             CAPS_LOCK => held,
-            place => raw.down && HIDERS.contains(&place) && (held || promised),
+            _ => self.hides(raw) && (held || promised),
         }
     }
 
@@ -100,7 +131,7 @@ impl Caps {
     /// The layout was asked beside Ctrl or Alt and promised nothing: a press of
     /// it that is still open has to end now, for nobody will end it later.
     pub fn breaks_off(&self, raw: &Raw) -> bool {
-        raw.down && HIDERS.contains(&raw.place()) && !self.is_promised()
+        self.hides(raw) && !self.is_promised()
     }
 
     /// The window in front has this layout now; `true`: another one than before,

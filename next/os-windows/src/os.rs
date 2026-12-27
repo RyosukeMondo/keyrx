@@ -203,7 +203,9 @@ impl<M: Machine> Os for Windows<M> {
         self.front.caps.begins(&down);
         let down = down.into_iter().filter(|place| !ours.is_held(*place));
         let now = self.machine.now();
-        self.front.lock().gate.take(Slot(id.0), down, now);
+        // Whatever is down now went down before the last use, or with it.
+        let time = self.machine.used();
+        self.front.lock().gate.take(Slot(id.0), down, (now, time));
         Ok(Taken::Yes)
     }
 

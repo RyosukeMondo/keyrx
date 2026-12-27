@@ -14,6 +14,7 @@ use crate::machine::{Machine, Pad, Press};
 use crate::sent::{arrow, Event, SHIFTS};
 
 mod pad;
+mod past;
 
 #[derive(Debug, Default)]
 struct World {
@@ -48,6 +49,11 @@ struct World {
     seen: Vec<Seen>,
     /// The hook of another program is asked first and is slow, see [`Pc::slow`].
     slow: bool,
+    /// See [`Pc::impatient`].
+    impatient: bool,
+    /// What Raw Input did not tell yet, and how much of it may wait.
+    told_later: std::collections::VecDeque<Raw>,
+    tells_after: usize,
     /// What a hand does while keyrx sends, one after each call.
     meanwhile: std::collections::VecDeque<(Place, bool)>,
 }
@@ -107,27 +113,36 @@ impl Pc {
         self.world().now += time;
     }
 
-    /// The hook sees it, if there is one, and then perhaps the desktop.
-    fn event(&self, raw: &Raw, arrives: Place) {
-        let (hooked, now) = {
+    /// The hook sees it, if there is one, and then perhaps the desktop. `by_hand`:
+    /// a key really moved, so Raw Input tells it if no hook stopped it.
+    fn event(&self, raw: &Raw, arrives: Place, by_hand: bool) {
+        let (hooked, now, time, slow, waits) = {
             let world = self.world();
             let there = world.hooked && !world.hook_is_gone;
             let sees = there && !world.locked && !world.elevated;
-            (sees, world.now)
+            let waits = !world.slow && !world.impatient;
+            (sees, world.now, world.used, world.slow, waits)
         };
+        let raw = &Raw { time, ..*raw };
         let ask = || self.ask_for_release();
-        if self.world().slow {
+        if !waits {
             self.world().arrive(arrives, raw);
+            self.tell(raw, by_hand);
             // A hook that is slower still is not asked at all for a release.
             let is_heard = raw.down || self.world().used.is_multiple_of(2);
             if hooked && is_heard {
-                let late = Raw { late: true, ..*raw };
+                let late = Raw { late: slow, ..*raw };
                 self.front.see(&late, || now, ask);
+            }
+            if !slow {
+                // Nobody holds a key for a shorter time than Raw Input needs.
+                self.tell_the_rest(0);
             }
             return;
         }
         if !hooked || self.front.see(raw, || now, ask) == Verdict::Pass {
             self.world().arrive(arrives, raw);
+            self.tell(raw, by_hand);
         }
     }
 
@@ -183,7 +198,7 @@ impl Pc {
             down,
             injected: [OURS, OURS_ON_THE_PAD, ASKS_FOR_RELEASE, FOREIGN].contains(&extra),
             extra,
-            late: false,
+            ..Raw::default()
         })
     }
 
@@ -191,11 +206,6 @@ impl Pc {
         for press in ASK_FOR_RELEASE {
             self.strike(&Event::hidden(press, ASKS_FOR_RELEASE));
         }
-    }
-
-    /// The lamp of the number pad is on.
-    pub fn num_lock_on(&self) {
-        self.world().num_lock = true;
     }
 
     /// What the programs made of the presses since the last call.
@@ -226,7 +236,7 @@ impl Pc {
                 extra,
                 ..Raw::default()
             };
-            self.event(&ctrl, LEFT_CTRL);
+            self.event(&ctrl, LEFT_CTRL, false);
         }
     }
 
@@ -253,11 +263,6 @@ impl Pc {
         self.strike(&Event::hidden(Press { place, down }, extra));
     }
 
-    #[must_use]
-    pub fn lamp(&self) -> bool {
-        self.world().lamp
-    }
-
     /// The screen is locked, or not any more. Windows keeps what is down.
     pub fn lock(&self, on: bool) {
         self.world().locked = on;
@@ -274,12 +279,6 @@ impl Pc {
     /// The same, but Windows does not report it.
     pub fn elevated_silently(&self, on: bool) {
         self.world().elevated = on;
-    }
-
-    /// Windows does not wait for the hooks any more: the programs get each key,
-    /// and keyrx hears of it later or not at all (seen in Windows 11).
-    pub fn slow(&self, on: bool) {
-        self.world().slow = on;
     }
 
     pub fn lose_the_hook(&self) {

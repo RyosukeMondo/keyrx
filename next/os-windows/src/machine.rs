@@ -46,7 +46,8 @@ pub trait Machine {
     /// another desktop is there, such as the lock screen.
     fn send(&mut self, presses: &[Press]) -> usize;
 
-    /// Changes whenever somebody uses keyboard or mouse.
+    /// When somebody used keyboard or mouse last, on the clock of
+    /// [`crate::keys::Raw::time`].
     fn used(&self) -> u32;
 
     /// Sends a key that nobody has, for the hook to hear. `false`: Windows

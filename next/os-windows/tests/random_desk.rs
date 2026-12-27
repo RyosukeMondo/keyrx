@@ -28,6 +28,10 @@ enum Step {
     Foreign(bool),
     /// The hook of another program is slow, or not any more.
     Slow(bool),
+    /// The same, and keyrx does not know how long Windows waits.
+    Impatient(bool),
+    /// Raw Input is so many keys behind.
+    TellsAfter(usize),
 }
 
 const CAPS: usize = 0;
@@ -49,6 +53,8 @@ struct Allowed {
     foreign: bool,
     num_lock: bool,
     slow: bool,
+    /// Not with `NumLock`: nobody tells that a Shift which Windows makes up went past.
+    impatient: bool,
     /// The loop runs after every step.
     prompt: bool,
     /// [`SHIFT_RULES`].
@@ -71,6 +77,8 @@ fn step() -> impl Strategy<Value = Step> {
         1 => any::<bool>().prop_map(Step::Layout),
         1 => any::<bool>().prop_map(Step::Foreign),
         1 => any::<bool>().prop_map(Step::Slow),
+        1 => any::<bool>().prop_map(Step::Impatient),
+        1 => (0..4usize).prop_map(Step::TellsAfter),
     ]
 }
 
@@ -164,6 +172,8 @@ impl Desk {
             Step::Layout(japanese) if may.layout => b.pc.layout(japanese),
             Step::Foreign(down) if may.foreign => self.foreign(down),
             Step::Slow(on) if may.slow => b.pc.slow(on),
+            Step::Impatient(on) if may.impatient => b.pc.impatient(on),
+            Step::TellsAfter(keys) => b.pc.tells_after(keys),
             _ => {}
         }
         if may.prompt {
@@ -174,6 +184,7 @@ impl Desk {
     /// The ordinary desktop, the rules in use, no hand on any key.
     fn all_is_over(&mut self) {
         self.b.pc.slow(false);
+        self.b.pc.impatient(false);
         self.b.pc.lock(false);
         self.b.pc.elevated(false);
         self.b.turn();
@@ -188,11 +199,7 @@ impl Desk {
             }
         }
         while self.b.pc.hand_moves() {}
-        // A release that nobody told: the next stroke of this key ends it.
-        for key in KEYS.iter().filter(|_| self.allowed.slow) {
-            self.b.key(key, true);
-            self.b.key(key, false);
-        }
+        self.b.pc.tells_after(0);
         // Each repeat is a round of the loop of its own.
         (0..60).for_each(|_| self.b.pass(100_000));
     }
@@ -272,6 +279,7 @@ const NOTHING: Allowed = Allowed {
     foreign: false,
     num_lock: false,
     slow: false,
+    impatient: false,
     prompt: false,
     shift_has_a_rule: false,
 };
@@ -284,7 +292,7 @@ nothing_stays! {
     pause: Allowed { pause: true, num_lock: true, ..NOTHING };
     another_layout: Allowed { layout: true, ..NOTHING };
     other_programs: Allowed { foreign: true, ..NOTHING };
-    a_slow_hook: Allowed { slow: true, ..NOTHING };
+    a_slow_hook: Allowed { slow: true, impatient: true, pause: true, ..NOTHING };
     a_slow_hook_with_num_lock: Allowed { slow: true, num_lock: true, pause: true, ..NOTHING };
     rules_for_shift: Allowed { shift_has_a_rule: true, pause: true, num_lock: true, ..NOTHING };
     everything: Allowed {

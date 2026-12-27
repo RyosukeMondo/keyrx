@@ -221,7 +221,10 @@ impl Machine for Real {
         if on {
             super::fault::at("take");
         }
-        self.hook.set(on)
+        let done = self.hook.set(on);
+        // Never without the hook: then nobody needs to know what is typed.
+        super::past::listen(on && done.is_ok());
+        done
     }
 
     fn look_around(&mut self) -> bool {

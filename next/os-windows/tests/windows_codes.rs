@@ -259,11 +259,20 @@ fn beside_a_ctrl_the_layout_is_always_asked() {
         asked.get()
     };
     let rules = "CapsLock = \"LShift\"";
-    assert!(!asked(&Bench::new(rules)), "it was promised already");
-    let mut b = Bench::new(rules);
+    let bench = |japanese| {
+        let b = Bench::new(rules);
+        b.pc.layout(japanese);
+        b.pc.front.layout_is(japanese, b.pc.now());
+        b
+    };
+    assert!(!asked(&bench(true)), "it was promised already");
+    let mut b = bench(false);
+    b.key("LCtrl", true);
+    assert!(!asked(&b), "this layout tells every release");
+    let mut b = bench(true);
     b.key("LCtrl", true);
     assert!(asked(&b), "Ctrl went down later");
-    let mut b = Bench::new(rules);
+    let mut b = bench(true);
     b.order(Order::Pause);
     b.key("LCtrl", true);
     b.order(Order::Resume);

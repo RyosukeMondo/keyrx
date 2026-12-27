@@ -14,10 +14,10 @@ from check_exe import NETWORK, Exe  # noqa: E402
 
 LIST = here / "imports.txt"
 # Would reach into other programs, install something or read what is typed in
-# another way than by the hook.
+# another way than by the hook. Raw Input is allowed since 2026-12-27 by the owner
+# (docs/rebuild/17-decisions.md), only for src/windows/past.rs.
 NEVER = ("WriteProcessMemory", "ReadProcessMemory", "CreateRemoteThread", "CreateService",
-         "OpenSCManager", "ShellExecute", "WinExec", "RegisterRawInputDevices",
-         "GetRawInputData", "OpenClipboard", "ToUnicode", "SetWindowsHookExA", "AttachThreadInput")
+         "OpenSCManager", "ShellExecute", "WinExec", "OpenClipboard", "ToUnicode", "SetWindowsHookExA", "AttachThreadInput")
 WINDOW, TERMINAL = 2, 3
 
 
