@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use keyrx_host::client::Client;
+use keyrx_host::load::ENDINGS;
 use keyrx_host::platform::Platform as _;
 use keyrx_host::protocol::{Answer, Ask, Body, Fault, Reply};
 use keyrx_os_windows::windows::Pc;
@@ -100,7 +101,7 @@ pub fn settings_file() -> Result<PathBuf, String> {
             .ok()?
             .flatten()
             .map(|entry| entry.path());
-        let ours = |file: &PathBuf| file.extension().is_some_and(|e| e == "toml" || e == "rhai");
+        let ours = |file: &PathBuf| file.extension().is_some_and(|e| ENDINGS.iter().any(|ours| e == *ours));
         files.into_iter().find(ours)
     };
     file.or_else(first)

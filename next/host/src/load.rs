@@ -189,9 +189,11 @@ fn without_a_window(command: &mut Command) {
     let _ = command;
 }
 
+/// The endings of the files that can be profiles.
+pub const ENDINGS: [&str; 2] = [Form::ALL[0].ending(), Form::ALL[1].ending()];
+
 impl Loader for ProfileFiles {
     fn endings(&self) -> &[&str] {
-        const ENDINGS: [&str; 2] = [Form::ALL[0].ending(), Form::ALL[1].ending()];
         &ENDINGS
     }
 
