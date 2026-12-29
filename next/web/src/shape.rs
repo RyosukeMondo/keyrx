@@ -345,6 +345,9 @@ impl Maker {
         LayerId(u16::try_from(at).unwrap_or(u16::MAX))
     }
 
+    /// # Errors
+    ///
+    /// A modifier that there is not.
     pub fn term(&mut self, term: &TermShape) -> Result<Term, String> {
         Ok(match term {
             TermShape::Layer { layer, on } => Term::Layer(self.layer(layer), *on),
