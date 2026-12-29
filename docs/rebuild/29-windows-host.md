@@ -180,6 +180,23 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
   This is behind the layers above: the watchdog restarts the worker, and after three crashes in a row no keyboard is used.
 - **The emergency keys were pressed, or the keyboard is left alone after crashes**: a notice says so, and that "go on" brings the rules back.
 
+### Showing the settings that are in use: what the service already hands out
+
+Nothing has to be added to the service for this. Definition: `next/host/src/protocol.rs`; examples: `21-linux-host.md`, "rules and why". From the tray: `ask(Ask::Rules)` in
+`next/os-windows-tray/src/windows/service.rs`.
+
+| Question | Answer | What is in it |
+|---|---|---|
+| `Ask::Rules` | `Answer::Rules` | the rules that the service **runs**, not those in the file: `fingerprint`, `layers`, `text` (all rules, written anew as a settings file, without the user's comments) and `blocks`: for each keyboard its rules with `keys` and `place` (`file`, `line` in the **user's own file**) |
+| `Ask::Status` | `Answer::Status` | mode, the profile in use with its `fingerprint`, notes with places |
+| `Ask::News` | `Answer::News`, again after every change | the same status; a new `fingerprint` means: ask for the rules again |
+| `Ask::Check { profile }` | `Answer::Checked`, or a fault with `problems` | reads the file as it is **now** without using it: every mistake with file, line and message |
+
+- What a key does is in `text`, not in `blocks`. Rule R of block B in `blocks` is the same as rule R of block B when `text` is read (`keyrx_config`, or `next/web` in a page).
+- `Ask::Rules` says `no_profile` while none runs.
+- **With the rights of an administrator the pipe answers only clients that have them too.** A window with ordinary rights gets nothing then. So the tray has to ask and hand the answer on, and
+  a page or port it opens for that must not let ordinary programs command the service.
+
 ### In windows of an administrator
 
 An ordinary program gets no keys there. If the user wants it (the menu, or the question at the first start when yamy had these rights), Windows asks once for permission. Then the three programs are copied to
