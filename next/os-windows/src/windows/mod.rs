@@ -7,6 +7,7 @@ mod eye;
 mod eyes;
 pub mod fault;
 mod hook;
+mod input_method;
 pub mod look;
 mod machine;
 mod memory;

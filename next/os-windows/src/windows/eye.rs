@@ -1,11 +1,12 @@
 //! Which program is in front, for rules that ask for one. Only the name of the
-//! program file is asked for, never the title of a window.
+//! program file is asked for, never the title of a window. And whether its input
+//! method is on.
 
 use std::io::{Error, Result};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use keyrx_host::in_front::{Eye, May, Seen};
+use keyrx_host::in_front::{Eye, InputMethod, May, Seen};
 use keyrx_host::protocol::Reason;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Threading::{
@@ -16,7 +17,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::look::desktop_is_there;
-use super::{why, wide, Handle};
+use super::{input_method, why, wide, Handle};
 use crate::program::{is_a_frame, name_of};
 
 /// How often another window came to the front.
@@ -39,6 +40,8 @@ struct Desktop {
     known: Option<u64>,
     /// The number of the window that was in front then.
     window: usize,
+    /// What it said last.
+    input: Option<InputMethod>,
 }
 
 /// # Errors
@@ -48,6 +51,7 @@ pub fn open(_may: May) -> std::result::Result<Box<dyn Eye>, Reason> {
     Ok(Box::new(Desktop {
         known: None,
         window: 0,
+        input: None,
     }))
 }
 
@@ -55,7 +59,7 @@ impl Eye for Desktop {
     fn look(&mut self, within: Duration) -> Result<Seen> {
         let end = Instant::now() + within;
         let mut told = self.is_told(ASK.min(within));
-        while !told && window_in_front() as usize == self.window && Instant::now() < end {
+        while !told && self.is_as_before() && Instant::now() < end {
             told = self.is_told(ASK);
         }
         let window = window_in_front() as usize;
@@ -63,11 +67,23 @@ impl Eye for Desktop {
             super::eyes::look(&[]);
         }
         self.window = window;
-        Ok(in_front())
+        let seen = in_front();
+        // A program that does not answer now has it as before.
+        self.input = input_method::in_front().or(self.input.take());
+        Ok(seen)
+    }
+
+    fn input_method(&mut self) -> Option<InputMethod> {
+        self.input.clone()
     }
 }
 
 impl Desktop {
+    fn is_as_before(&self) -> bool {
+        window_in_front() as usize == self.window
+            && input_method::in_front().is_none_or(|now| self.input.as_ref() == Some(&now))
+    }
+
     /// Waits until Windows tells of a change, at most this long.
     fn is_told(&mut self, within: Duration) -> bool {
         let changes = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
