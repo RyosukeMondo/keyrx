@@ -188,7 +188,7 @@ Nothing has to be added to the service for this. Definition: `next/host/src/prot
 | Question | Answer | What is in it |
 |---|---|---|
 | `Ask::Rules` | `Answer::Rules` | the rules that the service **runs**, not those in the file: `fingerprint`, `layers`, `text` (all rules, written anew as a settings file, without the user's comments) and `blocks`: for each keyboard its rules with `keys` and `place` (`file`, `line` in the **user's own file**) |
-| `Ask::Status` | `Answer::Status` | mode, the profile in use with its `fingerprint`, notes with places |
+| `Ask::Status` | `Answer::Status` | mode, the profile in use with its `fingerprint`, `notes` as sentences |
 | `Ask::News` | `Answer::News`, again after every change | the same status; a new `fingerprint` means: ask for the rules again |
 | `Ask::Check { profile }` | `Answer::Checked`, or a fault with `problems` | reads the file as it is **now** without using it: every mistake with file, line and message |
 
