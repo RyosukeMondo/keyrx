@@ -1,5 +1,7 @@
 //! Everything the sign says, in the language of Windows.
 
+use keyrx_host::protocol::Mode;
+
 /// English, or Japanese.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Words {
@@ -140,6 +142,21 @@ impl Words {
             "keyrx is on. Emergency: hold Esc alone for 5 seconds and the keys type as they are printed.",
             "keyrx が動いています。困った時は Esc だけを5秒押すと、普通のキーボードに戻ります。",
         )
+    }
+
+    /// What to say when the rules stop without the menu.
+    #[must_use]
+    pub const fn turned_off(self, mode: Mode) -> Option<&'static str> {
+        match mode {
+            Mode::Emergency => Some(self.pick(
+                "Stopped by the emergency keys. The keys type as they are printed. \
+                 \"Go on\" in the menu starts it again.",
+                "非常用のキーで止めました。普通のキーボードとして使えます。\
+                 このアイコンの「再開」で元に戻ります。",
+            )),
+            Mode::PassThrough => Some(self.stays_off()),
+            _ => None,
+        }
     }
 
     #[must_use]

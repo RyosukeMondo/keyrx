@@ -181,8 +181,14 @@ impl App {
     /// The service said something, or is gone.
     fn news(&'static self, status: Option<Status>) {
         let first = status.is_some() && !self.greeted.swap(true, Ordering::AcqRel);
-        *lock(&self.status) = status.clone();
+        let before = std::mem::replace(&mut *lock(&self.status), status.clone());
         sign::update(self);
+        let mode = |of: &Option<Status>| of.as_ref().map(|status| status.mode);
+        if mode(&before) != mode(&status) {
+            if let Some(text) = status.as_ref().and_then(|s| self.words.turned_off(s.mode)) {
+                sign::tell(self, text);
+            }
+        }
         if let Some(status) = status.filter(|_| first) {
             std::thread::spawn(move || self.greet(&status));
         }

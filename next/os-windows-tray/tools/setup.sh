@@ -21,10 +21,10 @@ cp "$RELEASE_DIR/installer.nsi" "$work/"
 : >"$work/dirs.txt"
 python3 -I "$RELEASE_DIR/nsis_lists.py" "$work"
 ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$REPO/Cargo.toml" | head -1)
-options=(-V2 "-DVERSION=$ver" "-DNUMERIC=${ver%%[-+]*}.0" "-DOUTFILE=$work/setup.exe")
+options=(-V2 "-DVERSION=$ver" "-DNUMERIC=${ver%%[-+]*}.0" "-DOUTFILE=$work/keyrx-out.exe")
 if [ -n "$settings" ]; then
     cp "$settings" "$work/"
     options+=("-DPROFILE=$work/$(basename "$settings")")
 fi
 in_tools "$work" -- makensis "${options[@]}" "$work/installer.nsi" >&2
-mv "$work/setup.exe" "$out"
+mv "$work/keyrx-out.exe" "$out"

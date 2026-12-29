@@ -129,7 +129,7 @@ fn listen(app: &'static App, mut client: Client) {
 
 /// Keeps the service running, for as long as this program does.
 pub fn follow(app: &'static App) {
-    let mut child: Option<(Child, Instant)> = None;
+    let mut child = begin();
     while !app.is_leaving() {
         if let Ok(client) = connect() {
             listen(app, client);
@@ -138,31 +138,43 @@ pub fn follow(app: &'static App) {
                 return;
             }
         }
-        let (ended, asked_for) = match &mut child {
+        let asked_for = match &mut child {
             Some((child, since)) => match child.try_wait() {
                 // Another program asked it to stop, or it cannot work at all.
-                Ok(Some(code)) => (true, code.success()),
-                _ => (since.elapsed() > TIME_TO_START, false),
+                Ok(Some(code)) => code.success(),
+                _ if since.elapsed() < TIME_TO_START => {
+                    std::thread::sleep(TRY_AGAIN);
+                    continue;
+                }
+                _ => false,
             },
-            None => (true, false),
+            None => false,
         };
-        if !ended {
-            std::thread::sleep(TRY_AGAIN);
+        let wait = (!asked_for).then(|| {
+            // Nobody else knows any more what the rules held down.
+            keyrx_os_windows::windows::let_go();
+            lock(&app.restarts).wait(Instant::now())
+        });
+        if let Some(Some(wait)) = wait {
+            std::thread::sleep(wait);
+            child = if app.is_leaving() { None } else { begin() };
             continue;
         }
-        let may = !asked_for && lock(&app.restarts).may(Instant::now());
-        child = may
-            .then(start)
-            .and_then(Result::ok)
-            .map(|child| (child, Instant::now()));
-        if child.is_none() {
-            app.gave_up.store(true, Ordering::Release);
-            sign::update(app);
-            if !asked_for {
-                sign::tell(app, app.words.stays_off());
-            }
-            app.wait_to_be_asked();
-            sign::update(app);
+        app.gave_up.store(true, Ordering::Release);
+        sign::update(app);
+        if !asked_for {
+            sign::tell(app, app.words.stays_off());
         }
+        app.wait_to_be_asked();
+        sign::update(app);
+        child = if app.is_leaving() { None } else { begin() };
     }
+}
+
+/// Starts the service, unless there is one.
+fn begin() -> Option<(Child, Instant)> {
+    if connect().is_ok() {
+        return None;
+    }
+    start().ok().map(|child| (child, Instant::now()))
 }

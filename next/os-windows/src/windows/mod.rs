@@ -20,7 +20,7 @@ mod sign_in;
 pub mod user;
 
 pub use eyes::{watch as watch_session, watch_keys};
-pub use machine::{down, Real};
+pub use machine::{down, let_go, Real};
 pub use prepare::prepare;
 pub use process::{open, Pc};
 

@@ -15,7 +15,7 @@ fn name(what: &str) -> PathBuf {
 }
 
 fn pair(what: &str) -> (Arc<dyn Stream>, Arc<dyn Stream>) {
-    let door = Door::open(&name(what)).unwrap();
+    let door = Door::open(&name(what), false).unwrap();
     let server = std::thread::spawn(move || door.accept().unwrap().unwrap());
     let client = connect(&name(what)).unwrap();
     (server.join().unwrap(), Arc::new(client))
@@ -90,8 +90,8 @@ fn a_side_that_does_not_read_stops_nobody_for_ever() {
 
 #[test]
 fn the_name_is_taken_once() {
-    let _first = Door::open(&name("once")).unwrap();
-    let second = Door::open(&name("once")).map(|_| ()).unwrap_err();
+    let _first = Door::open(&name("once"), false).unwrap();
+    let second = Door::open(&name("once"), false).map(|_| ()).unwrap_err();
     assert!(second.contains("another service"), "{second}");
     assert!(connect(&name("nobody")).is_err());
     assert!(usual_name().unwrap().to_str().unwrap().contains("S-1-"));

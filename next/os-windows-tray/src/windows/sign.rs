@@ -201,12 +201,18 @@ fn refresh(app: &App, window: HWND) {
 pub fn tell(app: &App, text: &str) {
     let window = WINDOW.load(Ordering::Acquire) as HWND;
     let mut data = data(window);
-    data.uFlags = NIF_INFO;
+    let view = app.view();
+    // The notice shows the picture of the sign, which may still be the old one.
+    data.uFlags = NIF_INFO | NIF_ICON;
+    data.hIcon = icon(view.look);
     data.dwInfoFlags = NIIF_NONE;
-    put(&mut data.szInfoTitle, &app.view().text);
+    put(&mut data.szInfoTitle, &view.text);
     put(&mut data.szInfo, text);
-    // SAFETY: the structure says its size.
-    unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+    // SAFETY: the structure says its size; Windows copies the icon.
+    unsafe {
+        Shell_NotifyIconW(NIM_MODIFY, &data);
+        DestroyIcon(data.hIcon);
+    }
 }
 
 /// The entries that make sense now, each with a hook before it or not; `None`

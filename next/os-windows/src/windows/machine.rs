@@ -161,6 +161,12 @@ pub fn down() -> Vec<Place> {
     (FIRST..0xFF).filter(is_down).map(place).collect()
 }
 
+/// Releases all that is down, for a service that ended without doing it. A key
+/// that a finger still holds is pressed once more by its owner.
+pub fn let_go() {
+    let _ = crate::output::release(&Board::default(), &down(), send);
+}
+
 /// Asks Windows about single keys.
 struct Keys;
 

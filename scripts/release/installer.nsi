@@ -88,7 +88,8 @@ Section "keyrx"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   !ifdef PROFILE
-    IfFileExists "$APPDATA\keyrx-next\profiles\*.*" settled
+    IfFileExists "$APPDATA\keyrx-next\profiles\*.toml" settled
+    IfFileExists "$APPDATA\keyrx-next\profiles\*.rhai" settled
       SetOutPath "$APPDATA\keyrx-next\profiles"
       File "${PROFILE}"
       SetOutPath "$INSTDIR"
@@ -119,6 +120,8 @@ Section "Uninstall"
   IfFileExists "$INSTDIR\keyrx.exe" 0 stopped
     nsExec::Exec '"$INSTDIR\keyrx.exe" stop'
     Pop $0
+    ; Crashes of this version say nothing about the next one.
+    Delete "$LOCALAPPDATA\keyrx-next\crashes"
     ${GetParameters} $1
     ClearErrors
     ${GetOptions} $1 "/UPDATE" $0

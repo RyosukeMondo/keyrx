@@ -2,8 +2,14 @@
 
 use std::time::{Duration, Instant};
 
-/// So often within [`WITHIN`]; then it stays off and the user is told.
-const MOST: usize = 3;
+/// How long it waits before each start, so often within [`WITHIN`]; after that it
+/// stays off and the user is told. At first the old one may still be ending.
+const WAITS: [Duration; 4] = [
+    Duration::from_millis(300),
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+];
 const WITHIN: Duration = Duration::from_secs(600);
 
 /// The service restarts its own worker; this is for the end of both.
@@ -13,14 +19,15 @@ pub struct Restarts {
 }
 
 impl Restarts {
-    /// Whether it may be started once more, which is then counted.
-    pub fn may(&mut self, now: Instant) -> bool {
+    /// How long to wait until it is started once more, which is then counted.
+    /// `None`: it is not.
+    pub fn wait(&mut self, now: Instant) -> Option<Duration> {
         self.at.retain(|at| now.duration_since(*at) < WITHIN);
-        let may = self.at.len() < MOST;
-        if may {
+        let wait = WAITS.get(self.at.len()).copied();
+        if wait.is_some() {
             self.at.push(now);
         }
-        may
+        wait
     }
 
     /// The user asked for it: counting begins anew.
@@ -34,14 +41,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_service_that_always_ends_is_not_started_for_ever() {
+    fn a_service_that_always_ends_is_started_later_and_later_and_then_not() {
         let (start, mut restarts) = (Instant::now(), Restarts::default());
         let after = |seconds| start + Duration::from_secs(seconds);
-        assert!([0, 5, 10].into_iter().all(|s| restarts.may(after(s))));
-        assert!(!restarts.may(after(15)) && !restarts.may(after(590)));
-        assert!(restarts.may(after(601)));
-        assert!(!restarts.may(after(602)));
+        let waits: Vec<_> = (0..4).filter_map(|s| restarts.wait(after(s))).collect();
+        assert_eq!(waits.len(), 4);
+        assert!(waits.is_sorted_by(|a, b| a < b));
+        // An old one that is still ending is gone by then.
+        assert!(waits.iter().sum::<Duration>() > Duration::from_secs(20));
+        assert_eq!(restarts.wait(after(15)), None);
+        assert_eq!(restarts.wait(after(590)), None);
+        assert!(restarts.wait(after(601)).is_some());
         restarts.forget();
-        assert!(restarts.may(after(603)));
+        assert_eq!(restarts.wait(after(603)), Some(WAITS[0]));
     }
 }
