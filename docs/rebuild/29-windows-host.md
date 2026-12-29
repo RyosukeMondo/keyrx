@@ -196,6 +196,7 @@ both processes killed (nothing down after 0.5 s, back in less than 1 s), killed 
 Rules with `ime = true` in Notepad with the Japanese input method on.
 
 Delay with 542 rules, 120 presses each, half / 90 % / 99 % of the keys within: 1.19 / 1.68 / 2.08 ms paused, 1.61 / 2.45 / 9.5 ms running, longest 2.3 and 24.6 ms. So about **0.4 ms** for an ordinary key.
+Of the older VM tests 01, 02, 04, 06, 08, 09, 24 and 25 were run again with this version, without a fault; the others were not.
 **Not tried: a real PC**, Windows with two users of whom only one is an administrator.
 
 ## Is the input method on?
