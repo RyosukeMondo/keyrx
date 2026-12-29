@@ -92,3 +92,9 @@ Reasons and numbers: `28-yamy.md`. Nothing here is built, and nothing was tried 
 - **Starting programs:** a profile holds only a name; what it starts stands in a file of the computer and is confirmed there.
 
 Three questions for the owner are at the end of `28-yamy.md`.
+
+## Decided on 2026-12-29: yamy
+
+- **No reading of yamy files.** The owner wants a settings file of keyrx that behaves the same, made by hand and compared (`28-yamy.md`). `keyrx-migrate yamy` is not built.
+- **keyrx may end yamy after a yes** of the user, and starts it again from the menu. Its files are never changed.
+- **keyrx may run with the rights of an administrator** if the user asks for it, from a folder that ordinary programs cannot write to (`29-windows-host.md`). Before this it never did.

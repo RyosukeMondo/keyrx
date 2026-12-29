@@ -39,7 +39,7 @@ Nothing here takes hold of a keyboard: the pages only see keys typed into them.
 | `17-decisions.md` | decisions of the owner, and what follows from them |
 | `24-windows-keyboards.md` | how Windows can tell keyboards apart; test for the Dell |
 | `27-windows-driver.md` | our own marking driver: design, signing, cost; only built if the measurement asks for it |
-| `28-yamy.md` | living beside yamy and moving from it: proposal, not decided |
+| `28-yamy.md` | living beside yamy and moving from it: proposal, and what became of it |
 | `29-windows-host.md` | keyrx on Windows without a driver: processes, layers of safety, what cannot work |
 | `31-macos-host.md` | keyrx on macOS without a driver: what is used and why, layers of safety, what cannot work, the trial |
 | `32-old-findings.md` | 17 defects an outside look found in the old crates, and why none is in the new ones |

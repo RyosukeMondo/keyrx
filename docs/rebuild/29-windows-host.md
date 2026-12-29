@@ -153,7 +153,8 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
 - **A name taken before** gives nothing away: the service does not start then (`FILE_FLAG_FIRST_PIPE_INSTANCE`), and a client asks who made the pipe
   and with how much trust before it says a word. A sandboxed program of the same user (low integrity) can take the name; it is
   refused by its label. So it can keep keyrx from starting, but not listen or answer. The client lets the service only look at who it is, not act as it.
-- **Never as an administrator**: started that way keyrx refuses, because every ordinary program of the user could command it. (Where Windows
+- **As an administrator only from a folder that ordinary programs cannot write to** (`Program Files`, see "In windows of an administrator"), and then the pipe is open to clients
+  with the same rights only. Started with these rights from anywhere else keyrx refuses, because every ordinary program of the user could command or replace it. (Where Windows
   makes no difference, with UAC off, it starts.)
 - Libraries are loaded from the folder of Windows only (`/DEPENDENTLOADFLAG:0x800`), not from the folder of the program.
 - The service asks for the session of every client once more. What a program of the user can do through the pipe it could do without keyrx, too.
@@ -166,7 +167,41 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
   `run --beside NAME` says it at the start. No other program is ever ended.
 - `keyrx autostart on` writes one value into the registry of the user (`HKCU\...\Run`); no administrator. It starts
   `keyrx-background.exe`, the same program without a window for its text. The Task Manager shows it and can switch it off; `keyrx autostart` then says so. The uninstaller removes it.
-- For the status there is the app. A sign in the tray is not built.
+- For the status there is the app, and the sign in the tray.
+
+## The sign in the tray
+
+`next/os-windows-tray`, program `keyrx-tray.exe`. It sees no key: it starts the service, follows it through the pipe (`Ask::News`) and shows its mode: running, paused, standing by, off.
+
+- **Menu**: pause / go on, read the settings again, open the settings file, start at sign-in, also in windows of an administrator, go back to yamy, quit.
+- **First start**: the first profile in `%APPDATA%\keyrx-next\profiles` is used and kept.
+- **yamy runs**: it asks, ends yamy after a yes, and remembers how it was started. "Go back to yamy" quits keyrx and starts it again. No file of yamy is touched.
+- **The service ends by itself**: the tray releases every key that Windows believes down, and starts it again after 0.3, 2, 5 and 15 s, at most four times in ten minutes; then it stays off and says so.
+  This is behind the layers above: the watchdog restarts the worker, and after three crashes in a row no keyboard is used.
+- **The emergency keys were pressed, or the keyboard is left alone after crashes**: a notice says so, and that "go on" brings the rules back.
+
+### In windows of an administrator
+
+An ordinary program gets no keys there. If the user wants it (the menu, or the question at the first start when yamy had these rights), Windows asks once for permission. Then the three programs are copied to
+`Program Files\keyrx`, where no ordinary program can change them, and a task "keyrx" of the Task Scheduler starts them at sign-in with the highest rights the user has. Off again
+in the same menu: task and copy go, the ordinary one goes on. The installer brings the copy up to date and the uninstaller removes it, both with the permission of Windows.
+
+The settings file stays where the user can write, so an ordinary program can change what the keys type, as it can without this. It cannot start a program through it: the settings have no such word.
+
+### Seen in the test VM, 2026-12-30
+
+Windows 11 (Japanese), keys typed on its keyboard: installation with yamy running as administrator, both answers to the question; typing in ordinary and administrator windows;
+an update over a running copy; sign-in after a restart; pause, reading a good and a broken file, quit, start again; Esc for 5 s and both Ctrl with Esc; worker killed (its key released after 4 to 7 ms),
+both processes killed (nothing down after 0.5 s, back in less than 1 s), killed again and again (off, plain keys); back to yamy; uninstallation (only the settings file is left).
+Rules with `ime = true` in Notepad with the Japanese input method on.
+
+Delay with 542 rules, 120 presses each, half / 90 % / 99 % of the keys within: 1.19 / 1.68 / 2.08 ms paused, 1.61 / 2.45 / 9.5 ms running, longest 2.3 and 24.6 ms. So about **0.4 ms** for an ordinary key.
+**Not tried: a real PC**, Windows with two users of whom only one is an administrator.
+
+## Is the input method on?
+
+`ime = true` works for the program in front: the window that has the focus is asked by the thread that looks for the program (`Eye::input_method`), ten times a second.
+A window that does not answer at the moment has it as before; while nothing is known, no rule that asks for it applies.
 
 ## Not possible without a driver
 
@@ -407,7 +442,7 @@ stroke after Raw Input told the next one. Several strokes of one key within one 
 **The third outside review** (`next/os-windows/review3/README.md`): findings 1 to 6 are repaired or written down here. `tests/random_desk.rs` is the test that was missing.
 
 2026-12-26: all of `vm-tests` ran on real Windows, see "Results on real Windows"; rules for one program. Before: stages 1 to 5, the Wine trials, keyboard numbers, the
-repairs after two outside reviews. Open: the two programs in the release list, a sign in the tray, a real PC, the text about CapsLock in the app.
+repairs after two outside reviews. Open: the two programs in the release list, a real PC, the text about CapsLock in the app.
 
 Measured in Wine 10 on a busy Linux PC, not on Windows (`tools/wine/run.sh`, 74 checks):
 

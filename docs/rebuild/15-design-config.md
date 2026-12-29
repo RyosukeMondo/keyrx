@@ -68,15 +68,17 @@ layer that no rule is for, "layer off" for a layer that is never on) is a note o
 
 | Setting | Where | Means |
 |---|---|---|
-| `tap`, `hold` or `hold_layer`, `after = 200` | key | tap or hold, and the limit in ms |
-| `typing = "decides"`, `"ignored"`, `"other_hand"` | tap-hold key | which other key makes it a hold |
+| `tap`, `hold` or `hold_layer`, `after = 200` | key | tap or hold, and the limit in ms; `after = "never"`: no time makes it a hold. `tap` can be a combination, `"LCtrl+Z"` |
+| `typing = "decides"`, `"at_once"`, `"ignored"`, `"other_hand"` | tap-hold key | which other key makes it a hold |
 | `pause = 150` | tap-hold key | a tap if something was typed less than this before |
 | `once`, `within = 0`, `after = 200` | key | one-shot modifier, how long it waits, from when on it is an ordinary one |
 | `type = ["H", "I"]`, `layer`, `toggle` | key | as they say |
+| `"!Shift+Ro"` | key, right of `=` | Ro without the Shift that the user may hold |
 | `"J+K" = ...` | left of `=` | a chord |
 | `chord_within = 50` | `[[keyboard]]` | time for the keys of a chord |
+| `exact_modifiers = true` | `[[keyboard]]` | every key goes out with the modifiers of its rule and those the user holds, no others |
 | `left`, `right`, `either` | `[keyboard.hands]` | keys not typed with the usual hand |
-| `layer`, `device`, `ime`, `language`, `app` | `[[keyboard.when]]` | conditions; all must hold |
+| `layer`, `device`, `ime`, `language`, `app`, `held = ["Shift", "!Ctrl"]` | `[[keyboard.when]]` | conditions; all must hold |
 
 The rules behind them are in `22-changed-behaviour.md`.
 

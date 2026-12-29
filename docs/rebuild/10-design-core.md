@@ -102,13 +102,16 @@ which was not measured (`?`).
   then down); two keys that *hold* one output are one.
 - **A release undoes what its press did**, whatever the layers are by then.
   This is the rule whose absence made layers stay on in the old engine.
-- **`typing = "decides" | "ignored" | "other_hand"`** says whether another key makes a
+- **`typing = "decides" | "at_once" | "ignored" | "other_hand"`** says whether another key makes a
   hold, and `pause` that nothing does in the middle of a word.
 - **A chord is one more kind of undecided key** (`chord.rs`): its first key waits in the same queue, so
   chords, tap-hold keys and one-shot modifiers need no rules about each other.
 - **The host tells, the engine never asks:** input method and application in front
   are inputs with a time, so a recording holds them and gives the same result again.
-- Not built, and expected by some users of other tools: "decides on press".
+- **The one decision that is taken back** is the roll over two layer keys (`Decision::Rolled`): the first was held
+  since the second went down, nothing has been sent since, so it can still become the tap it was.
+- **What the user holds and what a rule adds are two things** (`exact_modifiers`, `held`, `!Shift+`): the engine knows for every modifier
+  that is down whether a finger holds it.
 
 ## Not solved yet
 

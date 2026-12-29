@@ -169,7 +169,7 @@ H = "Left"
 
 - Patterns like those for keyboards (`*`, case ignored), compared with every name the host gives for the
   application in front: `Engine::set_app(at, names, ...)`. On Linux `keyrx apps` tells the class of
-  the program, never a title (`21-linux-host.md`); on Windows nothing tells it yet.
+  the program, never a title (`21-linux-host.md`); on Windows keyrx looks itself (`29-windows-host.md`).
 - **While it is not known, no rule that asks for it applies**, neither `app = "x"` nor `app = "!x"`:
   a rule may not act where it is not known to be allowed. That is so before the first word, when the
   source ends or hangs, and wherever the system does not tell (GNOME on Wayland). `keyrx status` says
@@ -204,6 +204,47 @@ CapsLock = "CapsLock"
   `bank*` was in use, and never a name or title the configuration does not contain. A recording that shows all keys shows the names, too.
 - The format of a recording has the number 3 since then (`null` for names: not known). An older file is refused with
   "made by an older version ... record it again".
+
+## E. The next key makes it a hold at once: `typing = "at_once"`, `after = "never"`
+
+`B = { tap = "Enter", hold_layer = "nav", after = "never", typing = "at_once" }`: the way of yamy and other
+older tools. Both options stand alone, too.
+
+| Case | Result |
+|---|---|
+| B down, H down | hold at the *press* of H; H is typed at once, with the layer |
+| B held alone for ten seconds, released | tap: with `never` only another key makes it a hold |
+| B down, C down, B up, and C is such a layer key, too | B was only rolled over: it is **tapped**, C goes on as the held one |
+| the same, but something was typed in between | B was a hold and stays one |
+| `never` with `typing = "ignored"` | refused by the reader: nothing could make it a hold |
+
+- **Who wants it:** people with many layers under the letters of one hand. No key is ever late: what `"decides"` keeps
+  waiting until a release is typed at its press.
+- **Cost:** a letter rolled into another makes a hold. So it is for keys whose tap is seldom in the middle of a word, or for fingers that are used to it.
+- In a roll the tap comes when the finger leaves B, not before. Only layers are rolled: a modifier has already gone out.
+
+## F. What the user holds: `held = ["Shift", "!Ctrl"]`, and `"!Shift+Quote"`
+
+```toml
+[[keyboard.when]]
+held = ["Shift", "!Ctrl", "!Alt", "!Meta"]
+[keyboard.when.keys]
+S = "!Shift+Quote"   # with Shift alone, S types : and not *
+```
+
+- `Shift`, `Ctrl`, `Alt` and `Meta` mean either side. What counts is what the *user* holds, also through a rule such as `N` = Shift. The Ctrl of
+  `A = "LCtrl+Left"` is not held by the user.
+- `!Shift+Ro` lets every Shift go for this key and puts it back after it.
+- Letting go of Alt or Win alone opens a menu in some programs, so there is only `!Shift`.
+
+## G. Only the modifiers that were asked for: `exact_modifiers = true`
+
+Without it a key pressed while `A = "LCtrl+Left"` is down gets the Ctrl of that rule (section 1). With it every key goes out with
+the modifiers of its own rule and those the user holds.
+
+- The modifiers of a combination stay down until another key wants them up or no key is down: `LAlt+Tab` pressed again and again
+  goes on switching windows.
+- For one keyboard, in `[[keyboard]]`.
 
 # How it was checked, and what is left (25 December 2026)
 

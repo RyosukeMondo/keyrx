@@ -211,6 +211,8 @@ in the installer, a Start menu entry.
   puts its program in the packages; `installer.nsi` marks the two places
   (`PROGRAM`) for what it needs after install and before uninstall. Nothing was
   assumed about it. Only the `service` bundle can go into the installer today.
+- **With the sign in the tray** (`next/os-windows-tray/tools/setup.sh PROGRAMS OUT.exe [SETTINGS.toml]`): one file that installs `keyrx.exe`, `keyrx-background.exe` and
+  `keyrx-tray.exe`, a Start menu entry and, for a user who has none, a settings file; then it starts keyrx. Same `installer.nsi`. Not a release: nothing is signed.
 - A driver: the installer never has administrator rights. Our test driver must
   not ship (checked). Another signed driver would be its own elevated installer.
 

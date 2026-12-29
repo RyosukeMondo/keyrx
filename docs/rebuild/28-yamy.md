@@ -1,7 +1,22 @@
 # yamy: running beside it, and moving over from it
 
-Proposal of 2026-12-25, nothing built. The owner uses yamy every day; **nothing is known of their own `.mayu` file**.
-**Nothing here was tried on Windows**; it comes from reading source code. *I* = our inference.
+Proposal of 2026-12-25. *I* = our inference. It comes from reading source code and was not tried on Windows at that time.
+
+**What became of it (2026-12-30).** The owner does not want a converter: "no reading of the files, make a file of keyrx". So `examples/dvorak_jis_layers.toml` was
+written by hand in the words of keyrx, and it was compared, not converted:
+
+| Compared | Cases | Differ |
+|---|---:|---:|
+| a model of the setup against the real yamy64, typed on the keyboard of the test VM | samples of 200 to 500 | 0 in the last round |
+| the file against the model: every key, every layer, every set of Shift, Ctrl, Alt, Win | 15,152 | 8, all Shift+M+Q (`}` for `]`) |
+| two layer keys held together, a third typed | 7,830 | 0 |
+| rolling over two layer keys | 7,832 | 18: rolled into the key 変換 the layer key types its tap |
+| made-up fast typing | 20,000 | 204 (1 %): M held, N (Shift) pressed, then a key |
+| keyrx itself in the VM against the model, every tenth case of the first line | 1,497 | 1, Shift+M+Q |
+
+Built for it: features 1 and 3b of part E (`held`, `!Shift+`, `exact_modifiers`, `typing = "at_once"`, `after = "never"`; `22-changed-behaviour.md`, E to G), the input method as a condition on
+Windows, and in the tray "go back to yamy" (`29-windows-host.md`). **keyrx still ends no other program by itself**: it asks, and ends yamy only after a yes. Not built: `keyrx-migrate yamy`,
+combinations in a row, prefix keymaps, window actions, the mouse.
 
 Read: **yamy** 0.03 (github.com/byplayer/yamy `031e57e`, 2010), meant by every file:line without a mark; **N** = nyamy
 (github.com/vmi/nyamy `4a3d057`, 2026-08-17), a living successor that keeps `.mayu`. Licence of both and of mayu: BSD, 3 clauses
@@ -25,7 +40,7 @@ That feature comes first. 3. `keyrx-migrate yamy FILE` writes TOML and a report 
 | Keymaps | all windows whose regular expression fits, **the one defined last first**; then its parents, then the next window | `keymap.cpp:519-537`, `function.cpp:732-789` |
 | All keys up | it releases every key it believes to be down, and forgets one-shot state | `engine.cpp:1167-1180` |
 | Scan code map | CapsLock/英数, 半角/全角, ひらがな, 無変換 do not reach a hook properly on a Japanese layout. `workaround.reg` moves them to codes `E0-xx`; the option `escapeNLSKeys` (off) does so while yamy runs, by a thread inside `winlogon.exe` | `readme.txt` 3.2, `fixscancodemap.cpp:187`, `304-400`, `mayu.cpp:1031` |
-| Administrator windows | in front of them its hook is not called and `SendInput` is thrown away | N `doc/input-injection.md`, "measured 2026-08-16" |
+| Administrator windows (yamy with ordinary rights) | in front of them its hook is not called and `SendInput` is thrown away | N `doc/input-injection.md`, "measured 2026-08-16" |
 | Seen from outside | window class `mayuTasktray`, mutex `{46269F4D-...}`, the same in nyamy; a message can pause it, **nothing tells whether it is paused** (so a paused yamy counts as running) | `mayu.cpp:1064`, `1359`, `720-741`; N `mayu.h:10`, `mayu.cpp:195` |
 
 **This concerns keyrx without yamy, too:** for those Japanese keys nyamy invents the release, since the hook only gets the
