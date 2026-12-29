@@ -143,6 +143,20 @@ pub fn is_raised() -> bool {
     }
 }
 
+/// Whether this program has the rights to end `process`, which has as much trust
+/// at most.
+pub fn may_end(process: u32) -> bool {
+    // SAFETY: only asks for numbers; the handle is closed by `Handle`.
+    unsafe {
+        let access = PROCESS_QUERY_LIMITED_INFORMATION;
+        let Ok(theirs) = Handle::new(OpenProcess(access, 0, process)) else {
+            return false;
+        };
+        let ours = integrity(GetCurrentProcess());
+        matches!((integrity(theirs.raw()), ours), (Ok(theirs), Ok(ours)) if theirs <= ours)
+    }
+}
+
 /// How much a process is trusted. The error is the number of Windows.
 fn integrity(process: HANDLE) -> Result<u32, u32> {
     let mut buffer = [0u64; 16];

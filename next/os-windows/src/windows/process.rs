@@ -134,14 +134,16 @@ impl Platform for Pc {
     }
 
     fn listen(&self, at: &Path) -> std::result::Result<Box<dyn Listener>, String> {
-        if look::is_raised() {
+        let raised = look::is_raised();
+        if raised && !is_protected() {
             return Err(
                 "it was started as an administrator, but every program of the user could \
-                 command it; start it without that"
+                 change it; start it without that, or choose \"Work in windows of an \
+                 administrator, too\" in the menu of keyrx-tray"
                     .into(),
             );
         }
-        Ok(Box::new(pipe::Door::open(at)?))
+        Ok(Box::new(pipe::Door::open(at, raised)?))
     }
 
     fn connect(&self, at: &Path) -> Result<Arc<dyn Stream>> {
@@ -245,6 +247,13 @@ impl Platform for Pc {
         unsafe { TerminateProcess(GetCurrentProcess(), FAILED) };
         std::process::abort()
     }
+}
+
+/// Whether this program lies where only an administrator can change it.
+fn is_protected() -> bool {
+    let this = std::env::current_exe().and_then(std::fs::canonicalize);
+    let folder = super::program_files().and_then(std::fs::canonicalize);
+    matches!((this, folder), (Ok(this), Ok(folder)) if this.starts_with(&folder))
 }
 
 /// Without a watchdog nobody would notice if this process froze (3c). This

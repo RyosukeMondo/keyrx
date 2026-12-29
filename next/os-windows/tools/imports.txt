@@ -21,6 +21,7 @@ cfgmgr32.dll CM_Get_Device_Interface_List_SizeW
 cfgmgr32.dll CM_Get_Device_Interface_PropertyW
 cfgmgr32.dll CM_Get_Parent
 cfgmgr32.dll CM_Locate_DevNodeW
+imm32.dll ImmGetDefaultIMEWnd
 kernel32.dll AddVectoredExceptionHandler
 kernel32.dll AssignProcessToJobObject
 kernel32.dll CancelIoEx
@@ -178,6 +179,8 @@ ntdll.dll NtOpenFile
 ntdll.dll NtReadFile
 ntdll.dll NtWriteFile
 ntdll.dll RtlNtStatusToDosError
+ole32.dll CoTaskMemFree
+shell32.dll SHGetKnownFolderPath
 user32.dll CallNextHookEx
 user32.dll CloseDesktop
 user32.dll CreateWindowExW
@@ -187,6 +190,7 @@ user32.dll FindWindowExW
 user32.dll FindWindowW
 user32.dll GetAsyncKeyState
 user32.dll GetForegroundWindow
+user32.dll GetGUIThreadInfo
 user32.dll GetKeyState
 user32.dll GetKeyboardLayout
 user32.dll GetLastInputInfo
@@ -202,6 +206,7 @@ user32.dll PostThreadMessageW
 user32.dll RegisterClassW
 user32.dll RegisterRawInputDevices
 user32.dll SendInput
+user32.dll SendMessageTimeoutW
 user32.dll SetWinEventHook
 user32.dll SetWindowsHookExW
 user32.dll UnhookWindowsHookEx

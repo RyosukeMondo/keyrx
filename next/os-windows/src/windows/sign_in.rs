@@ -17,8 +17,12 @@ const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// stays then.
 const SWITCHED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 const NAME: &str = "keyrx";
-/// The program without a window for its text; it lies beside this one.
-const PROGRAM: &str = "keyrx-background.exe";
+/// The sign in the tray, which starts the service; and the service without a
+/// window for its text, where there is no sign. They lie beside this one.
+const PROGRAMS: [(&str, &str); 2] = [
+    ("keyrx-tray.exe", "--at-sign-in"),
+    ("keyrx-background.exe", "run --all-keyboards"),
+];
 
 /// Whether keyrx starts at sign-in; with `on` it changes that first.
 ///
@@ -102,9 +106,13 @@ fn is_switched_off() -> bool {
 
 fn command() -> Result<String, String> {
     let this = std::env::current_exe().map_err(|e| e.to_string())?;
-    let program = this.parent().unwrap_or(Path::new("")).join(PROGRAM);
-    if !program.is_file() {
-        return Err(format!("{} is missing", program.display()));
-    }
-    Ok(format!("\"{}\" run --all-keyboards", program.display()))
+    let folder = this.parent().unwrap_or(Path::new(""));
+    let there = PROGRAMS
+        .iter()
+        .find(|(name, _)| folder.join(name).is_file());
+    let Some((name, arguments)) = there else {
+        return Err(format!("no program for it is in {}", folder.display()));
+    };
+    let program = folder.join(name);
+    Ok(format!("\"{}\" {arguments}", program.display()))
 }

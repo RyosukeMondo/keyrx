@@ -230,8 +230,9 @@ pub struct Door {
 impl Door {
     /// # Errors
     ///
-    /// When somebody has the name already.
-    pub fn open(at: &Path) -> std::result::Result<Self, String> {
+    /// When somebody has the name already. `raised`: this service has the rights
+    /// of an administrator, so only programs that have them, too, may command it.
+    pub fn open(at: &Path, raised: bool) -> std::result::Result<Self, String> {
         let said = |e: Error| format!("{}: {e}", at.display());
         let Me {
             user,
@@ -240,7 +241,8 @@ impl Door {
         } = me().map_err(said)?;
         // Owner: the user. All rights for this sign-in, none for anybody else,
         // and nothing for programs of lower trust, not even reading.
-        let rights = format!("O:{user}D:P(A;;GA;;;{sign_in})S:(ML;;NWNRNX;;;ME)");
+        let trust = if raised { "HI" } else { "ME" };
+        let rights = format!("O:{user}D:P(A;;GA;;;{sign_in})S:(ML;;NWNRNX;;;{trust})");
         let mut door = Self {
             name: wide(&at.display().to_string()),
             rights: Rights::of(&rights).map_err(said)?,

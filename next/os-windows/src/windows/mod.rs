@@ -15,7 +15,7 @@ mod past;
 pub mod pipe;
 mod prepare;
 mod process;
-mod programs;
+pub mod programs;
 mod sign_in;
 pub mod user;
 
@@ -33,6 +33,8 @@ use keyrx_host::in_front::Where;
 use keyrx_host::os::{Keyboard, OsError};
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HANDLE};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
+use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath};
 
 /// The program `keyrx`.
 #[must_use]
@@ -75,6 +77,28 @@ pub fn wide(text: &str) -> Vec<u16> {
 #[must_use]
 pub fn why() -> std::io::Error {
     std::io::Error::last_os_error()
+}
+
+/// The folder for programs that only an administrator can change. Windows is asked,
+/// because a variable of the same name can be set by anybody.
+///
+/// # Errors
+///
+/// When Windows does not say.
+pub fn program_files() -> std::io::Result<std::path::PathBuf> {
+    let mut text = std::ptr::null_mut();
+    // SAFETY: Windows gives a text with a zero at the end, which is given back.
+    unsafe {
+        let none = std::ptr::null_mut();
+        let error = SHGetKnownFolderPath(&FOLDERID_ProgramFiles, 0, none, &mut text);
+        let path = (error == 0).then(|| {
+            let length = (0..).take_while(|at| *text.add(*at) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(text, length))
+        });
+        CoTaskMemFree(text.cast());
+        path.map(Into::into)
+            .ok_or_else(|| std::io::Error::from_raw_os_error(error))
+    }
 }
 
 /// Closes the handle when it goes.

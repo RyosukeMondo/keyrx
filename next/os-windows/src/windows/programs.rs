@@ -1,5 +1,5 @@
-//! Which programs that change keys run now. Reads names and the class of one window only; opens, ends and
-//! changes no process.
+//! Which programs run now. Reads names and the class of one window only; opens,
+//! ends and changes no process.
 
 use std::ptr::null;
 
@@ -12,9 +12,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::FindWindowW;
 use super::Handle;
 use crate::remappers::{known, names, SCRIPT_WINDOW};
 
-/// By the names people know.
+/// The number and the file name of every process.
 #[must_use]
-pub fn remappers() -> Vec<String> {
+pub fn running() -> Vec<(u32, String)> {
     let mut found = Vec::new();
     // SAFETY: the structure says its size; the handle is closed by `Handle`.
     unsafe {
@@ -31,12 +31,18 @@ pub fn remappers() -> Vec<String> {
         while more != 0 {
             let name = one.szExeFile.split(|c| *c == 0).next();
             let name = String::from_utf16_lossy(name.unwrap_or_default());
-            if known(&name).is_some() {
-                found.push(name);
-            }
+            found.push((one.th32ProcessID, name));
             more = Process32NextW(all.raw(), &mut one);
         }
     }
+    found
+}
+
+/// Those that change keys, by the names people know.
+#[must_use]
+pub fn remappers() -> Vec<String> {
+    let files = running().into_iter().map(|(_, file)| file);
+    let mut found: Vec<String> = files.filter(|file| known(file).is_some()).collect();
     let (class, name) = SCRIPT_WINDOW;
     let class = super::wide(class);
     // SAFETY: the text ends with zero and lives until the call returns.

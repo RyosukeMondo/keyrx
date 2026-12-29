@@ -79,6 +79,8 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-profile",
         ],
     ),
+    // It sees no key and is a client of the service like any other.
+    ("keyrx-os-windows-tray", &["keyrx-host", "keyrx-os-windows"]),
     // A measuring tool; nothing of the product may grow in it.
     ("keyrx-os-windows-probe", &[]),
 ];

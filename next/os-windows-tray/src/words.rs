@@ -1,0 +1,154 @@
+//! Everything the sign says, in the language of Windows.
+
+/// English, or Japanese.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Words {
+    pub japanese: bool,
+}
+
+/// The entries of the menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Entry {
+    Pause,
+    Resume,
+    Reload,
+    OpenSettings,
+    AtSignIn,
+    /// Work in windows of an administrator, too.
+    Raised,
+    BackToYamy,
+    EndYamy,
+    Quit,
+}
+
+impl Words {
+    #[must_use]
+    pub const fn pick(self, english: &'static str, japanese: &'static str) -> &'static str {
+        if self.japanese {
+            japanese
+        } else {
+            english
+        }
+    }
+
+    #[must_use]
+    pub const fn entry(self, entry: Entry) -> &'static str {
+        match entry {
+            Entry::Pause => self.pick("Pause", "一時停止"),
+            Entry::Resume => self.pick("Go on", "再開"),
+            Entry::Reload => self.pick("Read the settings again", "設定を読み込み直す"),
+            Entry::OpenSettings => self.pick("Open the settings file", "設定ファイルを開く"),
+            Entry::AtSignIn => self.pick("Start when I sign in", "サインイン時に始める"),
+            Entry::Raised => self.pick(
+                "Work in windows of an administrator, too",
+                "管理者の画面でも使う",
+            ),
+            Entry::BackToYamy => self.pick("Go back to yamy", "yamy に戻す"),
+            Entry::EndYamy => self.pick("End yamy and use keyrx", "yamy を終わらせて keyrx を使う"),
+            Entry::Quit => self.pick("Quit keyrx", "keyrx を終了"),
+        }
+    }
+
+    #[must_use]
+    pub const fn yamy_runs(self) -> &'static str {
+        self.pick(
+            "yamy is running. Two programs cannot change the same keys.\n\n\
+             End yamy and use keyrx now?\n\n\
+             Nothing of yamy is deleted. \"Go back to yamy\" in the menu of keyrx starts it again.",
+            "yamy が動いています。2つを同時には使えません。\n\n\
+             yamy を終わらせて、keyrx を使い始めますか?\n\n\
+             yamy のファイルは消しません。keyrx のメニューの「yamy に戻す」で、いつでも戻せます。",
+        )
+    }
+
+    #[must_use]
+    pub const fn yamy_was_raised(self) -> &'static str {
+        self.pick(
+            "yamy runs with the rights of an administrator, so it also works in windows of an administrator.\n\n\
+             Shall keyrx do the same, now and when you sign in?\n\n\
+             Yes: keyrx is copied to \"Program Files\" and starts with these rights.\n\
+             No: in such windows the keys type as they are printed.\n\n\
+             Windows asks for your permission in both cases, because yamy has to be ended.",
+            "yamy は管理者として動いています(管理者の画面でも効きます)。\n\n\
+             keyrx も同じように、管理者の画面でも使えるようにしますか?\n\n\
+             はい: keyrx を Program Files に写し、次のサインインからも管理者として始めます。\n\
+             いいえ: 管理者の画面では、刻印どおりの文字になります。\n\n\
+             どちらでも、yamy を終わらせるために Windows が許可を1回たずねます。",
+        )
+    }
+
+    #[must_use]
+    pub const fn ask_raised(self) -> &'static str {
+        self.pick(
+            "keyrx is copied to \"Program Files\" and starts with the rights of an administrator when you \
+             sign in. Then your keys also work in windows of an administrator.\n\n\
+             Windows asks for your permission once. Go on?",
+            "keyrx を Program Files に写し、サインイン時に管理者として始めます。\
+             管理者の画面でも、同じキー配置を使えるようになります。\n\n\
+             Windows が許可を1回たずねます。続けますか?",
+        )
+    }
+
+    #[must_use]
+    pub const fn yamy_stays(self) -> &'static str {
+        self.pick(
+            "yamy could not be ended. keyrx waits until it is gone.",
+            "yamy を終わらせられませんでした。yamy が終わるまで keyrx は待ちます。",
+        )
+    }
+
+    #[must_use]
+    pub const fn failed(self) -> &'static str {
+        self.pick("That did not work.", "できませんでした。")
+    }
+
+    #[must_use]
+    pub const fn no_settings(self) -> &'static str {
+        self.pick(
+            "There is no settings file. Put one into this folder and choose \"Read the settings again\":",
+            "設定ファイルがありません。このフォルダに置いて「設定を読み込み直す」を選んでください:",
+        )
+    }
+
+    #[must_use]
+    pub const fn settings_are_wrong(self) -> &'static str {
+        self.pick(
+            "The settings file has a mistake. The settings from before stay in use.",
+            "設定ファイルに間違いがあります。前の設定のまま動いています。",
+        )
+    }
+
+    #[must_use]
+    pub const fn settings_are_read(self) -> &'static str {
+        self.pick(
+            "The new settings are in use.",
+            "新しい設定に切り替えました。",
+        )
+    }
+
+    #[must_use]
+    pub const fn settings_changed(self) -> &'static str {
+        self.pick(
+            "The settings file was changed, but is not in use yet. \"Read the settings again\" uses it.",
+            "設定ファイルが変わっていますが、まだ使っていません。「設定を読み込み直す」で使います。",
+        )
+    }
+
+    #[must_use]
+    pub const fn runs(self) -> &'static str {
+        self.pick(
+            "keyrx is on. Emergency: hold Esc alone for 5 seconds and the keys type as they are printed.",
+            "keyrx が動いています。困った時は Esc だけを5秒押すと、普通のキーボードに戻ります。",
+        )
+    }
+
+    #[must_use]
+    pub const fn stays_off(self) -> &'static str {
+        self.pick(
+            "keyrx ended several times and stays off now. The keys type as they are printed. \
+             \"Go on\" starts it again.",
+            "keyrx が何度も終わったので、止めたままにします。普通のキーボードとして使えます。\
+             「再開」でもう一度始めます。",
+        )
+    }
+}
