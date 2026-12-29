@@ -48,6 +48,12 @@ enum ChangeShape {
         was: u64,
         now: u64,
     },
+    ExactModifiers {
+        #[serde(rename = "match")]
+        pattern: String,
+        was: bool,
+        now: bool,
+    },
     Hand {
         #[serde(rename = "match")]
         pattern: String,
@@ -99,6 +105,11 @@ fn shape_of(layers: &[String], change: &Change) -> ChangeShape {
             pattern,
             was: was / 1000,
             now: now / 1000,
+        },
+        Change::ExactModifiers { was, now, .. } => ChangeShape::ExactModifiers {
+            pattern,
+            was: *was,
+            now: *now,
         },
         Change::Hand { key, was, now, .. } => ChangeShape::Hand {
             pattern,
@@ -155,6 +166,11 @@ fn change_of(maker: &mut Maker, shape: &ChangeShape) -> Result<Change, String> {
             was: shape::micros(*was),
             now: shape::micros(*now),
         },
+        ChangeShape::ExactModifiers { pattern, was, now } => Change::ExactModifiers {
+            keyboard: pattern.clone(),
+            was: *was,
+            now: *now,
+        },
         ChangeShape::Hand {
             pattern,
             key,
@@ -188,13 +204,15 @@ fn list(changes: &Changes) -> Value {
     json!(shapes.collect::<Vec<_>>())
 }
 
-/// `{"rule": action or null}`, `{"chord_within": 60}`, `{"hand": "left" or null}`,
+/// `{"rule": action or null}`, `{"chord_within": 60}`, `{"exact_modifiers": true}`,
+/// `{"hand": "left" or null}`,
 /// `{"keyboard": true}`, or `{"more_rules": 2}`.
 fn there(layers: &[String], there: &There) -> Value {
     let action = |a: &Action| shape::action(layers, a);
     match there {
         There::Rule(now) => json!({"rule": now.as_ref().map(action)}),
         There::ChordTime(now) => json!({"chord_within": now / 1000}),
+        There::ExactModifiers(is) => json!({"exact_modifiers": is}),
         There::Hand(now) => json!({"hand": now.map(shape::side_of)}),
         There::Keyboard(is) => json!({"keyboard": is}),
         There::More { rules } => json!({"more_rules": rules}),

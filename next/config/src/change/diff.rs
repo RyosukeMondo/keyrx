@@ -66,6 +66,15 @@ fn within(name: &str, from: Option<&DraftBlock>, to: Option<&DraftBlock>, list: 
             now,
         });
     }
+    let exact = |b: Option<&DraftBlock>| b.is_some_and(|b| b.exact_modifiers);
+    let (was, now) = (exact(from), exact(to));
+    if was != now {
+        list.push(Change::ExactModifiers {
+            keyboard: keyboard(),
+            was,
+            now,
+        });
+    }
     let hands = |b: Option<&DraftBlock>| -> BTreeMap<Key, Hand> {
         b.into_iter()
             .flat_map(|b| b.hands.iter().copied())

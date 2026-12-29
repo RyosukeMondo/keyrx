@@ -309,6 +309,10 @@ impl Noise {
         if self.pick(3) == 0 {
             body.push(self.setting("chord_within", "60"));
         }
+        if self.pick(4) == 0 {
+            let is = self.one(&["true", "false"]);
+            body.push(self.setting("exact_modifiers", is));
+        }
         let mut hands = String::new();
         if self.pick(3) == 0 {
             let one = [format!("\"{}\"", self.key())];

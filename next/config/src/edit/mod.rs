@@ -220,6 +220,7 @@ impl Whole<'_> {
             },
         };
         editor.chord_time().map_err(EditError::CannotSay)?;
+        editor.exact_modifiers();
         editor.hands().map_err(EditError::CannotSay)?;
         rules::change_rules(&mut editor, on)?;
         Ok(Some(editor.pen))

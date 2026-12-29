@@ -105,7 +105,6 @@ pub struct Numbered {
 pub struct DraftBlock {
     pub pattern: String,
     pub chord_time: Micros,
-    /// Kept as it is: no change is about it.
     pub exact_modifiers: bool,
     pub hands: Vec<(Key, Hand)>,
     /// For the same keys, in the order they are tried.
@@ -296,6 +295,10 @@ impl Draft {
                 let there = block.chord_time;
                 (there != *was).then_some(There::ChordTime(there))
             }
+            Change::ExactModifiers { was, .. } => {
+                let there = block.exact_modifiers;
+                (there != *was).then_some(There::ExactModifiers(there))
+            }
             Change::Hand { key, was, .. } => {
                 let there = block.hand(*key);
                 (there != *was).then_some(There::Hand(there))
@@ -325,6 +328,7 @@ impl Draft {
         match change {
             Change::Rule { at, was, now } => block.set(at, was.as_ref(), now.as_ref()),
             Change::ChordTime { now, .. } => block.chord_time = *now,
+            Change::ExactModifiers { now, .. } => block.exact_modifiers = *now,
             Change::Hand { key, now, .. } => {
                 block.hands.retain(|(k, _)| k != key);
                 block.hands.extend(now.map(|hand| (*key, hand)));

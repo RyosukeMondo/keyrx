@@ -36,20 +36,33 @@ impl Editor<'_, '_, '_> {
         if was == now {
             return Ok(());
         }
-        let ms = write::millis(now)?;
+        let ms = write::millis(now)?.to_string();
+        self.setting("chord_within", &ms, now != USUAL_CHORD_TIME);
+        Ok(())
+    }
+
+    pub fn exact_modifiers(&mut self) {
+        let now = self.sides.to.exact_modifiers;
+        if self.sides.from.exact_modifiers != now {
+            self.setting("exact_modifiers", &now.to_string(), now);
+        }
+    }
+
+    /// Gives a setting of the keyboard another value; one that is not there is
+    /// written if it is `needed`.
+    fn setting(&mut self, name: &str, value: &str, needed: bool) {
         let mut settings = self.at.settings.iter();
-        if let Some(entry) = settings.find(|e| e.name == "chord_within") {
-            self.pen.replace(entry.span.clone(), ms.to_string(), None);
-        } else if now != USUAL_CHORD_TIME {
+        if let Some(entry) = settings.find(|e| e.name == name) {
+            self.pen.replace(entry.span.clone(), value.to_owned(), None);
+        } else if needed {
             let after = self.at.settings.first();
             let after = after.map_or(&self.at.header, |e| &e.key);
             let end = self.at.settings.first().map_or(after.end, |e| e.span.end);
             let indent = self.pen.text.indent(after.start);
-            let line = format!("{indent}chord_within = {ms}\n");
+            let line = format!("{indent}{name} = {value}\n");
             self.pen
                 .insert_lines(self.pen.text.line_end(end), Kind::Entry, &line);
         }
-        Ok(())
     }
 
     pub fn hands(&mut self) -> Result<(), WriteError> {

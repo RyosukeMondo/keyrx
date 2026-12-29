@@ -112,11 +112,13 @@ fn judge(draft: &Draft, change: Change, all: &[Change]) -> Judged {
             now.as_ref().map(|n| &n.action) == there.as_ref()
         }
         (Change::ChordTime { now, .. }, There::ChordTime(there)) => now == there,
+        (Change::ExactModifiers { now, .. }, There::ExactModifiers(there)) => now == there,
         (Change::Hand { now, .. }, There::Hand(there)) => now == there,
         (Change::Keyboard { now, .. }, There::Keyboard(there)) => now.is_some() == *there,
         // Without the keyboard, whatever should go from it is gone.
         (Change::Rule { now, .. }, There::Keyboard(false)) => now.is_none(),
         (Change::Hand { now, .. }, There::Keyboard(false)) => now.is_none(),
+        (Change::ExactModifiers { now, .. }, There::Keyboard(false)) => !now,
         (Change::ChordTime { now, .. }, There::Keyboard(false)) => {
             *now == keyrx_engine::USUAL_CHORD_TIME
         }
@@ -143,7 +145,9 @@ fn judge(draft: &Draft, change: Change, all: &[Change]) -> Judged {
             let was = None;
             (Vec::new(), Some(Change::Rule { at, was, now }))
         }
-        (_, There::ChordTime(_) | There::Hand(_)) => (Vec::new(), with_was(&change, &there)),
+        (_, There::ChordTime(_) | There::ExactModifiers(_) | There::Hand(_)) => {
+            (Vec::new(), with_was(&change, &there))
+        }
         _ => (Vec::new(), None),
     };
     Judged::Conflict(Box::new(Conflict {
@@ -213,6 +217,7 @@ fn with_was(change: &Change, there: &There) -> Option<Change> {
     let mut mine = change.clone();
     match (&mut mine, there) {
         (Change::ChordTime { was, .. }, There::ChordTime(there)) => *was = *there,
+        (Change::ExactModifiers { was, .. }, There::ExactModifiers(there)) => *was = *there,
         (Change::Hand { was, .. }, There::Hand(there)) => *was = *there,
         _ => return None,
     }

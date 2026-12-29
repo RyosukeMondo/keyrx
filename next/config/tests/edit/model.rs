@@ -11,7 +11,12 @@ use crate::ugly::{Noise, BOARDS, KEYS};
 
 /// Every keyboard with its times, hands, and the rules for each set of keys in
 /// the order the engine tries them.
-pub type Said = Vec<(String, u64, BTreeSet<String>, BTreeMap<String, Vec<String>>)>;
+pub type Said = Vec<(
+    String,
+    (u64, bool),
+    BTreeSet<String>,
+    BTreeMap<String, Vec<String>>,
+)>;
 
 fn term(layers: &[String], term: &Term) -> String {
     match term {
@@ -68,7 +73,8 @@ pub fn says(keymap: &Keymap) -> Said {
             rules.entry(keys(r)).or_default().push(said);
         }
         let hands = b.hands().iter().map(|h| format!("{h:?}")).collect();
-        (b.pattern.clone(), b.chord_time(), hands, rules)
+        let settings = (b.chord_time(), b.exact_modifiers());
+        (b.pattern.clone(), settings, hands, rules)
     };
     keymap.blocks.iter().map(block).collect()
 }
@@ -229,7 +235,7 @@ pub fn wished(keymap: &Keymap, noise: &mut Noise) -> Keymap {
     for _ in 0..=noise.pick(5) {
         let count = goal.blocks.len();
         let at = noise.pick(count);
-        match noise.pick(12) {
+        match noise.pick(13) {
             0 if count > 1 => drop(goal.blocks.remove(at)),
             1 if count > 1 => goal.blocks.swap(0, at),
             2 | 3 => {
@@ -238,6 +244,7 @@ pub fn wished(keymap: &Keymap, noise: &mut Noise) -> Keymap {
                     let like = goal.blocks[at].clone();
                     let new = Block::new(pattern.into(), like.rules().to_vec())
                         .with_chord_time(like.chord_time())
+                        .with_exact_modifiers(like.exact_modifiers())
                         .with_hands(like.hands().to_vec());
                     goal.blocks.insert(at, new);
                 }
@@ -245,6 +252,10 @@ pub fn wished(keymap: &Keymap, noise: &mut Noise) -> Keymap {
             4 => {
                 let block = goal.blocks[at].clone();
                 goal.blocks[at] = block.with_chord_time([50_000, 60_000, 75_000][noise.pick(3)]);
+            }
+            6 => {
+                let block = goal.blocks[at].clone();
+                goal.blocks[at] = block.with_exact_modifiers(noise.pick(2) == 0);
             }
             5 => {
                 let block = goal.blocks[at].clone();
@@ -265,6 +276,7 @@ pub fn wished(keymap: &Keymap, noise: &mut Noise) -> Keymap {
                 change_rules(&mut rules, noise);
                 goal.blocks[at] = Block::new(block.pattern.clone(), distinct(rules))
                     .with_chord_time(block.chord_time())
+                    .with_exact_modifiers(block.exact_modifiers())
                     .with_hands(block.hands().to_vec());
             }
         }

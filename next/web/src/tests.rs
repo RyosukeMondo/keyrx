@@ -220,7 +220,7 @@ fn a_draft_is_kept_as_changes() {
         .replace("H = \"Left\"\n", "H = \"Left\"\n\"J+K\" = \"Escape\"\n")
         .replace(
             "match = \"*\"\n",
-            "match = \"*\"\nchord_within = 60\nhands.left = [\"B\"]\n",
+            "match = \"*\"\nchord_within = 60\nexact_modifiers = true\nhands.left = [\"B\"]\n",
         );
     let pad =
         "\n[[keyboard]]\nmatch = \"*pad\"\n[keyboard.keys]\nA = \"B\"\n[[keyboard]]\nmatch = \"*\"";
@@ -234,7 +234,13 @@ fn a_draft_is_kept_as_changes() {
         .iter()
         .map(|c| c["what"].as_str().unwrap().to_owned())
         .collect();
-    for kind in ["rule", "chord_within", "hand", "keyboard"] {
+    for kind in [
+        "rule",
+        "chord_within",
+        "exact_modifiers",
+        "hand",
+        "keyboard",
+    ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {list}");
     }
     let made = apply(&base, &list).unwrap();

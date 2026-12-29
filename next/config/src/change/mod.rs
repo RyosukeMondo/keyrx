@@ -42,6 +42,12 @@ pub enum Change {
         was: Micros,
         now: Micros,
     },
+    /// Whether each key has only its own modifiers and those the user holds.
+    ExactModifiers {
+        keyboard: String,
+        was: bool,
+        now: bool,
+    },
     /// The hand that types a key. `None`: the usual one.
     Hand {
         keyboard: String,
@@ -90,6 +96,7 @@ pub struct KeyboardIs {
 pub enum There {
     Rule(Option<Action>),
     ChordTime(Micros),
+    ExactModifiers(bool),
     Hand(Option<Hand>),
     /// Rules for these keyboards, or none.
     Keyboard(bool),
@@ -127,6 +134,7 @@ impl Change {
         match self {
             Self::Rule { at, .. } => &at.keyboard,
             Self::ChordTime { keyboard, .. }
+            | Self::ExactModifiers { keyboard, .. }
             | Self::Hand { keyboard, .. }
             | Self::Keyboard { keyboard, .. } => keyboard,
         }
@@ -139,6 +147,7 @@ impl Change {
         match &mut back {
             Self::Rule { was, now, .. } => std::mem::swap(was, now),
             Self::ChordTime { was, now, .. } => std::mem::swap(was, now),
+            Self::ExactModifiers { was, now, .. } => std::mem::swap(was, now),
             Self::Hand { was, now, .. } => std::mem::swap(was, now),
             Self::Keyboard { was, now, .. } => std::mem::swap(was, now),
         }
