@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::keymap::{Action, Block, Keymap, Term};
+use crate::keys::Keys;
 use crate::layers::Layers;
 use crate::{glob, Key, RuleId};
 
@@ -31,6 +32,14 @@ pub struct Computer {
     pub app: Option<Vec<alloc::string::String>>,
 }
 
+/// Everything a condition can ask for, except the keyboard.
+#[derive(Clone, Copy)]
+pub struct Now<'n> {
+    pub layers: &'n Layers,
+    pub computer: &'n Computer,
+    pub keys: &'n Keys,
+}
+
 impl Computer {
     /// Whether it is known if `term` holds.
     pub const fn knows(&self, term: &Term) -> bool {
@@ -50,12 +59,12 @@ impl Device {
     }
 
     /// The first term of a rule that does not hold.
-    pub fn failing_term(
-        &self,
-        when: &[Term],
-        layers: &Layers,
-        computer: &Computer,
-    ) -> Option<usize> {
+    pub fn failing_term(&self, when: &[Term], now: Now) -> Option<usize> {
+        let Now {
+            layers,
+            computer,
+            keys,
+        } = now;
         when.iter().position(|term| !match term {
             Term::Layer(id, on) => layers.is_on(*id) == *on,
             Term::Ime(on) => computer.ime.on == *on,
@@ -65,6 +74,7 @@ impl Device {
                 .app
                 .as_ref()
                 .is_some_and(|app| patterns.iter().any(|p| known_as(app, p)) == *is),
+            Term::Held(modifier, is) => keys.holds(*modifier) == *is,
         })
     }
 
@@ -73,12 +83,11 @@ impl Device {
         &self,
         block: &'k Block,
         key: Key,
-        layers: &Layers,
-        computer: &Computer,
+        now: Now,
         mut skipped: impl FnMut(RuleId, usize),
     ) -> Option<(RuleId, &'k Action)> {
         block.candidates(key).find_map(|(id, rule)| {
-            match self.failing_term(&rule.when, layers, computer) {
+            match self.failing_term(&rule.when, now) {
                 None => Some((id, &rule.action)),
                 Some(term) => {
                     skipped(id, term);

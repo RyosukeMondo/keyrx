@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use keyrx_engine::{
     Action, Block, Decision, DeviceId, Emit, Engine, Hand, Hold, Key, Keymap, LayerId, Micros,
-    Observer, Rule, Term, Typing,
+    Modifier, Observer, Rule, Term, Typing, NEVER,
 };
 use proptest::prelude::*;
 
 pub const LAYERS: u16 = 3;
+pub const MODIFIERS: [Modifier; 2] = [Modifier::Shift, Modifier::Ctrl];
 
 /// Letters, Shift and Ctrl. Two letters and one Shift come up mostly, so that
 /// rules and typing meet, and a key often goes down again soon: with all keys
@@ -31,16 +32,19 @@ pub fn action() -> impl Strategy<Value = Action> {
     let hold = prop_oneof![layer().prop_map(Hold::Layer), key().prop_map(Hold::Key)];
     let typing = prop_oneof![
         Just(Typing::Decides),
+        Just(Typing::AtOnce),
         Just(Typing::Ignored),
         Just(Typing::OtherHand),
     ];
+    let limit = prop_oneof![5 => 0u64..300, 1 => Just(NEVER)];
     let pause = prop_oneof![2 => Just(0), 1 => 0u64..300];
     prop_oneof![
         prop::collection::vec(key(), 1..3).prop_map(Action::Keys),
+        prop::collection::vec(key(), 1..3).prop_map(Action::Unshifted),
         prop::collection::vec(key(), 0..3).prop_map(Action::Type),
         layer().prop_map(Action::Layer),
         layer().prop_map(Action::Toggle),
-        (prop::option::of(key()), hold, 0u64..300, typing, pause).prop_map(
+        (prop::collection::vec(key(), 0..3), hold, limit, typing, pause).prop_map(
             |(tap, hold, limit, typing, pause)| {
                 Action::TapHold {
                     tap,
@@ -67,6 +71,7 @@ pub fn keymap() -> impl Strategy<Value = Arc<Keymap>> {
     let term = prop_oneof![
         3 => (layer(), any::<bool>()).prop_map(|(id, on)| Term::Layer(id, on)),
         1 => (app, any::<bool>()).prop_map(|(names, is)| Term::App(names, is)),
+        1 => (prop::sample::select(MODIFIERS.to_vec()), any::<bool>()).prop_map(|(m, is)| Term::Held(m, is)),
     ];
     // Single keys and chords, which can overlap.
     let with = prop_oneof![
@@ -88,13 +93,34 @@ pub fn keymap() -> impl Strategy<Value = Arc<Keymap>> {
     });
     let hand = prop_oneof![Just(Hand::Left), Just(Hand::Right), Just(Hand::Either)];
     let hands = prop::collection::vec((key(), hand), 0..6);
-    (prop::collection::vec(rule, 0..16), hands, 0u64..150).prop_map(|(rules, hands, chord_time)| {
+    let rules = prop::collection::vec(rule, 0..16);
+    (rules, hands, 0u64..150, any::<bool>()).prop_map(|(rules, hands, chord_time, exact)| {
         Arc::new(Keymap {
             blocks: vec![Block::new("*".into(), rules)
                 .with_hands(hands)
-                .with_chord_time(chord_time)],
+                .with_chord_time(chord_time)
+                .with_exact_modifiers(exact)],
             layers: (0..LAYERS).map(|i| i.to_string()).collect(),
         })
+    })
+}
+
+/// `keymap` without what borrows a modifier for one key.
+pub fn plain(keymap: &Keymap) -> Arc<Keymap> {
+    let blocks = keymap.blocks.iter().map(|b| {
+        let mut rules = b.rules().to_vec();
+        for rule in &mut rules {
+            if let Action::Unshifted(keys) = &rule.action {
+                rule.action = Action::Keys(keys.clone());
+            }
+        }
+        Block::new(b.pattern.clone(), rules)
+            .with_hands(b.hands().to_vec())
+            .with_chord_time(b.chord_time())
+    });
+    Arc::new(Keymap {
+        blocks: blocks.collect(),
+        layers: keymap.layers.clone(),
     })
 }
 

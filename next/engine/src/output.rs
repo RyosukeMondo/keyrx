@@ -38,6 +38,11 @@ impl Held {
         }
     }
 
+    /// Whether something holds `key`.
+    pub fn has(&self, key: Key) -> bool {
+        self.keys().any(|held| held == key)
+    }
+
     pub fn keys(&self) -> impl Iterator<Item = Key> + '_ {
         self.0.iter().map(|&(key, _)| key)
     }

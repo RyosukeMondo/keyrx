@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use keyrx_engine::{
     Action, Block, Decision, DeviceId, Emit, Engine, Hand, Hold, Key, Keymap, LayerId, Micros,
-    Outcome, Rule, Term, Typing, Why,
+    Outcome, Rule, Term, Typing, Why, NEVER,
 };
 use proptest::prelude::*;
 
@@ -33,11 +33,13 @@ fn setting() -> impl Strategy<Value = Setting> {
     ];
     let typing = prop_oneof![
         Just(Typing::Decides),
+        Just(Typing::AtOnce),
         Just(Typing::Ignored),
         Just(Typing::OtherHand),
     ];
     let pause = prop_oneof![Just(0), 0u64..200];
-    (hold, 1u64..300, typing, pause)
+    let limit = prop_oneof![5 => 1u64..300, 1 => Just(NEVER)];
+    (hold, limit, typing, pause)
 }
 
 fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keymap> {
@@ -53,7 +55,7 @@ fn keymap(settings: &[Setting], (timeout, limit): (Micros, Micros)) -> Arc<Keyma
     let holds = (PLAIN..)
         .zip(settings)
         .map(|(key, &(hold, limit, typing, pause))| {
-            let tap = Some(Key(key));
+            let tap = vec![Key(key)];
             let action = Action::TapHold {
                 tap,
                 hold,

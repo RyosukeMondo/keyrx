@@ -4,11 +4,12 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use crate::device::{Computer, Device};
+use crate::device::{Computer, Device, Now};
 use crate::keymap::{Block, Keymap, Term};
 use crate::keys::{Keys, Switch};
 use crate::layers::Layers;
 use crate::output::Held;
+use crate::sending::Borrowed;
 use crate::step::Step;
 use crate::{Key, LayerId, Micros, Observer, RuleId};
 
@@ -32,6 +33,7 @@ pub struct Engine {
     pub(crate) layers: Layers,
     pub(crate) computer: Computer,
     pub(crate) held: Held,
+    pub(crate) borrowed: Borrowed,
     clock: Micros,
     /// The longest pause a rule of the keymap asks for.
     pause: Micros,
@@ -48,6 +50,7 @@ impl Engine {
             keys: Keys::default(),
             computer: Computer::default(),
             held: Held::default(),
+            borrowed: Borrowed::default(),
             clock: 0,
         }
     }
@@ -208,7 +211,8 @@ impl Engine {
 
     /// Output keys that are down now. A host that stops releases these.
     pub fn held(&self) -> impl Iterator<Item = Key> + '_ {
-        self.held.keys()
+        let lifted = &self.borrowed.lifted;
+        self.held.keys().filter(|key| !lifted.contains(key))
     }
 
     /// The layers that are on.
@@ -226,6 +230,14 @@ impl Engine {
         &self.keymap
     }
 
+    pub(crate) fn state(&self) -> Now<'_> {
+        Now {
+            layers: &self.layers,
+            computer: &self.computer,
+            keys: &self.keys,
+        }
+    }
+
     pub(crate) fn block(&self, device: usize) -> Option<&Block> {
         self.keymap.blocks.get(self.devices.get(device)?.block?)
     }
@@ -233,7 +245,7 @@ impl Engine {
     /// Whether all of `when` holds for this keyboard now.
     pub(crate) fn holds(&self, device: usize, when: &[Term]) -> bool {
         let device = self.devices.get(device);
-        device.is_some_and(|d| d.failing_term(when, &self.layers, &self.computer).is_none())
+        device.is_some_and(|d| d.failing_term(when, self.state()).is_none())
     }
 
     /// The block of the keymap that applies to `device`.
@@ -248,7 +260,7 @@ impl Engine {
         let device = self.devices.get(usize::from(device.0))?;
         let block = self.keymap.blocks.get(device.block?)?;
         device
-            .rule_for(block, key, &self.layers, &self.computer, |_, _| {})
+            .rule_for(block, key, self.state(), |_, _| {})
             .map(|(id, _)| id)
     }
 }

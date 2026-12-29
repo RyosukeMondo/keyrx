@@ -20,6 +20,8 @@ pub enum Why {
     TimeUp,
     /// This key was pressed and released while it was down.
     OtherKeyTyped(Key),
+    /// This key was pressed while it was down.
+    OtherKeyPressed(Key),
     /// This key of the same hand was typed next.
     SameHand(Key),
     /// Something was typed so shortly before it, less than `pause`.

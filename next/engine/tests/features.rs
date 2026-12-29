@@ -36,6 +36,7 @@ proptest! {
     /// is held, and leaves what is held as it was.
     #[test]
     fn whatever_is_typed_arrives(keymap in keymap(), typed in typed()) {
+        let keymap = plain(&keymap);
         let mut notes = Notes::default();
         play(&keymap, &typed, &[], &mut notes);
         let notes = notes.0;
@@ -47,7 +48,7 @@ proptest! {
                     _ => continue,
                 },
                 Decision::Decided { rule: id, outcome: Outcome::Tap, .. } => match rule(*id) {
-                    Some(Action::TapHold { tap: Some(key), .. }) => vec![*key],
+                    Some(Action::TapHold { tap, .. }) => tap.clone(),
                     _ => continue,
                 },
                 _ => continue,
@@ -60,6 +61,27 @@ proptest! {
                 _ => None,
             }).collect();
             prop_assert_eq!(arrived, expected);
+        }
+    }
+
+    /// Pressing another key makes a hold at once only where a rule says so, and
+    /// where no time makes a hold, none does.
+    #[test]
+    fn a_hold_comes_the_way_the_rule_says(keymap in keymap(), typed in typed()) {
+        let mut notes = Notes::default();
+        play(&keymap, &typed, &[], &mut notes);
+        for (_, decision) in &notes.0 {
+            let Decision::Decided { rule, why, .. } = decision else { continue };
+            let rule = keymap.blocks[0].rule(*rule).map(|r| &r.action);
+            let Some(Action::TapHold { typing, limit, .. }) = rule else {
+                return Err(TestCaseError::fail("not a tap-hold rule"));
+            };
+            match why {
+                Why::OtherKeyPressed(_) => prop_assert_eq!(*typing, Typing::AtOnce),
+                Why::OtherKeyTyped(_) => prop_assert_ne!(*typing, Typing::AtOnce),
+                Why::TimeUp => prop_assert_ne!(*limit, NEVER),
+                _ => {}
+            }
         }
     }
 

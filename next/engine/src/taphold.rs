@@ -4,6 +4,7 @@
 //! - it is released before its limit: a **tap**;
 //! - a key pressed after it is released while it is still down: a **hold**
 //!   (not for keys with [`Typing::Ignored`](crate::Typing));
+//! - with [`Typing::AtOnce`](crate::Typing), a key is pressed after it: a **hold**;
 //! - with [`Typing::OtherHand`](crate::Typing), a key of the same hand is typed
 //!   before any key of the other hand is pressed: a **tap**;
 //! - its limit passes: a **hold**.
@@ -60,7 +61,7 @@ impl<O: Observer> Step<'_, O> {
             } else if let Some(event) = todo.pop_front() {
                 self.take(event, &mut todo);
             } else {
-                return;
+                return self.give_back_at_rest();
             }
         }
     }
@@ -81,6 +82,9 @@ impl<O: Observer> Step<'_, O> {
             self.note(Decision::Repeat { key: switch.key });
         } else if press && keys.gathering() {
             self.gather(event, behind, todo);
+        } else if press && keys.typing() == Some(Typing::AtOnce) {
+            self.hold_undecided(Why::OtherKeyPressed(switch.key), at);
+            self.resume(todo, Some(event));
         } else if press {
             if self.ends_as_tap(switch, behind) {
                 self.wait(event, behind);
@@ -111,7 +115,7 @@ impl<O: Observer> Step<'_, O> {
                 Some(Typing::OtherHand) => {
                     self.hold_undecided(Why::OtherKeyTyped(switch.key), at);
                 }
-                Some(Typing::Ignored) | None => return self.wait(event, behind),
+                Some(Typing::Ignored | Typing::AtOnce) | None => return self.wait(event, behind),
             }
             self.resume(todo, Some(event));
         }
@@ -204,12 +208,8 @@ impl<O: Observer> Step<'_, O> {
             after,
             limit,
         };
-        if let Some(tap) = tap {
-            self.note(decided(Outcome::Tap));
-            self.type_key(tap);
-        } else {
-            self.note(decided(Outcome::Nothing));
-        }
+        self.note(decided(outcome_of(&tap)));
+        self.type_keys(&tap);
     }
 
     /// The undecided key is a tap at `at` although it is still down. From then
@@ -242,20 +242,15 @@ impl<O: Observer> Step<'_, O> {
         let Some(Action::TapHold { tap, limit, .. }) = self.action_of(Some(rule)) else {
             return Did::Nothing;
         };
-        let outcome = if tap.is_some() {
-            Outcome::Tap
-        } else {
-            Outcome::Nothing
-        };
         self.note(Decision::Decided {
             key,
             rule,
-            outcome,
+            outcome: outcome_of(&tap),
             why,
             after,
             limit,
         });
-        tap.map_or(Did::Nothing, |tap| self.hold_tap(tap))
+        self.hold_tap(&tap)
     }
 
     /// The undecided key becomes a hold at `at`.
@@ -332,5 +327,13 @@ impl<O: Observer> Step<'_, O> {
                 on: device_id(behind.device),
             });
         }
+    }
+}
+
+fn outcome_of(tap: &[Key]) -> Outcome {
+    if tap.is_empty() {
+        Outcome::Nothing
+    } else {
+        Outcome::Tap
     }
 }

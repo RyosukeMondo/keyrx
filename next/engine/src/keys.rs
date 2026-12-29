@@ -4,8 +4,8 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
-use crate::keymap::Typing;
-use crate::{Key, LayerId, Micros, Ordinary, RuleId};
+use crate::keymap::{Typing, NEVER};
+use crate::{Key, LayerId, Micros, Modifier, Ordinary, RuleId};
 
 /// A key of one keyboard.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,6 +30,8 @@ pub struct KeyEvent {
 pub enum Did {
     /// These outputs are down.
     Keys(Vec<Key>),
+    /// These are down, and every Shift is up for them.
+    Unshifted(Vec<Key>),
     /// This layer is on.
     Layer(LayerId),
     /// Nothing to undo.
@@ -59,6 +61,7 @@ impl Did {
     /// When an undecided key becomes a hold or a key of its own.
     pub fn due(&self) -> Option<Micros> {
         match self {
+            Self::Undecided { limit: NEVER, .. } => None,
             Self::Undecided { since, limit, .. } => Some(since.saturating_add(*limit)),
             Self::Gathering { since, within } => Some(since.saturating_add(*within)),
             _ => None,
@@ -73,9 +76,21 @@ impl Did {
             Self::Keys(keys) => keys.iter().all(|k| k.is_modifier()),
             Self::Layer(_) | Self::Once { .. } => true,
             Self::Nothing
+            | Self::Unshifted(_)
             | Self::Undecided { .. }
             | Self::Gathering { .. }
             | Self::Member { .. } => false,
+        }
+    }
+}
+
+impl Did {
+    /// The modifiers it is for, if it does nothing else.
+    fn modifiers(&self) -> &[Key] {
+        match self {
+            Self::Keys(keys) if self.colours_others() => keys,
+            Self::Once { modifier, .. } => core::slice::from_ref(modifier),
+            _ => &[],
         }
     }
 }
@@ -232,12 +247,21 @@ impl Keys {
     /// When something happens by itself next, and on which keyboard.
     pub fn deadlines(&self) -> impl Iterator<Item = (Micros, usize)> + '_ {
         let hold = self.undecided();
+        let undecided = hold.is_some();
         let hold = hold.and_then(|d| Some((d.did.due()?, d.switch.device)));
-        let ends = move |l: &&Latch| hold.is_none() || !l.outlasts;
+        let ends = move |l: &&Latch| !undecided || !l.outlasts;
         let latches = self.latches.iter().filter(ends);
         latches
             .filter_map(|l| Some((l.due()?, l.switch.device)))
             .chain(hold)
+    }
+
+    /// Whether the user holds `modifier`, or tapped it for the next key.
+    pub fn holds(&self, modifier: Modifier) -> bool {
+        let down = self.down.iter().flat_map(|d| d.did.modifiers());
+        let latched = self.latches.iter().map(|l| &l.modifier);
+        let mut all = down.chain(latched);
+        all.any(|key| key.modifier() == Some(modifier))
     }
 
     pub fn at_rest(&self) -> bool {

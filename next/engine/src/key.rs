@@ -67,6 +67,47 @@ impl Key {
     pub const fn is_modifier(self) -> bool {
         matches!(self.0, 0x100..=0x107)
     }
+
+    /// Which modifier it is, left or right.
+    #[must_use]
+    pub const fn modifier(self) -> Option<Modifier> {
+        Some(match self.0 {
+            0x100 | 0x101 => Modifier::Shift,
+            0x102 | 0x103 => Modifier::Ctrl,
+            0x104 | 0x105 => Modifier::Alt,
+            0x106 | 0x107 => Modifier::Meta,
+            _ => return None,
+        })
+    }
+}
+
+/// A modifier, whichever side it is on.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Modifier {
+    Shift,
+    Ctrl,
+    Alt,
+    Meta,
+}
+
+impl Modifier {
+    /// Every one, with its name in configuration files.
+    pub const NAMES: [(Self, &'static str); 4] = [
+        (Self::Shift, "Shift"),
+        (Self::Ctrl, "Ctrl"),
+        (Self::Alt, "Alt"),
+        (Self::Meta, "Meta"),
+    ];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Shift => "Shift",
+            Self::Ctrl => "Ctrl",
+            Self::Alt => "Alt",
+            Self::Meta => "Meta",
+        }
+    }
 }
 
 /// Every key: id and name, sorted by id.

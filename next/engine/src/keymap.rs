@@ -3,7 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::{matches_pattern, same_language, Hand, Key, Micros};
+use crate::{matches_pattern, same_language, Hand, Key, Micros, Modifier};
 
 /// Index into [`Keymap::layers`].
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -28,7 +28,14 @@ pub enum Term {
     /// none does (`false`). While the application is unknown neither holds:
     /// a rule may not act where it is not known to be allowed.
     App(Vec<String>, bool),
+    /// The user holds (or does not hold) this modifier: a key that does nothing
+    /// else, or one that waits for the next key. The modifier of a combination
+    /// such as `LCtrl+C` is not held by the user.
+    Held(Modifier, bool),
 }
+
+/// The limit of a tap-hold key that no time makes a hold.
+pub const NEVER: Micros = Micros::MAX;
 
 /// From when on a key counts as held, unless the user says otherwise.
 pub const USUAL_LIMIT: Micros = 200_000;
@@ -49,6 +56,8 @@ pub enum Hold {
 pub enum Typing {
     /// Pressing and releasing another key meanwhile makes it a hold.
     Decides,
+    /// Pressing another key makes it a hold at once.
+    AtOnce,
     /// Only the time decides.
     Ignored,
     /// A key of the other hand decides like [`Typing::Decides`]. One of the same
@@ -63,6 +72,8 @@ pub enum Typing {
 pub enum Action {
     /// Press these together while the key is down; release in reverse.
     Keys(Vec<Key>),
+    /// The same, with every Shift up meanwhile that is held.
+    Unshifted(Vec<Key>),
     /// Type these one after another.
     Type(Vec<Key>),
     /// The layer is on while the key is down.
@@ -71,8 +82,10 @@ pub enum Action {
     Toggle(LayerId),
     /// One thing when tapped, another when held.
     TapHold {
-        tap: Option<Key>,
+        /// Typed together; nothing if there is none.
+        tap: Vec<Key>,
         hold: Hold,
+        /// Held as long as this, it is a hold: [`NEVER`] if no time makes it one.
         limit: Micros,
         typing: Typing,
         /// Pressed sooner than this after something was typed, it is a tap at
@@ -102,7 +115,9 @@ impl Action {
     #[must_use]
     pub fn only_types(&self) -> bool {
         match self {
-            Self::Keys(keys) | Self::Type(keys) => keys.iter().any(|k| !k.is_modifier()),
+            Self::Keys(keys) | Self::Unshifted(keys) | Self::Type(keys) => {
+                keys.iter().any(|k| !k.is_modifier())
+            }
             Self::Layer(_) | Self::Toggle(_) | Self::TapHold { .. } | Self::Once { .. } => false,
         }
     }
@@ -180,6 +195,7 @@ pub struct Block {
     chord_time: Micros,
     /// Keys whose hand is not the usual one.
     hands: Vec<(Key, Hand)>,
+    exact_modifiers: bool,
 }
 
 impl Keymap {
@@ -234,7 +250,25 @@ impl Block {
             chords,
             chord_time: USUAL_CHORD_TIME,
             hands: Vec::new(),
+            exact_modifiers: false,
         }
+    }
+
+    /// Sends every key with exactly the modifiers it is written with and those
+    /// the user holds, whatever other combinations are still down. The
+    /// modifiers of a combination then stay down until another key wants them
+    /// up or no key is down: `LAlt+Tab` pressed again and again goes on
+    /// switching windows.
+    #[must_use]
+    pub fn with_exact_modifiers(mut self, exact: bool) -> Self {
+        self.exact_modifiers = exact;
+        self
+    }
+
+    /// What [`Block::with_exact_modifiers`] was told.
+    #[must_use]
+    pub fn exact_modifiers(&self) -> bool {
+        self.exact_modifiers
     }
 
     /// How soon after the first key the last one of a chord has to follow.

@@ -115,6 +115,7 @@ proptest! {
     /// whatever the layers are by then.
     #[test]
     fn a_release_only_ends_what_its_press_began(keymap in keymap(), typed in typed()) {
+        let keymap = plain(&keymap);
         let mut notes = Notes::default();
         play(&keymap, &typed, &[], &mut notes);
         let notes = notes.0;

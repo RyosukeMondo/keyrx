@@ -1,7 +1,6 @@
 //! One call into the engine, for one keyboard.
 
 use alloc::sync::Arc;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::keymap::{Action, Hold, Keymap};
@@ -18,10 +17,10 @@ pub struct Step<'e, O> {
     pub device: usize,
     /// When the call happens. A key that waited was pressed earlier.
     pub now: Micros,
-    out: &'e mut Vec<Emit>,
+    pub out: &'e mut Vec<Emit>,
     observer: &'e mut O,
     /// Something other than a modifier was typed by the current event.
-    typed: bool,
+    pub typed: bool,
     /// When the key that is handled was pressed.
     pub pressed: Micros,
 }
@@ -116,8 +115,7 @@ impl<'e, O: Observer> Step<'e, O> {
         let (rule, did) = match found {
             None => {
                 self.note(Decision::PassedThrough { key });
-                self.send(key, true);
-                (None, Did::Keys(vec![key]))
+                (None, self.press_keys(&[key]))
             }
             Some((rule, action)) => {
                 self.note(Decision::Matched { rule });
@@ -136,15 +134,15 @@ impl<'e, O: Observer> Step<'e, O> {
         let (now, id) = (self.now, self.id());
         let device = self.engine.devices.get(self.device)?;
         let block = keymap.blocks.get(device.block?)?;
-        let (layers, computer) = (&self.engine.layers, &self.engine.computer);
+        let state = self.engine.state();
         let observer = &mut *self.observer;
-        device.rule_for(block, key, layers, computer, |rule, term| {
+        device.rule_for(block, key, state, |rule, term| {
             if O::ON {
                 let when = block.rule(rule).and_then(|r| r.when.get(term));
                 let skipped = Skipped {
                     rule,
                     term: u16::try_from(term).unwrap_or(u16::MAX),
-                    unknown: when.is_some_and(|term| !computer.knows(term)),
+                    unknown: when.is_some_and(|term| !state.computer.knows(term)),
                 };
                 observer.note(now, id, Decision::Skipped(skipped));
             }
@@ -154,15 +152,11 @@ impl<'e, O: Observer> Step<'e, O> {
     /// Starts `action`; returns what the release has to undo.
     pub fn act(&mut self, event: KeyEvent, rule: RuleId, action: &Action, again: bool) -> Did {
         match action {
-            Action::Keys(keys) => {
-                for &key in keys {
-                    self.send(key, true);
-                }
-                Did::Keys(keys.clone())
-            }
+            Action::Keys(keys) => self.press_keys(keys),
+            Action::Unshifted(keys) => self.press_unshifted(keys),
             Action::Type(keys) => {
-                for &key in keys {
-                    self.type_key(key);
+                for key in keys {
+                    self.type_keys(core::slice::from_ref(key));
                 }
                 Did::Nothing
             }
@@ -193,6 +187,7 @@ impl<'e, O: Observer> Step<'e, O> {
             }
             Action::Once { modifier, .. } => {
                 if !again {
+                    self.want_modifiers(&[]);
                     self.send(*modifier, true);
                 }
                 let keys = self.keys();
@@ -219,7 +214,7 @@ impl<'e, O: Observer> Step<'e, O> {
         let Some(at) = self.keys().place(event) else {
             // It was down before the engine started.
             self.note(Decision::PassedThrough { key });
-            if self.engine.held.keys().any(|held| held == key) {
+            if self.engine.held.has(key) {
                 self.note(Decision::Shared { key, press: false });
             } else {
                 self.send(key, false);
@@ -267,6 +262,7 @@ impl<'e, O: Observer> Step<'e, O> {
                     self.send(key, false);
                 }
             }
+            Did::Unshifted(keys) => self.release_unshifted(&keys),
             Did::Layer(layer) => {
                 let changed = self.engine.layers.let_go(layer);
                 self.note_layer(layer, changed);
@@ -291,57 +287,7 @@ impl<'e, O: Observer> Step<'e, O> {
                 self.hold_layer(layer);
                 Did::Layer(layer)
             }
-            Hold::Key(key) => {
-                self.send(key, true);
-                Did::Keys(vec![key])
-            }
-        }
-    }
-
-    /// Types `key` and holds it. A modifier is only tapped: a tap must not
-    /// change the keys that follow.
-    pub fn hold_tap(&mut self, key: Key) -> Did {
-        if key.is_modifier() {
-            self.type_key(key);
-            return Did::Nothing;
-        }
-        self.press_anew(key);
-        Did::Keys(vec![key])
-    }
-
-    /// Down and up again.
-    pub fn type_key(&mut self, key: Key) {
-        self.press_anew(key);
-        self.send(key, false);
-    }
-
-    /// Down. A key that something else holds goes up first, or nothing would be
-    /// typed. A modifier that is held does what it is for already.
-    fn press_anew(&mut self, key: Key) {
-        if key.is_modifier() || !self.engine.held.keys().any(|held| held == key) {
-            return self.send(key, true);
-        }
-        self.typed = true;
-        self.engine.held.press(key);
-        self.note(Decision::Again { key });
-        for press in [false, true] {
-            self.out.push(Emit { key, press });
-            self.note(Decision::Sent { key, press });
-        }
-    }
-
-    pub fn send(&mut self, key: Key, press: bool) {
-        self.typed |= press && !key.is_modifier();
-        let changes = if press {
-            self.engine.held.press(key)
-        } else {
-            self.engine.held.release(key)
-        };
-        if changes {
-            self.out.push(Emit { key, press });
-            self.note(Decision::Sent { key, press });
-        } else {
-            self.note(Decision::Shared { key, press });
+            Hold::Key(key) => self.press_keys(&[key]),
         }
     }
 
@@ -387,6 +333,7 @@ impl<'e, O: Observer> Step<'e, O> {
         if was == Some(device) {
             self.nothing_to_wait_for();
         }
+        self.give_back_at_rest();
     }
 
     /// Whether `switch` would only type something if it were pressed now.
