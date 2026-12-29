@@ -15,7 +15,7 @@ for round in 1 2 3; do
   # The same window from a program of another name, over the first one.
   stay "$there\\trial-other.exe -ArgumentList $other"; sleep 1; in_front
   admin "Clear-Content $other"; keys press kbd1 a c
-  got_now=$(admin "Get-Content $other" | tr -d '\0' | cut -d' ' -f1 | paste -sd' ')
+  got_now=$(admin "Get-Content $other" | tr -d '\0' | cut -d' ' -f1 | paste -sd' ' -)
   check "round $round, in another program: $got_now" '[ "$got_now" = "+1e -1e +20 -20" ]'
   # The first key after the change: nothing waits for the news.
   no_trial; in_front; clear; keys press kbd1 a c; got_now=$(typed)
@@ -30,7 +30,7 @@ place=$(desk 'Add-Type -Name W -Namespace K -MemberDefinition "[DllImport(`"user
   if ([K.W]::GetWindowRect($w, $r)) { "$($r[2] - 40) $($r[3] - 40)" }')
 need "the calculator is there: $place" '[[ "$place" =~ ^[0-9]+\ [0-9]+$ ]]'
 keys click $place; sleep 2
-names=$(admin "Get-Content $there\\names.txt" | paste -sd' '); echo "names: $names"
+names=$(admin "Get-Content $there\\names.txt" | paste -sd' ' -); echo "names: $names"
 check "a program of the store has its own name" 'echo "$names" | grep -qi calc && ! echo "$names" | grep -qi framehost'
 admin 'Get-Process Calc* -ErrorAction SilentlyContinue | Stop-Process -Force; Get-Process keyrx | Stop-Process -Force' > /dev/null
 test_ends

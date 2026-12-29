@@ -5,7 +5,7 @@ profile vm 'A = "B"
 CapsLock = "LCtrl"'
 raw="$there\\raw.txt"
 raw_of() { # KEYS...: what the hook got; without its number for Shift
-  admin "Clear-Content $raw"; "$@"; sleep .5; admin "Get-Content $raw" | tr -d '\0' | paste -sd,; }
+  admin "Clear-Content $raw"; "$@"; sleep .5; admin "Get-Content $raw" | tr -d '\0' | paste -sd,; - }
 hold() { keys down ps2 "$1"; sleep 2; keys up ps2 "$1"; }
 upside() { keys down ps2 shift caps_lock; sleep .3; keys up ps2 shift; sleep .3; keys up ps2 caps_lock; }
 stay "$there\\trial.exe -ArgumentList '--raw $raw'"; sleep 2

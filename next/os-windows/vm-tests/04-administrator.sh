@@ -19,7 +19,7 @@ if [ -n "$stuck" ]; then
   check "the real key helps: $(down_now)" '[ -z "$(down_now)" ]'
 fi
 admin "Clear-Content $high"; keys press kbd1 a; sleep .5
-got_now=$(admin "Get-Content $high" | tr -d '\0' | cut -d' ' -f1 | paste -sd' ')
+got_now=$(admin "Get-Content $high" | tr -d '\0' | cut -d' ' -f1 | paste -sd' ' -)
 check "the administrator gets plain keys: $got_now" '[ "$got_now" = "+1e -1e" ]'
 no_window; window; need "back: $(state)" 'is trust=2000'
 check "nothing stays down: $(down_now)" '[ -z "$(down_now)" ]'

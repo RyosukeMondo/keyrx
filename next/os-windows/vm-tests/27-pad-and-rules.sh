@@ -9,7 +9,7 @@ no_trial # of a run that was cut off: two of them would write into one file
 raw="$there\\raw.txt"
 raw_of() { # KEYS...: what the hook that was set last got, so before keyrx
   admin "Clear-Content $raw"; keys play ps2 "$@"; sleep .3
-  admin "Get-Content $raw" | tr -d '\0' | sed 's/scan//;s/vk//;s/flags/f/' | paste -sd,
+  admin "Get-Content $raw" | tr -d '\0' | sed 's/scan//;s/vk//;s/flags/f/' | paste -sd, -
 }
 hears() { # the console of an administrator in front would hide every key
   stay "$there\\trial.exe -ArgumentList '--raw $raw'"; sleep 1; in_front

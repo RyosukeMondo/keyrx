@@ -7,8 +7,9 @@ exe="$there\\keyrx.exe"
 got="$there\\got.txt"
 fails=0 skipped=0
 
-# PowerShell puts empty lines around what it prints.
-plain() { tr -d '\r' | sed '/^$/d'; }
+# PowerShell puts empty lines around what it prints. A file that was cleared while
+# it is written begins with zeros, and the sed of macOS takes such a line for empty.
+plain() { tr -d '\r\0' | sed '/^$/d'; }
 admin() { "$vm" run "$@" 2>&1 | plain; }
 desk() { "$vm" run --desktop "$@" 2>&1 | plain; }
 desk_admin() { "$vm" run --admin-desktop "$@" 2>&1 | plain; }
@@ -84,8 +85,8 @@ in_front() {
 no_window() { admin 'Get-Process desk -ErrorAction SilentlyContinue | Stop-Process'; }
 clear() { admin "Clear-Content $got"; }
 lines() { sleep .5; admin "Get-Content $got" | tr -d '\0'; }
-typed() { lines | cut -d' ' -f1 | paste -sd' '; }
-held() { desk "& $there\\desk.exe --held" | sort | paste -sd' '; }
+typed() { lines | cut -d' ' -f1 | paste -sd' ' -; }
+held() { desk "& $there\\desk.exe --held" | sort | paste -sd' ' -; }
 # A test that ends early leaves its key down, and then the next press of it is
 # no news for the keyboard.
 hands_off() { keys up kbd1 caps_lock shift alt ctrl; }

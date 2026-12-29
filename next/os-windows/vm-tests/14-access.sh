@@ -3,8 +3,8 @@
 profile vm 'X = "C"'
 access() { got_now=$(desk "& $there\\trial.exe --access $1"); wish=$2; need "$1: $got_now" 'echo "$got_now" | grep -q "$wish"'; }
 trap 'desk "& $there\\trial.exe --access off" > /dev/null' EXIT
-sticky() { clear; keys press kbd1 shift; keys press kbd1 a; lines | cut -d' ' -f1,2 | paste -sd' '; }
-slow() { clear; KEYRX_KEY_MS=1500 keys press kbd1 a; lines | cut -d' ' -f1,2 | paste -sd' '; }
+sticky() { clear; keys press kbd1 shift; keys press kbd1 a; lines | cut -d' ' -f1,2 | paste -sd' ' -; }
+slow() { clear; KEYRX_KEY_MS=1500 keys press kbd1 a; lines | cut -d' ' -f1,2 | paste -sd' ' -; }
 quick() { clear; keys press kbd1 a; lines | wc -l; }
 watch; window; access off 'sticky=0 filter=0'
 access sticky 'sticky=1'; plain=$(sticky); stuck=$(down_now); echo "sticky without keyrx: $plain, then down: $stuck"

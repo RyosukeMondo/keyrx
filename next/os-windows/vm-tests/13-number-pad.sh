@@ -6,7 +6,7 @@ numlock() { lamp=$1; is "numlock=$lamp" || keys press kbd1 num_lock; sleep 1; ne
 # What a program acts on: every key, with S before it if Shift is down then. How often
 # Shift itself moves between the keys says nothing to a program, and it differs.
 round() { clear; keys press kbd1 shift+kp_4 shift+kp_7 kp_4 a
-  lines | awk '$1 ~ /2a$/ { down = $1 ~ /^\+/; next } { print (down ? "S" : "") $1, $2 }' | paste -sd' '; }
+  lines | awk '$1 ~ /2a$/ { down = $1 ~ /^\+/; next } { print (down ? "S" : "") $1, $2 }' | paste -sd' ' -; }
 for on in 1 0; do
   numlock $on; plain[on]=$(round); echo "NumLock $on without keyrx: ${plain[on]}"
 done

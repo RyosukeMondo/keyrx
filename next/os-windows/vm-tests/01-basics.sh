@@ -20,7 +20,7 @@ check "order: $got_now" '[ "$got_now" = "+39 -39 +30 -30 +39 -39" ]'
 clear; keys press kbd1 insert delete up kp_1 kp_enter num_lock num_lock; got_now=$(typed)
 check "two-byte keys: $got_now" '[ "$got_now" = "+e052 -e052 +e053 -e053 +e048 -e048 +4f -4f +e01c -e01c +e045 -e045 +e045 -e045" ]'
 clear; keys press kbd1 pause print; got_now=$(lines)
-check "Pause and PrintScreen: $(echo "$got_now" | paste -sd' ')" 'echo "$got_now" | grep -q vk13 && echo "$got_now" | grep -q vk2c'
+check "Pause and PrintScreen: $(echo "$got_now" | paste -sd' ' -)" 'echo "$got_now" | grep -q vk13 && echo "$got_now" | grep -q vk2c'
 keys down kbd1 caps_lock; check "held: $(held)" '[ "$(held)" = LCtrl ]'
 k pause > /dev/null; check "a pause releases it: $(held)" '[ -z "$(held)" ]'; keys up kbd1 caps_lock
 k resume > /dev/null; keys down kbd1 ctrl ctrl_r esc; keys up kbd1 esc ctrl_r ctrl
