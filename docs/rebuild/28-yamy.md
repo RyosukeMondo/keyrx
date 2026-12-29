@@ -7,7 +7,7 @@ written by hand in the words of keyrx, and it was compared, not converted:
 
 | Compared | Cases | Differ |
 |---|---:|---:|
-| a model of the setup against the real yamy64, typed on the keyboard of the test VM | samples of 200 to 500 | 0 in the last round |
+| a model of the setup against the real yamy64, typed on the keyboard of the test VM | 8,013 | 0 in what is pressed; 21 in the order of the last releases, or in a release that Windows itself drops or turns round |
 | the file against the model: every key, every layer, every set of Shift, Ctrl, Alt, Win | 15,152 | 8, all Shift+M+Q (`}` for `]`) |
 | two layer keys held together, a third typed | 7,830 | 0 |
 | rolling over two layer keys | 7,832 | 18: rolled into the key 変換 the layer key types its tap |
