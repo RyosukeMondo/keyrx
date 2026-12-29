@@ -1,0 +1,715 @@
+# Dvorak for a Japanese (JIS) keyboard, with ten layers under the letters.
+#
+# Left of the "=" is the key by its place: the name printed on a JIS keyboard
+# read as QWERTY. "LeftBracket" is the key that says @, "RightBracket" the one
+# that says [, "Quote" the one that says :, "Equal" the one that says ^. The
+# same names stand on the right, and the comment says what such a key types.
+#
+# Ten keys do their own work when tapped and switch a layer while they are held:
+#
+#   1 mod4   Tab mod7   Q mod8   A mod9   LCtrl mod5
+#   X mod3   C mod6     V mod1   B mod0   M mod2
+#
+#   after = "never"      however long it is held alone, it is still a tap
+#   typing = "at_once"   the next key that is pressed makes it a hold
+#
+# Modifiers are N and LShift = Shift, LAlt and F3 = Ctrl, F4 and RAlt = Alt,
+# F1 = Win. They can be added to every key of every layer.
+#
+# "!Shift+Ro" is Ro without the Shift that you may hold.
+#
+# Rolling over two layer keys types the first: B down, C down, B up is Enter.
+#
+# When two layer keys are held, the rule that stands further up wins.
+
+version = 1
+
+[[keyboard]]
+match = "*"
+# Every key is sent with exactly the modifiers written here and those you hold.
+exact_modifiers = true
+
+# ==== Without a layer
+[keyboard.keys]
+# Number row
+Escape = "Num5"       # with Ctrl, Alt, Win or Shift; alone it switches layer yoon
+Num1 = { tap = "LShift", hold_layer = "mod4", after = "never", typing = "at_once" }
+Num2 = "Quote"        # : with Ctrl, Alt or Win; see below for ' and "
+Num3 = "Comma"        # ,
+Num4 = "Period"       # .
+Num5 = "P"
+Num6 = "Y"
+Num7 = "F"
+Num8 = "G"
+Num9 = "C"
+Num0 = "R"
+Minus = "L"
+Equal = "Slash"       # /
+Yen = "Backspace"
+Backspace = "Delete"
+# Top row
+Tab = { tap = "Space", hold_layer = "mod7", after = "never", typing = "at_once" }
+Q = { tap = "Minus", hold_layer = "mod8", after = "never", typing = "at_once" }  # -
+W = "A"
+E = "O"
+R = "E"
+T = "U"
+Y = "I"
+U = "D"
+I = "H"
+O = "T"
+P = "N"
+LeftBracket = "S"
+RightBracket = "Minus"  # -
+Enter = "Yen"           # \
+# Home row
+LCtrl = { tap = "Space", hold_layer = "mod5", after = "never", typing = "at_once" }
+A = { tap = "Tab", hold_layer = "mod9", after = "never", typing = "at_once" }
+S = "Semicolon"    # ;
+D = "Q"
+F = "J"
+G = "K"
+H = "X"
+J = "B"
+K = "M"
+L = "W"
+Semicolon = "V"
+Quote = "Z"
+Backslash = "Yen"  # \
+# Bottom row
+X = { tap = "Num3", hold_layer = "mod3", after = "never", typing = "at_once" }
+C = { tap = "Delete", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "Backspace", hold_layer = "mod1", after = "never", typing = "at_once" }
+B = { tap = "Enter", hold_layer = "mod0", after = "never", typing = "at_once" }
+N = "LShift"
+M = { tap = "Backspace", hold_layer = "mod2", after = "never", typing = "at_once" }
+Comma = "F9"
+Period = "F10"
+Slash = "F11"
+Ro = "F12"
+# Space row
+LAlt = "LCtrl"
+Muhenkan = "Space"
+Henkan = { tap = "RAlt", hold_layer = "henkan", after = "never", typing = "at_once" }  # Alt when tapped, nothing with other keys
+# Function keys
+F1 = "LMeta"
+F2 = "Escape"
+F3 = "LCtrl"
+F4 = "LAlt"
+F5 = "Backspace"
+F6 = "Delete"
+F7 = "LeftBracket"    # @ with Ctrl, Alt or Win; see below for ` and ~
+F8 = "Tab"
+F9 = "Tab"
+F10 = "Tab"
+F11 = "Tab"
+F12 = "Tab"
+PrintScreen = "CapsLock"   # Eisu
+Delete = "Num4"            # with Ctrl, Alt, Win or Shift; alone it switches layer yoon
+
+# ==== A held (mod9)
+[[keyboard.when]]
+layer = "mod9"
+[keyboard.when.keys]
+# Number row
+Num2 = "LCtrl+LShift+Left"
+Num3 = "LCtrl+LShift+Right"
+Num4 = "LCtrl+LShift+Down"
+Num5 = "LCtrl+LShift+Up"
+# Top row
+Q = { tap = "LCtrl+LAlt+Right", hold_layer = "mod8", after = "never", typing = "at_once" }
+W = "LShift+LAlt+Left"
+E = "LShift+LAlt+Right"
+R = "LShift+LAlt+Down"
+T = "LShift+LAlt+Up"
+U = "LShift+LAlt+Up"
+O = "LShift+LAlt+Right"
+P = "LCtrl+LShift+Up"
+RightBracket = "LCtrl+LAlt+Right"
+# Home row
+S = "LCtrl+LAlt+Left"
+D = "LCtrl+LAlt+Right"
+F = "LCtrl+LAlt+Down"
+G = "LCtrl+LAlt+Up"
+J = "LCtrl+LAlt+Down"
+K = "LCtrl+LAlt+Up"
+Semicolon = "LCtrl+LAlt+Left"
+Quote = "LCtrl+LShift+Left"
+# Bottom row
+Z = "LCtrl+LShift+Left"
+Comma = "LCtrl+LShift+Right"
+Period = "LCtrl+LShift+Down"
+# No use on this layer: they type @
+Num6 = "LeftBracket"
+Yen = "LeftBracket"
+Backspace = "LeftBracket"
+Tab = { tap = "LeftBracket", hold_layer = "mod7", after = "never", typing = "at_once" }
+Y = "LeftBracket"
+I = "LeftBracket"
+Enter = "LeftBracket"
+LCtrl = { tap = "LeftBracket", hold_layer = "mod5", after = "never", typing = "at_once" }
+H = "LeftBracket"
+Backslash = "LeftBracket"
+X = { tap = "LeftBracket", hold_layer = "mod3", after = "never", typing = "at_once" }
+C = { tap = "LeftBracket", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "LeftBracket", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LeftBracket", hold_layer = "mod2", after = "never", typing = "at_once" }
+LMeta = "LeftBracket"
+LAlt = "LeftBracket"
+Muhenkan = "LeftBracket"
+Space = "LeftBracket"
+F1 = "LeftBracket"
+F2 = "LeftBracket"
+F3 = "LeftBracket"
+F4 = "LeftBracket"
+F5 = "LeftBracket"
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+# When it goes up before another layer key that was pressed after it
+A = "LeftBracket"
+
+# ==== Q held (mod8)
+[[keyboard.when]]
+layer = "mod8"
+[keyboard.when.keys]
+# Number row
+Num2 = "LShift+Down"
+Num3 = "LShift+Up"
+Num4 = "LShift+F3"
+Num5 = "F3"
+Yen = "LCtrl+Up"
+# Top row
+W = "Home"
+E = "End"
+R = "LShift+Home"
+T = "LShift+End"
+# Home row
+S = "LAlt+Left"
+D = "LAlt+Right"
+F = "LAlt+Down"
+G = "LAlt+Up"
+# Bottom row
+V = { tap = "LCtrl+Up", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LCtrl+Up", hold_layer = "mod2", after = "never", typing = "at_once" }
+# Space row
+LAlt = "LCtrl+Right"
+# Function keys
+F2 = "LCtrl+Left"
+F3 = "LCtrl+Right"
+F4 = "LCtrl+Down"
+F5 = "LCtrl+Up"
+# No use on this layer: they type @
+Backspace = "LeftBracket"
+Enter = "LeftBracket"
+A = { tap = "LeftBracket", hold_layer = "mod9", after = "never", typing = "at_once" }
+Backslash = "LeftBracket"
+C = { tap = "LeftBracket", hold_layer = "mod6", after = "never", typing = "at_once" }
+LMeta = "LeftBracket"
+F1 = "LeftBracket"
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+
+# ==== Tab held (mod7)
+[[keyboard.when]]
+layer = "mod7"
+[keyboard.when.keys]
+# No use on this layer: they type @
+Num2 = "LeftBracket"
+Num3 = "LeftBracket"
+Num4 = "LeftBracket"
+Num5 = "LeftBracket"
+Num6 = "LeftBracket"
+Yen = "LeftBracket"
+Backspace = "LeftBracket"
+W = "LeftBracket"
+E = "LeftBracket"
+R = "LeftBracket"
+T = "LeftBracket"
+Y = "LeftBracket"
+Enter = "LeftBracket"
+A = { tap = "LeftBracket", hold_layer = "mod9", after = "never", typing = "at_once" }
+S = "LeftBracket"
+D = "LeftBracket"
+F = "LeftBracket"
+G = "LeftBracket"
+H = "LeftBracket"
+Backslash = "LeftBracket"
+C = { tap = "LeftBracket", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "LeftBracket", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LeftBracket", hold_layer = "mod2", after = "never", typing = "at_once" }
+LMeta = "LeftBracket"
+LAlt = "LeftBracket"
+F1 = "LeftBracket"
+F2 = "LeftBracket"
+F3 = "LeftBracket"
+F4 = "LeftBracket"
+F5 = "LeftBracket"
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+
+# ==== C held (mod6)
+[[keyboard.when]]
+layer = "mod6"
+[keyboard.when.keys]
+# Number row
+Num2 = "LCtrl+PageUp"
+Num3 = "LCtrl+PageDown"
+Num4 = "LCtrl+LShift+Tab"
+Num5 = "LCtrl+Tab"
+Num6 = "LCtrl+F4"
+Yen = "LAlt+F5"
+# Top row
+W = "LCtrl+Left"
+E = "LCtrl+Right"
+R = "LCtrl+Down"
+T = "LCtrl+Up"
+Y = "LCtrl+W"
+# Home row
+S = "LAlt+Left"
+D = "LAlt+Right"
+F = "LAlt+Down"
+G = "LAlt+Up"
+# Bottom row
+V = { tap = "LAlt+F5", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LAlt+F5", hold_layer = "mod2", after = "never", typing = "at_once" }
+# Space row
+LMeta = "LAlt+F1"
+LAlt = "LAlt+F3"
+# Function keys
+F1 = "LAlt+F1"
+F2 = "LAlt+F2"
+F3 = "LAlt+F3"
+F4 = "LAlt+F4"
+F5 = "LAlt+F5"
+# No use on this layer: they type @
+Backspace = "LeftBracket"
+Enter = "LeftBracket"
+A = { tap = "LeftBracket", hold_layer = "mod9", after = "never", typing = "at_once" }
+H = "LeftBracket"
+Backslash = "LeftBracket"
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+# When it goes up before another layer key that was pressed after it
+C = "LeftBracket"
+
+# ==== LCtrl held (mod5)
+[[keyboard.when]]
+layer = "mod5"
+[keyboard.when.keys]
+# Number row
+Num4 = "LCtrl+LAlt+F9"
+Num5 = "LShift+F9"
+Num6 = "Tab"
+Minus = "F12"
+Yen = "LCtrl+LAlt+F2"
+Backspace = "LShift+F9"
+# Top row
+Q = { tap = "F12", hold_layer = "mod8", after = "never", typing = "at_once" }
+W = "Num0"
+E = "Num9"
+R = "Num8"
+T = "Num7"
+Y = "Num6"
+RightBracket = "F12"
+# Home row
+A = { tap = "F11", hold_layer = "mod9", after = "never", typing = "at_once" }
+S = "F10"
+D = "F9"
+F = "F8"
+G = "F7"
+H = "F6"
+# Bottom row
+C = { tap = "LShift+F9", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "LCtrl+LAlt+F2", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LCtrl+LAlt+F2", hold_layer = "mod2", after = "never", typing = "at_once" }
+# Space row
+LAlt = "LCtrl+LAlt+F4"
+# Function keys
+F2 = "LCtrl+LAlt+F3"
+F3 = "LCtrl+LAlt+F4"
+F4 = "LCtrl+LAlt+F5"
+F5 = "LCtrl+LAlt+F2"
+F6 = "LShift+F9"
+F8 = "F11"
+F9 = "F11"
+F10 = "F11"
+F11 = "F11"
+F12 = "F11"
+# No use on this layer: they type @
+Num2 = "LeftBracket"
+Num3 = "LeftBracket"
+Enter = "LeftBracket"
+Backslash = "LeftBracket"
+LMeta = "LeftBracket"
+F1 = "LeftBracket"
+F7 = "LeftBracket"
+
+# ==== Num1 held (mod4)
+[[keyboard.when]]
+layer = "mod4"
+[keyboard.when.keys]
+# Number row
+Num2 = "LCtrl+Z"
+Num3 = "LCtrl+X"
+Num4 = "LCtrl+C"
+Num5 = "LCtrl+V"
+Num6 = "LCtrl+Y"
+Num7 = "LCtrl+S"
+# Top row
+W = "LCtrl+G"
+E = "LAlt+X"
+R = "LCtrl+W"
+T = "Grave"        # Hankaku/Zenkaku
+Y = "LShift+Menu"  # context menu
+# Home row
+A = { tap = "LCtrl+R", hold_layer = "mod9", after = "never", typing = "at_once" }
+S = "LCtrl+A"
+D = "LCtrl+F"
+F = "LCtrl+J"
+G = "LAlt+Space"
+H = "LCtrl+LShift+B"
+# Function keys
+F2 = "LCtrl+LShift+Escape"
+F8 = "LCtrl+R"
+F9 = "LCtrl+R"
+F10 = "LCtrl+R"
+F11 = "LCtrl+R"
+F12 = "LCtrl+R"
+# No use on this layer: they type @
+Yen = "LeftBracket"
+Backspace = "LeftBracket"
+Enter = "LeftBracket"
+Backslash = "LeftBracket"
+C = { tap = "LeftBracket", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "LeftBracket", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LeftBracket", hold_layer = "mod2", after = "never", typing = "at_once" }
+LMeta = "LeftBracket"
+LAlt = "LeftBracket"
+F1 = "LeftBracket"
+F3 = "LeftBracket"
+F4 = "LeftBracket"
+F5 = "LeftBracket"
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+
+# ==== X held (mod3)
+[[keyboard.when]]
+layer = "mod3"
+[keyboard.when.keys]
+# Number row
+Num2 = "Slash"        # /
+Num5 = "LShift+Yen"   # |
+Num6 = "LShift+Num6"  # &
+# Top row
+Q = { tap = "LShift+Minus", hold_layer = "mod8", after = "never", typing = "at_once" }  # =
+W = "LShift+Period"            # >
+E = "LShift+Comma"             # <
+R = "!Shift+Backslash"         # ]
+T = "!Shift+RightBracket"      # [
+Y = "LShift+Num9"              # )
+RightBracket = "LShift+Minus"  # =
+# Home row
+S = "Ro"                # \
+D = "LShift+Minus"      # =
+F = "LShift+Semicolon"  # +
+G = "LShift+Quote"      # *
+H = "LShift+Equal"      # ~
+# No use on this layer: they type @
+Num3 = "LeftBracket"
+Num4 = "LeftBracket"
+Yen = "LeftBracket"
+Backspace = "LeftBracket"
+Enter = "LeftBracket"
+A = { tap = "LeftBracket", hold_layer = "mod9", after = "never", typing = "at_once" }
+Backslash = "LeftBracket"
+C = { tap = "LeftBracket", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "LeftBracket", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LeftBracket", hold_layer = "mod2", after = "never", typing = "at_once" }
+LMeta = "LeftBracket"
+LAlt = "LeftBracket"
+F1 = "LeftBracket"
+F2 = "LeftBracket"
+F3 = "LeftBracket"
+F4 = "LeftBracket"
+F5 = "LeftBracket"
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+
+# ==== M held (mod2)
+[[keyboard.when]]
+layer = "mod2"
+[keyboard.when.keys]
+# Number row
+Num1 = { tap = "LShift+Comma", hold_layer = "mod4", after = "never", typing = "at_once" }  # <
+Num3 = "LShift+Num3"  # #
+Num4 = "LShift+Num4"  # $
+Num5 = "LShift+Num5"  # %
+Num8 = "LShift+Num6"  # &
+Num9 = "LShift+Yen"   # |
+# Top row
+Q = { tap = "Backslash", hold_layer = "mod8", after = "never", typing = "at_once" }  # ]
+W = "LShift+Num8"                  # (
+E = "LShift+Num9"                  # )
+R = "LShift+RightBracket"          # {
+T = "LShift+Backslash"             # }
+Y = "LShift+Num8"                  # (
+U = "LShift+Num9"                  # )
+I = "!Shift+RightBracket"          # [
+O = "!Shift+Backslash"             # ]
+P = "LShift+Comma"                 # <
+LeftBracket = "LShift+Period"      # >
+RightBracket = "!Shift+Backslash"  # ]
+# Home row
+S = "LShift+Slash"          # ?
+D = "Slash"                 # /
+F = "!Shift+Equal"          # ^
+G = "LShift+Num1"           # !
+H = "LShift+LeftBracket"    # `
+J = "LShift+Equal"          # ~
+K = "LShift+Quote"          # *
+L = "LShift+Semicolon"      # +
+Semicolon = "LShift+Minus"  # =
+Quote = "Ro"                # \
+# Bottom row
+LShift = "LShift+Comma"  # <
+Z = "Ro"                 # \
+B = { tap = "LShift+Equal", hold_layer = "mod0", after = "never", typing = "at_once" }  # ~
+N = "LShift+Comma"       # <
+# No use on this layer: they type @
+Num2 = "LeftBracket"
+Num6 = "LeftBracket"
+Num7 = "LeftBracket"
+Num0 = "LeftBracket"
+Minus = "LeftBracket"
+Equal = "LeftBracket"
+Yen = "LeftBracket"
+Backspace = "LeftBracket"
+Enter = "LeftBracket"
+A = { tap = "LeftBracket", hold_layer = "mod9", after = "never", typing = "at_once" }
+Backslash = "LeftBracket"
+C = { tap = "LeftBracket", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "LeftBracket", hold_layer = "mod1", after = "never", typing = "at_once" }
+Slash = "LeftBracket"
+LMeta = "LeftBracket"
+LAlt = "LeftBracket"
+F1 = "LeftBracket"
+F2 = "LeftBracket"
+F3 = "LeftBracket"
+F4 = "LeftBracket"
+F5 = "LeftBracket"
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+# When it goes up before another layer key that was pressed after it
+M = "LeftBracket"
+
+# ==== V held (mod1)
+[[keyboard.when]]
+layer = "mod1"
+[keyboard.when.keys]
+# Number row
+Num2 = "L"
+Num3 = "R"
+Num4 = "C"
+Num5 = "G"
+Num6 = "F"
+Num7 = "LCtrl+LShift+LAlt+F"
+Num8 = "LCtrl+LShift+LAlt+G"
+Num9 = "LCtrl+LShift+LAlt+C"
+Num0 = "LCtrl+LShift+LAlt+R"
+Minus = "LCtrl+LShift+LAlt+L"
+Equal = "LCtrl+LShift+LAlt+Slash"
+Yen = "LShift+Up"
+# Top row
+Q = { tap = "LCtrl+LShift+LAlt+Minus", hold_layer = "mod8", after = "never", typing = "at_once" }
+W = "S"
+E = "N"
+R = "T"
+T = "H"
+Y = "D"
+U = "LCtrl+LShift+LAlt+D"
+I = "LCtrl+LShift+LAlt+H"
+O = "LCtrl+LShift+LAlt+T"
+P = "LCtrl+LShift+LAlt+N"
+LeftBracket = "LCtrl+LShift+LAlt+S"
+RightBracket = "LCtrl+LShift+LAlt+Minus"
+Enter = "LCtrl+LShift+LAlt+Yen"
+# Home row
+S = "Z"
+D = "V"
+F = "W"
+G = "M"
+H = "B"
+J = "LCtrl+LShift+LAlt+B"
+K = "LCtrl+LShift+LAlt+M"
+L = "LCtrl+LShift+LAlt+W"
+Semicolon = "LCtrl+LShift+LAlt+V"
+Quote = "LCtrl+LShift+LAlt+Z"
+Backslash = "LCtrl+LShift+LAlt+Yen"
+# Bottom row
+Z = "LCtrl+LShift+LAlt+Z"
+M = { tap = "LShift+Up", hold_layer = "mod2", after = "never", typing = "at_once" }
+# Space row
+LMeta = "LShift+Left"
+LAlt = "LShift+Down"
+# Function keys
+F1 = "LShift+Left"
+F2 = "LShift+Right"
+F3 = "LShift+Down"
+F4 = "K"
+F5 = "LShift+Up"
+# No use on this layer: they type @
+Backspace = "LeftBracket"
+A = { tap = "LeftBracket", hold_layer = "mod9", after = "never", typing = "at_once" }
+C = { tap = "LeftBracket", hold_layer = "mod6", after = "never", typing = "at_once" }
+F6 = "LeftBracket"
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+# When it goes up before another layer key that was pressed after it
+V = "LShift+Up"
+
+# ==== B held (mod0)
+[[keyboard.when]]
+layer = "mod0"
+[keyboard.when.keys]
+# Number row
+Escape = "F9"
+Num2 = "Left"
+Num3 = "Right"
+Num4 = "Down"
+Num5 = "Up"
+Num6 = "LCtrl+LShift+LAlt+Y"
+Num8 = "Home"
+Num9 = "End"
+Num0 = "LCtrl+LShift+LAlt+A"
+Minus = "LCtrl+LShift+LAlt+B"
+Yen = "LCtrl+F2"
+Backspace = "LCtrl+W"
+# Top row
+Tab = { tap = "F12", hold_layer = "mod7", after = "never", typing = "at_once" }
+Q = { tap = "F12", hold_layer = "mod8", after = "never", typing = "at_once" }
+W = "Num1"
+E = "Num2"
+R = "Num3"
+T = "Num4"
+Y = "Num5"
+U = "Num6"
+I = "Num7"
+O = "Num8"
+P = "Num9"
+LeftBracket = "Num0"
+RightBracket = "F12"
+Enter = "F11"
+# Home row
+LCtrl = { tap = "F12", hold_layer = "mod5", after = "never", typing = "at_once" }
+S = "F1"
+D = "F2"
+F = "F3"
+G = "F4"
+H = "F5"
+J = "F6"
+K = "F7"
+L = "F8"
+Semicolon = "F9"
+Quote = "F10"
+Backslash = "F11"
+# Bottom row
+Z = "F10"
+C = { tap = "LCtrl+W", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "LCtrl+F2", hold_layer = "mod1", after = "never", typing = "at_once" }
+M = { tap = "LCtrl+F2", hold_layer = "mod2", after = "never", typing = "at_once" }
+# Space row
+LAlt = "LShift+Tab"
+Muhenkan = "F12"
+Space = "F12"
+# Function keys
+F2 = "F9"
+F3 = "LShift+Tab"
+F4 = "Tab"
+F5 = "LCtrl+F2"
+F6 = "LCtrl+W"
+PrintScreen = "F11"
+# No use on this layer: they type @
+Num7 = "LeftBracket"
+Equal = "LeftBracket"
+A = { tap = "LeftBracket", hold_layer = "mod9", after = "never", typing = "at_once" }
+F7 = "LeftBracket"
+F8 = "LeftBracket"
+F9 = "LeftBracket"
+F10 = "LeftBracket"
+F11 = "LeftBracket"
+F12 = "LeftBracket"
+
+# ==== Henkan held: it does nothing, not even when a layer key follows
+[[keyboard.when]]
+layer = "henkan"
+[keyboard.when.keys]
+Henkan = { hold_layer = "henkan" , after = "never", typing = "at_once" }
+
+# ==== Esc or Delete was tapped: with the input method on, small ya, yu, yo
+# follow a consonant with one key. Tap Esc or Delete again to end it.
+[[keyboard.when]]
+layer = ["yoon", "!mod0", "!mod1", "!mod2", "!mod3", "!mod4", "!mod5", "!mod6", "!mod7", "!mod8", "!mod9"]
+ime = true
+held = ["!Shift", "!Ctrl", "!Alt", "!Meta"]
+[keyboard.when.keys]
+S = { type = ["Y", "A"] }
+D = { type = ["Y", "O"] }
+F = { type = ["Y", "E"] }
+G = { type = ["Y", "U"] }
+H = { type = ["Y", "I"] }
+Num9 = "K"
+
+# ==== Keys that do something else without any modifier
+[[keyboard.when]]
+layer = ["!mod0", "!mod1", "!mod2", "!mod3", "!mod4", "!mod5", "!mod6", "!mod7", "!mod8", "!mod9"]
+held = ["!Shift", "!Ctrl", "!Alt", "!Meta"]
+[keyboard.when.keys]
+Num2 = "LShift+Num7"       # '
+F7 = "LShift+LeftBracket"  # `
+Escape = { toggle = "yoon" }
+Delete = { toggle = "yoon" }
+
+# ==== Keys that do something else with Shift alone
+[[keyboard.when]]
+layer = ["!mod0", "!mod1", "!mod2", "!mod3", "!mod4", "!mod5", "!mod6", "!mod7", "!mod8", "!mod9"]
+held = ["Shift", "!Ctrl", "!Alt", "!Meta"]
+[keyboard.when.keys]
+Num2 = "Num2"         # "
+F7 = "Equal"          # ~
+S = "!Shift+Quote"    # :
+RightBracket = "Ro"   # _
+Q = { tap = "Ro", hold_layer = "mod8", after = "never", typing = "at_once" }  # _
