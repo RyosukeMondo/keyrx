@@ -5,6 +5,8 @@
 //! - a key pressed after it is released while it is still down: a **hold**
 //!   (not for keys with [`Typing::Ignored`](crate::Typing));
 //! - with [`Typing::AtOnce`](crate::Typing), a key is pressed after it: a **hold**;
+//!   For a layer, so does the release of another such key that was held already,
+//!   which is then tapped: rolling over two of them types the first;
 //! - with [`Typing::OtherHand`](crate::Typing), a key of the same hand is typed
 //!   before any key of the other hand is pressed: a **tap**;
 //! - its limit passes: a **hold**.
@@ -27,6 +29,7 @@ use alloc::vec::Vec;
 
 use crate::keys::{Did, Down, KeyEvent, Latch, Switch};
 use crate::step::{device_id, Step};
+use crate::Hold;
 use crate::{
     Action, Decision, Ended, Key, Micros, NoChord, Observer, Outcome, RuleId, Typing, Why,
 };
@@ -73,6 +76,7 @@ impl<O: Observer> Step<'_, O> {
         let Some(behind) = self.keys().undecided().map(|d| d.switch) else {
             return self.run(event);
         };
+        let rolls = !press && self.rolls(event);
         let keys = self.keys();
         let waits = keys.waiting.iter().rev().find(|w| w.switch == switch);
         let waits = waits.map(|w| w.press);
@@ -99,6 +103,9 @@ impl<O: Observer> Step<'_, O> {
         } else if switch == behind {
             self.run(event);
             self.resume(todo, None);
+        } else if waits != Some(true) && rolls {
+            self.roll(event, behind);
+            self.resume(todo, Some(event));
         } else if waits != Some(true) && keys.colours_others(event) {
             self.wait_or_decide(event, behind, todo);
         } else if waits != Some(true) {
@@ -119,6 +126,50 @@ impl<O: Observer> Step<'_, O> {
             }
             self.resume(todo, Some(event));
         }
+    }
+
+    /// Whether `event` releases a held key while the undecided one was pressed
+    /// after it; both switch a layer, and decide at once.
+    fn rolls(&self, event: KeyEvent) -> bool {
+        let keys = &self.engine.keys;
+        let down = keys.place(event).and_then(|at| keys.down.get(at));
+        let ours = |device, rule| {
+            let block = self.engine.block(device);
+            let action = block.and_then(|b| b.rule(rule)).map(|r| &r.action);
+            let at_once = Typing::AtOnce;
+            matches!(action, Some(Action::TapHold { typing, hold: Hold::Layer(_), .. }) if *typing == at_once)
+        };
+        let held = |down: &Down| down.rule.is_some_and(|r| ours(down.switch.device, r));
+        let behind = keys.undecided();
+        behind.is_some_and(|d| d.rule.is_some_and(|r| ours(d.switch.device, r)))
+            && down.is_some_and(|d| held(d) && keys.colours_others(event))
+    }
+
+    /// The held key of `event` is tapped, as it is under its own layer and with
+    /// what was down when the undecided key `over` was pressed; `over` becomes
+    /// a hold.
+    fn roll(&mut self, event: KeyEvent, over: Switch) {
+        let KeyEvent { at, switch, .. } = event;
+        self.device = switch.device;
+        if let Some(Did::Undecided { since, .. }) = self.keys().undecided().map(|d| &d.did) {
+            self.pressed = *since;
+        }
+        self.note(Decision::Rolled {
+            key: switch.key,
+            over: over.key,
+            on: device_id(over.device),
+            nth: event.order,
+        });
+        let rule = self.engine.rule_for(device_id(switch.device), switch.key);
+        let keys = match self.action_of(rule) {
+            Some(Action::TapHold { tap: keys, .. } | Action::Keys(keys)) => keys,
+            _ => Vec::new(),
+        };
+        self.typing_by_itself(|step| {
+            step.type_keys(&keys);
+            Did::Nothing
+        });
+        self.hold_undecided(Why::OtherKeyRolled(switch.key), at);
     }
 
     /// Whether a key of the other hand than `undecided` was pressed before

@@ -56,7 +56,9 @@ pub enum Hold {
 pub enum Typing {
     /// Pressing and releasing another key meanwhile makes it a hold.
     Decides,
-    /// Pressing another key makes it a hold at once.
+    /// Pressing another key makes it a hold at once. Of two such keys for
+    /// layers that are down together, with nothing pressed after them, the one
+    /// released first is tapped and the other held: rolling over them is typing.
     AtOnce,
     /// Only the time decides.
     Ignored,

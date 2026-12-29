@@ -100,7 +100,8 @@ impl Judge<'_> {
                 }
                 "tap" | "tap_hand" | "tap_soon" | "nothing" | "nothing_hand" | "nothing_soon"
                 | "hold" | "hold_other" | "hold_many" | "tap_never" | "nothing_never"
-                | "hold_pressed" | "hold_other_never" | "hold_many_never" => self.decided(said),
+                | "rolled" | "hold_rolled" | "hold_pressed" | "hold_other_never"
+                | "hold_many_never" => self.decided(said),
                 "waits" | "waits_other" | "waits_chord" | "up_waits" | "release_waits"
                 | "still" | "still_chord" | "resumes" | "released" | "repeat" => {
                     self.waits(when.unwrap_or(u64::MAX), said)
@@ -193,6 +194,16 @@ impl Judge<'_> {
             "tap_never" | "nothing_never" => {
                 me.up.is_some_and(after) && self.unlimited(Some(said.name == "tap_never"))
             }
+            "rolled" => self.other(said.get("over"), |p| {
+                p.nth > me.nth
+                    && me
+                        .up
+                        .is_some_and(|up| p.down <= up && p.up.is_none_or(|p| p >= up))
+            }),
+            "hold_rolled" => self.other(said.get("other"), |p| {
+                let first = |up| up >= me.down && me.up.is_none_or(|mine| mine >= up);
+                p.nth < me.nth && p.up.is_some_and(first)
+            }),
             "hold_pressed" => {
                 let asks = |a: &Action| {
                     matches!(
@@ -220,8 +231,13 @@ impl Judge<'_> {
                 let number = |blank| said.get(blank).parse::<f64>().unwrap();
                 let typed = self.world.presses.iter().zip(self.all).any(|(p, told)| {
                     let ago = me.down.checked_sub(p.down).map(shown);
+                    // What rolling types is typed when the second key is pressed.
+                    let rolled = told
+                        .because
+                        .first()
+                        .is_some_and(|b| b.name == "hold_rolled");
                     ago.as_deref() == Some(said.get("ago"))
-                        && told.steps.iter().any(|(_, s)| types(s))
+                        && (rolled || told.steps.iter().any(|(_, s)| types(s)))
                 });
                 typed && self.tap_holds().any(soon) && number("ago") <= number("pause")
             }

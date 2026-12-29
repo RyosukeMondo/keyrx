@@ -271,6 +271,7 @@ pub fn sent(notes: &[(DeviceId, Decision)]) -> Vec<(Key, bool)> {
                 | Decision::Resumes { .. }
                 | Decision::Unlatched { .. }
                 | Decision::Decided { .. }
+                | Decision::Rolled { .. }
                 | Decision::Alone { .. }
                 | Decision::Joins { .. }
                 | Decision::Chord { .. }

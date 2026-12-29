@@ -1,7 +1,7 @@
 //! The conditions of `[[keyboard.when]]`.
 
 use keyrx_engine::{Modifier, Term};
-use toml_edit::{Item, TableLike};
+use toml_edit::TableLike;
 
 use crate::action;
 use crate::limits::MOST_NAMES;

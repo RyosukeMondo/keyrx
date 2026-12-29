@@ -197,6 +197,9 @@ impl Sorter<'_> {
             } => json!({"what": "too_late", "key": name(key), "first": name(first),
                 "rule": rule(id), "after": after, "within": within}),
             Decision::Decided { rule: id, .. } => decided(decision, &rule(id)),
+            Decision::Rolled { key, over, .. } => {
+                json!({"what": "rolled", "key": name(key), "over": name(over)})
+            }
             Decision::Layer { layer: id, on } => {
                 json!({"what": "layer", "layer": layer(id), "on": on})
             }
@@ -309,6 +312,7 @@ fn why(why: Why) -> (&'static str, Option<&'static str>) {
         Why::TimeUp => ("time_up", None),
         Why::OtherKeyTyped(other) => ("other_key_typed", Some(name(other))),
         Why::OtherKeyPressed(other) => ("other_key_pressed", Some(name(other))),
+        Why::OtherKeyRolled(other) => ("other_key_rolled", Some(name(other))),
         Why::SameHand(other) => ("same_hand", Some(name(other))),
         Why::JustTyped { .. } => ("just_typed", None),
         Why::TooManyWaiting => ("too_many_waiting", None),

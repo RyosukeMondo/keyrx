@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 099d40ee3081b6e1aeaaf90943c43a1b8d080d1b9c7ecd0b36266a5f1daf4b04 # shrinks to keymap = Keymap { blocks: [Block { pattern: "*", rules: [Rule { key: Key(256), with: [], when: [], action: TapHold { tap: [], hold: Layer(LayerId(0)), limit: 1, typing: AtOnce, pause: 0 }, line: 0 }], order: [(Key(256), [RuleId(0)])], chords: [], chord_time: 0, hands: [], exact_modifiers: false }], layers: ["0", "1", "2"] }, typed = [(0, 1, Key(256), No), (0, 0, Key(256), No), (0, 0, Key(256), No), (0, 0, Key(256), No), (0, 0, Key(256), No), (0, 0, Key(256), No), (0, 1, Key(256), Orphan)]

@@ -143,6 +143,13 @@ impl Writer<'_> {
         })
     }
 
+    /// A key that was held is tapped after all, because it is released first.
+    pub fn rolled(&mut self, at: Micros, over: Key) {
+        let text = self.words.rolled(over);
+        self.step(at, text.clone());
+        self.conclude(Kind::Tap, text, None);
+    }
+
     pub fn decided(&mut self, at: Micros, decision: Decision) {
         let Decision::Decided {
             outcome,

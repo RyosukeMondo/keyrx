@@ -77,11 +77,31 @@ proptest! {
                 return Err(TestCaseError::fail("not a tap-hold rule"));
             };
             match why {
-                Why::OtherKeyPressed(_) => prop_assert_eq!(*typing, Typing::AtOnce),
+                Why::OtherKeyPressed(_) | Why::OtherKeyRolled(_) => prop_assert_eq!(*typing, Typing::AtOnce),
                 Why::OtherKeyTyped(_) => prop_assert_ne!(*typing, Typing::AtOnce),
                 Why::TimeUp => prop_assert_ne!(*limit, NEVER),
                 _ => {}
             }
+        }
+    }
+
+    /// Only a key for a layer that was held is tapped after all, when it is
+    /// released, and the key that was pressed after it is then a hold at once.
+    #[test]
+    fn rolling_over_two_layer_keys_types_the_first(keymap in keymap(), typed in typed()) {
+        let mut notes = Notes::default();
+        play(&keymap, &typed, &[], &mut notes);
+        let notes = notes.0;
+        let layer_at_once = |key: Key| keymap.blocks[0].rules().iter().any(|r| r.key == key
+            && matches!(r.action, Action::TapHold { hold: Hold::Layer(_), typing: Typing::AtOnce, .. }));
+        for (at, (_, decision)) in notes.iter().enumerate() {
+            let Decision::Rolled { key, over, .. } = decision else { continue };
+            prop_assert!(layer_at_once(*key) && layer_at_once(*over));
+            let next = notes[at..].iter().find_map(|(_, d)| match d {
+                Decision::Decided { key, outcome, why, .. } => Some((*key, *outcome, *why)),
+                _ => None,
+            });
+            prop_assert_eq!(next, Some((*over, Outcome::Hold, Why::OtherKeyRolled(*key))));
         }
     }
 

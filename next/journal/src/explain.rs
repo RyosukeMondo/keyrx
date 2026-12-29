@@ -215,6 +215,7 @@ impl<'k> Writer<'k> {
                 self.conclude(Kind::Unchanged, because, None);
             }
             Decision::Decided { .. } => self.decided(at, decision),
+            Decision::Rolled { over, .. } => self.rolled(at, over),
             Decision::Layer { layer, on } => self.step(at, words.switched(layer, on)),
             Decision::LayerShared { layer } => self.step(at, words.stays_on(layer)),
             Decision::Latched { modifier } => self.step(at, words.latched(modifier)),

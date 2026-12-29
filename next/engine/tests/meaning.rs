@@ -1,6 +1,7 @@
 //! What a key means is settled by what was down when it was pressed, however
 //! late it is decided: checked against a model that knows only the order of
-//! presses and releases and which tap-hold keys became a hold.
+//! presses and releases and which tap-hold keys became a hold; that rolling
+//! over two layer keys types the first, it knows by itself.
 #![allow(clippy::indexing_slicing, clippy::expect_used)]
 
 use std::sync::Arc;
@@ -187,6 +188,23 @@ struct Model<'a> {
     letters: Vec<(Key, Vec<Key>)>,
     /// When the last letter was pressed.
     typed_at: Option<Micros>,
+    /// The last key pressed, if it became a hold.
+    last: Option<Last>,
+}
+
+/// A key that became a hold, what there was when it was pressed, and what was
+/// released since.
+struct Last {
+    key: Typed,
+    hold: Option<Hold>,
+    down: Vec<(Typed, Option<Hold>)>,
+    once: Vec<Once>,
+    since: Vec<Typed>,
+}
+
+/// Whether both are of one key.
+fn same(a: &Typed, b: &Typed) -> bool {
+    (a.keyboard, a.key) == (b.keyboard, b.key)
 }
 
 /// The one-shot key.
@@ -215,6 +233,51 @@ impl Once {
 }
 
 impl Model<'_> {
+    /// The limit of a key that switches a layer and is a hold at once.
+    fn at_once(&self, key: Key) -> Option<Micros> {
+        let at = usize::from(key.0.checked_sub(PLAIN)?);
+        match self.settings.get(at)? {
+            (Hold::Layer(_), limit, Typing::AtOnce, _) => Some(*limit),
+            _ => None,
+        }
+    }
+
+    /// `event` releases a key: if it is held for a layer and the last key too,
+    /// which waited until now, it types, and everything is for it as it was when
+    /// the last key was pressed.
+    fn roll(&mut self, event: &Typed) {
+        let Some(last) = self.last.take() else {
+            return;
+        };
+        let held = |d: &(Typed, Option<Hold>)| same(&d.0, event) && d.1.is_some();
+        let waited = (self.at_once(last.key.key))
+            .is_some_and(|limit| event.at < last.key.at.saturating_add(limit));
+        let rolls = waited && !same(&last.key, event) && last.down.iter().any(held);
+        if !rolls || self.at_once(event.key).is_none() {
+            // Another release: the last key can still wait.
+            if !same(&last.key, event) {
+                let mut last = last;
+                last.since.push(*event);
+                self.last = Some(last);
+            }
+            return;
+        }
+        (self.down, self.once) = (last.down, last.once);
+        self.letter(last.key.at, event.key);
+        self.down.push((last.key, last.hold));
+        for event in &last.since {
+            self.release(event);
+        }
+    }
+
+    fn release(&mut self, event: &Typed) {
+        if event.key == ONCE {
+            self.once_key(event);
+        } else {
+            self.down.retain(|(d, _)| !same(d, event));
+        }
+    }
+
     fn once_key(&mut self, event: &Typed) {
         let (timeout, limit) = (self.timeout, self.limit);
         let Some(once) = self.once.get_mut(usize::from(event.keyboard)) else {
@@ -285,12 +348,19 @@ fn expected(
         once: vec![Once::Off; usize::from(KEYBOARDS)],
         letters: Vec::new(),
         typed_at: None,
+        last: None,
     };
     for event in typing {
-        let same = |d: &Typed| (d.keyboard, d.key) == (event.keyboard, event.key);
+        if event.press {
+            model.last = None;
+        } else {
+            model.roll(event);
+            model.release(event);
+            continue;
+        }
         if event.key == ONCE {
             model.once_key(event);
-        } else if event.press {
+        } else {
             let setting = event.key.0.checked_sub(PLAIN).map(usize::from);
             let setting = setting.and_then(|at| model.settings.get(at));
             let hold = match setting {
@@ -306,10 +376,16 @@ fn expected(
             };
             if hold.is_none() {
                 model.letter(event.at, event.key);
+            } else {
+                model.last = Some(Last {
+                    key: *event,
+                    hold,
+                    down: model.down.clone(),
+                    once: model.once.clone(),
+                    since: Vec::new(),
+                });
             }
             model.down.push((*event, hold));
-        } else {
-            model.down.retain(|(d, _)| !same(d));
         }
     }
     model.letters

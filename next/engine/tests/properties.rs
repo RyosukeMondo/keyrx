@@ -112,7 +112,7 @@ proptest! {
     }
 
     /// A release ends what its press began, in reverse, and does nothing else,
-    /// whatever the layers are by then.
+    /// whatever the layers are by then; rolling over two layer keys is typing.
     #[test]
     fn a_release_only_ends_what_its_press_began(keymap in keymap(), typed in typed()) {
         let keymap = plain(&keymap);
@@ -141,6 +141,7 @@ proptest! {
                         Some(Action::Type(_) | Action::Toggle(_) | Action::Layer(_)) => true,
                         Some(_) => continue,
                     };
+                    if at > 0 && matches!(notes[at - 1].1, Decision::Rolled { .. }) { continue }
                     let ended = sent(rest);
                     if nothing {
                         prop_assert_eq!(ended, vec![]);

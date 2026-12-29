@@ -24,6 +24,8 @@ pub const SENTENCES: &[(&str, &str, &str)] = &[
     ("tap_never", "Tap: released after {after} ms, and no other key was pressed meanwhile.", "軽く押した扱い: {after} ミリ秒で離すまで、ほかのキーは押されませんでした。"),
     ("nothing_never", "Nothing: released after {after} ms, no other key was pressed meanwhile, and it has no tap key.", "何も送らず: {after} ミリ秒で離すまで、ほかのキーは押されませんでした。軽く押した時のキーは決まっていません。"),
     ("hold_pressed", "Hold: {other} was pressed while it was down, after {after} ms, which decides at once.", "押し続けた扱い: 押している間に {other} が押されたからです（{after} ミリ秒の時点。すぐに決まります）。"),
+    ("rolled", "Tap after all: released before {over}, which was pressed after it.", "軽く押した扱いに変更: 後から押された {over} より先に離されました。"),
+    ("hold_rolled", "Hold: {other}, pressed before it, was released first and is the one tapped.", "押し続けた扱い: 先に押された {other} が先に離され、そちらが軽く押した扱いになりました。"),
     ("hold_other_never", "Hold: {other} was pressed and released while it was down, after {after} ms.", "押し続けた扱い: 押している間に {other} が押されて離されました（{after} ミリ秒の時点）。"),
     ("hold_many_never", "Hold: too many keys were waiting ({after} ms).", "押し続けた扱い: 待っているキーが多すぎました（{after} ミリ秒）。"),
     ("hold_other", "Hold: {other} was pressed and released while it was down, after {after} ms (the {limit} ms limit did not matter).", "押し続けた扱い: 押している間に {other} が押されて離されました（{after} ミリ秒の時点。境目の {limit} ミリ秒は待っていません）。"),

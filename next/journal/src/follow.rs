@@ -175,6 +175,15 @@ impl<'k> Follow<'k> {
                 self.event(on, (key, true, nth), at);
                 self.now(|p| (p.handled, p.decided, p.chord_of) = (true, true, Some(first)));
             }
+            Decision::Rolled {
+                key,
+                over,
+                on: keyboard,
+                nth,
+            } => {
+                self.event(on, (key, false, nth), at);
+                other = self.undecided(keyboard, over);
+            }
             Decision::Repeat { key } => self.current = self.down(on, key),
             Decision::TooLate { key, first, .. } => {
                 self.current = self.latest(on, key);

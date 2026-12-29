@@ -130,6 +130,12 @@ impl Words<'_> {
                 "押し続けた扱い: 押している間に {} が押されたからです（{} ミリ秒の時点。すぐに決まります）。",
                 key(other), after_ms
             ),
+            (Outcome::Hold, Why::OtherKeyRolled(other)) => say!(
+                self,
+                "Hold: {}, pressed before it, was released first and is the one tapped.",
+                "押し続けた扱い: 先に押された {} が先に離され、そちらが軽く押した扱いになりました。",
+                key(other)
+            ),
             (Outcome::Hold, Why::OtherKeyTyped(other)) if limit == NEVER => say!(
                 self,
                 "Hold: {} was pressed and released while it was down, after {} ms.",
@@ -173,6 +179,15 @@ impl Words<'_> {
                 limit_ms
             ),
         }
+    }
+
+    pub fn rolled(&self, over: Key) -> String {
+        say!(
+            self,
+            "Tap after all: released before {}, which was pressed after it.",
+            "軽く押した扱いに変更: 後から押された {} より先に離されました。",
+            key(over)
+        )
     }
 
     pub fn waits(&self, press: bool, behind: Key) -> String {

@@ -22,6 +22,8 @@ pub enum Why {
     OtherKeyTyped(Key),
     /// This key was pressed while it was down.
     OtherKeyPressed(Key),
+    /// This key, pressed before it, was released first: see [`Decision::Rolled`].
+    OtherKeyRolled(Key),
     /// This key of the same hand was typed next.
     SameHand(Key),
     /// Something was typed so shortly before it, less than `pause`.
@@ -146,6 +148,15 @@ pub enum Decision {
         why: Why,
         after: Micros,
         limit: Micros,
+    },
+    /// `key` was held already, but is released before `over`, which was pressed
+    /// after it and is not decided: `key` is tapped after all, and `over` held.
+    /// `on` is the keyboard of `over`, `nth` the number of the release.
+    Rolled {
+        key: Key,
+        over: Key,
+        on: DeviceId,
+        nth: u64,
     },
     /// A layer was switched.
     Layer { layer: LayerId, on: bool },
