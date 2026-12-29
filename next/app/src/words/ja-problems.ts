@@ -96,12 +96,15 @@ const SAID: [RegExp, Say][] = [
   [/^"(.*)" cannot be the name of a layer:/, (name) => `「${name}」は layer の名前にできません。先頭の「!」と、前後の空白は使えません`],
   [/^"once" takes a modifier: (.*)$/, (list) => `"once" に書けるのは、修飾キー（${list.replace(' or ', ', ')}）だけです`],
   [/^"type" takes a list of keys$/, '"type" には、キーを [ ] に並べて書きます'],
-  [/^"typing" is /, '"typing" に書けるのは "decides"、"ignored"、"other_hand" のどれかです'],
+  [/^"typing" is /, '"typing" に書けるのは "decides"、"at_once"、"ignored"、"other_hand" のどれかです'],
+  [/^only "!Shift\+" can stand in front of a key,/, '「!」でキーの前に書けるのは "!Shift+" だけです。そのキーは Shift を外して送ります'],
+  [/^"(.*)" asks for Shift and for no Shift$/, (text) => `「${text}」は、Shift を付けることと外すことの両方を求めています`],
   [/^"(.*)" does not go with "(.*)"; (.*)$/, (other, kind, hint) => {
     const these = /^these do: (.*)$/.exec(hint)?.[1];
     return `「${other}」は「${kind}」と一緒に書けません${these ? `。書けるのは ${these} です` : near(hint)}`;
   }],
   [/^"(.*)" takes a name in quotes$/, (name) => `"${name}" には、" " で囲んだ名前を書きます`],
+  [/^"(.*)" takes milliseconds, 0 to 65535, or "never"$/, (name) => `"${name}" には、0 から 65535 までのミリ秒か "never" を書きます`],
   [/^"(.*)" takes milliseconds, 0 to 65535$/, (name) => `"${name}" には、0 から 65535 までのミリ秒を書きます`],
   // check.rs
   [/^line (\d+) already says what (.*) does then$/, (line, keys) => `同じ場合の「${keys}」の働きは、${line}行目にもう書いてあります`],
@@ -153,6 +156,8 @@ const SAID: [RegExp, Say][] = [
   [/^(.*) is given a hand twice$/, (name) => `「${name}」を打つ手が、2回書いてあります`],
   [/^"keys" is a table of Key = action$/, '"keys" には「キー = 働き」を並べて書きます'],
   [/^write it in one line: ([^]*) = \{ \.\.\. \}$/, (name) => `1行で「${name} = { ... }」と書きます`],
+  [/^"exact_modifiers" is true or false$/, '"exact_modifiers" に書けるのは true か false です'],
+  [/^"held" takes Shift, Ctrl, Alt or Meta,/, '"held" に書けるのは Shift、Ctrl、Alt、Meta です。"!Shift" は押していない時です'],
   [/^"ime" is true or false$/, '"ime" に書けるのは true か false です'],
   [/^"(.*)" is not a language tag such as /, (tag) => `「${tag}」は言語の印ではありません。"ja" や "en-US" のように書きます`],
   [/^"device" takes one name;/, '"device" に書ける名前はひとつです。キーボードごとに [[keyboard.when]] を分けて書いてください'],

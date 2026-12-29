@@ -13,13 +13,15 @@ const ACTIONS: Action[] = [
   { do: 'type', keys: ['Num0', 'Num0', 'A'] },
   { do: 'layer', layer: 'x' },
   { do: 'toggle', layer: 'x' },
-  { do: 'tap_hold', tap: 'Space', hold: { layer: 'x' }, after: 180, typing: 'decides', pause: 0 },
-  { do: 'tap_hold', tap: null, hold: { key: 'LCtrl' }, after: 250, typing: 'ignored', pause: 0 },
-  { do: 'tap_hold', tap: 'F', hold: { key: 'LCtrl' }, after: 250, typing: 'other_hand', pause: 150 },
+  { do: 'tap_hold', tap: ['Space'], hold: { layer: 'x' }, after: 180, typing: 'decides', pause: 0 },
+  { do: 'tap_hold', tap: [], hold: { key: 'LCtrl' }, after: 250, typing: 'ignored', pause: 0 },
+  { do: 'tap_hold', tap: ['F'], hold: { key: 'LCtrl' }, after: 250, typing: 'other_hand', pause: 150 },
   { do: 'once', modifier: 'LShift', within: 0, after: 200 },
   { do: 'once', modifier: 'RAlt', within: 900, after: 400 },
+  { do: 'unshifted', keys: ['Quote'] },
+  { do: 'tap_hold', tap: ['LCtrl', 'M'], hold: { layer: 'x' }, after: null, typing: 'at_once', pause: 0 },
 ];
-const keymap: Keymap = { keyboards: [{ match: '*', rules: [{ key: 'Space', with: [], when: [], action: ACTIONS[5] as Action, line: 1 }], chord_within: 50, hands: [] }] };
+const keymap: Keymap = { keyboards: [{ match: '*', rules: [{ key: 'Space', with: [], when: [], action: ACTIONS[5] as Action, line: 1 }], chord_within: 50, exact_modifiers: false, hands: [] }] };
 
 describe('a sentence for every kind of action', () => {
   it('covers what the engine knows, and the examples here cover all of it', () => {
@@ -62,7 +64,7 @@ describe('a sentence for every kind of action', () => {
   it('leaves out in a list what is as usual, and nothing else', () => {
     const { rule } = createWords('ja', 'jis');
     const f = { key: 'F', with: [], when: [] };
-    const usual: Action = { do: 'tap_hold', tap: 'F', hold: { key: 'LCtrl' }, after: 200, typing: 'decides', pause: 0 };
+    const usual: Action = { do: 'tap_hold', tap: ['F'], hold: { key: 'LCtrl' }, after: 200, typing: 'decides', pause: 0 };
     expect(rule(keymap, f, usual)).toBe('F を軽く押すと F、200 ミリ秒より長く押し続けると 左Ctrl');
     expect(rule(keymap, f, { ...usual, pause: 150 })).toContain('前のキーから 150 ミリ秒以内');
     expect(rule(keymap, f, { ...usual, typing: 'other_hand' })).toContain('反対の手のキー');

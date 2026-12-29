@@ -27,6 +27,7 @@ function otherwise(term: Term, keymap: Keymap, words: Words): string {
       return term.on ? apps.was(names) : apps.wasOne(names);
     }
     case 'device': return why.device(term.device);
+    case 'held': return why.held(words.modifierName(term.modifier), !term.on);
   }
 }
 

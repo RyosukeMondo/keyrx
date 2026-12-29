@@ -124,7 +124,7 @@ describe('what the window tells', () => {
 
   it('a keyboard that keyrx does not use, one without rules, and one that will have none', async () => {
     const keyboards = [{ name: 'Desk Keyboard', is: 'used' as const, problem: null }, { name: 'Pad', is: 'left' as const, problem: null }];
-    const block = { match: 'Travel*', rules: [], chord_within: 50, hands: [] };
+    const block = { match: 'Travel*', rules: [], chord_within: 50, exact_modifiers: false, hands: [] };
     const running = { profile: 'はじめて', keymap: { keyboards: [block] }, trial: false };
     const html = await told({ keyboards, running }, (store) => store.dialog('keyboards'));
     expect(html).toContain('<b>Pad</b><span class="hint">keyrx はこのキーボードを使っていません</span>');

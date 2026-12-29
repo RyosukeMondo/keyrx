@@ -14,7 +14,7 @@ export type Step = Partial<State>;
 const MOST_PAST = 200;
 
 /** The blank to fill first when a kind of rule is chosen. */
-const FIRST: Record<Kind, SlotName> = { swap: 'out', shortcut: 'out', tap_hold: 'hold', once: 'modifier', type: 'list', layer: 'layer', toggle: 'layer' };
+const FIRST: Record<Kind, SlotName> = { swap: 'out', shortcut: 'out', unshifted: 'out', tap_hold: 'hold', once: 'modifier', type: 'list', layer: 'layer', toggle: 'layer' };
 
 /** A key without a rule that nobody is about to change. */
 const CALM: Editing = { kind: 'swap', values: {}, slot: null };
@@ -114,7 +114,9 @@ export function hear(s: State, key: KeyName, heldModifiers: KeyName[]): Step {
         if (key === selected && !s.mates.length && !actionAt(s, key)) return { editing: { ...editing, slot: null } };
         return fillSlot(s, 'out', { keys: [key] });
       }
-      return isModifier(key) ? {} : fillSlot(s, 'out', { keys: [...heldModifiers, key] });
+      if (isModifier(key)) return {};
+      // Where every Shift is let go, a Shift that is held is no part of it.
+      return fillSlot(s, 'out', { keys: [...heldModifiers.filter((k) => kind !== 'unshifted' || (k !== 'LShift' && k !== 'RShift')), key] });
     case 'tap':
     case 'hold':
       return fillSlot(s, slot, { keys: [key] });

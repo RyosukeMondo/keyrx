@@ -18,6 +18,7 @@ export function changeText(words: Words, keymap: Keymap, change: EditChange, now
   switch (change.what) {
     case 'rule': return words.rule(keymap, change, now ? change.now : change.was);
     case 'chord_within': return t.chords.changed(now ? change.now : change.was);
+    case 'exact_modifiers': return t.elsewhere.exact(now ? change.now : change.was);
     case 'hand': return handText(words, change.key, now ? change.now : change.was);
     case 'keyboard': return (now ? change.now : change.was) ? t.elsewhere.added(change.match) : t.elsewhere.removed(change.match);
   }
@@ -27,6 +28,7 @@ export function changeText(words: Words, keymap: Keymap, change: EditChange, now
 export function thereText(words: Words, keymap: Keymap, change: EditChange, there: There): string {
   const { t } = words;
   if ('chord_within' in there) return t.chords.changed(there.chord_within);
+  if ('exact_modifiers' in there) return t.elsewhere.exact(there.exact_modifiers);
   if ('hand' in there) return change.what === 'hand' ? handText(words, change.key, there.hand) : '';
   if ('keyboard' in there) return there.keyboard ? t.elsewhere.added(change.match) : t.elsewhere.removed(change.match);
   if ('more_rules' in there) return t.elsewhere.more(there.more_rules);

@@ -16,6 +16,7 @@ export const jaFile = {
     added: (name: string) => `「${name}」だけの割り当てができた`,
     removed: (name: string) => `「${name}」だけの割り当てがなくなった`,
     hand: (key: string, hand: string | null) => (hand === null ? `${key} を打つ手は、ふつうどおり` : `${key} を打つ手: ${hand}`),
+    exact: (on: boolean): string => (on ? '割り当てた修飾キーだけを、正確に付けて送る（exact_modifiers）' : '修飾キーは、ふつうどおりに送る'),
     more: (n: number) => `ほかのルールが ${n}個ある`,
 
     conflict: (n: number) => `同じ所が、この画面とファイルの両方で変わりました（${n}か所）。どちらにするか選んでください`,

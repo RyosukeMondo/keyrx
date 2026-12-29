@@ -10,7 +10,7 @@ beforeAll(engineFromDisk);
 
 const held: Term[] = [{ is: 'layer', layer: 'hold_Space', on: true }];
 const withLayer = (): Keymap => {
-  const space = withRule(emptyKeymap(), { match: '*', when: [], key: 'Space', with: [] }, { do: 'tap_hold', tap: 'Space', hold: { layer: 'hold_Space' }, after: 200, typing: 'decides', pause: 0 });
+  const space = withRule(emptyKeymap(), { match: '*', when: [], key: 'Space', with: [] }, { do: 'tap_hold', tap: ['Space'], hold: { layer: 'hold_Space' }, after: 200, typing: 'decides', pause: 0 });
   return withRule(space, { match: '*', when: held, key: 'H', with: [] }, { do: 'keys', keys: ['Left'] });
 };
 
@@ -88,7 +88,7 @@ describe('the same rules in another order', () => {
   const when = [{ is: 'layer' as const, layer: 'nav', on: true }];
   const other = [{ is: 'ime' as const, on: true }];
   const rule = (terms: Term[], out: string) => ({ key: 'J', with: [], when: terms, line: 0, action: { do: 'keys' as const, keys: [out] } });
-  const of = (...rules: ReturnType<typeof rule>[]) => ({ keyboards: [{ match: '*', chord_within: 50, hands: [], rules }] });
+  const of = (...rules: ReturnType<typeof rule>[]) => ({ keyboards: [{ match: '*', chord_within: 50, exact_modifiers: false, hands: [], rules }] });
 
   it('are the same where the engine tries the one for a layer first anyway', () => {
     expect(sameKeymap(of(rule([], 'A'), rule(when, 'B')), of(rule(when, 'B'), rule([], 'A')))).toBe(true);

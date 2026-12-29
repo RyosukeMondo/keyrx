@@ -18,13 +18,14 @@ function legend(action: Action, words: Words): Legend {
   const { t } = words;
   switch (action.do) {
     case 'keys': return { main: words.chord(action.keys) };
+    case 'unshifted': return { main: words.chord(action.keys), front: t.board.unshifted };
     case 'type': return { main: action.keys.map(words.key).join(' '), front: t.board.type };
     case 'layer': return { main: '', front: t.board.set };
     case 'toggle': return { main: '', front: t.board.toggle };
     case 'once': return { main: '', front: t.board.once(words.chord([action.modifier]).replace(/^[左右]|^(left|right) /, '')) };
     case 'tap_hold': {
       const front = 'key' in action.hold ? (t.shortModifier[action.hold.key] ?? words.key(action.hold.key)) : t.board.set;
-      return { main: action.tap === null ? '—' : words.key(action.tap), front };
+      return { main: action.tap.length ? words.chord(action.tap) : '—', front };
     }
   }
 }

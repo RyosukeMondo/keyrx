@@ -68,7 +68,7 @@ describe('rules for one application', () => {
     expect(note()?.[2]).not.toContain('whatever');
   });
   it('the try-it field judges as it says: no rule that asks for an application applies', () => {
-    const rule = (on: boolean) => ({ keyboards: [{ match: '*', chord_within: 50, hands: [], rules: [{ key: 'A', with: [], line: 0, when: [{ is: 'app' as const, apps: ['x'], on }], action: { do: 'keys' as const, keys: ['B'] } }] }] });
+    const rule = (on: boolean) => ({ keyboards: [{ match: '*', chord_within: 50, exact_modifiers: false, hands: [], rules: [{ key: 'A', with: [], line: 0, when: [{ is: 'app' as const, apps: ['x'], on }], action: { do: 'keys' as const, keys: ['B'] } }] }] });
     for (const on of [true, false]) {
       const typed = typeWith(rule(on), 'Desk Keyboard');
       typed.key(1000, 'A', true);

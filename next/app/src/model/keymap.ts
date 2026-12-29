@@ -9,20 +9,28 @@ export type Hold = { key: KeyName } | { layer: string };
 
 export type Action =
   | { do: 'keys'; keys: KeyName[] }
+  /** Like `keys`, but with every Shift up that is held. */
+  | { do: 'unshifted'; keys: KeyName[] }
   | { do: 'type'; keys: KeyName[] }
   | { do: 'layer'; layer: string }
   | { do: 'toggle'; layer: string }
-  | { do: 'tap_hold'; tap: KeyName | null; hold: Hold; after: number; typing: Typing; /** No hold this soon after typing. */ pause: number }
+  /** `tap`: typed together, empty is nothing. `after`: null if no time makes it a hold. */
+  | { do: 'tap_hold'; tap: KeyName[]; hold: Hold; after: number | null; typing: Typing; /** No hold this soon after typing. */ pause: number }
   | { do: 'once'; modifier: KeyName; within: number; /** Held this long, it is an ordinary modifier. */ after: number };
 
-export type Typing = 'decides' | 'ignored' | 'other_hand';
+export type Typing = 'decides' | 'at_once' | 'ignored' | 'other_hand';
+
+/** A modifier whichever side of the keyboard it is on. */
+export type Modifier = 'Shift' | 'Ctrl' | 'Alt' | 'Meta';
 
 export type Term =
   | { is: 'layer'; layer: string; on: boolean }
   | { is: 'ime'; on: boolean }
   | { is: 'language'; language: string; on: boolean }
   | { is: 'device'; device: string }
-  | { is: 'app'; apps: string[]; on: boolean };
+  | { is: 'app'; apps: string[]; on: boolean }
+  /** The user holds it, or does not. */
+  | { is: 'held'; modifier: Modifier; on: boolean };
 
 export interface Rule {
   key: KeyName;
@@ -39,6 +47,8 @@ export interface Block {
   rules: Rule[];
   /** Milliseconds in which all keys of a chord go down. */
   chord_within: number;
+  /** Each key has only its own modifiers and those the user holds. */
+  exact_modifiers: boolean;
   /** Keys not typed with the usual hand. */
   hands: { key: KeyName; hand: 'left' | 'right' | 'either' }[];
 }
@@ -68,10 +78,10 @@ export const USUAL_CHORD_WITHIN = 50;
 export const MOST_TOGETHER = 10;
 
 export const emptyKeymap = (): Keymap => ({
-  keyboards: [{ match: EVERY_KEYBOARD, rules: [], chord_within: USUAL_CHORD_WITHIN, hands: [] }],
+  keyboards: [{ match: EVERY_KEYBOARD, rules: [], chord_within: USUAL_CHORD_WITHIN, exact_modifiers: false, hands: [] }],
 });
 
-/** No rules; how the hands and chords of "all keyboards" are meant stays. */
+/** No rules; what else is set for "all keyboards" stays. */
 export function withoutRules(keymap: Keymap): Keymap {
   const every = blockOf(keymap, EVERY_KEYBOARD);
   return every ? { keyboards: [{ ...every, rules: [] }] } : emptyKeymap();

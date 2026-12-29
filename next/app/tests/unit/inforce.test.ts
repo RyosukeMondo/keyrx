@@ -66,7 +66,7 @@ const keymapIn = (text: string): Keymap => {
 };
 
 /** What a tap gives by this action, and by none. */
-const tapOf = (action: Action | null, key: KeyName) => (action?.do === 'keys' ? action.keys.join('+') : action?.do === 'tap_hold' ? action.tap : key);
+const tapOf = (action: Action | null, key: KeyName) => (action?.do === 'keys' ? action.keys.join('+') : action?.do === 'tap_hold' ? action.tap.join('+') : key);
 
 async function check({ backend, text }: Desk, store: Store) {
   const s = store.get();

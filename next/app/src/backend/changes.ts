@@ -11,11 +11,12 @@ type Spot = { before: string | null } | null;
 export type EditChange =
   | { what: 'rule'; match: string; key: KeyName; with: KeyName[]; when: Term[]; was: Action | null; now: Action | null }
   | { what: 'chord_within'; match: string; was: number; now: number }
+  | { what: 'exact_modifiers'; match: string; was: boolean; now: boolean }
   | { what: 'hand'; match: string; key: KeyName; was: Hand | null; now: Hand | null }
   | { what: 'keyboard'; match: string; was: Spot; now: Spot };
 
 /** What a file says now where a change was meant to be made. */
-export type There = { rule: Action | null } | { chord_within: number } | { hand: Hand | null } | { keyboard: boolean } | { more_rules: number }
+export type There = { rule: Action | null } | { chord_within: number } | { exact_modifiers: boolean } | { hand: Hand | null } | { keyboard: boolean } | { more_rules: number }
   /** Rules that would go along, and that this window did not know. */
   | { unknown: (EditChange & { what: 'rule' })[] };
 

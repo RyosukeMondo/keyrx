@@ -26,7 +26,7 @@ function priceOf({ set }: Way, { key, want, action }: Offer, words: Words): stri
   const name = words.key(key);
   if (set.is === 'pause') return want === 'tap' ? advice.pricePause(name, set.ms) : advice.priceNoPause(name, set.ms);
   if (set.is === 'typing') return advice.priceTyping[set.typing](name, action.after);
-  return want === 'hold' ? advice.priceLower(name, set.ms, action.tap === null ? null : words.key(action.tap)) : advice.priceHigher(set.ms);
+  return want === 'hold' ? advice.priceLower(name, set.ms, action.tap.length ? words.chord(action.tap) : null) : advice.priceHigher(set.ms);
 }
 
 function Worse({ others, name }: { others: Effect[]; name: string }) {

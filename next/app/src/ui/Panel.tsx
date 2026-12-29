@@ -3,7 +3,7 @@
 import type { MouseEvent } from 'react';
 import { FORMS, linesFor, PRESSABLE, sentence, type Kind, type SlotName, type Value } from '../words/sentence.ts';
 import { blockOf, DEFAULT_AFTER, isChord, viewOf } from '../model/keymap.ts';
-import { actionAt, canEdit, docOf, draftOf, idleOf, orphansOf, subjectAction, subjectOf } from '../store/state.ts';
+import { actionAt, canEdit, docOf, draftOf, idleOf, orphansOf, subjectAction, subjectOf, type Editing } from '../store/state.ts';
 import { Chords, Within } from './Chords.tsx';
 import { Chooser } from './Chooser.tsx';
 import { useApp, useStore, useWords } from './context.ts';
@@ -15,7 +15,7 @@ import { Blanks, Sentence } from './Sentence.tsx';
 import { Timing } from './Timing.tsx';
 
 const MAIN_KINDS: Kind[] = ['swap', 'tap_hold', 'shortcut'];
-const MORE_KINDS: Kind[] = ['once', 'type', 'layer', 'toggle'];
+const MORE_KINDS: Kind[] = ['unshifted', 'once', 'type', 'layer', 'toggle'];
 
 function Kinds({ now }: { now: Kind | null }) {
   const s = useApp();
@@ -112,7 +112,7 @@ function KeyPanel() {
           {orphans > 0 && <p className="hint">{t.panel.orphans(orphans, orphans - idleOf(docOf(s)).length)}</p>}
           {editing?.slot && <Chooser key={`${key} ${s.mates.join(' ')} ${editing.kind} ${editing.slot}`} slot={editing.slot} />}
           <ToSet />
-          {(editing?.kind === 'tap_hold' || editing?.kind === 'once') && <Timing after={after(editing.values.after)} />}
+          {(editing?.kind === 'tap_hold' || editing?.kind === 'once') && <Timing after={after(editing.values.after)} mayBeNever={mayBeNever(editing)} />}
         </>
       ) : (
         <ScriptBand at={action ? at : null} />
@@ -122,7 +122,10 @@ function KeyPanel() {
   );
 }
 
-const after = (value: Value | undefined): number => (value && 'ms' in value ? value.ms : DEFAULT_AFTER);
+const after = (value: Value | undefined): number | null => (value && 'ms' in value ? value.ms : DEFAULT_AFTER);
+
+/** A tap-hold key that no other key can make a hold needs its time. */
+const mayBeNever = ({ kind, values: { typing } }: Editing) => kind === 'tap_hold' && !(typing && 'typing' in typing && typing.typing === 'ignored');
 
 export function Panel() {
   const s = useApp();

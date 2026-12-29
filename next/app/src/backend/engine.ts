@@ -1,7 +1,7 @@
 // The engine in WebAssembly, with types: configurations and typing.
 import init, { action_kinds, fits as fits_, keymap_of, key_names, Keeper, Lab, notes, readable_keys, text_of } from '../engine/keyrx_web.js';
 import type { Keymap, KeyName } from '../model/keymap.ts';
-import { isModifier } from '../model/keys.ts';
+import { withUnder } from '../typing/under.ts';
 import { whyOf, type Why } from '../typing/why.ts';
 import type { Card, RawCard } from './types.ts';
 import type { Part } from './parts.ts';
@@ -56,23 +56,6 @@ export interface Typed {
   free: () => void;
 }
 
-/** Tells each card which modifiers were down when its keys were sent. The same
- * key is sent in the order in which it was typed. */
-function withModifiers(cards: RawCard[], sent: [KeyName, boolean][]): Omit<Card, keyof Why>[] {
-  const down = new Set<KeyName>();
-  const times = new Map<KeyName, KeyName[][]>();
-  for (const [key, press] of sent) {
-    if (!isModifier(key)) {
-      if (press) times.set(key, [...(times.get(key) ?? []), [...down]]);
-    } else if (press) down.add(key);
-    else down.delete(key);
-  }
-  return cards.map((card) => {
-    const under = card.sent.filter((k) => !isModifier(k)).flatMap((k) => times.get(k)?.shift() ?? []);
-    return { ...card, under: [...new Set(under)] };
-  });
-}
-
 /** The cards with their reasons under these rules. */
 export function withWhy<C extends RawCard>(cards: C[], keymap: Keymap): (C & Why)[] {
   const why = whyOf(cards, keymap);
@@ -111,7 +94,7 @@ export const laterBy = <C extends RawCard>(card: C, by: number): C => ({
 export function cardsIn({ recording, keymap, began, until, over }: Part<unknown>, name: string, since: number): Card[] {
   const lab = Lab.of(JSON.stringify(keymap), name, false);
   lab.look_at(recording(false), until - began);
-  const cards = withModifiers(parse(lab.cards()), parse(lab.sent()));
+  const cards = withUnder<RawCard>(parse(lab.cards()));
   lab.free();
   // Down when the rules changed: the engine knows nothing of that.
   const cut = <C extends RawCard>(card: C): C =>
@@ -123,15 +106,14 @@ export function cardsIn({ recording, keymap, began, until, over }: Part<unknown>
 export function typeWith(keymap: Keymap, name: string): Typed {
   // The words of the engine's own cards are not used.
   const lab = Lab.of(JSON.stringify(keymap), name, false);
-  const explained = (cards: string, sent: string, by: Keymap) => withWhy(withModifiers(parse(cards), parse(sent)), by);
+  const explained = (cards: string, by: Keymap) => withWhy(withUnder<RawCard>(parse(cards)), by);
   return {
     key: (at, key, press) => void lab.key(at, key, press),
     advance: (at) => void lab.advance(at),
     due: () => lab.next_deadline(),
-    cards: () => explained(lab.cards(), lab.sent(), keymap),
+    cards: () => explained(lab.cards(), keymap),
     cardsWith: (other) => {
-      const json = JSON.stringify(other);
-      return explained(lab.cards_of(json), lab.sent_of(json), other);
+      return explained(lab.cards_of(JSON.stringify(other)), other);
     },
     recording: (masked) => lab.recording(masked),
     load: (recording, at) => lab.load(recording, at),

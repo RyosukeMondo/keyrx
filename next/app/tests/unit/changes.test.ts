@@ -25,7 +25,7 @@ beforeEach(async () => {
 
 describe('the list of changes', () => {
   const block = (match: string, ...keys: string[]) => ({
-    match, chord_within: 50, hands: [], rules: keys.map((key) => ({ key, with: [], when: [], line: 0, action: { do: 'keys' as const, keys: ['Escape'] } })),
+    match, chord_within: 50, exact_modifiers: false, hands: [], rules: keys.map((key) => ({ key, with: [], when: [], line: 0, action: { do: 'keys' as const, keys: ['Escape'] } })),
   });
   const keymap = (...keyboards: Keymap['keyboards']): Keymap => ({ keyboards });
   const told = (was: Keymap, now: Keymap) => {

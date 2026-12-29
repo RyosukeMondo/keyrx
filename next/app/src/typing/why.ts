@@ -91,11 +91,21 @@ function unchanged(fact: FactOf<'passed_through'>, me: Told, all: Told[], keymap
 
 function decidedText(fact: FactOf<'decided'>): Said {
   const { outcome, why, after, limit } = fact;
-  const fill = { after: ms(after), limit: ms(limit), short: less(limit, after), ago: ms(fact.ago), pause: ms(fact.pause), other: key(fact.other) };
-  if (outcome === 'hold') return say(why === 'other_key_typed' ? 'hold_other' : why === 'too_many_waiting' ? 'hold_many' : 'hold', fill);
+  const fill = { after: ms(after), limit: ms(limit), short: less(limit ?? 0, after), ago: ms(fact.ago), pause: ms(fact.pause), other: key(fact.other) };
+  if (outcome === 'hold') return say(holdName(why, limit === null), fill);
   if (why === 'same_hand') return say(outcome === 'tap' ? 'tap_hand' : 'nothing_hand', fill);
   if (why === 'just_typed') return say(outcome === 'tap' ? 'tap_soon' : 'nothing_soon', fill);
+  if (limit === null) return say(outcome === 'tap' ? 'tap_never' : 'nothing_never', fill);
   return say(outcome, fill);
+}
+
+/** `never`: no time makes this key a hold, so no limit is spoken of. */
+function holdName(why: Because, never: boolean): Name {
+  if (why === 'other_key_pressed') return 'hold_pressed';
+  if (why === 'other_key_rolled') return 'hold_rolled';
+  if (why === 'other_key_typed') return never ? 'hold_other_never' : 'hold_other';
+  if (why === 'too_many_waiting') return never ? 'hold_many_never' : 'hold_many';
+  return 'hold';
 }
 
 function waitsText(fact: FactOf<'waits'>, me: Told): Said {
@@ -154,6 +164,7 @@ function stepsOf(fact: Fact, me: Told, keymap: Keymap): Said[] {
     case 'alone': return aloneText(fact, me, keymap);
     case 'too_late': return [tooLate(fact)];
     case 'decided': return [decidedText(fact)];
+    case 'rolled': return [say('rolled', { over: key(fact.over) })];
     case 'layer': return [say(fact.on ? 'layer_on' : 'layer_off', { layer: { layer: fact.layer } })];
     case 'layer_shared': return [say('layer_stays', { layer: { layer: fact.layer } })];
     case 'latched': return [say('latched', { modifier: key(fact.modifier) })];
@@ -184,6 +195,7 @@ function becauseOf(me: Told, all: Told[], keymap: Keymap): Said[] {
       case 'passed_through': [plain, because] = [true, unchanged(fact, me, all, keymap)]; break;
       case 'still_counts': still.push(stillCounts(fact)); break;
       case 'decided': [because, still] = [[decidedText(fact), ...still], []]; break;
+      case 'rolled': because = [say('rolled', { over: key(fact.over) })]; break;
       case 'not_latched': because = [notLatched(fact)]; break;
       case 'shared': if (fact.press) because = [...(plain ? [] : because), say('shared_down', { key: key(fact.key) })]; break;
       case 'too_late': if (fact.after <= fact.within + NEARLY) remark = [tooLate(fact)]; break;

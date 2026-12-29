@@ -84,18 +84,20 @@ function slipOf(presses: Press[], press: Press, action: TapHold): Slip | null {
   if (card.released === null) return null;
   const { pressed, released } = card;
   const within = presses.filter((o) => o.card.pressed > pressed && o.card.pressed < released);
-  const off = heldOf(card) - action.after;
+  // null: no time makes it a hold, so its time says nothing about a slip.
+  const off = action.after === null ? null : heldOf(card) - action.after;
   const since = sinceLast(presses, press);
   const flow = since !== null && since < FLOW ? since : null;
   // Alone, a quick press with another key can be meant either way; one that is
   // much shorter than the limit is how letters roll into each other.
-  const rolled = flow === null ? heldOf(card) * 2 < action.after : off < 2 * MARGIN;
-  if (card.kind === 'hold' && (within.length ? rolled : off < MARGIN)) return { want: 'tap', flow };
+  // Without a time, a hold with a key outside of text is what was asked for.
+  const rolled = off === null ? flow !== null : flow === null ? heldOf(card) * 2 < heldOf(card) - off : off < 2 * MARGIN;
+  if (card.kind === 'hold' && (within.length ? rolled : off !== null && off < MARGIN)) return { want: 'tap', flow };
   // It was held on purpose, but soon after another key: the price of a pause.
-  if (card.kind === 'tap' && action.pause > 0 && since !== null && since < action.pause && (within.length || off >= 0)) return { want: 'hold', flow: since };
+  if (card.kind === 'tap' && action.pause > 0 && since !== null && since < action.pause && (within.length || (off !== null && off >= 0))) return { want: 'hold', flow: since };
   // Another key was typed whole meanwhile: the time need not be near.
   const whole = within.some((o) => o.card.released !== null && o.card.released < released);
-  return card.kind === 'tap' && within.length && flow === null && (whole || -off < MARGIN) ? { want: 'hold', flow } : null;
+  return card.kind === 'tap' && within.length && flow === null && (whole || off === null || -off < MARGIN) ? { want: 'hold', flow } : null;
 }
 
 /** With some room for the next time, and with hardly any. */
@@ -106,9 +108,13 @@ function limitsFor(want: 'tap' | 'hold', held: number): Setting[] {
 
 /** All that is worth asking the engine: of each group at most one is offered. */
 function settingsFor({ want, flow }: Slip, held: number, action: TapHold): Setting[][] {
-  const typing = (['decides', 'other_hand', 'ignored'] as const).filter((one) => one !== action.typing).map((one): Setting[] => [{ is: 'typing', typing: one }]);
-  // Far below what was typed, a limit would be no more than another word for "at once".
-  const limits = want === 'hold' && action.after - held >= MARGIN ? [] : limitsFor(want, held);
+  // Without a time, "only the time decides" is never a hold; and only there is
+  // "at once" offered, since no shorter time can help with a key rolled over.
+  const all: Typing[] = action.after === null ? ['decides', 'other_hand', 'at_once'] : ['decides', 'other_hand', 'ignored'];
+  const typing = all.filter((one) => one !== action.typing).map((one): Setting[] => [{ is: 'typing', typing: one }]);
+  // Somebody who chose no time is not given one. Far below what was typed, a
+  // limit would be no more than another word for "at once".
+  const limits = action.after === null || (want === 'hold' && action.after - held >= MARGIN) ? [] : limitsFor(want, held);
   if (flow === null) return want === 'tap' ? [...typing, limits] : [limits, ...typing];
   // Shorter, and none at all.
   if (want === 'hold') return [Math.floor((flow - 10) / 10) * 10, 0].map((ms): Setting[] => (ms === 0 || ms >= 50 ? [{ is: 'pause', ms }] : []));

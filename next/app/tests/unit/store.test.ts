@@ -94,7 +94,7 @@ describe('choosing with real keys', () => {
     hear('CapsLock', 'Escape');
     store.kind('tap_hold');
     store.fill('hold', { keys: ['LCtrl'] });
-    expect(actionAt(store.get(), 'CapsLock')).toMatchObject({ do: 'tap_hold', tap: 'Escape', hold: { key: 'LCtrl' } });
+    expect(actionAt(store.get(), 'CapsLock')).toMatchObject({ do: 'tap_hold', tap: ['Escape'], hold: { key: 'LCtrl' } });
   });
 });
 
@@ -231,7 +231,7 @@ describe('what works on the keyboard', () => {
 });
 
 describe('what the sentence does not show', () => {
-  const SEVERAL = { do: 'tap_hold', tap: 'A', hold: { key: 'LShift' }, after: 200, typing: 'other_hand', pause: 0 };
+  const SEVERAL = { do: 'tap_hold', tap: ['A'], hold: { key: 'LShift' }, after: 200, typing: 'other_hand', pause: 0 };
   const saved = () => {
     const read = readFile(lab.files.get('同時押し')?.text ?? '');
     if (!read.good) throw new Error('the file is wrong');
@@ -255,7 +255,7 @@ describe('what the sentence does not show', () => {
     await save();
     const after = saved();
     expect(ruleAt(after, { match: '*', when: [], key: 'F', with: [] })?.action)
-      .toEqual({ do: 'tap_hold', tap: 'F', hold: { key: 'LAlt' }, after: 220, typing: 'decides', pause: 150 });
+      .toEqual({ do: 'tap_hold', tap: ['F'], hold: { key: 'LAlt' }, after: 220, typing: 'decides', pause: 150 });
     expect(ruleAt(after, { match: '*', when: [], key: 'RShift', with: [] })?.action)
       .toEqual({ do: 'once', modifier: 'LShift', within: 900, after: 400 });
     // Put back by hand, everything else is as it was.

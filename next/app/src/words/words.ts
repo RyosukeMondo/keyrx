@@ -1,6 +1,6 @@
 // Puts names into the texts: keys as they are printed on this keyboard, layers
 // as the keys that switch to them. A layer's own name is never shown.
-import type { Address, Action, Keymap, KeyName, Term } from '../model/keymap.ts';
+import type { Address, Action, Keymap, KeyName, Modifier, Term } from '../model/keymap.ts';
 import { EVERY_KEYBOARD, pressed, switchers } from '../model/keymap.ts';
 import { isApple, LAYOUTS, type Layout } from '../model/keys.ts';
 import { onApple } from './apple.ts';
@@ -31,6 +31,7 @@ export interface Words {
   set: (keymap: Keymap, when: Term[]) => string;
   /** The keyboards a block is for, as a name; `split`: others have their own. */
   keyboards: (match: string, split: boolean) => string;
+  modifierName: (modifier: Modifier) => string;
   value: (keymap: Keymap, value: Value | null, about?: KeyName) => string;
   /** What stands in a blank: the same number says other things in others. */
   slot: (keymap: Keymap, slot: SlotName, value: Value | null, about?: KeyName) => string;
@@ -62,6 +63,9 @@ export function createWords(language: Language, layout: Layout): Words {
       : [...say(held, t.view.notHeld), ...say(toggled, t.view.notToggled)].join(t.view.and);
   }
 
+  /** Shift, Ctrl and so on, as this computer calls them. */
+  const modifierName = (modifier: Modifier) => t.shortModifier[`L${modifier}`] ?? modifier;
+
   function term(keymap: Keymap, one: Term): string {
     switch (one.is) {
       case 'layer': return layerPhrase(keymap, one.layer, one.on);
@@ -69,6 +73,7 @@ export function createWords(language: Language, layout: Layout): Words {
       case 'language': return t.view.language(one.language, one.on);
       case 'device': return t.view.device(one.device);
       case 'app': return t.view.app(one.apps.map(t.view.quote).join(t.view.orNamed), one.on);
+      case 'held': return t.view.modifier(modifierName(one.modifier), one.on);
     }
   }
 
@@ -83,7 +88,7 @@ export function createWords(language: Language, layout: Layout): Words {
   function value(keymap: Keymap, v: Value | null, about?: KeyName): string {
     if (!v) return t.blank;
     if ('keys' in v) return v.inTurn ? v.keys.map(key).join(t.inTurn) : chord(v.keys);
-    if ('ms' in v) return String(v.ms);
+    if ('ms' in v) return v.ms === null ? t.never : String(v.ms);
     if ('typing' in v) return t.typing[v.typing];
     if ('nothing' in v) return t.nothing;
     // In a sentence about Space, "while Space is held" would say it twice.
@@ -93,7 +98,7 @@ export function createWords(language: Language, layout: Layout): Words {
   }
 
   function slot(keymap: Keymap, name: SlotName, v: Value | null, about?: KeyName): string {
-    const ms = v && 'ms' in v ? v.ms : 0;
+    const ms = v && 'ms' in v ? (v.ms ?? 0) : 0;
     if (name === 'within') return t.within(ms);
     return name === 'pause' ? t.pause(ms) : value(keymap, v, about);
   }
@@ -102,7 +107,7 @@ export function createWords(language: Language, layout: Layout): Words {
     parts.map((p) => ('text' in p ? p.text : slot(keymap, p.slot, p.value, about))).join('');
 
   return {
-    t, language, layout, key, spokenKey, chord, phrase, set, keyboards, value, slot, text,
+    t, language, layout, key, spokenKey, chord, phrase, set, keyboards, modifierName, value, slot, text,
     mistake: (message, reason) => (language !== 'ja' ? null : reason ? serviceInJapanese(reason, problemInJapanese) : problemInJapanese(message)),
     rule: (keymap, at, action) => {
       const parts = sentence(t, at, action);

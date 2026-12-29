@@ -136,6 +136,14 @@ describe.each(['demo', 'service'] as const)('a file that is written by hand, too
     expect(file()).toContain('S = "Delete"   # odd   spaces');
   });
 
+  it.each([['is exact about modifiers now', true, '正確に付けて送る'], ['is not any more', false, '修飾キーは、ふつうどおりに送る']])('says that the file %s', async (_, now, said) => {
+    const exact = FILE.replace('[[keyboard]]\n', '[[keyboard]]\nexact_modifiers = true\n');
+    const { world, html } = await windowOn(name, now ? FILE : exact);
+    world.editOutside('はじめて', now ? exact : FILE);
+    await pass(60);
+    expect(/id="news".*?<\/ul>/s.exec(html())?.[0]).toContain(said);
+  });
+
   it('a change that others made as well is still wanted when they take it back', async () => {
     const { world, store, pick } = await windowOn(name);
     pick('A', 'Delete');

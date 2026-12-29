@@ -61,8 +61,8 @@ function arrived(card: Card, entry: Entry, words: Words, alone: boolean, held: K
   if (card.sent.length) return card.sent.map((k) => (k === '•' ? k : words.chord([k]))).join(' + ');
   const rule = card.rule && ruleRef(entry.keymap, card.rule);
   if (!rule || !switches(rule.action) || card.kind === 'tap') return t.tryIt.nothingSent;
-  const missed = rule.action.do === 'tap_hold' && alone && card.released !== null ? rule.action.tap : null;
-  return missed === null ? t.tryIt.onlySwitch : t.tryIt.notTyped(words.key(missed));
+  const missed = rule.action.do === 'tap_hold' && alone && card.released !== null ? rule.action.tap : [];
+  return missed.length ? t.tryIt.notTyped(words.chord(missed)) : t.tryIt.onlySwitch;
 }
 
 /** The setting an entry was judged by, where it is another than before. */

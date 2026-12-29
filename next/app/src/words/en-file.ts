@@ -15,6 +15,7 @@ export const enFile: typeof jaFile = {
     added: (name) => `Rules of its own for “${name}”`,
     removed: (name) => `No more rules of its own for “${name}”`,
     hand: (key, hand) => (hand === null ? `${key}: the usual hand` : `${key}: ${hand} hand`),
+    exact: (on) => (on ? 'Each key is sent with exactly its own modifiers (exact_modifiers)' : 'Modifiers are sent as usual'),
     more: (n) => `${s(n, 'more rule')}`,
 
     conflict: (n) => `The same place changed both here and in the file (${n}). Choose which one counts`,

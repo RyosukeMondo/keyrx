@@ -162,7 +162,7 @@ describe.each(Object.keys(SETUPS))('the backend %s', (kind) => {
   it('makes profiles with plain names only', async () => {
     const { backend } = setup();
     expect(await backend.create('旅 行-2')).toEqual({ name: '旅 行-2', form: 'toml' });
-    expect((await good(backend, '旅 行-2')).keymap.keyboards).toEqual([{ match: '*', rules: [], chord_within: 50, hands: [] }]);
+    expect((await good(backend, '旅 行-2')).keymap.keyboards).toEqual([{ match: '*', rules: [], chord_within: 50, exact_modifiers: false, hands: [] }]);
     for (const name of ['', '../x', 'a/b', '.hidden', 'はじめて']) await expect(backend.create(name)).rejects.toThrow();
   });
 

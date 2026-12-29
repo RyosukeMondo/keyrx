@@ -18,6 +18,13 @@ export const jaWhy = {
     nothing_soon: '何も送らず: {ago} ミリ秒前に別のキーを打ったばかりで（押し続けた扱いには {pause} ミリ秒の間が必要です）、軽く押した時のキーは決まっていません。',
     tap: '軽く押した扱い: {after} ミリ秒で離しました。あと {short} ミリ秒長ければ「押し続けた」扱いでした（境目は {limit} ミリ秒）。',
     nothing: '何も送らず: {after} ミリ秒で離しました。境目の {limit} ミリ秒より前で、軽く押した時のキーは決まっていません。',
+    tap_never: '軽く押した扱い: {after} ミリ秒で離すまで、ほかのキーは押されませんでした。',
+    nothing_never: '何も送らず: {after} ミリ秒で離すまで、ほかのキーは押されませんでした。軽く押した時のキーは決まっていません。',
+    hold_pressed: '押し続けた扱い: 押している間に {other} が押されたからです（{after} ミリ秒の時点。すぐに決まります）。',
+    rolled: '軽く押した扱いに変更: 後から押された {over} より先に離されました。',
+    hold_rolled: '押し続けた扱い: 先に押された {other} が先に離され、そちらが軽く押した扱いになりました。',
+    hold_other_never: '押し続けた扱い: 押している間に {other} が押されて離されました（{after} ミリ秒の時点）。',
+    hold_many_never: '押し続けた扱い: 待っているキーが多すぎました（{after} ミリ秒）。',
     hold_other: '押し続けた扱い: 押している間に {other} が押されて離されました（{after} ミリ秒の時点。境目の {limit} ミリ秒は待っていません）。',
     hold_many: '押し続けた扱い: 待っているキーが多すぎました（{after} ミリ秒、境目 {limit} ミリ秒）。',
     hold: '押し続けた扱い: 境目の {limit} ミリ秒の時点で、まだ押されていました。',
@@ -70,6 +77,7 @@ export const jaWhy = {
 
   /** A condition as it was, where it should have been otherwise. */
   layer: (set: string, on: boolean) => (on ? `「${set}」に切り替わっていた` : `「${set}」に切り替わっていなかった`),
+  held: (name: string, on: boolean) => (on ? `${name} を押していた` : `${name} を押していなかった`),
   ime: (on: boolean): string => (on ? '日本語入力がオンだった' : '日本語入力がオフだった'),
   language: (tag: string, is: boolean) => (is ? `入力の言語が ${tag} だった` : `入力の言語が ${tag} 以外だった`),
   device: (name: string) => `キーボードが「${name}」以外だった`,

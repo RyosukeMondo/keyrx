@@ -9,7 +9,7 @@ export interface RuleRef {
 }
 
 export type Outcome = 'tap' | 'hold' | 'nothing';
-export type Because = 'released_early' | 'time_up' | 'other_key_typed' | 'same_hand' | 'just_typed' | 'too_many_waiting';
+export type Because = 'released_early' | 'time_up' | 'other_key_typed' | 'other_key_pressed' | 'other_key_rolled' | 'same_hand' | 'just_typed' | 'too_many_waiting';
 
 /** The key that would have switched the layer on, had it been a hold. */
 export interface WasTap {
@@ -36,7 +36,9 @@ type Of =
   | { what: 'alone'; key: KeyName; why: 'time_up' | 'released' | 'other_key' | 'too_many_waiting'; other: KeyName | null; keyboard: number | null; with: KeyName[]; chords: RuleRef[]; taken: RuleRef[] }
   | { what: 'too_late'; key: KeyName; first: KeyName; rule: RuleRef; after: number; within: number }
   | { what: 'joins'; key: KeyName; rule: RuleRef; first: KeyName }
-  | { what: 'decided'; key: KeyName; rule: RuleRef; outcome: Outcome; why: Because; other: KeyName | null; after: number; limit: number; ago: number | null; pause: number | null }
+  | { what: 'decided'; key: KeyName; rule: RuleRef; outcome: Outcome; why: Because; other: KeyName | null; after: number; /** null: no time makes it a hold. */ limit: number | null; ago: number | null; pause: number | null }
+  /** `key`, held until now, is tapped: it is released before `over`, pressed after it. */
+  | { what: 'rolled'; key: KeyName; over: KeyName }
   | { what: 'layer'; layer: string; on: boolean }
   | { what: 'layer_shared'; layer: string }
   | { what: 'latched'; modifier: KeyName }

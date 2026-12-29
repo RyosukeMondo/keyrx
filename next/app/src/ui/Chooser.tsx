@@ -55,17 +55,18 @@ function useFill() {
   };
 }
 
-function Shortcut({ keys }: { keys: KeyName[] }) {
+/** `without`: modifiers that cannot be part of it. */
+function Shortcut({ slot, keys, without = [] }: { slot: 'out' | 'tap'; keys: KeyName[]; without?: KeyName[] }) {
   const { t } = useWords();
   const fill = useFill();
-  const [modifiers, setModifiers] = useState(() => keys.filter(isModifier));
+  const [modifiers, setModifiers] = useState(() => keys.filter((k) => isModifier(k) && !without.includes(k)));
   const toggle: Pick = (key) => setModifiers((all) => (all.includes(key) ? all.filter((k) => k !== key) : [...all, key]));
   return (
     <>
       <h4>{t.panel.withModifiers}</h4>
-      <div className="chips">{COMMON_MODIFIERS.map((k) => <Chip key={k} name={k} short pressed={modifiers.includes(k)} pick={toggle} />)}</div>
+      <div className="chips">{COMMON_MODIFIERS.filter((k) => !without.includes(k)).map((k) => <Chip key={k} name={k} short pressed={modifiers.includes(k)} pick={toggle} />)}</div>
       <h4>{t.panel.mainKey}</h4>
-      <Picker now={keys.findLast((k) => !isModifier(k))} pick={(key, e) => fill(e, 'out', { keys: [...modifiers.filter((m) => m !== key), key] })} />
+      <Picker now={keys.findLast((k) => !isModifier(k))} pick={(key, e) => fill(e, slot, { keys: [...modifiers.filter((m) => m !== key), key] })} />
     </>
   );
 }
@@ -137,7 +138,17 @@ function Time({ slot, ms, first, off, on }: { slot: 'within' | 'pause'; ms: numb
   );
 }
 
-const TYPING: Typing[] = ['decides', 'other_hand', 'ignored'];
+const TYPING: Typing[] = ['decides', 'at_once', 'other_hand', 'ignored'];
+
+/** Without a time, "only the time decides" would never be a hold. */
+function Typings({ now, after }: { now: Typing | null; after: Value | undefined }) {
+  const { t } = useWords();
+  const fill = useFill();
+  const never = after !== undefined && 'ms' in after && after.ms === null;
+  return TYPING.filter((typing) => !never || typing !== 'ignored' || typing === now).map((typing) => (
+    <button key={typing} type="button" className="wide" aria-pressed={now === typing} onClick={(e) => fill(e, 'typing', { typing })}>{t.typing[typing]}</button>
+  ));
+}
 
 /** Which hand the file says some keys are typed with. */
 function Hands() {
@@ -157,17 +168,18 @@ export function Chooser({ slot }: { slot: SlotName }) {
   if (!editing) return null;
   const value = editing.values[slot] ?? null;
   const keys = value && 'keys' in value ? value.keys : [];
-  const ms = value && 'ms' in value ? value.ms : 0;
+  const ms = value && 'ms' in value ? (value.ms ?? 0) : 0;
   const one = (key: KeyName, e: MouseEvent) => fill(e, slot, { keys: [key] });
   const body = (): ReactNode => {
     switch (slot) {
       case 'out':
-        return editing.kind === 'shortcut' ? <Shortcut keys={keys} /> : <Picker now={keys[0]} pick={one} />;
+        if (editing.kind === 'unshifted') return <Shortcut slot="out" keys={keys} without={['LShift', 'RShift']} />;
+        return editing.kind === 'shortcut' ? <Shortcut slot="out" keys={keys} /> : <Picker now={keys[0]} pick={one} />;
       case 'tap':
         return (
           <>
             <button type="button" className="chip" aria-pressed={value !== null && 'nothing' in value} onClick={(e) => fill(e, 'tap', { nothing: true })}>{t.panel.noTap}</button>
-            <Picker now={keys[0]} pick={one} />
+            {keys.length > 1 ? <Shortcut slot="tap" keys={keys} /> : <Picker now={keys[0]} pick={one} />}
           </>
         );
       case 'hold':
@@ -187,9 +199,7 @@ export function Chooser({ slot }: { slot: SlotName }) {
       case 'within': return <Time slot="within" ms={ms} first={1000} off={t.panel.noLimit} on={t.panel.limit} />;
       case 'pause': return <><Time slot="pause" ms={ms} first={150} off={t.panel.timeOff} on={t.panel.timeOn} /><p className="hint">{t.panel.pauseNote}</p></>;
       case 'typing':
-        return <>{TYPING.map((typing) => (
-          <button key={typing} type="button" className="wide" aria-pressed={value !== null && 'typing' in value && value.typing === typing} onClick={(e) => fill(e, 'typing', { typing })}>{t.typing[typing]}</button>
-        ))}<Hands /></>;
+        return <><Typings now={value && 'typing' in value ? value.typing : null} after={editing.values.after} /><Hands /></>;
       case 'after':
       case 'key':
         return null;

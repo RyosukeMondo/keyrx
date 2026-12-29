@@ -132,7 +132,7 @@ describe('a rule for keys pressed together', () => {
     expect(text).toContain('1つのキーだけのルールで使えます');
     expect(text).not.toMatch(/data-kind="(tap_hold|once)"/);
     const good = (action: Action) => readFile(writeFile(withRule(emptyKeymap(), at('J', 'K'), action))).good;
-    expect(good({ do: 'tap_hold', tap: 'A', hold: { key: 'LCtrl' }, after: 200, typing: 'decides', pause: 0 })).toBe(false);
+    expect(good({ do: 'tap_hold', tap: ['A'], hold: { key: 'LCtrl' }, after: 200, typing: 'decides', pause: 0 })).toBe(false);
     expect(good({ do: 'once', modifier: 'LShift', within: 0, after: 200 })).toBe(false);
     expect(good({ do: 'type', keys: ['A', 'B'] })).toBe(true);
   });

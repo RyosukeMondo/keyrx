@@ -6,7 +6,7 @@ import type { Card } from '../../src/backend/types.ts';
 import { Lab } from '../../src/engine/keyrx_web.js';
 import { numbered, ruleAt, type Block, type Keymap } from '../../src/model/keymap.ts';
 import { startsOf, type Entry } from '../../src/typing/log.ts';
-import { withUnder } from '../../src/typing/under.ts';
+import { isModifier } from '../../src/model/keys.ts';
 import { reasonText } from '../../src/ui/Reason.tsx';
 import { createWords, type Language, type Words } from '../../src/words/words.ts';
 import { engineFromDisk } from './engine.ts';
@@ -18,14 +18,14 @@ beforeAll(engineFromDisk);
 const on = [{ is: 'layer' as const, layer: 'md_00', on: true }];
 const KEYMAP: Keymap = {
   keyboards: [{ match: '*', rules: [
-    { key: 'Space', with: [], when: [], action: { do: 'tap_hold', tap: 'Space', hold: { layer: 'md_00' }, after: 200, typing: 'decides', pause: 0 }, line: 0 },
+    { key: 'Space', with: [], when: [], action: { do: 'tap_hold', tap: ['Space'], hold: { layer: 'md_00' }, after: 200, typing: 'decides', pause: 0 }, line: 0 },
     { key: 'H', with: [], when: on, action: { do: 'keys', keys: ['Left'] }, line: 0 },
     { key: 'F12', with: [], when: [], action: { do: 'toggle', layer: 'numbers' }, line: 0 },
     { key: 'U', with: [], when: [{ is: 'layer', layer: 'numbers', on: false }], action: { do: 'type', keys: ['A', 'B'] }, line: 0 },
     { key: 'RShift', with: [], when: [], action: { do: 'once', modifier: 'LShift', within: 500, after: 200 }, line: 0 },
     { key: 'J', with: ['K'], when: [], action: { do: 'keys', keys: ['Escape'] }, line: 0 },
     { key: 'D', with: [], when: [{ is: 'app', apps: ['code*'], on: true }], action: { do: 'keys', keys: ['E'] }, line: 0 },
-  ], chord_within: 50, hands: [] }],
+  ], chord_within: 50, exact_modifiers: false, hands: [] }],
 };
 
 type Typing = [number, string, boolean][];
@@ -113,7 +113,7 @@ beforeAll(() => { names = new Set(allKeyNames()); });
 function randomTyping(seed: number): Typing {
   const next = random(seed);
   const down = new Set<string>();
-  const all = ['Space', 'H', 'F12', 'U', 'RShift', 'J', 'K', 'L', 'D', 'F', 'S', 'A', 'G', 'F11', 'LShift'];
+  const all = ['Space', 'H', 'F12', 'U', 'RShift', 'J', 'K', 'L', 'D', 'F', 'S', 'A', 'G', 'F11', 'LShift', 'V', 'B', 'N', 'M'];
   // Few keys, so that the same ones meet again and again.
   const keys = Array.from({ length: 4 + Math.floor(next() * 5) }, () => all[Math.floor(next() * all.length)] ?? 'A');
   let at = 1;
@@ -131,12 +131,17 @@ const SEEDS = 2000;
 
 const MIXED: Keymap = { keyboards: [{ ...(KEYMAP.keyboards[0] as Block), rules: [
   ...(KEYMAP.keyboards[0]?.rules ?? []),
-  { key: 'F', with: [], when: [], action: { do: 'tap_hold', tap: 'F', hold: { key: 'LCtrl' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
-  { key: 'S', with: [], when: [], action: { do: 'tap_hold', tap: null, hold: { key: 'LShift' }, after: 150, typing: 'ignored', pause: 0 }, line: 0 },
-  { key: 'G', with: [], when: [], action: { do: 'tap_hold', tap: null, hold: { layer: 'md_00' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
+  { key: 'F', with: [], when: [], action: { do: 'tap_hold', tap: ['F'], hold: { key: 'LCtrl' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
+  { key: 'S', with: [], when: [], action: { do: 'tap_hold', tap: [], hold: { key: 'LShift' }, after: 150, typing: 'ignored', pause: 0 }, line: 0 },
+  { key: 'G', with: [], when: [], action: { do: 'tap_hold', tap: [], hold: { layer: 'md_00' }, after: 200, typing: 'other_hand', pause: 120 }, line: 0 },
   { key: 'K', with: ['L'], when: [], action: { do: 'layer', layer: 'md_00' }, line: 0 },
   { key: 'J', with: ['L'], when: [{ is: 'layer', layer: 'numbers', on: true }], action: { do: 'keys', keys: ['F'] }, line: 0 },
   { key: 'F11', with: [], when: [], action: { do: 'layer', layer: 'md_00' }, line: 0 },
+  // No time makes these a hold; two of the layer keys can roll over each other.
+  { key: 'V', with: [], when: [], action: { do: 'tap_hold', tap: ['LCtrl', 'M'], hold: { layer: 'md_00' }, after: null, typing: 'at_once', pause: 0 }, line: 0 },
+  { key: 'B', with: [], when: [], action: { do: 'tap_hold', tap: ['B'], hold: { layer: 'md_00' }, after: null, typing: 'at_once', pause: 0 }, line: 0 },
+  { key: 'N', with: [], when: [], action: { do: 'tap_hold', tap: [], hold: { key: 'LAlt' }, after: null, typing: 'decides', pause: 0 }, line: 0 },
+  { key: 'M', with: [], when: [], action: { do: 'unshifted', keys: ['Quote'] }, line: 0 },
 ] }] };
 
 describe('what is made of the decisions of the engine', () => {
@@ -163,20 +168,47 @@ describe('what is made of the decisions of the engine', () => {
     // Another keyboard, one that is unplugged, a key without a name, more than
     // 32 keys at once, another program in front, or too rare: the words of these
     // are compared in `reason-table.test.ts`. And other rules are not of the engine.
-    const never = ['never_rules', 'rules_changed', 'hidden', 'unplugged', 'waits_other', 'once_elsewhere', 'alone_elsewhere', 'repeat', 'hold_many', 'alone_many', 'latch_cancelled', 'still_chord', 'alone_taken', 'alone_unfit', 'was_tap_soon', 'was_tap_hand'];
+    const never = ['never_rules', 'rules_changed', 'hidden', 'unplugged', 'hold_many_never', 'waits_other', 'once_elsewhere', 'alone_elsewhere', 'repeat', 'hold_many', 'alone_many', 'latch_cancelled', 'still_chord', 'alone_taken', 'alone_unfit', 'was_tap_soon', 'was_tap_hand'];
     expect(Object.keys(words.t.why.said).filter((s) => !seen.has(s)).sort()).toEqual(never.sort());
   }, 60_000);
 
   it('knows the modifiers that were down as the engine sent them', () => {
     let some = 0;
     for (let seed = 1; seed <= SEEDS; seed += 1) {
-      const engine = play(MIXED, randomTyping(seed));
+      const typing = randomTyping(seed);
+      const engine = play(MIXED, typing);
       const cards = engine.cards();
       engine.free();
-      const sorted = (all: { under: string[] }[]) => all.map((c) => [...c.under].sort());
-      expect(sorted(withUnder(cards)), `seed ${seed}`).toEqual(sorted(cards));
+      const sent = sentUnder(typing);
+      // Where a card sent one key besides modifiers, the stream has that key with those down.
+      for (const card of cards) {
+        const keys = card.sent.filter((k) => !isModifier(k));
+        if (keys.length !== 1) continue;
+        const want = `${keys[0]} ${[...card.under].sort().join()}`;
+        const at = sent.indexOf(want);
+        expect(at, `seed ${seed}: ${want} not in ${sent.join(' | ')}`).toBeGreaterThanOrEqual(0);
+        sent.splice(at, 1);
+      }
       some += cards.filter((c) => c.under.length).length;
     }
     expect(some).toBeGreaterThan(500);
   }, 60_000);
 });
+
+/** Each key that went out, with the modifiers that were down, as the engine sent them. */
+function sentUnder(typing: Typing): string[] {
+  const raw = Lab.of(JSON.stringify(MIXED), 'k', false);
+  for (const [at, key, press] of typing) raw.key(at * 1000, key, press);
+  raw.advance(endOf(typing));
+  const stream = JSON.parse(raw.sent()) as [string, boolean][];
+  raw.free();
+  const down = new Set<string>();
+  return stream.flatMap(([key, press]) => {
+    if (isModifier(key)) {
+      if (press) down.add(key);
+      else down.delete(key);
+      return [];
+    }
+    return press ? [`${key} ${[...down].sort().join()}`] : [];
+  });
+}
