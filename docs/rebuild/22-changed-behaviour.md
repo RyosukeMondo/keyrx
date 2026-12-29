@@ -216,7 +216,7 @@ older tools. Both options stand alone, too.
 | B held alone for ten seconds, released | tap: with `never` only another key makes it a hold |
 | B down, C down, B up, and C is such a layer key, too | B was only rolled over: it is **tapped**, C goes on as the held one |
 | the same, but something was typed in between | B was a hold and stays one |
-| `never` with `typing = "ignored"` | refused by the reader: nothing could make it a hold |
+| `never` with `typing = "ignored"` | nothing can make it a hold: always a tap. The reader allows it, the app does not offer it |
 
 - **Who wants it:** people with many layers under the letters of one hand. No key is ever late: what `"decides"` keeps
   waiting until a release is typed at its press.
