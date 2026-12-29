@@ -10,11 +10,13 @@ source "$here/../../../scripts/release/lib.sh"
 # shellcheck source=../../../scripts/release/tools.sh
 source "$RELEASE_DIR/tools.sh"
 programs=$(cd "$1" && pwd) out=$2 settings=${3:-}
+names=(keyrx.exe keyrx-background.exe keyrx-tray.exe)
+(cd "$programs" && python3 "$here/../../os-windows/tools/check_exe.py" "${names[@]}" >&2)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/payload"
-for name in keyrx.exe keyrx-background.exe keyrx-tray.exe; do cp "$programs/$name" "$work/payload/"; done
+for name in "${names[@]}"; do cp "$programs/$name" "$work/payload/"; done
 cp "$REPO/LICENSE" "$work/payload/"
 cp "$RELEASE_DIR/installer.nsi" "$work/"
 (cd "$work/payload" && find . -type f | sed 's|^\./||' | sort >../files.txt)
