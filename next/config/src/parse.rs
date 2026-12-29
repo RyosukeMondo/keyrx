@@ -3,8 +3,9 @@
 use keyrx_engine::{matches_pattern, Block, Hand, Key, Keymap, Rule, Term};
 use toml_edit::{Document, InlineTable, Item, TableLike, Value};
 
+use crate::conditions::ASKS;
 use crate::layers::Layers;
-use crate::limits::{MOST_KEYBOARDS, MOST_LAYERS, MOST_NAMES, MOST_RULES};
+use crate::limits::{MOST_KEYBOARDS, MOST_LAYERS, MOST_RULES};
 use crate::suggest::closest;
 use crate::syntax::{mistake, refused, Lines};
 use crate::{action, check, Problem};
@@ -46,9 +47,9 @@ pub fn parse(source: &str) -> Result<Keymap, Vec<Problem>> {
     Err(reader.problems)
 }
 
-struct Reader<'s> {
+pub struct Reader<'s> {
     lines: Lines<'s>,
-    layers: Layers,
+    pub layers: Layers,
     problems: Vec<Problem>,
     /// Rules and blocks of conditions so far.
     rules: usize,
@@ -62,19 +63,6 @@ pub const HANDS: [(&str, Hand); 3] = [
     ("right", Hand::Right),
     ("either", Hand::Either),
 ];
-
-/// The conditions of `[[keyboard.when]]`.
-const ASKS: [&str; 5] = ["layer", "device", "ime", "language", "app"];
-
-/// `ja` or `en-US`: what the operating systems report, not `Japanese`.
-#[must_use]
-pub fn is_language(tag: &str) -> bool {
-    let mut parts = tag.split('-');
-    let first = parts.next().unwrap_or_default();
-    let letters = first.bytes().all(|b| b.is_ascii_alphabetic());
-    let rest = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric());
-    letters && (2..=3).contains(&first.len()) && parts.all(rest)
-}
 
 /// `Space.tap = "A"` instead of `Space = { tap = "A" }`.
 fn is_dotted(value: &Value) -> bool {
@@ -96,7 +84,7 @@ pub fn terms_of(block: &dyn TableLike, layers: &mut Layers) -> Vec<Term> {
 }
 
 impl Reader<'_> {
-    fn problem(&mut self, line: u32, message: impl Into<String>) {
+    pub fn problem(&mut self, line: u32, message: impl Into<String>) {
         let message = message.into();
         self.problems.push(Problem { line, message });
     }
@@ -112,7 +100,7 @@ impl Reader<'_> {
         !self.full
     }
 
-    fn line_of(&self, table: &dyn TableLike, name: &str) -> u32 {
+    pub fn line_of(&self, table: &dyn TableLike, name: &str) -> u32 {
         table
             .get_key_value(name)
             .and_then(|(key, item)| key.span().or_else(|| item.span()))
@@ -170,7 +158,17 @@ impl Reader<'_> {
     }
 
     fn keyboard(&mut self, table: &toml_edit::Table) -> Block {
-        self.only(table, &["match", "chord_within", "hands", "keys", "when"]);
+        self.only(
+            table,
+            &[
+                "match",
+                "chord_within",
+                "exact_modifiers",
+                "hands",
+                "keys",
+                "when",
+            ],
+        );
         let pattern = match table.get("match").map(Item::as_str) {
             None => "*",
             Some(Some(pattern)) if !pattern.is_empty() => pattern,
@@ -203,7 +201,14 @@ impl Reader<'_> {
             }
         }
         let hands = self.hands(table);
-        let block = Block::new(pattern.to_owned(), rules).with_hands(hands);
+        let exact = table.get("exact_modifiers").map(Item::as_bool);
+        if exact == Some(None) {
+            let line = self.line_of(table, "exact_modifiers");
+            self.problem(line, "\"exact_modifiers\" is true or false");
+        }
+        let block = Block::new(pattern.to_owned(), rules)
+            .with_hands(hands)
+            .with_exact_modifiers(exact.flatten() == Some(true));
         match table.get("chord_within").map(Item::as_value) {
             None => block,
             Some(value) => match value.map_or(Err(()), |v| action::whole_millis(v).ok_or(())) {
@@ -290,104 +295,12 @@ impl Reader<'_> {
         self.room(self.rules, MOST_RULES, line, "rules and conditions")
     }
 
-    fn count_layers(&mut self, line: u32) {
+    pub fn count_layers(&mut self, line: u32) {
         self.room(self.layers.count(), MOST_LAYERS, line, "layers");
     }
 
-    fn terms(&mut self, block: &dyn TableLike) -> Vec<Term> {
-        let mut terms = Vec::new();
-        for name in self.asked(block, "layer") {
-            let line = self.line_of(block, "layer");
-            let (name, on) = match name.strip_prefix('!') {
-                Some(name) => (name, false),
-                None => (name.as_str(), true),
-            };
-            if let Err(message) = action::layer_name(name) {
-                self.problem(line, message);
-                continue;
-            }
-            let (id, layer) = self.layers.named(name);
-            if let Some(layer) = layer.filter(|_| on) {
-                layer.wanted.get_or_insert(line);
-            }
-            terms.push(Term::Layer(id, on));
-            self.count_layers(line);
-        }
-        if let Some(ime) = block.get("ime") {
-            match ime.as_bool() {
-                Some(on) => terms.push(Term::Ime(on)),
-                None => {
-                    let line = self.line_of(block, "ime");
-                    self.problem(line, "\"ime\" is true or false");
-                }
-            }
-        }
-        for tag in self.asked(block, "language") {
-            if !is_language(tag.strip_prefix('!').unwrap_or(&tag)) {
-                let line = self.line_of(block, "language");
-                let text = format!("\"{tag}\" is not a language tag such as \"ja\" or \"en-US\"");
-                self.problem(line, text);
-            }
-            terms.push(match tag.strip_prefix('!') {
-                Some(tag) => Term::Language(tag.to_owned(), false),
-                None => Term::Language(tag, true),
-            });
-        }
-        let devices = self.asked(block, "device");
-        if devices.len() > 1 {
-            let line = self.line_of(block, "device");
-            let text = "\"device\" takes one name; write one [[keyboard.when]] for each keyboard";
-            self.problem(line, text);
-        }
-        terms.extend(devices.into_iter().map(Term::Device));
-        self.apps(block, &mut terms);
-        if !ASKS.iter().any(|setting| block.contains_key(setting)) && block.contains_key("keys") {
-            let line = self.line_of(block, "keys");
-            self.problem(
-                line,
-                "[[keyboard.when]] needs a condition, e.g. layer = \"nav\"",
-            );
-        }
-        terms
-    }
-
-    /// `["firefox*", "!*private*"]`: one of those without `!`, and none of
-    /// those with it.
-    fn apps(&mut self, block: &dyn TableLike, terms: &mut Vec<Term>) {
-        let (mut wanted, mut others) = (Vec::new(), Vec::new());
-        for name in self.asked(block, "app") {
-            match name.strip_prefix('!') {
-                None => wanted.push(name),
-                Some("") => {
-                    let line = self.line_of(block, "app");
-                    self.problem(line, "\"!\" needs the name of an application after it");
-                }
-                Some(name) => others.push(name.to_owned()),
-            }
-        }
-        for (names, is) in [(wanted, true), (others, false)] {
-            if !names.is_empty() {
-                terms.push(Term::App(names, is));
-            }
-        }
-    }
-
-    /// The names of a condition.
-    fn asked(&mut self, block: &dyn TableLike, setting: &str) -> Vec<String> {
-        let names = self.names(block, setting);
-        if names.len() <= MOST_NAMES {
-            return names;
-        }
-        let line = self.line_of(block, setting);
-        self.problem(
-            line,
-            format!("\"{setting}\" takes at most {MOST_NAMES} names"),
-        );
-        Vec::new()
-    }
-
     /// A name or a list of names.
-    fn names(&mut self, table: &dyn TableLike, setting: &str) -> Vec<String> {
+    pub fn names(&mut self, table: &dyn TableLike, setting: &str) -> Vec<String> {
         let names = match table.get(setting).map(Item::as_value) {
             None => return Vec::new(),
             Some(Some(Value::String(name))) => Some(vec![name.value().clone()]),

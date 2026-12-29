@@ -107,14 +107,15 @@ fn while_no_application_is_named_no_rule_for_one_applies() {
     assert_eq!(cards.matches("application not known").count(), 4, "{cards}");
 }
 
-const EVERYTHING: &str = "version = 1\n[[keyboard]]\nmatch = \"HHKB*\"\nchord_within = 70\n[keyboard.hands]\nleft = [\"Y\"]\neither = [\"B\"]\n[keyboard.keys]\n\
+const EVERYTHING: &str = "version = 1\n[[keyboard]]\nmatch = \"HHKB*\"\nchord_within = 70\nexact_modifiers = true\n[keyboard.hands]\nleft = [\"Y\"]\neither = [\"B\"]\n[keyboard.keys]\n\
     A = \"LCtrl+C\"\nB = { type = [\"A\", \"A\"] }\nC = { layer = \"x\" }\n\
     D = { toggle = \"y\" }\nE = { hold = \"LCtrl\", after = 150, typing = \"ignored\" }\n\
     F = { tap = \"F\", hold_layer = \"x\" }\nG = { once = \"LShift\", within = 900, after = 300 }\n\
     I = { tap = \"I\", hold = \"LAlt\", typing = \"other_hand\", pause = 120 }\n\
+    L = \"!Shift+Quote\"\nM = { tap = \"LCtrl+M\", hold_layer = \"x\", after = \"never\", typing = \"at_once\" }\n\
     \"J+K\" = \"Escape\"\n\
     [[keyboard.when]]\nlayer = [\"x\", \"!y\"]\nime = true\nlanguage = [\"ja\", \"!en\"]\n\
-    device = \"*7\"\napp = [\"code*\", \"!*private*\"]\n[keyboard.when.keys]\nH = \"Left\"\n";
+    device = \"*7\"\napp = [\"code*\", \"!*private*\"]\nheld = [\"Ctrl\", \"!Shift\"]\n[keyboard.when.keys]\nH = \"Left\"\n";
 
 #[test]
 fn a_screen_gets_and_gives_back_every_kind_of_rule() {

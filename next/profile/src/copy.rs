@@ -116,7 +116,9 @@ pub fn same_meaning(a: &Keymap, b: &Keymap) -> bool {
 fn same_settings(x: &Block, y: &Block) -> bool {
     let told = x.hands().iter().chain(y.hands());
     let mut keys = told.map(|&(key, _)| key);
-    x.chord_time() == y.chord_time() && keys.all(|k| x.hand(k) == y.hand(k))
+    x.chord_time() == y.chord_time()
+        && x.exact_modifiers() == y.exact_modifiers()
+        && keys.all(|k| x.hand(k) == y.hand(k))
 }
 
 /// Whether both have the same chords, and for each the same rules in the order
@@ -182,4 +184,5 @@ pub(crate) fn with_lines(block: &Block, mut line: impl FnMut() -> u32) -> Block 
     Block::new(block.pattern.clone(), rules.collect())
         .with_hands(block.hands().to_vec())
         .with_chord_time(block.chord_time())
+        .with_exact_modifiers(block.exact_modifiers())
 }

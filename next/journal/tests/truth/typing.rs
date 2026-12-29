@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use keyrx_engine::{Action, Block, Hand, Hold, Key, Keymap, LayerId, Rule, Term, Typing};
+use keyrx_engine::{Action, Block, Hand, Hold, Key, Keymap, LayerId, Rule, Term, Typing, NEVER};
 use keyrx_journal::{Event, InputMethod, Recording, What};
 use proptest::prelude::*;
 
@@ -39,10 +39,17 @@ fn action() -> impl Strategy<Value = Action> {
     let typing = prop_oneof![
         1 => Just(Typing::Decides),
         1 => Just(Typing::Ignored),
+        1 => Just(Typing::AtOnce),
         2 => Just(Typing::OtherHand),
     ];
-    let tap = prop::option::weighted(0.8, key());
-    let tap_hold = (tap, hold, time(200_000), typing, time(100_000));
+    let tap = prop_oneof![1 => Just(Vec::new()), 3 => key().prop_map(|k| vec![k]), 1 => (modifier(), key()).prop_map(|(m, k)| vec![m, k])];
+    let tap_hold = (
+        tap,
+        hold,
+        prop_oneof![4 => time(200_000), 1 => Just(NEVER)],
+        typing,
+        time(100_000),
+    );
     prop_oneof![
         1 => key().prop_map(|k| Action::Keys(vec![k])),
         1 => modifier().prop_map(|k| Action::Keys(vec![k])),

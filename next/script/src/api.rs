@@ -318,7 +318,7 @@ pub fn tap_hold(
     Options { typing, pause }: Options,
 ) -> Result<(), Refused> {
     let key = names::pressed(key)?;
-    let tap = Some(names::sent(tap)?);
+    let tap = vec![names::sent(tap)?];
     let hold = held(name, layer)?;
     if typing == Typing::Ignored && matches!(hold, Hold::Layer(_)) {
         return Err(Refused::Call(format!(
@@ -339,7 +339,7 @@ pub fn tap_hold(
 fn hold_only(state: &mut State, at: At, key: &str, hold: &str, ms: i64) -> Result<(), Refused> {
     let key = names::pressed(key)?;
     let action = Action::TapHold {
-        tap: None,
+        tap: Vec::new(),
         hold: held("hold_only", hold)?,
         limit: millis("hold_only", ms)?,
         typing: Typing::Decides,

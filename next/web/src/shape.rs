@@ -5,8 +5,8 @@
 //! does not compile until that shape has a sentence.
 
 use keyrx_engine::{
-    Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing, USUAL_CHORD_TIME,
-    USUAL_LIMIT,
+    Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Modifier, Rule, Term, Typing, NEVER,
+    USUAL_CHORD_TIME, USUAL_LIMIT,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +23,9 @@ pub struct BlockShape {
     /// The keys of a chord are pressed within this time.
     #[serde(default = "usual_chord_time")]
     pub chord_within: u64,
+    /// Each key has only its own modifiers and those the user holds.
+    #[serde(default)]
+    pub exact_modifiers: bool,
     /// Keys that are not typed with the usual hand.
     #[serde(default)]
     pub hands: Vec<HandShape>,
@@ -67,17 +70,39 @@ pub struct RuleShape {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "snake_case")]
 pub enum TermShape {
-    Layer { layer: String, on: bool },
-    Ime { on: bool },
-    Language { language: String, on: bool },
-    Device { device: String },
-    App { apps: Vec<String>, on: bool },
+    Layer {
+        layer: String,
+        on: bool,
+    },
+    Ime {
+        on: bool,
+    },
+    Language {
+        language: String,
+        on: bool,
+    },
+    Device {
+        device: String,
+    },
+    App {
+        apps: Vec<String>,
+        on: bool,
+    },
+    /// `Shift`, `Ctrl`, `Alt` or `Meta`, held by the user.
+    Held {
+        modifier: String,
+        on: bool,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum ActionShape {
     Keys {
+        keys: Vec<String>,
+    },
+    /// The same with every Shift up that is held.
+    Unshifted {
         keys: Vec<String>,
     },
     Type {
@@ -90,9 +115,11 @@ pub enum ActionShape {
         layer: String,
     },
     TapHold {
-        tap: Option<String>,
+        /// Typed together; empty: nothing.
+        tap: Vec<String>,
         hold: HoldShape,
-        after: u64,
+        /// `None`: no time makes it a hold.
+        after: Option<u64>,
         typing: TypingShape,
         /// No hold this soon after typing, 0 = never mind.
         #[serde(default)]
@@ -108,7 +135,15 @@ pub enum ActionShape {
 }
 
 /// The value of `do` for every kind of action.
-pub const KINDS: [&str; 6] = ["keys", "type", "layer", "toggle", "tap_hold", "once"];
+pub const KINDS: [&str; 7] = [
+    "keys",
+    "unshifted",
+    "type",
+    "layer",
+    "toggle",
+    "tap_hold",
+    "once",
+];
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -121,6 +156,7 @@ pub enum HoldShape {
 #[serde(rename_all = "snake_case")]
 pub enum TypingShape {
     Decides,
+    AtOnce,
     Ignored,
     OtherHand,
 }
@@ -131,6 +167,7 @@ pub fn from_keymap(keymap: &Keymap) -> KeymapShape {
         pattern: b.pattern.clone(),
         rules: b.rules().iter().map(|r| rule(keymap, r)).collect(),
         chord_within: b.chord_time() / 1000,
+        exact_modifiers: b.exact_modifiers(),
         hands: b.hands().iter().map(hand).collect(),
     };
     KeymapShape {
@@ -186,6 +223,10 @@ pub fn terms(layers: &[String], terms: &[Term]) -> Vec<TermShape> {
             apps: patterns.clone(),
             on: *on,
         },
+        Term::Held(modifier, on) => TermShape::Held {
+            modifier: modifier.name().to_owned(),
+            on: *on,
+        },
     };
     terms.iter().map(term).collect()
 }
@@ -195,6 +236,7 @@ pub fn action(layers: &[String], action: &Action) -> ActionShape {
     let layer = |id: LayerId| layer(layers, id);
     match action {
         Action::Keys(keys) => ActionShape::Keys { keys: names(keys) },
+        Action::Unshifted(keys) => ActionShape::Unshifted { keys: names(keys) },
         Action::Type(keys) => ActionShape::Type { keys: names(keys) },
         Action::Layer(id) => ActionShape::Layer { layer: layer(*id) },
         Action::Toggle(id) => ActionShape::Toggle { layer: layer(*id) },
@@ -205,14 +247,15 @@ pub fn action(layers: &[String], action: &Action) -> ActionShape {
             typing,
             pause,
         } => ActionShape::TapHold {
-            tap: tap.map(name),
+            tap: names(tap),
             hold: match hold {
                 Hold::Key(key) => HoldShape::Key(name(*key)),
                 Hold::Layer(id) => HoldShape::Layer(layer(*id)),
             },
-            after: limit / 1000,
+            after: (*limit != NEVER).then_some(limit / 1000),
             typing: match typing {
                 Typing::Decides => TypingShape::Decides,
+                Typing::AtOnce => TypingShape::AtOnce,
                 Typing::Ignored => TypingShape::Ignored,
                 Typing::OtherHand => TypingShape::OtherHand,
             },
@@ -255,6 +298,7 @@ pub fn to_keymap(shape: &KeymapShape) -> Result<Keymap, String> {
         let rules = rules.collect::<Result<_, String>>()?;
         Ok(Block::new(b.pattern.clone(), rules)
             .with_chord_time(micros(b.chord_within))
+            .with_exact_modifiers(b.exact_modifiers)
             .with_hands(hands.collect::<Result<_, String>>()?))
     });
     let blocks = blocks.collect::<Result<_, String>>()?;
@@ -301,14 +345,19 @@ impl Maker {
         LayerId(u16::try_from(at).unwrap_or(u16::MAX))
     }
 
-    pub fn term(&mut self, term: &TermShape) -> Term {
-        match term {
+    pub fn term(&mut self, term: &TermShape) -> Result<Term, String> {
+        Ok(match term {
             TermShape::Layer { layer, on } => Term::Layer(self.layer(layer), *on),
             TermShape::Ime { on } => Term::Ime(*on),
             TermShape::Language { language, on } => Term::Language(language.clone(), *on),
             TermShape::Device { device } => Term::Device(device.clone()),
             TermShape::App { apps, on } => Term::App(apps.clone(), *on),
-        }
+            TermShape::Held { modifier, on } => {
+                let known = Modifier::NAMES.iter().find(|(_, name)| name == modifier);
+                let known = known.ok_or_else(|| format!("there is no modifier \"{modifier}\""))?;
+                Term::Held(known.0, *on)
+            }
+        })
     }
 
     fn rule(&mut self, rule: &RuleShape) -> Result<Rule, String> {
@@ -316,7 +365,7 @@ impl Maker {
         Ok(Rule {
             key: key(&rule.key)?,
             with: keys(&rule.with)?,
-            when: rule.when.iter().map(|t| self.term(t)).collect(),
+            when: (rule.when.iter().map(|t| self.term(t))).collect::<Result<_, _>>()?,
             action: self.action(&rule.action)?,
             line: self.line,
         })
@@ -325,6 +374,7 @@ impl Maker {
     pub(crate) fn action(&mut self, action: &ActionShape) -> Result<Action, String> {
         Ok(match action {
             ActionShape::Keys { keys: list } => Action::Keys(keys(list)?),
+            ActionShape::Unshifted { keys: list } => Action::Unshifted(keys(list)?),
             ActionShape::Type { keys: list } => Action::Type(keys(list)?),
             ActionShape::Layer { layer } => Action::Layer(self.layer(layer)),
             ActionShape::Toggle { layer } => Action::Toggle(self.layer(layer)),
@@ -335,14 +385,15 @@ impl Maker {
                 typing,
                 pause,
             } => Action::TapHold {
-                tap: tap.as_deref().map(key).transpose()?,
+                tap: keys(tap)?,
                 hold: match hold {
                     HoldShape::Key(name) => Hold::Key(key(name)?),
                     HoldShape::Layer(name) => Hold::Layer(self.layer(name)),
                 },
-                limit: micros(*after),
+                limit: after.map_or(NEVER, micros),
                 typing: match typing {
                     TypingShape::Decides => Typing::Decides,
+                    TypingShape::AtOnce => Typing::AtOnce,
                     TypingShape::Ignored => Typing::Ignored,
                     TypingShape::OtherHand => Typing::OtherHand,
                 },

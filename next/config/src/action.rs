@@ -1,6 +1,6 @@
 //! The right-hand side of `Key = ...`.
 
-use keyrx_engine::{Action, Hold, Key, Typing, KEY_NAMES, USUAL_LIMIT};
+use keyrx_engine::{Action, Hold, Key, Modifier, Typing, KEY_NAMES, NEVER, USUAL_LIMIT};
 use toml_edit::{InlineTable, Value};
 
 use crate::suggest::closest;
@@ -66,10 +66,27 @@ pub fn read(
     layer: &mut dyn FnMut(&str) -> keyrx_engine::LayerId,
 ) -> Result<Action, String> {
     match value {
-        Value::String(text) => combination(text.value()).map(Action::Keys),
+        Value::String(text) => keys_sent(text.value()),
         Value::InlineTable(table) => read_table(table, layer),
         _ => Err(format!("expected {FORMS}")),
     }
+}
+
+/// `LCtrl+C`, or `!Shift+Quote`: Quote with every Shift up that is held.
+fn keys_sent(text: &str) -> Result<Action, String> {
+    let Some(rest) = text.trim_start().strip_prefix('!') else {
+        return combination(text).map(Action::Keys);
+    };
+    let form = "only \"!Shift+\" can stand in front of a key, which is then sent without Shift";
+    let (without, keys) = rest.split_once('+').ok_or(form)?;
+    if without.trim() != Modifier::Shift.name() {
+        return Err(form.into());
+    }
+    let keys = combination(keys)?;
+    if keys.iter().any(|k| k.modifier() == Some(Modifier::Shift)) {
+        return Err(format!("\"{text}\" asks for Shift and for no Shift"));
+    }
+    Ok(Action::Unshifted(keys))
 }
 
 fn combination(text: &str) -> Result<Vec<Key>, String> {
@@ -139,20 +156,29 @@ fn read_table(
             Action::Type(keys.iter().map(read).collect::<Result<_, _>>()?)
         }
         _ => Action::TapHold {
-            tap: has("tap").then(|| key(text(table, "tap")?)).transpose()?,
+            tap: if has("tap") {
+                combination(text(table, "tap")?)?
+            } else {
+                Vec::new()
+            },
             hold: if kind == "hold" {
                 Hold::Key(key(text(table, kind)?)?)
             } else {
                 Hold::Layer(layer(layer_name(text(table, kind)?)?))
             },
-            limit: millis(table, "after", DEFAULT_AFTER_MS)?,
+            limit: match table.get("after").map(Value::as_str) {
+                Some(Some("never")) => NEVER,
+                Some(Some(_)) => return Err(format!("{}, or \"never\"", takes_millis("after"))),
+                _ => millis(table, "after", DEFAULT_AFTER_MS)?,
+            },
             pause: millis(table, "pause", 0)?,
             typing: match table.get("typing").map(Value::as_str) {
                 None | Some(Some("decides")) => Typing::Decides,
+                Some(Some("at_once")) => Typing::AtOnce,
                 Some(Some("ignored")) => Typing::Ignored,
                 Some(Some("other_hand")) => Typing::OtherHand,
                 Some(_) => {
-                    let forms = "\"decides\", \"ignored\" or \"other_hand\"";
+                    let forms = "\"decides\", \"at_once\", \"ignored\" or \"other_hand\"";
                     return Err(format!("\"typing\" is {forms}"));
                 }
             },

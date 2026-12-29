@@ -1,7 +1,9 @@
 //! The parts of an explanation that need more than one decision: waiting for
 //! another key, the end of the wait, chords, and why no rule applied.
 
-use keyrx_engine::{Decision, DeviceId, Key, Micros, NoChord, Outcome, Rule, RuleId, Skipped};
+use keyrx_engine::{
+    Decision, DeviceId, Key, Micros, NoChord, Outcome, Rule, RuleId, Skipped, NEVER,
+};
 
 use crate::explain::{Kind, Writer};
 use crate::follow::Whose;
@@ -165,7 +167,7 @@ impl Writer<'_> {
         };
         self.conclude(kind, text, None);
         if let Some(open) = self.now() {
-            open.card.limit = Some(limit);
+            open.card.limit = (limit != NEVER).then_some(limit);
         }
     }
 }

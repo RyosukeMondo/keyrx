@@ -50,7 +50,7 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
             notes.push(Problem { line, message });
         }
         last = Some(rule);
-        let message = match rule.action {
+        let message = match &rule.action {
             Action::TapHold {
                 typing: Typing::OtherHand,
                 ..
@@ -58,15 +58,11 @@ pub fn notes(keymap: &Keymap) -> Vec<Problem> {
                 "this key belongs to neither hand, so typing = \"other_hand\" is the same as \"decides\""
             }
             Action::TapHold {
-                tap: Some(_),
-                limit: 0,
-                ..
-            } => "after = 0 is a hold at once, so it can never be tapped",
+                tap, limit: 0, ..
+            } if !tap.is_empty() => "after = 0 is a hold at once, so it can never be tapped",
             Action::TapHold {
-                tap: None,
-                pause: 1..,
-                ..
-            } => "without a tap key, pause means that nothing happens in the middle of typing",
+                tap, pause: 1.., ..
+            } if tap.is_empty() => "without a tap key, pause means that nothing happens in the middle of typing",
             Action::Once { limit: 0, .. } => {
                 "after = 0 is never a tap, so the modifier never waits for the next key"
             }
@@ -128,6 +124,7 @@ fn contradicts(when: &[Term]) -> bool {
     when.iter().any(|a| {
         when.iter().any(|b| match (a, b) {
             (Term::Layer(a, true), Term::Layer(b, false)) => a == b,
+            (Term::Held(a, true), Term::Held(b, false)) => a == b,
             (Term::Language(a, true), Term::Language(b, is)) => same_language(a, b) != *is,
             (Term::App(these, true), Term::App(not, false)) => {
                 let excluded = |app: &String| not.iter().any(|n| matches_pattern(app, n));

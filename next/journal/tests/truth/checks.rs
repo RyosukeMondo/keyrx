@@ -1,6 +1,6 @@
 //! What each sentence claims.
 
-use keyrx_engine::{Action, Hold, Rule, Typing};
+use keyrx_engine::{Action, Hold, Rule, Typing, NEVER};
 use keyrx_journal::{Card, Kind};
 use proptest::prelude::*;
 
@@ -58,7 +58,15 @@ impl Judge<'_> {
     fn limited(&self, said: &Said, taps: Option<bool>) -> bool {
         self.tap_holds().any(|a| {
             matches!(a, Action::TapHold { limit, tap, .. }
-            if shown(*limit) == said.get("limit") && taps.is_none_or(|t| t == tap.is_some()))
+            if shown(*limit) == said.get("limit") && taps.is_none_or(|t| t != tap.is_empty()))
+        })
+    }
+
+    /// One of its tap-hold rules has no limit, and a tap key or none.
+    fn unlimited(&self, taps: Option<bool>) -> bool {
+        self.tap_holds().any(|a| {
+            matches!(a, Action::TapHold { limit: NEVER, tap, .. }
+            if taps.is_none_or(|t| t != tap.is_empty()))
         })
     }
 
@@ -91,7 +99,8 @@ impl Judge<'_> {
                     self.rules(when, said)
                 }
                 "tap" | "tap_hand" | "tap_soon" | "nothing" | "nothing_hand" | "nothing_soon"
-                | "hold" | "hold_other" | "hold_many" => self.decided(said),
+                | "hold" | "hold_other" | "hold_many" | "tap_never" | "nothing_never"
+                | "hold_pressed" | "hold_other_never" | "hold_many_never" => self.decided(said),
                 "waits" | "waits_other" | "waits_chord" | "up_waits" | "release_waits"
                 | "still" | "still_chord" | "resumes" | "released" | "repeat" => {
                     self.waits(when.unwrap_or(u64::MAX), said)
@@ -163,7 +172,7 @@ impl Judge<'_> {
                                 ["tap_hand", "nothing_hand"].contains(&b.name) && hand
                             }
                             "was_tap_soon" => ["tap_soon", "nothing_soon"].contains(&b.name),
-                            _ => ["tap", "nothing"].contains(&b.name),
+                            _ => ["tap", "nothing", "tap_never", "nothing_never"].contains(&b.name),
                         }
                     })
             })
@@ -181,10 +190,26 @@ impl Judge<'_> {
                     !taps || Self::adds_up(said.get("limit"), said.get("after"), said.get("short"));
                 me.up.is_some_and(after) && self.limited(said, Some(taps)) && adds
             }
+            "tap_never" | "nothing_never" => {
+                me.up.is_some_and(after) && self.unlimited(Some(said.name == "tap_never"))
+            }
+            "hold_pressed" => {
+                let asks = |a: &Action| {
+                    matches!(
+                        a,
+                        Action::TapHold {
+                            typing: Typing::AtOnce,
+                            ..
+                        }
+                    )
+                };
+                self.tap_holds().any(asks)
+                    && self.other(said.get("other"), |p| later(p) && after(p.down))
+            }
             "tap_hand" | "nothing_hand" => {
                 let asks = |a: &Action| {
                     matches!(a, Action::TapHold { typing: Typing::OtherHand, tap, .. }
-                    if tap.is_some() == (said.name == "tap_hand"))
+                    if tap.is_empty() != (said.name == "tap_hand"))
                 };
                 self.tap_holds().any(asks)
                     && self.other(said.get("other"), |p| {
@@ -210,6 +235,13 @@ impl Judge<'_> {
                         later(p) && p.up.is_some_and(|up| after(up) && me.is_down(up))
                     })
             }
+            "hold_other_never" => {
+                self.unlimited(None)
+                    && self.other(said.get("other"), |p| {
+                        later(p) && p.up.is_some_and(|up| after(up) && me.is_down(up))
+                    })
+            }
+            "hold_many_never" => self.unlimited(None) && self.world.presses.len() > 16,
             _ => self.limited(said, None) && self.world.presses.len() > 16,
         }
     }

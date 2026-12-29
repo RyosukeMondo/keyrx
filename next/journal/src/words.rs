@@ -67,6 +67,9 @@ impl Words<'_> {
     pub fn rule(&self, rule: &Rule) -> String {
         let action = match &rule.action {
             Action::Keys(list) => keys(list, "+"),
+            Action::Unshifted(list) => {
+                say!(self, "{} without Shift", "Shift なしの {}", keys(list, "+"))
+            }
             Action::Type(list) => say!(self, "types {}", "{} と打つ", keys(list, " ")),
             Action::Layer(id) => self.while_layer(*id),
             Action::Toggle(id) => say!(
@@ -76,7 +79,11 @@ impl Words<'_> {
                 self.layer(*id)
             ),
             Action::TapHold { tap, hold, .. } => {
-                let tap = tap.map_or_else(|| say!(self, "nothing", "何もしない"), key);
+                let tap = if tap.is_empty() {
+                    say!(self, "nothing", "何もしない")
+                } else {
+                    keys(tap, "+")
+                };
                 let hold = self.hold(*hold);
                 say!(
                     self,
@@ -145,6 +152,12 @@ impl Words<'_> {
                 let names = self.one_of(names);
                 say!(self, "application not {}", "前面のアプリが{}以外", names)
             }
+            Term::Held(modifier, is) => match (self.language, *is == holds) {
+                (Language::English, true) => format!("{} held", modifier.name()),
+                (Language::English, false) => format!("{} not held", modifier.name()),
+                (Language::Japanese, true) => format!("{} を押している", modifier.name()),
+                (Language::Japanese, false) => format!("{} を押していない", modifier.name()),
+            },
             Term::Device(pattern) if holds => {
                 say!(self, "keyboard \"{}\"", "キーボードが「{}」", pattern)
             }

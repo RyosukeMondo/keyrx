@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use keyrx_engine::{
-    Decision, DeviceId, Ended, Key, Keymap, Micros, NoChord, Ordinary, Outcome, RuleId, Why,
+    Decision, DeviceId, Ended, Key, Keymap, Micros, NoChord, Ordinary, Outcome, RuleId, Why, NEVER,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -299,7 +299,7 @@ fn decided(decision: Decision, rule: &Value) -> Value {
     };
     let (why, other) = why(because);
     json!({"what": "decided", "key": name(key), "rule": rule, "outcome": outcome,
-        "why": why, "other": other, "after": after, "limit": limit,
+        "why": why, "other": other, "after": after, "limit": (limit != NEVER).then_some(limit),
         "ago": just.map(|j| j.0), "pause": just.map(|j| j.1)})
 }
 
@@ -308,6 +308,7 @@ fn why(why: Why) -> (&'static str, Option<&'static str>) {
         Why::ReleasedEarly => ("released_early", None),
         Why::TimeUp => ("time_up", None),
         Why::OtherKeyTyped(other) => ("other_key_typed", Some(name(other))),
+        Why::OtherKeyPressed(other) => ("other_key_pressed", Some(name(other))),
         Why::SameHand(other) => ("same_hand", Some(name(other))),
         Why::JustTyped { .. } => ("just_typed", None),
         Why::TooManyWaiting => ("too_many_waiting", None),

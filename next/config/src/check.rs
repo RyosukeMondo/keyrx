@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use keyrx_engine::{Block, Key, Keymap, Rule, Term};
+use keyrx_engine::{Block, Key, Keymap, Modifier, Rule, Term};
 
 use crate::limits::MOST_KEYS;
 use crate::Problem;
@@ -73,6 +73,7 @@ enum Asked {
     Language(String, bool),
     Device(String),
     App(BTreeSet<String>, bool),
+    Held(Modifier, bool),
 }
 
 impl Case {
@@ -91,6 +92,7 @@ impl Case {
                 let names = names.iter().map(|n| n.to_ascii_lowercase());
                 Asked::App(names.collect(), *is)
             }
+            Term::Held(modifier, is) => Asked::Held(*modifier, *is),
         });
         Self(keys, asked.collect())
     }

@@ -60,7 +60,10 @@ fn seen(out: &[Emit]) -> Vec<(Key, BTreeSet<Key>)> {
 }
 
 fn typing() -> impl Strategy<Value = Vec<Key>> {
-    let key = prop_oneof![(0..LETTERS).prop_map(Key), prop::sample::select(HELD.to_vec())];
+    let key = prop_oneof![
+        (0..LETTERS).prop_map(Key),
+        prop::sample::select(HELD.to_vec())
+    ];
     prop::collection::vec(key, 0..40)
 }
 

@@ -86,15 +86,15 @@ impl Device {
         now: Now,
         mut skipped: impl FnMut(RuleId, usize),
     ) -> Option<(RuleId, &'k Action)> {
-        block.candidates(key).find_map(|(id, rule)| {
-            match self.failing_term(&rule.when, now) {
+        block
+            .candidates(key)
+            .find_map(|(id, rule)| match self.failing_term(&rule.when, now) {
                 None => Some((id, &rule.action)),
                 Some(term) => {
                     skipped(id, term);
                     None
                 }
-            }
-        })
+            })
     }
 }
 

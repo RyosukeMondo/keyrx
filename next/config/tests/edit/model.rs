@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use keyrx_config::Change;
-use keyrx_engine::{Action, Block, Hand, Hold, Key, Keymap, LayerId, Rule, Term, Typing};
+use keyrx_engine::{
+    Action, Block, Hand, Hold, Key, Keymap, LayerId, Modifier, Rule, Term, Typing, NEVER,
+};
 
 use crate::ugly::{Noise, BOARDS, KEYS};
 
@@ -20,7 +22,7 @@ fn term(layers: &[String], term: &Term) -> String {
             format!("app {names:?} {is}")
         }
         Term::Device(name) => format!("device {}", name.to_lowercase()),
-        Term::Ime(_) => format!("{term:?}"),
+        Term::Ime(_) | Term::Held(..) => format!("{term:?}"),
     }
 }
 
@@ -117,13 +119,14 @@ fn key(noise: &mut Noise) -> Key {
 
 fn new_action(noise: &mut Noise) -> Action {
     let layer = LayerId(u16::try_from(noise.pick(2)).unwrap());
-    match noise.pick(6) {
+    match noise.pick(7) {
         0 | 1 => Action::Keys(vec![key(noise)]),
+        5 => Action::Unshifted(vec![key(noise)]),
         2 => Action::Type(vec![key(noise), key(noise)]),
         3 => Action::Layer(layer),
         4 => Action::Toggle(layer),
         _ => Action::TapHold {
-            tap: Some(key(noise)),
+            tap: vec![key(noise)],
             hold: Hold::Layer(layer),
             limit: 180_000,
             typing: Typing::OtherHand,
@@ -143,15 +146,15 @@ fn change_action(action: &mut Action, noise: &mut Noise) {
             pause,
         } => match noise.pick(6) {
             0 => {
-                *tap = if tap.is_some() {
-                    None
+                *tap = if tap.is_empty() {
+                    vec![Key::from_name("LCtrl").unwrap(), key(noise)]
                 } else {
-                    Some(key(noise))
+                    Vec::new()
                 }
             }
             1 => *hold = Hold::Key(key(noise)),
-            2 => *limit = [200_000, 90_000][noise.pick(2)],
-            3 => *typing = [Typing::Decides, Typing::Ignored][noise.pick(2)],
+            2 => *limit = [200_000, 90_000, NEVER][noise.pick(3)],
+            3 => *typing = [Typing::Decides, Typing::AtOnce, Typing::Ignored][noise.pick(3)],
             4 => *pause = [0, 70_000][noise.pick(2)],
             _ => *action = new_action(noise),
         },
@@ -179,7 +182,11 @@ fn change_rules(rules: &mut Vec<Rule>, noise: &mut Noise) {
             rules.retain(|r| r.when != like);
         }
         _ => {
-            let when = match noise.pick(4) {
+            let when = match noise.pick(5) {
+                4 => vec![
+                    Term::Held(Modifier::Ctrl, true),
+                    Term::Held(Modifier::Shift, false),
+                ],
                 0 => vec![Term::Layer(LayerId(0), true)],
                 1 => vec![Term::Ime(false)],
                 2 if count > 0 => rules[noise.pick(count)].when.clone(),

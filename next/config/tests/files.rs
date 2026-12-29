@@ -50,6 +50,31 @@ fn what_is_written_reads_back_the_same() {
     assert_eq!(write(&keymap).unwrap(), GOOD);
 }
 
+const EXACT: &str = r#"version = 1
+
+[[keyboard]]
+match = "*"
+exact_modifiers = true
+
+[keyboard.keys]
+B = { tap = "LCtrl+F2", hold_layer = "one", after = "never", typing = "at_once" }
+S = "!Shift+Quote"
+
+[[keyboard.when]]
+layer = "one"
+held = ["Ctrl", "!Shift", "!Alt", "Meta"]
+[keyboard.when.keys]
+W = "Num1"
+"#;
+
+#[test]
+fn a_file_with_exact_modifiers_reads_back_the_same() {
+    let keymap = parse(EXACT).unwrap();
+    assert!(keymap.blocks[0].exact_modifiers());
+    assert_eq!(write(&keymap).unwrap(), EXACT);
+    assert_eq!(keyrx_config::notes(&keymap), []);
+}
+
 fn problems(text: &str) -> Vec<String> {
     let problems = parse(text).unwrap_err();
     problems.iter().map(ToString::to_string).collect()
@@ -112,8 +137,8 @@ fn other_mistakes() {
             "line 4: \"layer\" takes a name or a list",
         ),
         (
-            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { tap = \"LShift+A\", hold = \"B\" }",
-            "line 4: \"LShift+A\" is a combination; only one key",
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { tap = \"A\", hold = \"LShift+B\" }",
+            "line 4: \"LShift+B\" is a combination; only one key",
         ),
         (
             "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = \"esc\"",
@@ -209,7 +234,27 @@ fn other_mistakes() {
         ),
         (
             "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { hold = \"B\", typing = \"x\" }",
-            "line 4: \"typing\" is \"decides\", \"ignored\" or \"other_hand\"",
+            "line 4: \"typing\" is \"decides\", \"at_once\", \"ignored\" or \"other_hand\"",
+        ),
+        (
+            "version = 1\n[[keyboard]]\nexact_modifiers = 1",
+            "line 3: \"exact_modifiers\" is true or false",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = \"!Ctrl+B\"",
+            "line 4: only \"!Shift+\" can stand in front of a key",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = \"!Shift+RShift+B\"",
+            "line 4: \"!Shift+RShift+B\" asks for Shift and for no Shift",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[keyboard.keys]\nA = { hold = \"B\", after = \"no\" }",
+            "line 4: \"after\" takes milliseconds, 0 to 65535, or \"never\"",
+        ),
+        (
+            "version = 1\n[[keyboard]]\n[[keyboard.when]]\nheld = \"LCtrl\"\n[keyboard.when.keys]\nA = \"B\"",
+            "line 4: \"held\" takes Shift, Ctrl, Alt or Meta",
         ),
     ] {
         let first = problems(text).remove(0);
@@ -261,6 +306,7 @@ fn conditions_that_cannot_be_meant() {
 fn conditions_that_exclude_each_other_are_noted() {
     for condition in [
         "layer = [\"nav\", \"!nav\"]",
+        "layer = \"nav\"\nheld = [\"Ctrl\", \"!Ctrl\"]",
         "layer = \"nav\"\nlanguage = [\"ja\", \"ko\"]",
     ] {
         let keymap = parse(&GOOD.replace("layer = [\"nav\", \"!game\"]", condition)).unwrap();

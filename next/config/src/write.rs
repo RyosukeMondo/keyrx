@@ -3,7 +3,8 @@
 use std::fmt::{self, Write as _};
 
 use keyrx_engine::{
-    Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing, USUAL_CHORD_TIME,
+    Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Rule, Term, Typing, NEVER,
+    USUAL_CHORD_TIME,
 };
 use toml_edit::Value;
 
@@ -77,6 +78,9 @@ pub fn write_block(out: &mut String, keymap: &Keymap, block: &Block) -> Written<
     if block.chord_time() != USUAL_CHORD_TIME {
         let _ = writeln!(out, "chord_within = {}", millis(block.chord_time())?);
     }
+    if block.exact_modifiers() {
+        out.push_str("exact_modifiers = true\n");
+    }
     write_hands(out, block.hands())?;
     // Rules with the same condition form one group, unless a group in between
     // has the same key: rules for one key keep their order.
@@ -131,7 +135,7 @@ fn write_hands(out: &mut String, hands: &[(Key, Hand)]) -> Written<()> {
 pub fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<()> {
     let bang = |is: bool| if is { "" } else { "!" };
     let (mut layers, mut languages) = (Vec::new(), Vec::new());
-    let (mut devices, mut apps) = (Vec::new(), Vec::new());
+    let (mut devices, mut apps, mut held) = (Vec::new(), Vec::new(), Vec::new());
     let mut wanted = 0;
     for term in when {
         match term {
@@ -142,6 +146,9 @@ pub fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<
                 let _ = writeln!(out, "ime = {on}");
             }
             Term::Language(tag, is) => languages.push(quoted(&format!("{}{tag}", bang(*is)))),
+            Term::Held(modifier, is) => {
+                held.push(quoted(&format!("{}{}", bang(*is), modifier.name())));
+            }
             Term::Device(pattern) => devices.push(quoted(pattern)),
             Term::App(names, is) => {
                 wanted += usize::from(*is);
@@ -162,6 +169,7 @@ pub fn write_terms(out: &mut String, keymap: &Keymap, when: &[Term]) -> Written<
         ("language", languages),
         ("device", devices),
         ("app", apps),
+        ("held", held),
     ] {
         match names.as_slice() {
             [] => {}
@@ -198,6 +206,9 @@ pub fn action(keymap: &Keymap, action: &Action) -> Written<String> {
     if let Action::Keys(keys) = action {
         return Ok(quoted(&names(keys)?.join("+")));
     }
+    if let Action::Unshifted(keys) = action {
+        return Ok(quoted(&format!("!Shift+{}", names(keys)?.join("+"))));
+    }
     let said = settings(keymap, action)?.into_iter().filter(|s| !s.usual);
     let parts: Vec<_> = said.map(|s| format!("{} = {}", s.name, s.value)).collect();
     Ok(format!("{{ {} }}", parts.join(", ")))
@@ -233,7 +244,7 @@ pub fn settings(keymap: &Keymap, action: &Action) -> Written<Vec<Setting>> {
     };
     let layer = |id: LayerId| Ok(quoted(layer(keymap, id)?));
     Ok(match action {
-        Action::Keys(_) => Vec::new(),
+        Action::Keys(_) | Action::Unshifted(_) => Vec::new(),
         Action::Type(keys) => {
             let keys: Vec<_> = names(keys)?.into_iter().map(quoted).collect();
             vec![said("type", format!("[{}]", keys.join(", ")))]
@@ -257,16 +268,21 @@ pub fn settings(keymap: &Keymap, action: &Action) -> Written<Vec<Setting>> {
             pause,
         } => {
             let mut all = Vec::new();
-            if let Some(tap) = tap {
-                all.push(said("tap", quoted(name(*tap)?)));
+            if !tap.is_empty() {
+                all.push(said("tap", quoted(&names(tap)?.join("+"))));
             }
             all.push(match hold {
                 Hold::Key(key) => said("hold", quoted(name(*key)?)),
                 Hold::Layer(id) => said("hold_layer", layer(*id)?),
             });
-            all.push(time("after", *limit, DEFAULT_AFTER_MS)?);
+            all.push(if *limit == NEVER {
+                said("after", quoted("never"))
+            } else {
+                time("after", *limit, DEFAULT_AFTER_MS)?
+            });
             let word = match typing {
                 Typing::Decides => "decides",
+                Typing::AtOnce => "at_once",
                 Typing::Ignored => "ignored",
                 Typing::OtherHand => "other_hand",
             };

@@ -171,7 +171,7 @@ pub struct WhenAt<'d> {
 
 pub struct BlockAt<'d> {
     pub header: Span,
-    /// `match` and `chord_within`.
+    /// `match`, `chord_within` and `exact_modifiers`.
     pub settings: Vec<Entry<'d>>,
     pub hands: Option<Entries<'d>>,
     pub keys: Option<Entries<'d>>,
@@ -225,7 +225,7 @@ impl<'d> BlockAt<'d> {
             true => entries(table, name).map(Some),
             false => Some(None),
         };
-        let settings = ["match", "chord_within"];
+        let settings = ["match", "chord_within", "exact_modifiers"];
         Some(Self {
             header: table.span()?,
             settings: settings.iter().filter_map(|n| entry(table, n)).collect(),

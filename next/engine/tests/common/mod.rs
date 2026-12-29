@@ -44,8 +44,14 @@ pub fn action() -> impl Strategy<Value = Action> {
         prop::collection::vec(key(), 0..3).prop_map(Action::Type),
         layer().prop_map(Action::Layer),
         layer().prop_map(Action::Toggle),
-        (prop::collection::vec(key(), 0..3), hold, limit, typing, pause).prop_map(
-            |(tap, hold, limit, typing, pause)| {
+        (
+            prop::collection::vec(key(), 0..3),
+            hold,
+            limit,
+            typing,
+            pause
+        )
+            .prop_map(|(tap, hold, limit, typing, pause)| {
                 Action::TapHold {
                     tap,
                     hold,
@@ -53,8 +59,7 @@ pub fn action() -> impl Strategy<Value = Action> {
                     typing,
                     pause,
                 }
-            }
-        ),
+            }),
         ((0x100u16..0x103).prop_map(Key), 0u64..300, 0u64..300).prop_map(
             |(modifier, timeout, limit)| Action::Once {
                 modifier,

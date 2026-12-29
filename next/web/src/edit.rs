@@ -138,6 +138,7 @@ fn change_of(maker: &mut Maker, shape: &ChangeShape) -> Result<Change, String> {
                 };
                 let before = before.as_ref();
                 let before = before.map(|b| b.iter().map(|t| maker.term(t)).collect());
+                let before = before.transpose()?;
                 let action = maker.action(action)?;
                 Ok::<_, String>(Some(RuleIs { action, before }))
             };
@@ -145,7 +146,7 @@ fn change_of(maker: &mut Maker, shape: &ChangeShape) -> Result<Change, String> {
             let at = Place {
                 keyboard: pattern.clone(),
                 keys,
-                when: when.iter().map(|t| maker.term(t)).collect(),
+                when: (when.iter().map(|t| maker.term(t))).collect::<Result<_, _>>()?,
             };
             Change::Rule { at, was, now }
         }

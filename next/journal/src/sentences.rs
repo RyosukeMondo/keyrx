@@ -1,6 +1,6 @@
 //! The sentences of an explanation, in each language.
 
-use keyrx_engine::{Ended, Key, LayerId, Micros, Ordinary, Outcome, Rule, Why};
+use keyrx_engine::{Ended, Key, LayerId, Micros, Ordinary, Outcome, Rule, Why, NEVER};
 
 use crate::words::{key, say, Language, Words};
 
@@ -111,6 +111,36 @@ impl Words<'_> {
                 "Nothing: a key was typed only {} ms before (a hold needs a pause of {} ms), and it has no tap key.",
                 "何も送らず: {} ミリ秒前に別のキーを打ったばかりで（押し続けた扱いには {} ミリ秒の間が必要です）、軽く押した時のキーは決まっていません。",
                 ms(ago), ms(pause)
+            ),
+            (Outcome::Tap, _) if limit == NEVER => say!(
+                self,
+                "Tap: released after {} ms, and no other key was pressed meanwhile.",
+                "軽く押した扱い: {} ミリ秒で離すまで、ほかのキーは押されませんでした。",
+                after_ms
+            ),
+            (Outcome::Nothing, _) if limit == NEVER => say!(
+                self,
+                "Nothing: released after {} ms, no other key was pressed meanwhile, and it has no tap key.",
+                "何も送らず: {} ミリ秒で離すまで、ほかのキーは押されませんでした。軽く押した時のキーは決まっていません。",
+                after_ms
+            ),
+            (Outcome::Hold, Why::OtherKeyPressed(other)) => say!(
+                self,
+                "Hold: {} was pressed while it was down, after {} ms, which decides at once.",
+                "押し続けた扱い: 押している間に {} が押されたからです（{} ミリ秒の時点。すぐに決まります）。",
+                key(other), after_ms
+            ),
+            (Outcome::Hold, Why::OtherKeyTyped(other)) if limit == NEVER => say!(
+                self,
+                "Hold: {} was pressed and released while it was down, after {} ms.",
+                "押し続けた扱い: 押している間に {} が押されて離されました（{} ミリ秒の時点）。",
+                key(other), after_ms
+            ),
+            (Outcome::Hold, Why::TooManyWaiting) if limit == NEVER => say!(
+                self,
+                "Hold: too many keys were waiting ({} ms).",
+                "押し続けた扱い: 待っているキーが多すぎました（{} ミリ秒）。",
+                after_ms
             ),
             (Outcome::Tap, _) => say!(
                 self,

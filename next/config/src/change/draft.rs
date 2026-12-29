@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use keyrx_engine::{
-    matches_pattern, more_general, Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros, Rule,
-    Term, USUAL_CHORD_TIME,
+    matches_pattern, more_general, Action, Block, Hand, Hold, Key, Keymap, LayerId, Micros,
+    Modifier, Rule, Term, USUAL_CHORD_TIME,
 };
 
 use super::{Change, Changes, KeyboardIs, Place, RuleIs, There, Unfit};
@@ -20,6 +20,7 @@ pub enum Asked {
     Language(String, bool),
     Device(String),
     App(BTreeSet<String>, bool),
+    Held(Modifier, bool),
 }
 
 pub fn when_of(terms: &[Term]) -> When {
@@ -32,6 +33,7 @@ pub fn when_of(terms: &[Term]) -> When {
             let names = names.iter().map(|n| n.to_ascii_lowercase());
             Asked::App(names.collect(), *is)
         }
+        Term::Held(modifier, is) => Asked::Held(*modifier, *is),
     });
     asked.collect()
 }
@@ -103,6 +105,8 @@ pub struct Numbered {
 pub struct DraftBlock {
     pub pattern: String,
     pub chord_time: Micros,
+    /// Kept as it is: no change is about it.
+    pub exact_modifiers: bool,
     pub hands: Vec<(Key, Hand)>,
     /// For the same keys, in the order they are tried.
     pub rules: BTreeMap<Vec<Key>, Vec<Numbered>>,
@@ -141,6 +145,7 @@ impl DraftBlock {
         Self {
             pattern: pattern.to_owned(),
             chord_time: USUAL_CHORD_TIME,
+            exact_modifiers: false,
             hands: Vec::new(),
             rules: BTreeMap::new(),
             next: 0,
@@ -240,6 +245,7 @@ impl DraftBlock {
         all.sort_by_key(|(nth, _)| *nth);
         Block::new(self.pattern, all.into_iter().map(|(_, r)| r).collect())
             .with_chord_time(self.chord_time)
+            .with_exact_modifiers(self.exact_modifiers)
             .with_hands(self.hands)
     }
 }
@@ -255,6 +261,7 @@ impl Draft {
             }
             let mut draft = DraftBlock::new(&block.pattern);
             draft.chord_time = block.chord_time();
+            draft.exact_modifiers = block.exact_modifiers();
             draft.hands = block.hands().to_vec();
             for (nth, rule) in block.rules().iter().enumerate() {
                 let mut rule = rule.clone();
@@ -296,7 +303,9 @@ impl Draft {
             Change::Keyboard { was: None, .. } => Some(There::Keyboard(true)),
             Change::Keyboard { now: None, .. } => {
                 let rules = block.count();
-                let plain = block.hands.is_empty() && block.chord_time == USUAL_CHORD_TIME;
+                let plain = block.hands.is_empty()
+                    && block.chord_time == USUAL_CHORD_TIME
+                    && !block.exact_modifiers;
                 (rules > 0 || !plain).then_some(There::More { rules })
             }
             Change::Keyboard { .. } => None,

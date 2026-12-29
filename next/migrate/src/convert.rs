@@ -95,7 +95,7 @@ impl Layers {
                 threshold_ms,
                 ..
             } => Action::TapHold {
-                tap: Some(key(*tap)),
+                tap: vec![key(*tap)],
                 hold: Hold::Layer(self.modifier(*hold_modifier)),
                 limit: micros(*threshold_ms),
                 typing: Typing::Decides,
@@ -106,7 +106,7 @@ impl Layers {
                 threshold_ms,
                 ..
             } => Action::TapHold {
-                tap: None,
+                tap: Vec::new(),
                 hold: Hold::Layer(self.modifier(*hold_modifier)),
                 limit: micros(*threshold_ms),
                 typing: Typing::Decides,
@@ -124,7 +124,7 @@ impl Layers {
                 threshold_ms,
                 ..
             } => Action::TapHold {
-                tap: tap.map(key),
+                tap: tap.map(key).into_iter().collect(),
                 hold: Hold::Key(key(*hold)),
                 limit: micros(*threshold_ms),
                 typing: if matches!(old, Old::TapHoldKey { .. }) {

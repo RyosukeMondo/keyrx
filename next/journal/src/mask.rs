@@ -32,10 +32,11 @@ fn decides(keymap: &Keymap, key: Key) -> bool {
 pub fn telling_keys(keymap: &Keymap) -> Vec<Key> {
     let rules = || keymap.blocks.iter().flat_map(|b| b.rules());
     let types = |rule: &Rule| match &rule.action {
-        Action::Keys(keys) | Action::Type(keys) => keys.iter().any(|k| !k.is_modifier()),
+        Action::Keys(keys) | Action::Unshifted(keys) | Action::Type(keys) => {
+            keys.iter().any(|k| !k.is_modifier())
+        }
         Action::TapHold { tap, hold, .. } => {
-            tap.is_some_and(|k| !k.is_modifier())
-                || matches!(hold, Hold::Key(k) if !k.is_modifier())
+            tap.iter().any(|k| !k.is_modifier()) || matches!(hold, Hold::Key(k) if !k.is_modifier())
         }
         Action::Layer(_) | Action::Toggle(_) | Action::Once { .. } => false,
     };

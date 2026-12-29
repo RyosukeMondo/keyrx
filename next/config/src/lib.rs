@@ -36,6 +36,7 @@ mod action;
 mod back;
 mod change;
 mod check;
+mod conditions;
 mod edit;
 mod layers;
 mod limits;
@@ -51,10 +52,11 @@ pub use change::{
     Unfit,
 };
 pub use check::check;
+pub use conditions::is_language;
 pub use edit::{edit, EditError, Edited, Removed};
 pub use limits::{MOST_KEYBOARDS, MOST_KEYS, MOST_LAYERS, MOST_RULES};
 pub use notes::notes;
-pub use parse::{is_language, parse};
+pub use parse::parse;
 pub use suggest::closest;
 pub use write::{write, WriteError};
 
