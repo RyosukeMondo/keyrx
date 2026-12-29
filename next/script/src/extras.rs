@@ -34,7 +34,15 @@ fn options(engine: &mut Engine, state: &Shared) {
             move |ctx: NativeCallContext, key: &str, tap: &str, hold: &str, ms: i64, more: Map| {
                 call(&s, &ctx, |state, at| {
                     let options = tap_hold_options(name, &more, typing)?;
-                    tap_hold(state, at, name, [key, tap, hold], ms, options)
+                    tap_hold(
+                        state,
+                        at,
+                        name,
+                        [key, hold],
+                        vec![names::sent(tap)?],
+                        Some(ms),
+                        options,
+                    )
                 })
             },
         );
@@ -53,25 +61,36 @@ fn options(engine: &mut Engine, state: &Shared) {
     );
 }
 
-fn tap_hold_options(func: &str, more: &Map, usual: Typing) -> Result<Options, Refused> {
+pub fn tap_hold_options(func: &str, more: &Map, usual: Typing) -> Result<Options, Refused> {
+    let ways = [
+        ("other_hand", Typing::OtherHand),
+        ("at_once", Typing::AtOnce),
+    ];
     let mut typing = usual;
     if usual == Typing::Ignored {
         known(func, more, &["pause"])?;
     } else {
-        known(func, more, &["other_hand", "pause"])?;
-        let other = more.get("other_hand").map(Dynamic::as_bool);
-        let other = other.transpose().map_err(|kind| {
-            format!(
-                "\"other_hand\" of {func}() is true or false, not {}",
-                a(kind)
-            )
-        })?;
-        if other == Some(true) {
-            typing = Typing::OtherHand;
+        known(func, more, &["other_hand", "at_once", "pause"])?;
+        for (name, way) in ways {
+            if flag(func, more, name)? {
+                if typing != usual {
+                    let text = "\"other_hand\" and \"at_once\" are two answers to one question; \
+                                remove one of the two";
+                    return Err(Refused::Call(text.into()));
+                }
+                typing = way;
+            }
         }
     }
     let pause = time(func, more, "pause")?.unwrap_or(0);
     Ok(Options { typing, pause })
+}
+
+fn flag(func: &str, more: &Map, name: &str) -> Result<bool, Refused> {
+    let given = more.get(name).map(Dynamic::as_bool).transpose();
+    let given = given
+        .map_err(|kind| format!("\"{name}\" of {func}() is true or false, not {}", a(kind)))?;
+    Ok(given == Some(true))
 }
 
 /// Refuses a name in `more` that is not in `names`.
@@ -131,7 +150,7 @@ fn chords(engine: &mut Engine, state: &Shared) {
 }
 
 /// The keys of a chord.
-fn together(all: &Array) -> Result<Vec<Key>, Refused> {
+pub fn together(all: &Array) -> Result<Vec<Key>, Refused> {
     if all.len() < 2 || all.len() > MOST_KEYS {
         let text = format!("a chord has 2 to {MOST_KEYS} keys, not {}", all.len());
         return Err(text.into());
@@ -193,6 +212,6 @@ fn hands(state: &mut State, at: At, side: &str, all: &Array) -> Result<(), Refus
     Ok(())
 }
 
-fn twice(what: &str, first: &str) -> Refused {
+pub fn twice(what: &str, first: &str) -> Refused {
     Refused::Call(format!("{what} already ({first}); remove one of the two"))
 }

@@ -13,7 +13,25 @@ const WRONG: &[(&str, &str)] = &[
     ),
     (
         "tap_hold(\"F\", \"VK_F\", \"VK_LShift\", 200, #{ on_press: true });",
-        "tap_hold() has no option \"on_press\"; it can have other_hand and pause",
+        "tap_hold() has no option \"on_press\"; it can have other_hand and \
+         at_once and pause",
+    ),
+    (
+        "tap_hold(\"F\", \"VK_F\", \"VK_LShift\", #{ other_hand: true, at_once: true });",
+        "\"other_hand\" and \"at_once\" are two answers to one question; remove one of the two",
+    ),
+    (
+        "map(\"F\", without_shift(with_shift(\"VK_F\")));",
+        "without_shift() cannot press Shift itself",
+    ),
+    (
+        "when_start(\"HELD_LShift\");",
+        "\"HELD_LShift\" is not a condition; write one of \"HELD_Shift\", \"HELD_Ctrl\", \"HELD_Alt\", \
+         \"HELD_Meta\"",
+    ),
+    (
+        "exact_modifiers();\nexact_modifiers();",
+        "exact_modifiers() was called already (line 1); remove one of the two",
     ),
     (
         "tap_hold(\"F\", \"VK_F\", \"VK_LShift\", 200, #{ other_hand: 1 });",

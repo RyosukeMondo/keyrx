@@ -3,12 +3,13 @@
 use std::cell::{Ref, RefCell, RefMut};
 use std::rc::Rc;
 
-use keyrx_engine::{Action, Hold, Key, Micros, Typing, USUAL_LIMIT};
+use keyrx_engine::{Action, Hold, Key, Micros, Typing, NEVER, USUAL_LIMIT};
 use rhai::{Array, Dynamic, Engine, EvalAltResult, NativeCallContext, Position};
 
 use crate::bounded;
 use crate::conditions;
 use crate::errors::Fatal;
+use crate::exact;
 use crate::extras::{self, Options};
 use crate::lines::Lines;
 use crate::names::{self, Target};
@@ -98,6 +99,7 @@ pub fn register(engine: &mut Engine, state: &Shared) {
     simple_rules(engine, state);
     held_rules(engine, state);
     extras::register(engine, state);
+    exact::register(engine, state);
     together(engine);
     not_here(engine);
     bounded::register(engine);
@@ -285,7 +287,15 @@ fn held_rules(engine: &mut Engine, state: &Shared) {
             move |ctx: NativeCallContext, key: &str, tap: &str, hold: &str, ms: i64| {
                 call(&s, &ctx, |state, at| {
                     let options = Options { typing, pause: 0 };
-                    tap_hold(state, at, name, [key, tap, hold], ms, options)
+                    tap_hold(
+                        state,
+                        at,
+                        name,
+                        [key, hold],
+                        vec![names::sent(tap)?],
+                        Some(ms),
+                        options,
+                    )
                 })
             },
         );
@@ -308,17 +318,17 @@ fn held_rules(engine: &mut Engine, state: &Shared) {
     );
 }
 
-/// `[key, tap, hold]` as in the script.
+/// `[key, hold]` as in the script; `ms`: `None` if no time makes it a hold.
 pub fn tap_hold(
     state: &mut State,
     at: At,
     name: &str,
-    [key, tap, layer]: [&str; 3],
-    ms: i64,
+    [key, layer]: [&str; 2],
+    tap: Vec<Key>,
+    ms: Option<i64>,
     Options { typing, pause }: Options,
 ) -> Result<(), Refused> {
     let key = names::pressed(key)?;
-    let tap = vec![names::sent(tap)?];
     let hold = held(name, layer)?;
     if typing == Typing::Ignored && matches!(hold, Hold::Layer(_)) {
         return Err(Refused::Call(format!(
@@ -329,7 +339,7 @@ pub fn tap_hold(
     let action = Action::TapHold {
         tap,
         hold,
-        limit: millis(name, ms)?,
+        limit: ms.map_or(Ok(NEVER), |ms| millis(name, ms))?,
         typing,
         pause,
     };

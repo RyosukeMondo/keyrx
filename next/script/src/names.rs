@@ -1,7 +1,7 @@
 //! The names a script uses for keys, layers and conditions.
 
 use keyrx_config::closest;
-use keyrx_engine::{Key, LayerId, Term, KEY_NAMES};
+use keyrx_engine::{Key, LayerId, Modifier, Term, KEY_NAMES};
 
 /// Other names for keys, as scripts have always known them.
 pub const OTHER_NAMES: &[(&str, &str)] = &[
@@ -196,7 +196,7 @@ fn number(text: &str, id: &str) -> Result<u16, String> {
         })
 }
 
-/// One condition: `MD_00`, `LK_00`, `IME` or `LANG_ja`.
+/// One condition: `MD_00`, `LK_00`, `IME`, `LANG_ja`, `APP_code*` or `HELD_Shift`.
 pub fn condition(text: &str, is: bool) -> Result<Term, String> {
     if text.starts_with("MD_") || text.starts_with("LK_") {
         return match target(text)? {
@@ -210,14 +210,30 @@ pub fn condition(text: &str, is: bool) -> Result<Term, String> {
     if let Some(pattern) = text.strip_prefix("APP_") {
         return Ok(Term::App(vec![app(pattern)?.to_owned()], is));
     }
+    if let Some(name) = text.strip_prefix("HELD_") {
+        return held(name).map(|modifier| Term::Held(modifier, is));
+    }
     match text.strip_prefix("LANG_") {
         Some(tag) if !tag.is_empty() => Ok(Term::Language(tag.to_lowercase(), is)),
         _ => Err(format!(
             "\"{}\" is not a condition; write a layer (\"MD_00\"), a lock (\"LK_00\"), \"IME\", \
-             a language (\"LANG_ja\"), or an application (\"APP_firefox*\")",
+             a language (\"LANG_ja\"), an application (\"APP_firefox*\"), or a modifier that is \
+             held (\"HELD_Shift\")",
             short(text)
         )),
     }
+}
+
+fn held(name: &str) -> Result<Modifier, String> {
+    let found = Modifier::NAMES.iter().find(|(_, known)| *known == name);
+    found.map(|(modifier, _)| *modifier).ok_or_else(|| {
+        let names = Modifier::NAMES.map(|(_, name)| format!("\"HELD_{name}\""));
+        format!(
+            "\"HELD_{}\" is not a condition; write one of {}",
+            short(name),
+            names.join(", ")
+        )
+    })
 }
 
 /// The name of an application, without the `!` that some places allow.

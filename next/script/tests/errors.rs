@@ -71,9 +71,9 @@ const WRONG: &[(&str, &str)] = &[
         "main.rhai:2: the function arrows() of this script does not take 0 values",
     ),
     (
-        "device_start(\"*\");\ntap_hold(\"A\", \"VK_A\", \"MD_00\");",
-        "main.rhai:2: tap_hold(key, tap, hold, milliseconds, options) takes 4 or 5 values in \
-         its brackets, not 3",
+        "device_start(\"*\");\ntap_hold(\"A\", \"VK_A\");",
+        "main.rhai:2: tap_hold(key, tap, hold, milliseconds, options) takes 3 to 5 values in \
+         its brackets, not 2",
     ),
     (
         "device_start(\"*\");\nhold_only(\"A\");",
@@ -161,7 +161,8 @@ const WRONG: &[(&str, &str)] = &[
     (
         "device_start(\"*\");\nwhen_start(\"nav\");",
         "main.rhai:2: \"nav\" is not a condition; write a layer (\"MD_00\"), a lock (\"LK_00\"), \
-         \"IME\", a language (\"LANG_ja\"), or an application (\"APP_firefox*\")",
+         \"IME\", a language (\"LANG_ja\"), an application (\"APP_firefox*\"), or a \
+         modifier that is held (\"HELD_Shift\")",
     ),
     // The language.
     (

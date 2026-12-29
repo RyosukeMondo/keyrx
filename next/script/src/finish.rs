@@ -107,9 +107,14 @@ pub fn finish(state: &mut State) -> (Keymap, Places) {
         let found = kept.rules;
         places.push(found.iter().map(|f| (f.at.file, f.at.line)).collect());
         let rules = found.into_iter().map(|f| f.rule).collect();
-        let Settings { hands, chord_time } = kept.settings;
+        let Settings {
+            hands,
+            chord_time,
+            exact,
+        } = kept.settings;
         let hands = hands.into_iter().map(|(key, hand, _)| (key, hand));
         let block = Block::new(kept.pattern, rules).with_hands(hands.collect());
+        let block = block.with_exact_modifiers(exact.is_some());
         blocks.push(match chord_time {
             Some((time, _)) => block.with_chord_time(time),
             None => block,

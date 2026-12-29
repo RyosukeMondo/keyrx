@@ -78,7 +78,7 @@ fn every_function_has_a_section_with_an_example() {
         assert!(first.contains(&format!("{name}(")), "{name}: {first}");
         names += 1;
     }
-    assert_eq!(names, 25);
+    assert_eq!(names, 27);
 }
 
 /// The examples of this repository as settings files, each with a slip:

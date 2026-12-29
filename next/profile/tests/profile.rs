@@ -158,6 +158,10 @@ fn scripts(test: &str) -> Vec<PathBuf> {
         tap_hold(\"V\", \"VK_V\", \"MD_01\", 180, #{ other_hand: true, pause: 90 });\n\
         one_shot(\"W\", \"VK_LAlt\", 0, #{ after: 300 });\n\
         tap_hold_timeout_only(\"Y\", \"VK_Y\", \"VK_LCtrl\", 200);\nhold_only(\"Z\", \"MD_01\");\n\
+        exact_modifiers(); tap_hold(\"Q\", with_ctrl(\"VK_Q\"), \"MD_02\", #{ at_once: true });\n\
+        tap_hold(\"E\", with_alt(\"VK_E\"), \"MD_02\", 150); tap_hold(\"R\", \"VK_R\", \"MD_02\");\n\
+        when_start(\"HELD_Shift\"); map(\"T\", without_shift(\"VK_Quote\")); when_end();\n\
+        when_not_start(\"HELD_Ctrl\"); map(\"T\", without_shift(with_alt(\"VK_1\"))); when_not_end();\n\
         map(\"J\", \"MD_00\");\ndevice_end();";
     scripts.push(file(&folder, "main.rhai", text));
     scripts

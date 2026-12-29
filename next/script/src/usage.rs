@@ -31,7 +31,7 @@ const FUNCTIONS: &[(&str, Parameters, usize)] = &[
     ("device_start", &[NAME], 0),
     ("device_end", &[], 0),
     ("map", &[KEY, ("to", &[Text])], 0),
-    ("tap_hold", &[KEY, TAP, HOLD, TIME, MORE], 1),
+    ("tap_hold", &[KEY, TAP, HOLD, TIME, MORE], 2),
     ("tap_hold_timeout_only", &[KEY, TAP, HOLD, TIME, MORE], 1),
     ("hold_only", &[KEY, HOLD, TIME], 1),
     ("one_shot", &[KEY, ("modifier", &[Text]), TIME, MORE], 2),
@@ -62,6 +62,8 @@ const FUNCTIONS: &[(&str, Parameters, usize)] = &[
         ],
         0,
     ),
+    ("without_shift", &[KEY], 0),
+    ("exact_modifiers", &[], 0),
     ("load", &[("file", &[Text])], 0),
 ];
 

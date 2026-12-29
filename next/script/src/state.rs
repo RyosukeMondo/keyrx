@@ -66,6 +66,8 @@ pub struct Settings {
     pub hands: Vec<(Key, Hand, At)>,
     /// Time for the keys of a chord.
     pub chord_time: Option<(Micros, At)>,
+    /// Each key has only its own modifiers and those the user holds.
+    pub exact: Option<At>,
 }
 
 /// The same for the same keys in any order.

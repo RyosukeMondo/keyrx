@@ -98,6 +98,21 @@ language = "ja"
 H = "Home"
 ```
 
+A modifier that you hold is a condition, too: `"HELD_Shift"`, `"HELD_Ctrl"`, `"HELD_Alt"`,
+`"HELD_Meta"`, left or right.
+
+```rhai
+when_start("HELD_Shift");
+map("Num2", "VK_Ro");
+when_end();
+```
+```toml
+[[keyboard.when]]
+held = ["Shift"]
+[keyboard.when.keys]
+Num2 = "Ro"
+```
+
 ### when_not_start
 ### when_not_end
 
@@ -243,6 +258,20 @@ map("F12", with_mods("VK_T", true, true, false, false));
 F12 = "LShift+LCtrl+T"
 ```
 
+### without_shift
+
+`without_shift(key)`: the key with every Shift up that you hold. `key` can be a combination, too.
+
+```rhai
+map("Num2", without_shift("VK_Quote"));
+map("Num3", without_shift(with_alt("VK_Quote")));
+```
+```toml
+[keyboard.keys]
+Num2 = "!Shift+Quote"
+Num3 = "!Shift+LAlt+Quote"
+```
+
 ### tap_hold
 
 `tap_hold(key, tap, hold, milliseconds)`: one thing when tapped, another when held. `hold` is a
@@ -260,8 +289,11 @@ CapsLock = { tap = "Escape", hold = "LCtrl" }
 ```
 
 A fifth value holds options, together or alone: `other_hand: true` (only a key of the other hand
-makes it a hold) and `pause: milliseconds` (a tap at once if something was typed less than this
-before). They are explained in `22-changed-behaviour.md`, A and B.
+makes it a hold), `at_once: true` (the next key that is pressed makes it a hold) and `pause:
+milliseconds` (a tap at once if something was typed less than this before). They are explained in
+`22-changed-behaviour.md`, A, B and E.
+
+Without the milliseconds no time makes it a hold. The tap can be a combination.
 
 ```rhai
 tap_hold("F", "VK_F", "VK_LShift", 200, #{ other_hand: true, pause: 150 });
@@ -269,6 +301,16 @@ tap_hold("F", "VK_F", "VK_LShift", 200, #{ other_hand: true, pause: 150 });
 ```toml
 [keyboard.keys]
 F = { tap = "F", hold = "LShift", typing = "other_hand", pause = 150 }
+```
+
+```rhai
+tap_hold("Q", "VK_Minus", "MD_08", #{ at_once: true });
+tap_hold("M", with_ctrl("VK_M"), "MD_02", #{ at_once: true });
+```
+```toml
+[keyboard.keys]
+Q = { tap = "Minus", hold_layer = "md_08", after = "never", typing = "at_once" }
+M = { tap = "LCtrl+M", hold_layer = "md_02", after = "never", typing = "at_once" }
 ```
 
 ### tap_hold_timeout_only
@@ -361,6 +403,21 @@ chord(["J", "K"], "VK_Escape");
 chord_within = 40
 [keyboard.keys]
 "J+K" = "Escape"
+```
+
+### exact_modifiers
+
+`exact_modifiers()`: every key is sent with exactly the modifiers of its rule and those you hold,
+also while another key with a modifier is still down (`22-changed-behaviour.md`, G).
+
+```rhai
+exact_modifiers();
+map("A", with_ctrl("VK_Left"));
+```
+```toml
+exact_modifiers = true
+[keyboard.keys]
+A = "LCtrl+Left"
 ```
 
 ## Loops, functions, variables
@@ -630,7 +687,6 @@ deliberate mistakes in that code: 16 of 16 caught; after a second review 6 more,
 
 ## Proposed, not built
 
-- `on_press` as an option of `tap_hold` (the next *press* makes it a hold): the engine cannot do it.
 - `layer("nav")` gives a free `MD_xx` whose name is `nav`, which makes *why* readable.
 
 New functions use the words of the settings file (`other_hand`, `pause`, `after`,
