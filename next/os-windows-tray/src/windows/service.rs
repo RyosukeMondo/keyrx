@@ -101,7 +101,10 @@ pub fn settings_file() -> Result<PathBuf, String> {
             .ok()?
             .flatten()
             .map(|entry| entry.path());
-        let ours = |file: &PathBuf| file.extension().is_some_and(|e| ENDINGS.iter().any(|ours| e == *ours));
+        let ours = |file: &PathBuf| {
+            file.extension()
+                .is_some_and(|e| ENDINGS.iter().any(|ours| e == *ours))
+        };
         files.into_iter().find(ours)
     };
     file.or_else(first)
