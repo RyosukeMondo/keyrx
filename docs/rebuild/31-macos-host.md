@@ -3,9 +3,10 @@
 Crate `next/os-macos`: the same host, engine, profiles, trials, recorder, CLI and protocol as on Linux (`21-linux-host.md`). Only what follows
 differs. Everything here works without a fee, without an application to Apple and without a driver.
 
-**No real key has gone through this yet, and the Mac it was built on has no keyboard.** So listing, naming and borrowing the keys of a real
-keyboard, the flags and the keyboard number of its events, and the lamp of CapsLock were never seen; reading was only tried on the sensors and
-buttons that every Mac has; setting a key mapping and switching the lamp have never run at all. *(trial)* waits for real keys: see "The trial with real keys".
+For a regular installation, see [KeyRx Menu and setup (Japanese)](../../next/os-macos/tools/menu/README.ja.md).
+The menu starts at login independently of the service. With the JIS Dvorak example, a user confirmed that
+holding left Command while pressing W and E, then releasing Command and pressing W and E again, typed
+`09ao` on a USB keyboard. This covers one physical setup. The broader trial below still applies.
 
 ## What is used, and why
 
@@ -71,7 +72,7 @@ and the window say it with the name of the program. Some programs forget to end 
 | 8 | the tap goes when the permission is taken away: at the next look, 250 ms at most after macOS says so | a tap without permission can hold up all typing |
 
 - **Permission taken away while a rule holds a key**: macOS takes no release from keyrx any more. Press and release the real key once *(trial)*.
-- **Nothing asks for a permission.** keyrx only looks whether it has it. Without it no tap is made and no key sent; it starts by itself when it is given.
+- **Nothing asks for a permission.** keyrx only looks whether it has it. Without it no tap is made and no key is sent. A worker started before the grant can keep reporting a denial. After granting access, use the menu to request a single guarded restart if the device still fails.
 - **Nothing is recorded** unless somebody asks and confirms on the keyboard, as on Linux. No part of the service can reach the network.
 - Beside Karabiner-Elements, kanata, KMonad, Keyhac, ⌘英かな, BetterTouchTool or the old keyrx the mode is `standing_by`.
 - One service for each user (a lock in the folder that macOS gives this user for temporary files).
