@@ -88,6 +88,7 @@ Period = "F10"
 Slash = "F11"
 Ro = "F12"
 # Space row
+LMeta = { tap = "LMeta", hold_layer = "mod10", after = "never", typing = "at_once" }
 LAlt = "LCtrl"
 Muhenkan = "Space"
 Henkan = { tap = "RAlt", hold_layer = "henkan", after = "never", typing = "at_once" }  # Alt when tapped, nothing with other keys
@@ -672,6 +673,51 @@ F9 = "LeftBracket"
 F10 = "LeftBracket"
 F11 = "LeftBracket"
 F12 = "LeftBracket"
+
+# ==== Left Win held (mod10): mirror mod0 taps within each JIS row.
+# Leave the physical hold keys in place. N stays Shift. B alone is Enter.
+[[keyboard.when]]
+layer = "mod10"
+[keyboard.when.keys]
+# Top row
+Tab = { tap = "F11", hold_layer = "mod7", after = "never", typing = "at_once" }
+Q = { tap = "F12", hold_layer = "mod8", after = "never", typing = "at_once" }
+W = "Num0"
+E = "Num9"
+R = "Num8"
+T = "Num7"
+Y = "Num6"
+U = "Num5"
+I = "Num4"
+O = "Num3"
+P = "Num2"
+LeftBracket = "Num1"
+RightBracket = "F12"
+Enter = "F12"
+# Home row
+A = { tap = "F11", hold_layer = "mod9", after = "never", typing = "at_once" }
+S = "F10"
+D = "F9"
+F = "F8"
+G = "F7"
+H = "F6"
+J = "F5"
+K = "F4"
+L = "F3"
+Semicolon = "F2"
+Quote = "F1"
+Backslash = "LeftBracket"
+# Bottom row
+Z = "F12"
+X = { tap = "F11", hold_layer = "mod3", after = "never", typing = "at_once" }
+C = { tap = "F10", hold_layer = "mod6", after = "never", typing = "at_once" }
+V = { tap = "F9", hold_layer = "mod1", after = "never", typing = "at_once" }
+B = { tap = "LCtrl+F2", hold_layer = "mod0", after = "never", typing = "at_once" }
+M = { tap = "Enter", hold_layer = "mod2", after = "never", typing = "at_once" }
+Comma = "LCtrl+F2"
+Period = "LCtrl+W"
+Slash = "Num3"
+Ro = "F10"
 
 # ==== Henkan held: it does nothing, not even when a layer key follows
 [[keyboard.when]]

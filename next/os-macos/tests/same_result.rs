@@ -387,3 +387,29 @@ fn each_key_by_itself_arrives_as_the_same_key() {
         assert_eq!(got, expected, "{name}");
     }
 }
+
+// The physical left Win and left Command both select mod10. Releasing
+// the layer first must still release both numbers, and restore plain W.
+#[test]
+fn jis_mirror_releases_the_keys_it_pressed() {
+    let load = || common::read(include_str!("../../../examples/dvorak_jis_layers.toml"));
+    let steps = [
+        (10_000, "LMeta", true),
+        (10_000, "LMeta", false),
+        (10_000, "LMeta", true),
+        (10_000, "W", true),
+        (10_000, "E", true),
+        (10_000, "LMeta", false),
+        (10_000, "W", false),
+        (10_000, "E", false),
+        (10_000, "W", true),
+        (10_000, "W", false),
+    ];
+    for events in [run(windows(load()), &steps), run(mac(load()), &steps)] {
+        let keys: Vec<_> = events.iter().map(|(_, key)| key.as_str()).collect();
+        assert_eq!(
+            keys,
+            ["+LMeta", "-LMeta", "+Num0", "+Num9", "-Num0", "-Num9", "+A", "-A"]
+        );
+    }
+}
