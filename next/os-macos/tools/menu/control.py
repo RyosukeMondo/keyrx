@@ -1,4 +1,4 @@
-"""User-initiated actions for KeyRx Menu. No login-time service activation."""
+"""KeyRx Menu controls. Never start a stopped service automatically."""
 import fcntl
 import json
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sys
+import tempfile
 import time
 
 TOOLS = Path(__file__).resolve().parent
@@ -79,19 +80,44 @@ def cancellation():
     return path.read_bytes() if path.exists() else None
 
 
-def retry(device):
-    # Exactly one explicit request after enabling Accessibility. The second
-    # snapshot prevents a stale click from resuming a stopped or changed service.
+def freshly_allowed():
+    # A direct subprocess can be attributed to the menu or terminal. Use a
+    # separate Launch Services instance of the service, without activating it.
+    # Older builds do not understand the flag and cannot authorize a retry.
+    with tempfile.TemporaryDirectory() as tmp:
+        reply = Path(tmp) / "status"
+        reply.touch(mode=0o600)
+        result = subprocess.run(
+            ["/usr/bin/open", "-n", "-g", "-W", "--stdout", reply,
+             "--stderr", "/dev/null", APP, "--args", "--accessibility-status"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=8)
+        return result.returncode == 0 and reply.read_bytes() == b"allowed\n"
+
+
+def retry(device, automatic=False):
+    # A second snapshot prevents a stale decision from resuming a stopped
+    # or changed service. Never issue a retry against a working keyboard.
     token = cancellation()
     before = status()
     pids = processes()
     if not pids or not can_retry(before, device):
         raise RuntimeError("Not waiting for permission")
-    time.sleep(4)
+    if automatic:
+        if (len(pids) != 2 or before.get("profile") != PROFILE or not idle()
+                or not freshly_allowed()):
+            return
+    else:
+        time.sleep(4)
     now = status()
     if (not can_retry(now, device) or before["running"] != now["running"]
             or processes() != pids or not idle() or cancellation() != token):
         raise RuntimeError("Busy or state changed. No restart")
+    if automatic:
+        if now.get("profile") != PROFILE or before["keyboards"] != now["keyboards"]:
+            return
+        # Latch even a failed stop/start; later polls must not cause a loop.
+        print("attempted", flush=True)
     cli("stop")
     for _ in range(30):
         if not processes():
@@ -107,8 +133,8 @@ def control(action, device):
     if action == "stop":
         if status() is not None:
             cli("stop")
-    elif action == "retry":
-        retry(device)
+    elif action in ("retry", "after-grant"):
+        retry(device, automatic=action == "after-grant")
     elif action in ("pause", "resume"):
         s = status()
         if not s or (action == "pause" and s["mode"] != "remapping"):

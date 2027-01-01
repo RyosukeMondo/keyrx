@@ -151,7 +151,7 @@ pub fn follow(app: &'static App) {
         app.gave_up.store(true, Ordering::Release);
         sign::update(app);
         if !asked_for {
-            sign::tell(app, app.words.stays_off());
+            sign::tell(app, &app.words.stays_off());
         }
         app.wait_to_be_asked();
         sign::update(app);

@@ -20,7 +20,7 @@ use crate::gate::Verdict;
 
 pub const NOT_ALLOWED: &str =
     "macOS does not allow keyrx to change keys yet: System Settings, Privacy & Security, \
-     Accessibility, switch keyrx on. It starts by itself then";
+     Accessibility, allow the keyrx service. Leave the keyboard idle. If needed retry from the K menu";
 
 /// What the tap needs. It stays as long as the process, since macOS may still
 /// call when the tap is gone.

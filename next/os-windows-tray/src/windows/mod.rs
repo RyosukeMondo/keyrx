@@ -189,7 +189,7 @@ impl App {
         let mode = |of: &Option<Status>| of.as_ref().map(|status| status.mode);
         if mode(&before) != mode(&status) {
             if let Some(text) = status.as_ref().and_then(|s| self.words.turned_off(s.mode)) {
-                sign::tell(self, text);
+                sign::tell(self, &text);
             }
         }
         if let Some(status) = status.filter(|_| first) {

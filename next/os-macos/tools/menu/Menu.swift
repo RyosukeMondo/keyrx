@@ -148,6 +148,23 @@ func run(_ program: URL, _ arguments: [String], timeout: Double = 5) -> (ok: Boo
     return (p.terminationStatus == 0, data)
 }
 
+// Require two permission snapshots. A failed restart must not lead to a loop.
+struct GrantCheck {
+    private var next = Date.distantPast
+    private var attempted = false
+
+    mutating func due(_ previous: Display, at now: Date = Date()) -> Bool {
+        guard previous == .permission && !attempted && now >= next else { return false }
+        next = now.addingTimeInterval(15)
+        return true
+    }
+
+    mutating func observe(_ display: Display, restarted: Bool) {
+        if restarted { attempted = true }
+        if display == .active { attempted = false }
+    }
+}
+
 final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
@@ -156,6 +173,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var snapshot = Snapshot(display: .loading, status: nil)
     var polling = false
     var actionPending = false
+    var grantCheck = GrantCheck()
     var message: String?
     var rulesWindow: NSWindow?
     var openingPage = false
@@ -197,10 +215,25 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func refresh() {
         guard !polling && !actionPending else { return }
         polling = true
+        let probe = grantCheck.due(snapshot.display)
         queue.async {
             let result = Snapshot.read()
+            if probe && result.display == .permission {
+                let script = tools.appendingPathComponent("control.py")
+                let reply = run(URL(fileURLWithPath: "/usr/bin/python3"),
+                                ["-I", script.path, "after-grant"], timeout: 40)
+                if reply.data?.starts(with: Data("attempted\n".utf8)) == true {
+                    DispatchQueue.main.async {
+                        self.grantCheck.observe(result.display, restarted: true)
+                        self.polling = false
+                        self.refresh()
+                    }
+                    return
+                }
+            }
             DispatchQueue.main.async {
                 self.polling = false
+                self.grantCheck.observe(result.display, restarted: false)
                 let changed = self.snapshot.display != result.display
                 self.snapshot = result
                 self.render()
@@ -316,7 +349,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func guide() {
         let alert = NSAlert()
         alert.messageText = "変換の許可を設定"
-        alert.informativeText = "Finderで選択される keyrx service.app を「アクセシビリティ」に追加し、オンにします。K ! のままなら「詳細」→「許可後に再取得…」を選んでください。"
+        alert.informativeText = "Finderで選択される keyrx service.app を「アクセシビリティ」に追加し、オンにします。操作を止めて約20秒待ち、K ! のままなら「詳細」→「許可後に再取得…」を選んでください。"
         alert.addButton(withTitle: "Finderと設定を開く")
         alert.addButton(withTitle: "閉じる")
         if alert.runModal() == .alertFirstButtonReturn { reveal(); permissions() }

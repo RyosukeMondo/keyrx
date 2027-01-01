@@ -185,33 +185,52 @@ impl Words {
 
     /// What to say when the rules stop without the menu.
     #[must_use]
-    pub const fn turned_off(self, mode: Mode) -> Option<&'static str> {
+    pub fn turned_off(self, mode: Mode) -> Option<String> {
         match mode {
-            Mode::Emergency => Some(self.pick(
-                "Stopped by the emergency keys. The keys type as they are printed. \
-                 \"Go on\" in the menu starts it again.",
-                "非常用のキーで止めました。普通のキーボードとして使えます。\
-                 このアイコンの「再開」で元に戻ります。",
-            )),
+            Mode::Emergency => Some(
+                self.resume_hint(self.pick("Stopped by the emergency keys.", "緊急停止しました。")),
+            ),
             Mode::PassThrough => Some(self.stays_off()),
             _ => None,
         }
     }
 
+    fn resume_hint(self, reason: &str) -> String {
+        let action = self.entry(Entry::Resume);
+        if self.japanese {
+            format!(
+                "{reason}普通のキーボードとして使えます。メニューの「{action}」で元に戻ります。"
+            )
+        } else {
+            format!(
+                "{reason} The keys type as printed. Choose \"{action}\" in the menu to restart."
+            )
+        }
+    }
+
     #[must_use]
-    pub const fn stays_off(self) -> &'static str {
-        self.pick(
-            "keyrx ended several times and stays off now. The keys type as they are printed. \
-             \"Go on\" starts it again.",
-            "keyrx が何度も終わったので、止めたままにします。普通のキーボードとして使えます。\
-             「再開」でもう一度始めます。",
-        )
+    pub fn stays_off(self) -> String {
+        self.resume_hint(self.pick(
+            "keyrx ended several times and stays off now.",
+            "keyrx が何度も終了したため、停止しています。",
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_notifications_name_the_actual_resume_action() {
+        for japanese in [false, true] {
+            let words = Words { japanese };
+            for mode in [Mode::PassThrough, Mode::Emergency] {
+                let text = words.turned_off(mode).unwrap_or_default();
+                assert!(text.contains(words.entry(Entry::Resume)));
+            }
+        }
+    }
 
     #[test]
     fn the_shared_menu_keeps_its_actions_in_order_in_both_languages() {

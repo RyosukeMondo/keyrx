@@ -3,6 +3,16 @@
 
 #[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
+    // Launch Services starts this exact signed bundle in a fresh process.
+    // Read the TCC decision without installing an event tap or asking for access.
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("--accessibility-status")])
+    {
+        let allowed = keyrx_os_macos::macos::look::is_allowed();
+        println!("{}", if allowed { "allowed" } else { "denied" });
+        return std::process::ExitCode::SUCCESS;
+    }
     keyrx_os_macos::macos::main()
 }
 
