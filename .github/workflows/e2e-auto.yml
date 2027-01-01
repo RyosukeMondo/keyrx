@@ -14,11 +14,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build Daemon
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v4
@@ -64,11 +67,22 @@ jobs:
       - name: Build compiler (release)
         run: cargo build --release -p keyrx_compiler
 
+      # The removed TypeScript runner used to leave an empty report and
+      # return success through tee. Build the maintained HTTP suite instead.
+      - name: Build REST API integration tests
+        shell: bash
+        run: |
+          cargo test --locked --release -p keyrx_daemon --test rest_api_comprehensive_e2e_test --no-run --message-format=json |
+            jq -ser '.[] | select(.target.name == "rest_api_comprehensive_e2e_test" and .executable != null) | .executable' > test-path
+          cp "$(cat test-path)" target/release/rest-api-tests
+
       - name: Upload daemon binary
         uses: actions/upload-artifact@v4
         with:
           name: daemon-binary
-          path: target/release/keyrx_daemon
+          path: |
+            target/release/keyrx_daemon
+            target/release/rest-api-tests
           retention-days: 1
 
       - name: Upload compiler binary
@@ -87,20 +101,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: keyrx_ui/package-lock.json
-
-      - name: Cache npm
-        uses: actions/cache@v4
-        with:
-          path: keyrx_ui/node_modules
-          key: ${{ runner.os }}-npm-${{ hashFiles('keyrx_ui/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-
+      - name: Install runtime libraries
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev libudev-dev
 
       - name: Download daemon binary
         uses: actions/download-artifact@v4
@@ -119,16 +121,6 @@ jobs:
           chmod +x target/release/keyrx_daemon
           chmod +x target/release/keyrx_compiler
 
-      - name: Install frontend dependencies
-        working-directory: keyrx_ui
-        run: npm ci
-
-      - name: Verify dependencies installed
-        working-directory: keyrx_ui
-        run: |
-          echo "Verifying test dependencies..."
-          npm list zod ws @types/ws @types/node || echo "Some dependencies missing - will be resolved by npm ci"
-
       - name: Setup test profile
         run: |
           mkdir -p ~/.config/keyrx/profiles
@@ -141,162 +133,27 @@ jobs:
           echo "Test profile created and compiled"
 
       - name: Run automated E2E tests
-        id: e2e-tests
-        working-directory: keyrx_ui
+        shell: bash
         run: |
-          npm run test:e2e:auto 2>&1 | tee ../e2e-test-output.log
-          echo "Tests completed"
-        continue-on-error: true
+          ./target/release/keyrx_daemon --version
+          chmod +x target/release/rest-api-tests
+          ./target/release/rest-api-tests --test-threads=1 | tee e2e-test-output.log
+          grep -Eq '^test result: ok. [1-9][0-9]* passed' e2e-test-output.log
 
-      - name: Generate HTML report
+      - name: Report API results
         if: always()
-        working-directory: keyrx_ui
         run: |
-          if [ -f test-results.json ]; then
-            npm run test:e2e:auto:report || echo "Failed to generate HTML report"
+          echo '### Automated REST API tests' >> "$GITHUB_STEP_SUMMARY"
+          if test -s e2e-test-output.log; then
+            grep '^test result:' e2e-test-output.log >> "$GITHUB_STEP_SUMMARY" || echo 'Test run incomplete' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "No test results JSON found"
+            echo 'No test output' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload test results (JSON)
+      - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: e2e-test-results
-          path: |
-            keyrx_ui/test-results.json
-            e2e-test-output.log
+          path: e2e-test-output.log
           retention-days: 30
-
-      - name: Upload HTML report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: e2e-test-report
-          path: keyrx_ui/report.html
-          retention-days: 30
-
-      - name: Upload daemon logs on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: daemon-logs
-          path: |
-            /tmp/keyrx-daemon-*.log
-            ~/.config/keyrx/daemon.log
-          retention-days: 7
-
-      - name: Comment PR with results
-        if: always() && github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-
-            // Read test results
-            const resultsPath = path.join(process.cwd(), 'keyrx_ui', 'test-results.json');
-            let summary = '## 🤖 Automated E2E API Test Results\n\n';
-
-            if (fs.existsSync(resultsPath)) {
-              const results = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
-
-              const passed = results.passed || 0;
-              const failed = results.failed || 0;
-              const total = results.total || 0;
-              const duration = results.duration ? (results.duration / 1000).toFixed(2) : '0.00';
-              const passRate = total > 0 ? ((passed / total) * 100).toFixed(1) : '0.0';
-
-              const emoji = failed === 0 ? '✅' : '❌';
-
-              summary += `${emoji} **Results**: ${passed}/${total} tests passed (${passRate}%)\n`;
-              summary += `⏱️ **Duration**: ${duration}s\n`;
-
-              if (failed === 0) {
-                summary += `\n🎉 **All tests passed!** Your changes maintain API compatibility.\n`;
-              } else {
-                summary += `\n⚠️ **Action Required**: ${failed} test(s) failed and need attention.\n`;
-              }
-              summary += `\n`;
-
-              // Add category breakdown if available
-              if (results.categories && Object.keys(results.categories).length > 0) {
-                summary += `### 📊 Test Categories\n\n`;
-                summary += `| Category | Passed | Total | Pass Rate |\n`;
-                summary += `|----------|--------|-------|----------|\n`;
-                Object.entries(results.categories).forEach(([category, stats]) => {
-                  const catPassed = stats.passed || 0;
-                  const catTotal = stats.total || 0;
-                  const catRate = catTotal > 0 ? ((catPassed / catTotal) * 100).toFixed(1) : '0.0';
-                  const catEmoji = catPassed === catTotal ? '✅' : '⚠️';
-                  summary += `| ${catEmoji} ${category} | ${catPassed} | ${catTotal} | ${catRate}% |\n`;
-                });
-                summary += `\n`;
-              }
-
-              if (failed > 0) {
-                summary += `### ❌ Failed Tests (${failed})\n\n`;
-                const failedTests = results.results?.filter(r => r.status === 'fail') || [];
-                failedTests.slice(0, 10).forEach(test => {
-                  summary += `- **${test.name}** (${test.id})\n`;
-                  if (test.error) {
-                    summary += `  \`\`\`\n  ${test.error.substring(0, 200)}...\n  \`\`\`\n`;
-                  }
-                });
-                if (failedTests.length > 10) {
-                  summary += `\n... and ${failedTests.length - 10} more failures\n`;
-                }
-
-                // Add troubleshooting guidance
-                summary += `\n### 🔍 Troubleshooting\n\n`;
-                summary += `To investigate failures:\n`;
-                summary += `1. Check [daemon logs](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) in artifacts\n`;
-                summary += `2. Download [test results JSON](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) for detailed error info\n`;
-                summary += `3. View [HTML report](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) for comprehensive analysis\n`;
-                summary += `4. Run locally: \`cd keyrx_ui && npm run test:e2e:auto\`\n`;
-              }
-
-              if (results.fixAttempts && results.fixAttempts.length > 0) {
-                summary += `\n### 🔧 Auto-Fix Attempts\n\n`;
-                results.fixAttempts.forEach(attempt => {
-                  const icon = attempt.success ? '✅' : '❌';
-                  summary += `${icon} ${attempt.testId}: ${attempt.strategy} - ${attempt.message}\n`;
-                });
-              }
-
-              // Add slowest tests if available
-              if (results.results && results.results.length > 0) {
-                const sortedByDuration = [...results.results]
-                  .filter(r => r.duration)
-                  .sort((a, b) => (b.duration || 0) - (a.duration || 0))
-                  .slice(0, 5);
-
-                if (sortedByDuration.length > 0) {
-                  summary += `\n### ⏱️ Slowest Tests\n\n`;
-                  sortedByDuration.forEach(test => {
-                    const testDuration = ((test.duration || 0) / 1000).toFixed(2);
-                    summary += `- ${test.name} (${test.id}): ${testDuration}s\n`;
-                  });
-                }
-              }
-
-              summary += `\n---\n`;
-              summary += `📊 [View full HTML report](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})\n`;
-
-            } else {
-              summary += '⚠️ Test results not found. Check [workflow logs](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) for details.\n';
-            }
-
-            // Post comment
-            await github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: summary
-            });
-
-      - name: Check test results
-        if: steps.e2e-tests.outcome == 'failure'
-        run: |
-          echo "E2E tests failed. See logs and artifacts for details."
-          exit 1

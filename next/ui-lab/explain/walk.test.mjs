@@ -85,7 +85,13 @@ try {
   await detail.locator('#rows > li').first().waitFor();
   assert.match(await detail.locator('#rows > li').first().innerText(), /A\s*→\s*B/);
   assert.equal(await detail.locator('#rows > li').count(), 1);
-  await Promise.all([detail.waitForEvent('close'), detail.click('#back')]);
+  // The popup can close before Chrome acknowledges the click.
+  const closed = detail.waitForEvent('close');
+  await detail.click('#back').catch(error => {
+    if (!detail.isClosed() || !error.message.includes('Target page, context or browser has been closed')) throw error;
+  });
+  await closed;
+  assert.equal(app.isClosed(), false);
   assert.deepEqual(errors, []);
   console.log('explain: ok');
 } finally {

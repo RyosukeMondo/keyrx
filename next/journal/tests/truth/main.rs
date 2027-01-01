@@ -134,3 +134,52 @@ fn every_sentence_is_said() {
         assert!(seen.contains_key(name), "never said: {name}");
     }
 }
+
+#[test]
+fn two_keyboards_rolling_at_the_same_instant() {
+    use keyrx_engine::{Action, Block, Hold, Key, Keymap, LayerId, Rule, Typing};
+    use keyrx_journal::{Event, What};
+    let key = |s| Key::from_name(s).unwrap();
+    let rule = |name, line, tap, limit, pause| Rule {
+        key: key(name),
+        line,
+        with: vec![],
+        when: vec![],
+        action: Action::TapHold {
+            tap,
+            hold: Hold::Layer(LayerId(0)),
+            limit,
+            typing: Typing::AtOnce,
+            pause,
+        },
+    };
+    let rules = vec![
+        rule("Space", 1, vec![key("A")], 0, 38229),
+        rule("RCtrl", 2, vec![], 1, 0),
+    ];
+    let map = std::sync::Arc::new(Keymap {
+        blocks: vec![Block::new("*".into(), rules).with_chord_time(1)],
+        layers: vec!["nav".into(), "sym".into()],
+    });
+    let event = |at, keyboard, name, press| Event {
+        at,
+        what: What::Key {
+            keyboard,
+            key: key(name),
+            press,
+        },
+    };
+    let input = Recording {
+        keyboards: vec![vec!["USB pad".into()], vec!["other".into()]],
+        events: vec![
+            event(0, 0, "Space", true),
+            event(172, 0, "RCtrl", true),
+            event(172, 0, "Space", false),
+            event(173, 0, "Space", true),
+            event(173, 1, "RCtrl", true),
+            event(173, 0, "RCtrl", false),
+        ],
+        ..Recording::default()
+    };
+    is_true(&(input, u64::MAX), &map, &Seen::default()).unwrap();
+}
