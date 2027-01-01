@@ -14,6 +14,8 @@ pub enum Entry {
     Pause,
     Resume,
     Reload,
+    #[cfg(feature = "viewer")]
+    ViewSettings,
     OpenSettings,
     AtSignIn,
     /// Work in windows of an administrator, too.
@@ -39,6 +41,8 @@ impl Words {
             Entry::Pause => self.pick("Pause", "一時停止"),
             Entry::Resume => self.pick("Go on", "再開"),
             Entry::Reload => self.pick("Read the settings again", "設定を読み込み直す"),
+            #[cfg(feature = "viewer")]
+            Entry::ViewSettings => self.pick("View settings", "設定を画面で見る"),
             Entry::OpenSettings => self.pick("Open the settings file", "設定ファイルを開く"),
             Entry::AtSignIn => self.pick("Start when I sign in", "サインイン時に始める"),
             Entry::Raised => self.pick(
@@ -115,8 +119,8 @@ impl Words {
     #[must_use]
     pub const fn settings_are_wrong(self) -> &'static str {
         self.pick(
-            "The settings file has a mistake. The settings from before stay in use.",
-            "設定ファイルに間違いがあります。前の設定のまま動いています。",
+            "Could not read the settings again.",
+            "設定を読み込み直せませんでした。",
         )
     }
 

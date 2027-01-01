@@ -44,15 +44,15 @@
 .views select[data-chosen="true"] { background: var(--ink); color: var(--desk); }
 
 /* Whether the keyboard on the desk does what the picture shows. */
-.running { display: flex; align-items: center; gap: 7px; font-size: 12.5px; min-height: 20px; }
+.running { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12.5px; min-height: 20px; }
 .running:is([data-running="changes"], [data-running="trialOther"], [data-running="file"], [data-running="other"], [data-running="unused"], [data-running="blind"]) { font-weight: 700; }
 .views button small { font-weight: 400; }
-.running + .running { flex-wrap: wrap; row-gap: 0; }
+.running + .running { row-gap: 0; }
 .running .link { font-size: inherit; min-height: 20px; }
 
 /* The keyboard. */
 .plate { background: var(--plate); border-radius: 12px; padding: 10px; container-type: inline-size; flex: none; }
-#board { --u: calc(100cqw / 15); }
+.keyboard-picture { --u: calc(100cqw / 15); }
 .row { display: flex; }
 .row:first-child { margin-bottom: 5px; }
 .gap { width: calc(var(--u) * var(--w)); flex: none; }

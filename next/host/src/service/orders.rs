@@ -1,15 +1,20 @@
 //! What other threads ask of the loop.
 
+use std::sync::mpsc::Sender;
+
 use crate::beat::Beat;
-use crate::orders::{Order, Owner};
+use crate::orders::{Order, Owner, Profile, ReloadGuard};
 use crate::os::{Os, OsError};
-use crate::protocol::{Ended, Mode, Refused};
+use crate::protocol::{Changed, Ended, Mode, Presence, Refused};
 
 use super::Service;
 
+/// Whoever asked may be gone when the answer comes.
+fn answer<T>(reply: Sender<T>, value: T) {
+    let _ = reply.send(value);
+}
+
 impl<O: Os, B: Beat> Service<O, B> {
-    /// Whoever asked may be gone when the answer comes, so nobody checks
-    /// whether it arrived.
     pub(super) fn order(&mut self, order: Order) -> Result<(), OsError> {
         match order {
             Order::Use {
@@ -17,57 +22,74 @@ impl<O: Os, B: Beat> Service<O, B> {
                 owner,
                 tell,
             } => self.try_out(profile, owner, tell)?,
-            Order::Keep(reply) => {
-                let _ = reply.send(self.keep());
-            }
+            Order::Keep(reply) => answer(reply, self.keep()),
+            Order::BeforeReload(reply) => answer(reply, self.reload_guard()),
+            Order::Reload(guard, profile, reply) => answer(reply, self.reload(&guard, profile)?),
             Order::Back(reply) => {
-                let _ = reply.send(self.trial.is_some());
+                answer(reply, self.trial.is_some());
                 self.go_back(Ended::Asked)?;
             }
             Order::Gone(owner) => self.gone(owner)?,
             Order::Pause => self.pause()?,
             Order::Resume => self.resume(),
-            Order::Record { asker, tell, reply } => {
-                let _ = reply.send(self.ask_to_record(asker, tell));
-            }
+            Order::Record { asker, tell, reply } => answer(reply, self.ask_to_record(asker, tell)),
             Order::Noticed(number, shown) if self.notices.is_latest(number) => {
                 self.noticed(shown);
             }
             Order::Noticed(..) => {}
             Order::RecordOff => self.stop_recording(Refused::Asked)?,
             Order::PlainKeys(on, owner) => self.plain_keys(on, owner)?,
+            Order::TryKeys {
+                expected,
+                loaded_ms,
+                owner,
+                reply,
+            } => self.try_keys(&expected, loaded_ms, owner, reply)?,
             Order::App {
                 now,
                 owner,
                 program,
                 reply,
-            } => {
-                let _ = reply.send(self.say_in_front(now, owner, program));
-            }
+            } => answer(reply, self.say_in_front(now, owner, program)),
             Order::Take(owner, reply) => {
                 let its = self.recording.as_ref().is_some_and(|r| r.owner == owner);
-                let _ = reply.send(its.then(|| self.remap.recorded()).flatten());
+                answer(reply, its.then(|| self.remap.recorded()).flatten());
             }
             Order::InputMethod(new) => self.remap.set_input_method(new)?,
             Order::Session(session) => self.set_session(session)?,
             Order::OtherRemappers(now) => self.others_changed(now)?,
             Order::Locked => self.stop_recording(Refused::Away)?,
-            Order::Status(reply) => {
-                let _ = reply.send(self.status());
-            }
-            Order::News { owner, tell } => {
-                self.listen(owner, tell);
-            }
+            Order::Status(reply) => answer(reply, self.status()),
+            Order::News { owner, tell } => self.listen(owner, tell),
             Order::Running(reply) => {
                 let on = self.mode() == Mode::Remapping;
-                let _ = reply.send(self.profile.clone().filter(|_| on));
+                answer(reply, self.profile.clone().filter(|_| on));
             }
-            Order::Devices(reply) => {
-                let _ = reply.send(self.remap.devices(&self.choice));
-            }
+            Order::Inspect(reply) => answer(reply, self.profile.clone()),
+            Order::Devices(reply) => answer(reply, self.remap.devices(&self.choice)),
             Order::Stop => {}
         }
         Ok(())
+    }
+
+    fn reload_guard(&self) -> Option<ReloadGuard> {
+        if self.trial.is_some() || !matches!(self.mode(), Mode::Remapping | Mode::NoProfile) {
+            return None;
+        }
+        ReloadGuard::new(self.revision, self.profile.as_ref())
+    }
+
+    fn reload(&mut self, guard: &ReloadGuard, new: Profile) -> Result<Option<Profile>, OsError> {
+        let unchanged = self.reload_guard().as_ref() == Some(guard);
+        if !unchanged || !guard.allows(&new.loaded.path) {
+            return Ok(None);
+        }
+        // Record the same rule change as a trial kept at once. No other
+        // connection can replace, keep or cancel it.
+        self.install(new);
+        self.use_rules(Changed::TrialBegan)?;
+        self.notes.clear();
+        Ok(self.profile.clone())
     }
 
     /// Whatever a connection had begun ends with it.
@@ -95,10 +117,44 @@ impl<O: Os, B: Beat> Service<O, B> {
         if self.mode() == before {
             return Ok(());
         }
-        self.look_again = true;
+        self.rules_or_mode_changed();
         if self.mode() == Mode::StandingBy {
             self.stop_recording(Refused::Stopped)?;
             self.remap.let_go_of_all()?;
+        }
+        Ok(())
+    }
+
+    fn try_keys(
+        &mut self,
+        expected: &str,
+        loaded_ms: u64,
+        owner: Owner,
+        reply: Sender<bool>,
+    ) -> Result<(), OsError> {
+        let same = self
+            .profile
+            .as_ref()
+            .is_some_and(|p| p.name == expected && p.loaded.loaded_ms == loaded_ms);
+        // The existing owner may renew only while still holding plain keys
+        // for the identical profile generation.
+        let renew = self.mode() == Mode::PlainKeys && self.plain.contains(&owner);
+        if !same
+            || self.session != Presence::Present
+            || (!renew && self.mode() != Mode::Remapping)
+            || self.trial.is_some()
+            || self.confirm.is_some()
+            || self.recording.is_some()
+        {
+            answer(reply, false);
+            return Ok(());
+        }
+        if !renew {
+            self.plain_keys(true, owner)?;
+        }
+        if reply.send(true).is_err() {
+            // The caller stopped waiting before we could answer.
+            self.plain_keys(false, owner)?;
         }
         Ok(())
     }
@@ -112,7 +168,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         if self.mode() == before {
             return Ok(());
         }
-        self.look_again = true;
+        self.rules_or_mode_changed();
         if self.mode() == Mode::PlainKeys {
             // Before the answer: the next key has to come as it is printed.
             self.refuse(Refused::Stopped)?;

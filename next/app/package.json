@@ -9,6 +9,7 @@
     "wasm": "wasm-pack build --release --target web --out-dir ../app/src/engine ../web && wasm-pack build --release --target web --out-dir ../app/src/engine-scripts ../web --features scripts",
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:viewer": "node build-viewer.js",
     "build:demo": "tsc --noEmit && vite build --mode demo --outDir dist-demo",
     "check": "tsc --noEmit && eslint . && vitest run",
     "types": "tsc --noEmit",

@@ -10,7 +10,7 @@ use keyrx_engine::Keymap;
 use serde::{Deserialize, Serialize};
 
 use crate::files::replace;
-use crate::load::{Loader, Problem};
+use crate::load::{full_path, Loader, Problem};
 use crate::orders::Profile;
 use crate::protocol::{Fault, FaultKind, Reason};
 
@@ -31,6 +31,16 @@ pub struct Found {
     pub name: String,
     pub form: String,
     path: PathBuf,
+}
+
+impl Found {
+    pub(crate) fn full_path(&self) -> String {
+        full_path(&self.path)
+    }
+}
+
+fn is_file_name(file: &str) -> bool {
+    !file.contains(['/', '\\', ':', '\0']) && Path::new(file).extension().is_some()
 }
 
 impl Profiles {
@@ -95,14 +105,30 @@ impl Profiles {
     ///
     /// When there is none, when it is wrong, or when reading takes too long.
     pub fn load(&self, name: &str) -> Result<Profile, Fault> {
-        let mut found = self.list()?.into_iter();
-        let found = found.find(|f| f.name == name || format!("{}.{}", f.name, f.form) == name);
-        let found = found.ok_or_else(|| {
+        let found = self.find(name, |f| {
+            f.name == name || format!("{}.{}", f.name, f.form) == name
+        })?;
+        self.read(found)
+    }
+
+    /// The displayed name may also be the stem of a different file.
+    pub(crate) fn exact(&self, file: &str) -> Result<Found, Fault> {
+        let valid = is_file_name(file);
+        self.find(file, |f| {
+            valid && f.path.file_name() == Some(OsStr::new(file))
+        })
+    }
+
+    fn find(&self, name: &str, matches: impl FnMut(&Found) -> bool) -> Result<Found, Fault> {
+        self.list()?.into_iter().find(matches).ok_or_else(|| {
             Fault::from(Reason::NoSuchProfile {
                 profile: name.to_owned(),
                 folder: self.folder.display().to_string(),
             })
-        })?;
+        })
+    }
+
+    pub(crate) fn read(&self, found: Found) -> Result<Profile, Fault> {
         let loaded = self.in_time(&found)?.map_err(|problems| Fault {
             problems,
             ..Reason::ProfileHasProblems {
@@ -158,6 +184,8 @@ pub struct Kept {
 #[derive(Serialize, Deserialize)]
 struct KeptFile {
     profile: String,
+    #[serde(default)]
+    source_file: Option<String>,
     /// What it meant, see [`Loader::plain`].
     plain: String,
 }
@@ -178,8 +206,11 @@ impl Kept {
         let files = |detail: String| Fault::from(Reason::CannotKeep { detail });
         let plain = self.loader.plain(&profile.loaded.keymap);
         let plain = plain.map_err(|e| files(e.message))?;
-        let profile = profile.name.clone();
-        let text = serde_json::to_string(&KeptFile { profile, plain });
+        let text = serde_json::to_string(&KeptFile {
+            profile: profile.name.clone(),
+            source_file: profile.loaded.source_file.clone(),
+            plain,
+        });
         let text = text.map_err(|e| files(e.to_string()))?;
         replace(&self.file, &text).map_err(|e| files(e.to_string()))
     }
@@ -197,16 +228,20 @@ impl Kept {
         };
         let kept = serde_json::from_str::<KeptFile>(&text).ok();
         let old = kept.and_then(|k| Some((self.loader.read_plain(&k.plain).ok()?, k)));
-        let Some((copy, KeptFile { profile, plain })) = old else {
+        let Some((mut copy, kept)) = old else {
             return (None, vec![Reason::KeptDamaged]);
         };
-        let file = profiles.load(&profile);
+        let file = match &kept.source_file {
+            Some(file) => profiles.exact(file).and_then(|found| profiles.read(found)),
+            // Old copies only have the display name. Trust a match only for identical rules.
+            None => profiles.load(&kept.profile),
+        };
         let same = |p: &Profile| {
             self.loader
                 .plain(&p.loaded.keymap)
-                .is_ok_and(|t| t == plain)
+                .is_ok_and(|t| t == kept.plain)
         };
-        let name = profile.clone();
+        let name = kept.profile.clone();
         let note = match file {
             Ok(file) if same(&file) => return (Some(file), Vec::new()),
             Ok(_) => Reason::KeptChanged { profile: name },
@@ -217,8 +252,18 @@ impl Kept {
                 })),
             },
         };
+        copy.path = full_path(&self.file);
+        copy.from_backup = true;
+        // Generated lines in the kept copy have no relation to the source.
+        // Device and application warnings use these same places.
+        copy.places = Default::default();
+        for note in &mut copy.notes {
+            note.place = None;
+        }
+        // Never pass a path from a damaged backup to the viewer as a file name.
+        copy.source_file = kept.source_file.filter(|file| is_file_name(file));
         let old = Profile {
-            name: profile,
+            name: kept.profile,
             loaded: copy,
         };
         (Some(old), vec![note])

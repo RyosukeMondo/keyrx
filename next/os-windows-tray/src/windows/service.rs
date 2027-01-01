@@ -6,9 +6,8 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use keyrx_host::client::Client;
-use keyrx_host::load::ENDINGS;
 use keyrx_host::platform::Platform as _;
-use keyrx_host::protocol::{Answer, Ask, Body, Fault, Reply};
+use keyrx_host::protocol::{Answer, Ask, Body, Fault, Reason, Reply};
 use keyrx_os_windows::windows::Pc;
 
 use super::{lock, no_folders, sign, App};
@@ -19,7 +18,7 @@ const PROGRAM: &str = "keyrx-background.exe";
 const TIME_TO_START: Duration = Duration::from_secs(10);
 const TRY_AGAIN: Duration = Duration::from_millis(150);
 
-fn connect() -> std::io::Result<Client> {
+pub(super) fn connect() -> std::io::Result<Client> {
     let place = Pc.usual_socket();
     let place = place.ok_or_else(|| std::io::Error::other("Windows does not say who this is"))?;
     Ok(Client::over(Pc.connect(&place)?))
@@ -52,62 +51,47 @@ pub enum Wrong {
     /// There is no file in this folder.
     None(String),
     Said(String),
+    Applied(String),
 }
 
-/// Reads the settings file again and uses it from now on. There is no trial: the
-/// user asked for this very file, and the emergency keys always work.
+/// Read only the source of the running profile. The host checks that
+/// neither a newer profile nor an emergency stop intervened.
 ///
 /// # Errors
 ///
-/// Then the settings from before stay.
+/// The service explains the problem, including a failure to keep a change.
 pub fn use_settings() -> Result<(), Wrong> {
+    let folder = no_folders().profiles().map_err(Wrong::Said)?;
     let mut client = connect().map_err(|e| Wrong::Said(e.to_string()))?;
-    let mut ask = |ask| answer(client.ask(ask)).map_err(Wrong::Said);
-    let Answer::Profiles { profiles } = ask(Ask::Profiles)? else {
-        return Err(Wrong::Said(String::new()));
-    };
-    let used = profiles.iter().find(|p| p.in_use).or(profiles.first());
-    let Some(profile) = used.map(|p| p.name.clone()) else {
-        let folder = no_folders().profiles().map_err(Wrong::Said)?;
+    let source =
+        crate::viewer::menu_source(&folder, &mut client).map_err(|e| Wrong::Said(said(&e)))?;
+    let Some((_, request)) = source else {
         let _ = std::fs::create_dir_all(&folder);
         return Err(Wrong::None(folder.display().to_string()));
     };
-    ask(Ask::Use { profile })?;
-    ask(Ask::Keep).map(|_| ())
+    let reply = client
+        .ask(request)
+        .map_err(|e| Wrong::Said(e.to_string()))?;
+    match reply.body {
+        Body::Error(error) if matches!(error.reason, Some(Reason::CannotKeep { .. })) => {
+            Err(Wrong::Applied(said(&error)))
+        }
+        Body::Error(error) => Err(Wrong::Said(said(&error))),
+        Body::Ok(_) => Ok(()),
+    }
 }
 
-/// The file of the settings that are used, or of the first ones there are.
+/// The same source file the viewer shows, if it is still there.
 ///
 /// # Errors
 ///
-/// The folder that has none.
+/// The folder when the source is missing or cannot be determined.
 pub fn settings_file() -> Result<PathBuf, String> {
     let folder = no_folders().profiles()?;
-    let profiles = match ask(Ask::Profiles) {
-        Ok(Answer::Profiles { profiles }) => profiles,
-        _ => Vec::new(),
-    };
-    let used = profiles.iter().find(|p| p.in_use).or(profiles.first());
-    // Two files of one name have the ending in the name already.
-    let files = used.map(|p| {
-        [
-            folder.join(format!("{}.{}", p.name, p.form)),
-            folder.join(&p.name),
-        ]
-    });
-    let file = files.into_iter().flatten().find(|file| file.is_file());
-    let first = || {
-        let files = std::fs::read_dir(&folder)
-            .ok()?
-            .flatten()
-            .map(|entry| entry.path());
-        let ours = |file: &PathBuf| {
-            file.extension()
-                .is_some_and(|e| ENDINGS.iter().any(|ours| e == *ours))
-        };
-        files.into_iter().find(ours)
-    };
-    file.or_else(first)
+    let mut client = connect().map_err(|e| e.to_string())?;
+    let path = crate::viewer::menu_source(&folder, &mut client).map_err(|e| said(&e))?;
+    path.map(|(file, _)| file)
+        .filter(|file| file.is_file())
         .ok_or_else(|| folder.display().to_string())
 }
 

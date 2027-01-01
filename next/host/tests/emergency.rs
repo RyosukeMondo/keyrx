@@ -9,7 +9,7 @@ use common::{key, profile, setup, Bench};
 use keyrx_engine::Micros;
 use keyrx_host::beat::{Beat, Sign};
 use keyrx_host::fake::Computer;
-use keyrx_host::orders::{Desk, Order};
+use keyrx_host::orders::{Desk, Order, Profile, ReloadGuard};
 use keyrx_host::os::{KeyboardId, Signal, State};
 use keyrx_host::protocol::Mode;
 use keyrx_host::trial::Block;
@@ -20,6 +20,74 @@ const HOSTILE: &str = "Escape = \"A\"\nLCtrl = \"B\"\nRCtrl = \"C\"";
 
 fn ab() -> Bench {
     Bench::new(Some(profile("ab", r#"A = "B""#)))
+}
+
+fn before_read(b: &mut Bench) -> Option<ReloadGuard> {
+    let (reply, answer) = channel();
+    b.give(Order::BeforeReload(reply));
+    answer.recv_timeout(common::LIMIT).unwrap()
+}
+
+fn after_read(b: &mut Bench, guard: ReloadGuard) -> Option<Profile> {
+    let (reply, answer) = channel();
+    b.give(Order::Reload(guard, profile("ab", r#"A = "C""#), reply));
+    answer.recv_timeout(common::LIMIT).unwrap()
+}
+
+#[test]
+fn two_loads_in_one_millisecond_do_not_share_a_generation() {
+    let first = profile("ab", r#"A = "B""#);
+    let loaded_ms = first.loaded.loaded_ms;
+    let mut b = Bench::new(Some(first.clone()));
+    let guard = before_read(&mut b).unwrap();
+    let stale = before_read(&mut b).unwrap();
+    let (reply, answer) = channel();
+    b.give(Order::Reload(guard, first, reply));
+    let applied = answer.recv_timeout(common::LIMIT).unwrap().unwrap();
+    assert!(applied.loaded.loaded_ms > loaded_ms);
+    assert!(after_read(&mut b, stale).is_none());
+}
+
+#[test]
+fn a_reload_cannot_undo_an_emergency_during_the_read() {
+    let mut b = ab();
+    let k = b.plug("kbd");
+    let guard = before_read(&mut b).unwrap();
+    for name in ["LCtrl", "RCtrl", "Escape"] {
+        b.key(k, name, true);
+    }
+    assert!(after_read(&mut b, guard).is_none());
+    assert!(before_read(&mut b).is_none());
+    assert_eq!(b.status().mode, Mode::Emergency);
+    assert!(!b.computer.is_taken(k));
+}
+
+#[test]
+fn even_a_pause_that_ended_during_the_read_stops_the_reload() {
+    let mut b = ab();
+    let guard = before_read(&mut b).unwrap();
+    b.give(Order::Pause);
+    assert!(before_read(&mut b).is_none());
+    b.give(Order::Resume);
+    assert!(after_read(&mut b, guard).is_none());
+    let fresh = before_read(&mut b).unwrap();
+    assert!(after_read(&mut b, fresh).is_some());
+}
+
+#[test]
+fn a_reload_never_replaces_or_keeps_a_competing_trial() {
+    let mut b = ab();
+    let guard = before_read(&mut b).unwrap();
+    let another = before_read(&mut b).unwrap();
+    let _news = b.try_out(profile("ab", r#"A = "D""#), 7);
+    assert!(before_read(&mut b).is_none());
+    assert!(after_read(&mut b, guard).is_none());
+    assert!(b.status().running.unwrap().on_trial);
+    b.give(Order::Gone(7));
+    assert!(after_read(&mut b, another).is_none());
+    let k = b.plug("kbd");
+    b.key(k, "A", true);
+    assert_eq!(b.typed(), "+B");
 }
 
 #[test]

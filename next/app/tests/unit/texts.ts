@@ -6,6 +6,8 @@ import { CLAIMS } from './claims.ts';
  * path, or by the beginning of it with a dot or a star. */
 export const LABELS = [
   'title', 'leave.title', 'leave.stay', 'leave.go', 'loading', 'close', 'cancel', 'undo', 'sentence.', 'typing.', 'spokenJis.', 'board.slide', 'elsewhere.seen', 'elsewhere.here', 'elsewhere.file', 'elsewhere.take*', 'comments.list', 'failed.lead', 'failed.said', 'apps.because.off', 'pause', 'nothing', 'never', 'blank', 'within', 'otherSet', 'inTurn', 'andThen', 'whileThen',
+  'inspect.refresh',
+  'inspect.open', 'inspect.key', 'inspect.assignment', 'inspect.all', 'inspect.file', 'inspect.choose', 'inspect.snapshot',
   'kinds.', 'moreKinds', 'backToPrinted', 'key.', 'shortModifier.', 'spoken.', 'view.', 'look.', 'demoEditor',
   'top.demo', 'top.demoMore', 'top.profile', 'top.keyboard', 'top.layout', 'top.look', 'top.pause',
   'ear.pick', 'ear.decide', 'ear.ask*', 'ear.idle', 'ear.readOnly',
@@ -25,6 +27,13 @@ export const LABELS = [
 /** Claims that this work does not reach, or that need more than the state: the
  * file with the test that holds each of them to the truth. */
 export const ELSEWHERE: Record<string, string> = {
+  'inspect.reopen': 'walk/layout.spec.ts',
+  'inspect.freshness': 'walk/layout.spec.ts',
+  'inspect.help': 'walk/layout.spec.ts',
+  'inspect.unavailable': 'walk/layout.spec.ts',
+  'inspect.count': 'walk/layout.spec.ts',
+  'inspect.compare': 'walk/layout.spec.ts',
+  'inspect.invalid': 'walk/layout.spec.ts',
   'why.': 'unit/reason.test.ts',
   'elsewhere.before': 'unit/file.test.ts',
   'elsewhere.added': 'unit/file.test.ts',

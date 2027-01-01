@@ -124,20 +124,23 @@ function otherRules(s: State): Block | 'none' | null {
   return blockFor(effective(live(s, running.keymap)), how.who[0] ?? s.match) ?? 'none';
 }
 
-/** What the key does there. */
-export function runningAction(s: State, key: KeyName): { action: Action | null } | null {
-  const block = otherRules(s);
-  if (!block || block === 'none') return block && { action: null };
-  return { action: ruleAt({ keyboards: [block] }, { match: block.match, when: s.when, key, with: [] })?.action ?? null };
-}
-
-/** Whether the key is in other chords there, or has another time for them. */
-export function chordsWait(s: State, key: KeyName): boolean {
+// Compare the two maps once per picture, not once per key.
+export function compareRunning(s: State) {
   const other = otherRules(s);
-  if (!other) return false;
   const now = other === 'none' ? undefined : other;
-  const own = (of: Block | undefined) => of && { ...of, hands: [], rules: chordsOf({ keyboards: [of] }, of.match, s.when, key) };
-  return !sameBlock(own(now), own(blockOf(effective(draftOf(s)), s.match)));
+  const draft = other && blockOf(effective(draftOf(s)), s.match);
+  return {
+    action(key: KeyName): { action: Action | null } | null {
+      if (!now) return other ? { action: null } : null;
+      return { action: ruleAt({ keyboards: [now] }, { match: now.match, when: s.when, key, with: [] })?.action ?? null };
+    },
+    /** Whether the key is in other chords there, or has another time for them. */
+    chordsWait(key: KeyName): boolean {
+      if (!other) return false;
+      const own = (of: Block | null | undefined) => of ? { ...of, hands: [], rules: chordsOf({ keyboards: [of] }, of.match, s.when, key) } : undefined;
+      return !sameBlock(own(now), own(draft));
+    },
+  };
 }
 
 /** Whether the keyboards do what the file of the open profile says. */

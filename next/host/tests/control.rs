@@ -5,11 +5,12 @@
 #[path = "common/running.rs"]
 mod running;
 
-use std::time::{Duration, Instant};
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use keyrx_host::control;
-use keyrx_host::protocol::{Answer, Ask, Body, Ended, FaultKind, Mode};
-use running::{keys, rules, Running};
+use keyrx_host::protocol::{Answer, Ask, Body, Ended, FaultKind, Inspection, Mode, Reason};
+use running::{keys, rules, view, Running};
 
 #[test]
 fn a_bad_file_never_replaces_a_good_profile() {
@@ -135,6 +136,249 @@ fn profiles_are_listed_with_their_form() {
         r.ok(Ask::Check { profile }),
         Answer::Checked { rules: 1, .. }
     ));
+}
+
+fn now_ms() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    u64::try_from(now.as_millis()).unwrap()
+}
+
+const WITH_NOTE: &str = "version = 1\n[[keyboard]]\n[[keyboard.when]]\nlayer = \"nav\"\n\
+    [keyboard.when.keys]\nA = { layer = \"nav\" }\n";
+
+#[test]
+fn inspect_keeps_the_loaded_rules_and_lines_even_while_paused() {
+    let mut r = Running::new();
+    assert_eq!(r.ok(Ask::Inspect), Answer::Inspection { live: None });
+    r.profile("p.toml", WITH_NOTE);
+    let before = now_ms();
+    r.keep("p");
+    let after = now_ms();
+    r.profile("p.toml", "broken");
+    let live = view(&mut r, Ask::Inspect);
+    assert_eq!(live.profile, "p");
+    assert_eq!(live.form, "toml");
+    assert_eq!(live.source_file.as_deref(), Some("p.toml"));
+    assert_eq!(
+        Path::new(&live.path),
+        r.folder.path().join("profiles/p.toml")
+    );
+    assert!((before..=after).contains(&live.loaded_ms));
+    assert!(!live.from_backup);
+    assert_eq!(live.layers, ["nav"]);
+    let place = live.blocks[0].rules[0].place.as_ref().unwrap();
+    assert_eq!((place.file.as_str(), place.line), ("p.toml", 6));
+    assert_eq!(live.notes[0].place.as_ref(), Some(place));
+    let Answer::Rules {
+        fingerprint,
+        text,
+        layers,
+        blocks,
+    } = r.ok(Ask::Rules)
+    else {
+        panic!("no rules");
+    };
+    assert_eq!(live.fingerprint, fingerprint);
+    assert_eq!(live.text, text);
+    assert_eq!(live.layers, layers);
+    assert_eq!(live.blocks, blocks);
+
+    r.ok(Ask::Pause);
+    assert_eq!(view(&mut r, Ask::Inspect), live);
+    assert_eq!(r.fault(Ask::Rules).kind, FaultKind::NoProfile);
+    let paused = r.status();
+    assert_eq!(paused.mode, Mode::Paused);
+    assert!(paused.running.is_none() && paused.returns.is_none());
+}
+
+#[test]
+fn preview_reads_edits_without_changing_the_loaded_or_kept_profile() {
+    let mut r = Running::new();
+    r.profile("p.toml", &rules(r#"A = "B""#));
+    r.keep("p");
+    let live = view(&mut r, Ask::Inspect);
+    let kept = r.folder.path().join("kept.json");
+    let original = std::fs::read(&kept).unwrap();
+    r.profile("p.toml", WITH_NOTE);
+    let before = now_ms();
+    let preview = view(
+        &mut r,
+        Ask::Preview {
+            file: "p.toml".into(),
+        },
+    );
+    assert!((before..=now_ms()).contains(&preview.loaded_ms));
+    assert_eq!(preview.profile, "p");
+    assert_eq!(preview.path, live.path);
+    assert_eq!(preview.source_file, live.source_file);
+    assert!(!preview.from_backup);
+    assert_ne!(preview.fingerprint, live.fingerprint);
+    assert_eq!(preview.layers, ["nav"]);
+    assert_eq!(preview.notes[0].place.as_ref().unwrap().line, 6);
+    assert_eq!(preview.blocks[0].rules[0].place.as_ref().unwrap().line, 6);
+    assert_eq!(view(&mut r, Ask::Inspect), live);
+    assert!(r.status().trial_seconds_left.is_none());
+    assert_eq!(std::fs::read(kept).unwrap(), original);
+}
+
+#[test]
+fn preview_reports_the_same_problems_as_check() {
+    let mut r = Running::new();
+    r.profile("bad.toml", "broken");
+    for name in ["missing.toml", "bad.toml", "../bad.toml"] {
+        let file = name.to_owned();
+        let check = r.fault(Ask::Check {
+            profile: file.clone(),
+        });
+        assert_eq!(r.fault(Ask::Preview { file }), check);
+    }
+    assert_eq!(r.ok(Ask::Inspect), Answer::Inspection { live: None });
+}
+
+fn reload(file: &str, live: Option<&Inspection>) -> Ask {
+    Ask::Reload {
+        file: file.into(),
+        expected: live.map(|p| p.profile.clone()),
+        loaded_ms: live.map(|p| p.loaded_ms),
+    }
+}
+
+#[test]
+fn preview_and_reload_only_read_exact_file_names() {
+    let mut r = Running::new();
+    r.profile("daily.toml.rhai", "broken");
+    r.profile("work.toml", WITH_NOTE);
+    for file in [
+        "daily.toml",
+        "work",
+        "./work.toml",
+        r"..\work.toml",
+        "WORK.toml",
+    ] {
+        let preview = Ask::Preview { file: file.into() };
+        for ask in [preview, reload(file, None)] {
+            assert_eq!(r.fault(ask).kind, FaultKind::NoSuchProfile);
+        }
+    }
+    assert_eq!(r.ok(Ask::Inspect), Answer::Inspection { live: None });
+    r.profile("daily.toml", WITH_NOTE);
+    r.profile("daily.rhai", "broken");
+    let file = "daily.toml".to_owned();
+    let preview = view(&mut r, Ask::Preview { file: file.clone() });
+    assert_eq!(preview.profile, file);
+    assert_eq!(r.ok(reload(&file, None)), Answer::Done);
+    let live = view(&mut r, Ask::Inspect);
+    assert_eq!(live.path, preview.path);
+    assert_eq!(
+        r.fault(reload("daily.toml.rhai", Some(&live))).kind,
+        FaultKind::Busy
+    );
+    assert_eq!(
+        r.fault(reload("daily.rhai", Some(&live))).kind,
+        FaultKind::Busy
+    );
+    assert_eq!(view(&mut r, Ask::Inspect), live);
+}
+
+#[test]
+fn reload_checks_the_inspected_generation_and_keeps_only_the_new_rules() {
+    let mut r = Running::new();
+    let file = "p.toml";
+    r.profile(file, &rules(r#"A = "B""#));
+    assert_eq!(r.ok(reload(file, None)), Answer::Done);
+    let first = view(&mut r, Ask::Inspect);
+    r.profile(file, WITH_NOTE);
+    let mut wrong = first.clone();
+    wrong.profile = "other".into();
+    for stale in [reload(file, None), reload(file, Some(&wrong))] {
+        assert_eq!(r.fault(stale).kind, FaultKind::Busy);
+    }
+    assert_eq!(view(&mut r, Ask::Inspect), first);
+    assert_eq!(r.ok(reload(file, Some(&first))), Answer::Done);
+    let second = view(&mut r, Ask::Inspect);
+    assert_ne!(second.loaded_ms, first.loaded_ms);
+    assert_ne!(second.fingerprint, first.fingerprint);
+    assert!(r.status().trial_seconds_left.is_none());
+    assert_eq!(r.fault(Ask::Keep).kind, FaultKind::NoTrial);
+    assert_eq!(r.fault(reload(file, Some(&first))).kind, FaultKind::Busy);
+
+    r.profile(file, &rules(r#"A = "C""#));
+    let mut r = Running::in_folder(r.folder);
+    let copy = view(&mut r, Ask::Inspect);
+    assert!(copy.from_backup);
+    assert_eq!(copy.fingerprint, second.fingerprint);
+    assert_eq!(copy.source_file.as_deref(), Some(file));
+    r.profile("other.toml", WITH_NOTE);
+    assert_eq!(
+        r.fault(reload("other.toml", Some(&copy))).kind,
+        FaultKind::Busy
+    );
+    assert_eq!(r.ok(reload(file, Some(&copy))), Answer::Done);
+    assert!(!view(&mut r, Ask::Inspect).from_backup);
+    assert!(r.status().notes.is_empty());
+}
+
+#[test]
+fn a_backup_never_switches_to_a_script_with_the_same_name() {
+    let mut r = Running::new();
+    r.profile("daily.toml", &rules(r#"A = "B""#));
+    r.keep("daily");
+    let folder = r.folder.path().join("profiles");
+    std::fs::rename(folder.join("daily.toml"), folder.join("saved")).unwrap();
+    let script = r#"device_start("*"); map("A", "VK_C"); device_end();"#;
+    r.profile("daily.rhai", script);
+    let mut r = Running::in_folder(r.folder);
+    let copy = view(&mut r, Ask::Inspect);
+    assert!(copy.from_backup);
+    assert_eq!(copy.source_file.as_deref(), Some("daily.toml"));
+    assert!(matches!(
+        r.status().reasons.first(),
+        Some(Reason::KeptUnusable { because, .. })
+            if matches!(**because, Reason::NoSuchProfile { .. })
+    ));
+    let wrong = reload("daily.rhai", Some(&copy));
+    assert_eq!(r.fault(wrong).kind, FaultKind::Busy);
+    assert_eq!(view(&mut r, Ask::Inspect), copy);
+    r.profile("daily.toml", WITH_NOTE);
+    assert_eq!(r.ok(reload("daily.toml", Some(&copy))), Answer::Done);
+    assert_eq!(view(&mut r, Ask::Inspect).profile, "daily.toml");
+}
+
+#[test]
+fn a_failed_write_reports_that_reload_already_applied() {
+    let mut r = Running::new();
+    std::fs::create_dir(r.folder.path().join("kept.json")).unwrap();
+    r.profile("p.toml", WITH_NOTE);
+    let fault = r.fault(reload("p.toml", None));
+    assert_eq!(fault.kind, FaultKind::Files);
+    assert!(matches!(fault.reason, Some(Reason::CannotKeep { .. })));
+    assert!(fault.message.starts_with("reload applied, but "));
+    assert_eq!(view(&mut r, Ask::Inspect).profile, "p");
+    assert!(r.status().trial_seconds_left.is_none());
+}
+
+#[test]
+fn only_a_matching_file_supplies_original_lines_on_restart() {
+    let mut r = Running::new();
+    r.profile("p.toml", WITH_NOTE);
+    r.keep("p");
+    r.profile("p.toml", &format!("# moved\n{WITH_NOTE}"));
+    let mut r = Running::in_folder(r.folder);
+    let same = view(&mut r, Ask::Inspect);
+    assert!(!same.from_backup);
+    assert_eq!(same.blocks[0].rules[0].place.as_ref().unwrap().line, 7);
+
+    for changed in [rules(r#"A = "C""#), "broken".into()] {
+        r.profile("p.toml", &changed);
+        r = Running::in_folder(r.folder);
+        let copy = view(&mut r, Ask::Inspect);
+        assert!(copy.from_backup);
+        assert_eq!(Path::new(&copy.path), r.folder.path().join("kept.json"));
+        assert_eq!(copy.fingerprint, same.fingerprint);
+        assert_eq!(copy.text, same.text);
+        assert_eq!(copy.blocks[0].rules[0].place, None);
+        assert_eq!(copy.notes[0].place, None);
+    }
 }
 
 #[test]

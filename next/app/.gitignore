@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-demo/
+dist-viewer/
+view-server/target/
 dist-lab/
 dist-service/
 src/engine/
@@ -8,3 +10,4 @@ src/engine-scripts/
 test-results/
 shots/
 src-tauri/gen/
+dist-view/

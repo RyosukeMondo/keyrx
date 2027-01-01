@@ -8,11 +8,17 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use keyrx_engine::Keymap;
 use keyrx_profile::{Form, Places};
 use serde::{Deserialize, Serialize};
+
+/// Only the declarative settings format is writable from a screen.
+#[must_use]
+pub fn editable(path: &Path) -> bool {
+    Form::of(path).is_some_and(Form::editable)
+}
 
 /// A line of a file. A profile can consist of several files.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -43,6 +49,12 @@ pub struct Loaded {
     pub keymap: Arc<Keymap>,
     /// The form it is written in: the ending of its file.
     pub form: String,
+    /// Full path at load time, empty for text supplied in memory.
+    pub path: String,
+    /// Original file name with its ending, even when reading a kept copy.
+    pub source_file: Option<String>,
+    pub loaded_ms: u64,
+    pub from_backup: bool,
     /// Odd but allowed.
     pub notes: Vec<Problem>,
     /// File and line of every rule.
@@ -168,8 +180,24 @@ fn fingerprint(theirs: &keyrx_profile::Loaded) -> String {
     format!("{hash:016x}")
 }
 
-fn loaded(theirs: keyrx_profile::Loaded, folder: &Path) -> Loaded {
+pub(crate) fn full_path(file: &Path) -> String {
+    let path = std::path::absolute(file).unwrap_or_else(|_| file.to_owned());
+    path.display().to_string()
+}
+
+fn loaded(theirs: keyrx_profile::Loaded, file: Option<&Path>) -> Loaded {
+    let folder = file.and_then(Path::parent).unwrap_or(Path::new(""));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
     Loaded {
+        path: file.map(full_path).unwrap_or_default(),
+        source_file: file
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .map(str::to_owned),
+        loaded_ms: u64::try_from(now.as_millis()).unwrap_or(u64::MAX),
+        from_backup: false,
         fingerprint: fingerprint(&theirs),
         keymap: Arc::new(theirs.keymap),
         form: theirs.form.ending().to_owned(),
@@ -208,10 +236,9 @@ impl Loader for ProfileFiles {
                 keyrx_profile::apart::load_apart(&mut command, file)
             }
         };
-        let folder = file.parent().unwrap_or(Path::new(""));
         match result {
-            Ok(theirs) => Ok(loaded(theirs, folder)),
-            Err(problems) => Err(ours(problems, folder)),
+            Ok(theirs) => Ok(loaded(theirs, Some(file))),
+            Err(problems) => Err(ours(problems, file.parent().unwrap_or(Path::new("")))),
         }
     }
 
@@ -229,10 +256,9 @@ impl Loader for ProfileFiles {
     }
 
     fn read_plain(&self, text: &str) -> Result<Loaded, Vec<Problem>> {
-        let nowhere = Path::new("");
         let host = keyrx_profile::here(Arc::new(keyrx_profile::NoFiles));
         keyrx_profile::load_text("the kept copy", text, Form::Settings, &host)
-            .map(|theirs| loaded(theirs, nowhere))
-            .map_err(|problems| ours(problems, nowhere))
+            .map(|theirs| loaded(theirs, None))
+            .map_err(|problems| ours(problems, Path::new("")))
     }
 }

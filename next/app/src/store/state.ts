@@ -42,7 +42,7 @@ export interface OnTrial {
   removed: Comment[];
 }
 
-export type DialogName = 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'renew' | 'save' | 'demo' | 'leave';
+export type DialogName = 'inspect' | 'profiles' | 'keyboards' | 'look' | 'start' | 'copy' | 'record' | 'renew' | 'save' | 'demo' | 'leave';
 
 export interface State {
   ready: boolean;

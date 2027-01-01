@@ -8,8 +8,86 @@ mod running;
 use std::time::{Duration, Instant};
 
 use keyrx_host::load::{Loader, ProfileFiles};
-use keyrx_host::protocol::{Answer, Ask, Body, FaultKind, Mode};
-use running::{keys, rules, Running};
+use keyrx_host::orders::Order;
+use keyrx_host::protocol::{Answer, Ask, Body, FaultKind, Inspection, Mode, Presence};
+use running::{keys, rules, view, Running};
+
+#[test]
+fn only_identical_rules_can_supply_the_source_of_an_old_backup() {
+    let mut r = Running::new();
+    r.profile("work.toml", &rules(r#"A = "B""#));
+    r.keep("work");
+    let live = view(&mut r, Ask::Inspect);
+    let old = serde_json::json!({ "profile": "work", "plain": live.text });
+    std::fs::write(r.folder.path().join("kept.json"), old.to_string()).unwrap();
+    let mut r = Running::in_folder(r.folder);
+    let same = view(&mut r, Ask::Inspect);
+    assert!(!same.from_backup);
+    assert_eq!(same.source_file.as_deref(), Some("work.toml"));
+
+    r.profile("work.toml", &rules(r#"A = "C""#));
+    let mut r = Running::in_folder(r.folder);
+    let copy = view(&mut r, Ask::Inspect);
+    assert!(copy.from_backup);
+    assert_eq!(copy.source_file, None);
+    assert_eq!(copy.fingerprint, live.fingerprint);
+    let reload = Ask::Reload {
+        file: "work.toml".into(),
+        expected: Some(copy.profile),
+        loaded_ms: Some(copy.loaded_ms),
+    };
+    assert_eq!(r.fault(reload).kind, FaultKind::Busy);
+    assert_eq!(r.ok(Ask::PlainKeys { on: true }), Answer::Done);
+    assert_eq!(r.status().mode, Mode::PlainKeys);
+    assert_eq!(r.ok(Ask::PlainKeys { on: false }), Answer::Done);
+    assert_eq!(r.status().mode, Mode::Remapping);
+}
+
+#[test]
+fn a_key_trial_belongs_to_one_connection_and_one_load() {
+    let mut r = Running::new();
+    r.profile("work.toml", &rules(r#"A = "B""#));
+    r.keep("work");
+    let first = view(&mut r, Ask::Inspect);
+    let request = |view: &Inspection| Ask::TryKeys {
+        expected: view.profile.clone(),
+        loaded_ms: view.loaded_ms,
+    };
+    for session in [Presence::Unknown, Presence::Away] {
+        r.desk.give(Order::Session(session));
+        assert_eq!(r.fault(request(&first)).kind, FaultKind::Busy);
+    }
+    r.desk.give(Order::Session(Presence::Present));
+    r.keep("work");
+    let current = view(&mut r, Ask::Inspect);
+    let wrong = Ask::TryKeys {
+        expected: "other".into(),
+        loaded_ms: current.loaded_ms,
+    };
+    for stale in [wrong, request(&first)] {
+        assert_eq!(r.fault(stale).kind, FaultKind::Busy);
+        assert_eq!(r.status().mode, Mode::Remapping);
+    }
+    let mut other = r.other_client();
+    let reply = other.ask(request(&current)).unwrap();
+    assert_eq!(reply.body, Body::Ok(Answer::Done));
+    assert_eq!(r.fault(request(&current)).kind, FaultKind::Busy);
+    r.ok(Ask::PlainKeys { on: false });
+    assert_eq!(r.status().mode, Mode::PlainKeys);
+    assert_eq!(
+        other.ask(request(&current)).unwrap().body,
+        Body::Ok(Answer::Done)
+    );
+    // A competing client can replace this profile in between renewals.
+    r.keep("work");
+    assert!(matches!(
+        other.ask(request(&current)).unwrap().body,
+        Body::Error(_)
+    ));
+    let reply = other.ask(Ask::PlainKeys { on: false }).unwrap();
+    assert_eq!(reply.body, Body::Ok(Answer::Done));
+    assert_eq!(r.status().mode, Mode::Remapping);
+}
 
 #[test]
 fn ids_of_rules_are_the_same_everywhere() {

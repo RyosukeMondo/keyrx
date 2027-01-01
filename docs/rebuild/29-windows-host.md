@@ -171,31 +171,145 @@ hook thread; if the whole worker is held up for 1.5 s it is ended and started ag
 
 ## The sign in the tray
 
-`next/os-windows-tray`, program `keyrx-tray.exe`. It sees no key: it starts the service, follows it through the pipe (`Ask::News`) and shows its mode: running, paused, standing by, off.
+`next/os-windows-tray`, program `keyrx-tray.exe`. It starts the service, follows it through the pipe (`Ask::News`) and shows its mode. Only the explicitly started keyboard layout window requests foreground raw key positions.
 
-- **Menu**: pause / go on, read the settings again, open the settings file, start at sign-in, also in windows of an administrator, go back to yamy, quit.
+- **Menu**: pause / go on, view settings, read the settings again, open the settings file, start at sign-in, also in windows of an administrator, go back to yamy, quit.
 - **First start**: the first profile in `%APPDATA%\keyrx-next\profiles` is used and kept.
 - **yamy runs**: it asks, ends yamy after a yes, and remembers how it was started. "Go back to yamy" quits keyrx and starts it again. No file of yamy is touched.
 - **The service ends by itself**: the tray releases every key that Windows believes down, and starts it again after 0.3, 2, 5 and 15 s, at most four times in ten minutes; then it stays off and says so.
   This is behind the layers above: the watchdog restarts the worker, and after three crashes in a row no keyboard is used.
 - **The emergency keys were pressed, or the keyboard is left alone after crashes**: a notice says so, and that "go on" brings the rules back.
 
-### Showing the settings that are in use: what the service already hands out
+### Viewing and editing the loaded settings
 
-Nothing has to be added to the service for this. Definition: `next/host/src/protocol.rs`; examples: `21-linux-host.md`, "rules and why". From the tray: `ask(Ask::Rules)` in
-`next/os-windows-tray/src/windows/service.rs`.
+「K」→「設定を画面で見る」で、この PC のブラウザーに日本語配列が開きます。
 
-| Question | Answer | What is in it |
-|---|---|---|
-| `Ask::Rules` | `Answer::Rules` | the rules that the service **runs**, not those in the file: `fingerprint`, `layers`, `text` (all rules, written anew as a settings file, without the user's comments) and `blocks`: for each keyboard its rules with `keys` and `place` (`file`, `line` in the **user's own file**) |
-| `Ask::Status` | `Answer::Status` | mode, the profile in use with its `fingerprint`, `notes` as sentences |
-| `Ask::News` | `Answer::News`, again after every change | the same status; a new `fingerprint` means: ask for the rules again |
-| `Ask::Check { profile }` | `Answer::Checked`, or a fault with `problems` | reads the file as it is **now** without using it: every mistake with file, line and message |
+- 小さい字が刻印、大きい字が出力、下の帯が長押しなどの働きです。上のボタンで層を重ねて選べます。「基本」で全ての層を外せます。
+  キーを選ぶと、採用した行、同時に条件を満たしても負けた行、条件の違う行が分かります。
+- 「打って確かめる」は既定でオフです。オンにしたボタンにフォーカスがある間だけ、キーの入れ替えを一時停止し、
+  この画面に届いたキーを同じエンジンで試します。ほかのアプリやパスワード欄の打鍵は取得しません。画面を離れる、Esc、Tab、または約1分で終了します。
+  Windows やブラウザーが受け取るキー、IME が変換中のキーは図から選んでください。Windows の半角／全角は `Grave` として扱います。
+- 保存してもキーの絵は実際に読み込んだままです。画面下に「未反映」の差が出ます。「読み込み直す」で反映し、反映後の違いを確認できます。
+  誤りがあれば前の設定を使い続けます。ファイルを直すときは「K」→「設定ファイルを開く」を使います。
+- 古い控えから復旧して元のファイルを特定できないときは、PowerShell で `cd "$env:LOCALAPPDATA\Programs\keyrx"` を実行します。
+  管理者版の場合は、管理者権限の PowerShell で `cd "$env:ProgramFiles\keyrx"` を実行します。
+  `.\keyrx.exe profiles list` で名前を確認します。`.\keyrx.exe profiles use 設定名` でその設定を試し、正しく動いたら `y` を入力して保存します。
+- トレイが管理者権限で動くときは、読み込み直しや打鍵確認の開始を別のウィンドウで確認します。ブラウザーは通常の権限のままです。
+  「keyrx の確認待ち」で別のウィンドウが見えないときは、タスクバーの K を選びます。
+  60 秒間応答しない場合や「確認を取り消す」を押した場合は、設定画面からやり直せます。
+  「はい」と答えたら 20 秒以内に「確認を始める」を押します。それまではキー変換が続きます。
 
-- What a key does is in `text`, not in `blocks`. Rule R of block B in `blocks` is the same as rule R of block B when `text` is read (`keyrx_config`, or `next/web` in a page).
-- `Ask::Rules` says `no_profile` while none runs.
-- **With the rights of an administrator the pipe answers only clients that have them too.** A window with ordinary rights gets nothing then. So the tray has to ask and hand the answer on, and
-  a page or port it opens for that must not let ordinary programs command the service.
+The tray asks the service over the same pipe as the CLI. The protocol is in `next/host/src/protocol.rs`.
+
+| Request | Result |
+|---|---|
+| `Inspect` | The profile loaded in the service, also when paused. Includes path, time of reading, fingerprint, structured notes, canonical text of the **actual keymap**, and original file and line by block and rule index. No file access. A fallback to the last kept copy is marked and has no original line numbers. A new backup names the source file. A legacy fallback with no known filename cannot be reloaded here. |
+| `Preview` | The same structure for a separate read of the file, or a fault with places. Never applied. The page checks every two seconds while visible, rereading on a change of file size or modification time and also after 20 seconds for imported files. ファイルを確認 forces a read. |
+| `Reload` | The service checks the exact displayed file, profile and load time, and rechecks the service state and generation after loading. A pause, emergency, replacement or competing trial cancels the change. The reply distinguishes a failure to keep an applied profile. |
+| `Status` | Mode, version, trial, recording and session state. Active key data is excluded from the page. |
+| `TryKeys` | Used in the try field or for a row in the foreground layout window. The service checks the displayed generation, session, mode and absence of a trial or recording before granting plain keys in one step. Closing that pipe restores remapping. There is no recording request. |
+| `Rules`, `News`, `Check` | Existing clients keep their wire format and semantics. `Rules` still needs an actively running profile. |
+
+The browser loads a second copy of the same engine in WebAssembly. It looks up all candidates in engine order, including rules after the winner.
+Manual combinations of layers, held modifiers, IME and other conditions are hypothetical. The try field handles browser keyboard events locally.
+A tap-hold with `after = "never"` changes its layer when the next key decides it. The browser cannot distinguish two physical keyboards or
+know another program's foreground or input language. For a profile with several blocks, select the block to examine.
+
+The only listener is in `keyrx-tray.exe`, opened by the menu on a random port of IPv4 loopback. The two programs which handle keys still import no network library.
+Static files are embedded. A 256-bit random capability travels in the launch URL fragment, removed from the address by the page.
+Every API request is an empty POST with exact Host, Origin and a custom header. In addition to revision and attempt numbers, an edit header may specify rule changes, a restore request, a physical layout or a selected device. The entire request header is limited to 16 KiB. The tray resolves the path from the service and holds the original and the draft. The browser cannot specify a path or upload a profile.
+A closed tab sends a close request. An abandoned server expires after three minutes. The separate plain-key lease expires after 1.5 seconds of silence
+or a minute in all. The raised tray asks on a separate thread. Short requests with the same action, attempt and revision
+collect the reply once. The HTTP loop still answers state, cancel and close. A missing answer expires in 60 seconds.
+A yes offers a 20-second window for a second click, measured from the native answer. No key lease exists while waiting.
+There is no new listener on the keyboard thread. Avoid sharing the launch address or opening it with untrusted browser extensions.
+
+#### Build and repeat the walk
+
+From the root, with the same cargo-xwin, Docker and Windows SDK cache as the Windows build, plus Node, pnpm, wasm-pack and the wasm32-unknown-unknown Rust target:
+
+```sh
+next/os-windows-tray/tools/daily.sh examples/dvorak_jis_layers.toml
+# target/windows-out/daily/keyrx-setup.exe
+cargo test -p keyrx-os-windows-tray -p keyrx-host -p keyrx-web
+cargo build -p keyrx-os-windows-tray --features viewer --example viewer
+node next/os-windows-tray/tools/walk.mjs
+node next/os-windows-tray/tools/edit.mjs
+cargo test -p keyrx-os-windows --test compact_jis
+node next/os-windows-tray/tools/redisplay.mjs
+```
+
+Only the `viewer` feature embeds the four assets and adds the menu entry. The daily build enables it. A plain Cargo test needs no generated assets.
+The installer keeps existing settings. The optional argument only supplies a file for a fresh installation.
+Use the previous installer to go back. This does not undo changes made by hand to the settings file.
+The walk needs Playwright Chromium and Linux. It starts a real service on a pretend keyboard, using the public example, and exercises the embedded files
+over the same loopback server. Its screenshots are in `target/viewer-shots`.
+
+#### Check installation in the disposable Windows VM
+
+Use a VM marked by `C:\keyrx-test-vm` with the previous per-user daily build running and the unchanged public JIS example.
+Copy the new installer and `next/os-windows-tray/tools/upgrade-test.ps1` to `C:\keyrx-tools`, and the three matching executables to `C:\keyrx-tools\expected`, and run the following from its desktop in PowerShell.
+
+```powershell
+& C:\keyrx-tools\upgrade-test.ps1 -Setup C:\keyrx-tools\keyrx-setup.exe
+```
+
+The first update holds the old service file open. Setup must stop before running the previous uninstaller and leave the executables,
+uninstaller and settings unchanged. The next attempt starts the old tray and immediately updates it. Also repeat with the old menu open.
+On a busy-file error, close the other use of the file and run setup again. The tray may have already exited.
+
+Repeat with the previous tray's 「管理者の画面でも使う」 enabled. In the public sample change D on line 69
+from Q to Right, reload and leave the tray menu open. From the ordinary desktop run:
+
+```powershell
+& C:\keyrx-tools\raised-menu-test.ps1 -Setup C:\keyrx-tools\keyrx-setup.exe
+```
+
+Windows can block a request from the installer to dismiss this menu. The older raised tray would stop the service but
+lose the request to leave its menu loop. Setup now checks for this before asking the tray to quit. A silent setup must
+report busy and preserve the processes. In an interactive setup close the menu and retry. Confirm the update in the VM.
+Check the high integrity of the tray and service, the medium integrity of the browser, both installed copies of each
+program and the hash of the modified profile. D should still give Right. Restore Q in the file, check the pending difference,
+decline the tray's confirmation once and then accept it. After closing the page, quit the tray and reinstall the earlier build.
+Check the task, settings and running programs again.
+
+On the new tray, open the settings page, select B and V together, and inspect D. Expect V on line 568 with lines 639 and 69 below it.
+Reset to 基本. During a key test, press B and D on the virtual keyboard. Expect F2 on line 639 and a return to remapping on blur.
+In the VM's sample file change D at line 69 from Q to an invalid key and then to Right. Check the line number, uncommitted
+difference and applied difference. Restore the sample. Close the page and check that the tray has no listening TCP socket.
+
+#### 物理配列と割り当て
+
+- 左上のキーボード名から「コンパクト JIS」「標準 JIS」「標準 US」を選び、「物理配列を保存」で確定します。
+  「刻印」と「割り当て」で同じ位置を比較できます。配列は profiles の `.keyrx-layout.json` に最後の一つだけ保存します。
+  Windows の機器パスと製品情報から作る識別子はポート変更などで変わり得ます。機器を指定しない場合は共通です。
+- 初回の自動選択は単一の機器でメーカー・型名が [SANWA SKB-KG3BKN2](https://www.sanwa.co.jp/product/syohin?code=SKB-KG3BKN2) に一致するときに限ります。
+  VID/PID や汎用名だけでは決めません。
+- 設定を読み込み直しても、接続順に関係なく最後に保存した図を表示します。
+  同型が複数あるとき、識別子が重なるとき、機器がないとき、接続の継続を確認できないときは「保存済みの図のみ」と理由を表示します。
+  図を表示しても入力登録は始まりません。保存先の識別子は図の照合用で、変換規則の適用対象は設定ファイルで決まります。
+  機器に関連付けた図で再登録や保存をするときは、キーボード名を開き、対象を明示的に選び直してください。
+  機器と結び付けずに図だけを保存する場合は「機器を指定しない（共通の図）」を選択します。
+  配列ファイルを解釈できない場合は仮表示になり、そのファイルを上書きしません。
+- 「左上から作る」で空にし、対象を指定して「順に押して登録」。専用窓をクリックし、左から押し、再クリックでその部分を確定します。
+  「行末」で改段します。「スキップ」で空きを置き、「一つ戻す」で末尾から取り消します。途中の Fn は手動追加してから残りを登録します。
+  図のキーを選んで幅、左の間隔、Enter の形を補正します。登録中の右クリックやフォーカス喪失でその部分を破棄します。
+  専用窓は選択機器の押下位置を重複なしで扱い、入力文字、時刻、離した順や繰り返しは保存しません。アプリに届かないキーは手動で配置します。
+- 配布例で B を選ぶと単押しで Enter、他のキーと併用して mod0 です。M（mod2）を選ぶと B は Shift と ^ を送ります。
+  「詳細・設定行」に出典が出ます。基本で物理 G は K、拗音と IME オンで G は Y → U、物理 9 → G は K → Y → U です。
+  条件は画面上の試算です。実際の IME は変更しません。
+- キーを選び「編集」か「新規」で、出力、併用時の層・修飾、層の切替、次の一打などを設定します。
+  「交換」は基本の二つの割り当てを併用時の動作ごと入れ替えます。条件付きの決まりは残ります。
+  「差分を確認」→「バックアップして保存」→「読み込み直す」の順です。管理者のトレイでは別窓の許可も必要です。
+  「復元」→「差分を確認」→「復元する」→「読み込み直す」で直前の通常保存前に戻します。控えは同じ場所の `*.keyrx-backup` 一世代です。
+- 対象は現在の通常設定ファイルだけです。スクリプト、解釈できない構文、コメントを失う変更は保存を拒否します。
+  保存時はフォルダー単位のロック、元の全バイトの再照合、一時ファイルからの置換を行います。競合したら内容を確認してやり直します。
+  外部エディターはロックを共有しないため同時保存を避けてください。復元時には新しい控えを作りません。
+
+For the isolated Windows test, copy the Windows build of the viewer example, `examples/dvorak_jis_layers.toml`
+and `tools/editor-vm.ps1` from the tray crate into one new folder in the marked VM. Run the script with `edit`
+for a disposable save and restore, or `capture 0` / `blur 0` with synthetic input and a focus change on the VM desktop.
+The argument selects a zero-based device index. The example uses a simulated computer. Screenshots of the Chromium edit test go to `target/editor-shots`.
 
 ### In windows of an administrator
 

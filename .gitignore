@@ -89,6 +89,7 @@ pubspec.lock
 # Session logs and debug output
 *.txt
 !LICENSE.txt
+!next/os-windows/tests/compact_jis.txt
 
 # Agent worktrees
 .claude/worktrees/

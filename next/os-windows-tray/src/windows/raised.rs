@@ -115,6 +115,7 @@ pub fn change(on: bool, user: &str, end_yamy: bool, words: Words) -> bool {
 }
 
 fn raise(user: &str, end_yamy: bool) -> Result<()> {
+    let refreshing = is_set_up();
     let (from, to) = (ours()?, folder()?);
     std::fs::create_dir_all(&to)?;
     // The one that runs has these files, or will be replaced by them.
@@ -139,7 +140,9 @@ fn raise(user: &str, end_yamy: bool) -> Result<()> {
     }
     // Now the task starts it, and not the list of the user.
     Pc.at_sign_in(Some(false)).map_err(Error::other)?;
-    super::mark(mark::NOT_AT_SIGN_IN, false);
+    if !refreshing {
+        super::mark(mark::NOT_AT_SIGN_IN, false);
+    }
     if end_yamy {
         yamy::end();
     }

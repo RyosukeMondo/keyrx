@@ -17,6 +17,37 @@ fn requests_are_flat_lines() {
 }
 
 #[test]
+fn inspection_uses_the_existing_socket_format() {
+    let preview = Ask::Preview {
+        file: "work.toml".into(),
+    };
+    let reload = Ask::Reload {
+        file: "work.toml".into(),
+        expected: Some("work".into()),
+        loaded_ms: Some(35),
+    };
+    for (ask, line) in [
+        (Ask::Inspect, r#"{"v":1,"id":2,"ask":"inspect"}"#),
+        (
+            preview,
+            r#"{"v":1,"id":2,"ask":"preview","file":"work.toml"}"#,
+        ),
+        (
+            reload,
+            r#"{"v":1,"id":2,"ask":"reload","file":"work.toml","expected":"work","loaded_ms":35}"#,
+        ),
+    ] {
+        let request = Request { v: 1, id: 2, ask };
+        assert_eq!(serde_json::to_string(&request).unwrap(), line);
+        assert_eq!(serde_json::from_str::<Request>(line).unwrap(), request);
+    }
+    let empty = Answer::Inspection { live: None };
+    let line = r#"{"is":"inspection","live":null}"#;
+    assert_eq!(serde_json::to_string(&empty).unwrap(), line);
+    assert_eq!(serde_json::from_str::<Answer>(line).unwrap(), empty);
+}
+
+#[test]
 fn replies_say_ok_or_error() {
     let reply = |body| Reply { v: 1, id: 2, body };
     let done = serde_json::to_string(&reply(Body::Ok(Answer::Done))).unwrap();

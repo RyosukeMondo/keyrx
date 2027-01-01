@@ -63,6 +63,8 @@ pub struct Service<O, B> {
     orders: Receiver<Order>,
     choice: Choice,
     profile: Option<Profile>,
+    last_load_ms: u64,
+    revision: u64,
     /// Rules of the profile that cannot apply on this system.
     rules_off: Vec<RulesOff>,
     block: Option<Block>,
@@ -110,6 +112,8 @@ impl<O: Os, B: Beat> Service<O, B> {
             beat,
             orders,
             choice: setup.choice,
+            last_load_ms: setup.profile.as_ref().map_or(0, |p| p.loaded.loaded_ms),
+            revision: 0,
             profile: setup.profile,
             rules_off: Vec::new(),
             block: setup.block,
@@ -320,10 +324,15 @@ impl<O: Os, B: Beat> Service<O, B> {
         self.remap.input(at, id, signal).map(|()| false)
     }
 
+    fn rules_or_mode_changed(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.look_again = true;
+    }
+
     /// The profile changed: its rules apply from now on.
     fn use_rules(&mut self, how: Changed) -> Result<(), OsError> {
         self.refuse(Refused::Stopped)?;
-        self.look_again = true;
+        self.rules_or_mode_changed();
         self.look_at_rules();
         self.remap.set_rules(self.profile.clone(), how)
     }
@@ -338,13 +347,22 @@ impl<O: Os, B: Beat> Service<O, B> {
         self.app_rules = loaded.and_then(app_rules);
     }
 
+    /// Two reads can finish in the same millisecond. Give each new live
+    /// profile a distinct time, even if the clock went back.
+    fn install(&mut self, mut new: Profile) {
+        let next = self.last_load_ms.saturating_add(1);
+        new.loaded.loaded_ms = new.loaded.loaded_ms.max(next);
+        self.last_load_ms = new.loaded.loaded_ms;
+        self.profile = Some(new);
+    }
+
     fn try_out(&mut self, new: Profile, owner: Owner, tell: TellTrial) -> Result<(), OsError> {
         let old = self.end_trial(Ended::Replaced);
         let (before, block_before) = match old {
             Some(old) => (old.before, old.block_before),
             None => (self.profile.take(), self.block),
         };
-        self.profile = Some(new);
+        self.install(new);
         self.block = None;
         tell(TrialNews::Began {
             seconds: seconds(self.trial_time),
@@ -386,7 +404,6 @@ impl<O: Os, B: Beat> Service<O, B> {
         self.decided(None);
         self.why_blocked.clear();
         self.remap.claim_again();
-        self.look_again = true;
     }
 }
 

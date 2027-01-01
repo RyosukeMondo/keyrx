@@ -96,6 +96,7 @@ kernel32.dll GetStdHandle
 kernel32.dll GetStringTypeW
 kernel32.dll GetSystemDirectoryW
 kernel32.dll GetSystemTimeAsFileTime
+kernel32.dll GetSystemTimePreciseAsFileTime
 kernel32.dll GetTickCount64
 kernel32.dll GetWindowsDirectoryW
 kernel32.dll HeapAlloc

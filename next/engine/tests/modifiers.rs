@@ -21,7 +21,9 @@ fn letters() -> impl Strategy<Value = Vec<Action>> {
     prop::collection::vec(one, usize::from(LETTERS)).prop_map(|all| {
         let action = |(at, (mut keys, unshifted)): (u16, (Vec<Key>, bool))| {
             if unshifted {
-                return Action::Unshifted(vec![Key(OUT + at)]);
+                keys.retain(|m| *m != SHIFT);
+                keys.push(Key(OUT + at));
+                return Action::Unshifted(keys);
             }
             keys.push(Key(OUT + at));
             Action::Keys(keys)
@@ -93,7 +95,11 @@ proptest! {
             let mut with: BTreeSet<Key> = down.iter().copied().filter(|k| k.is_modifier()).collect();
             match &actions[usize::from(key.0)] {
                 Action::Keys(keys) => with.extend(keys.iter().filter(|k| k.is_modifier())),
-                _ => drop(with.remove(&SHIFT)),
+                Action::Unshifted(keys) => {
+                    with.remove(&SHIFT);
+                    with.extend(keys.iter().filter(|k| k.is_modifier()));
+                }
+                _ => unreachable!(),
             }
             expected.push((Key(OUT + key.0), with));
         }
@@ -184,5 +190,37 @@ fn a_held_modifier_is_the_users() {
         };
         assert_eq!(after(combination), [true, false], "exact: {exact}");
         assert_eq!(after(Key(0x103)), [false, true], "exact: {exact}");
+    }
+}
+
+/// A temporary Ctrl+Shift can itself be a shortcut. Looking only at
+/// modifiers on letter presses misses the order at both transitions.
+#[test]
+fn exchanging_shift_for_ctrl_or_alt_never_presses_both() {
+    let (a, b) = (Key(0), Key(1));
+    for (modifier, overlap) in [(CTRL, false), (CTRL, true), (ALT, false), (ALT, true)] {
+        let map = keymap(&[Action::Unshifted(vec![modifier, a])]);
+        let mut typed = vec![(SHIFT, true), (a, true)];
+        if !overlap {
+            typed.push((a, false));
+        }
+        typed.extend([(b, true), (b, false)]);
+        if overlap {
+            typed.push((a, false));
+        }
+        typed.push((SHIFT, false));
+        let keys = sent((*map).clone(), &typed);
+        let modifiers: Vec<_> = keys.into_iter().filter(|(k, _)| k.is_modifier()).collect();
+        assert_eq!(
+            modifiers,
+            [
+                (SHIFT, true),
+                (SHIFT, false),
+                (modifier, true),
+                (modifier, false),
+                (SHIFT, true),
+                (SHIFT, false)
+            ]
+        );
     }
 }

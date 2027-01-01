@@ -206,6 +206,23 @@ export const enMore: typeof jaMore = {
 
   demoEditor: (file) => `${file} (demo: only to look at)`,
 
+  inspect: {
+    refresh: 'Refresh running layout',
+    reopen: 'Could not load the running layout. Check the service and reopen from K.',
+    freshness: 'The time shown is when the layout was fetched. Reopen from K after three minutes of inactivity.',
+    open: 'View running rules',
+    unavailable: 'Running rules are unavailable.',
+    count: (n: number) => n === 1 ? '1 rule' : `${n} rules`,
+    help: 'This is a snapshot. Select a key to compare its assignments across conditions.',
+    compare: (key: string) => `Compare assignments for ${key}`,
+    key: 'Key',
+    assignment: 'Assignment',
+    all: 'Back to list',
+    file: 'Open a layout file',
+    invalid: 'Cannot read this file. Choose the output of keyrx rules or a TOML file.',
+    choose: 'Choose a TOML file or the output of keyrx rules. The file stays on this page.',
+    snapshot: 'Layout preview (read only)',
+  },
   look: { title: 'Display', language: 'Language', theme: 'Brightness', auto: 'Like the computer', light: 'Light', dark: 'Dark', layout: 'Picture of the keyboard', jis: 'Japanese (JIS)', us: 'English (US)', mac: 'Mac, Japanese (JIS)', macus: 'Mac, English (US)' },
 
   foot: {

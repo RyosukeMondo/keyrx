@@ -53,6 +53,9 @@ export function Running() {
       <p id="running" className="running" data-running={dead ? 'idle' : how.is} role="status" tabIndex={-1}>
         <i className={!dead && (how.is === 'same' || how.is === 'trial') ? 'lamp on' : 'lamp'} aria-hidden="true" />
         <span>{dead ? t.running.idle : said(how, s, t)}</span>
+        {s.status.running && s.status.mode === 'remapping' && s.status.trialLeft === null && (
+          <button type="button" className="link" id="inspect" onClick={() => store.dialog('inspect')}>{t.inspect.open}</button>
+        )}
         {how.is === 'other' && <button type="button" className="link" onClick={() => void store.open(how.profile)}>{t.running.show(how.profile)}</button>}
       </p>
       {/* What it does nobody here knows, but that it does something. */}

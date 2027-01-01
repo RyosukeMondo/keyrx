@@ -38,7 +38,12 @@ impl<O: Observer> Step<'_, O> {
     /// Before a key goes down: of the borrowed modifiers exactly `wanted` are
     /// down, and every Shift that was lifted is back.
     pub fn want_modifiers(&mut self, wanted: &[Key]) {
+        self.return_unwanted(wanted);
         self.put_shift_back();
+        self.borrow_modifiers(wanted);
+    }
+
+    fn return_unwanted(&mut self, wanted: &[Key]) {
         for key in core::mem::take(&mut self.engine.borrowed.lent) {
             if wanted.contains(&key) {
                 self.engine.borrowed.lent.push(key);
@@ -46,6 +51,9 @@ impl<O: Observer> Step<'_, O> {
                 self.send(key, false);
             }
         }
+    }
+
+    fn borrow_modifiers(&mut self, wanted: &[Key]) {
         for &key in wanted {
             if !self.engine.borrowed.lent.contains(&key) {
                 self.send(key, true);
@@ -79,19 +87,21 @@ impl<O: Observer> Step<'_, O> {
 
     /// Presses `keys` together, with every Shift up.
     pub fn press_unshifted(&mut self, keys: &[Key]) -> Did {
-        if self.engine.borrowed.lifted.is_empty() {
-            self.want_modifiers(&[]);
-        }
+        // Consecutive unshifted keys can want different modifiers.
+        // Exchange those without briefly putting Shift back down.
+        let (lent, own) = self.split(keys);
+        self.return_unwanted(&lent);
         let is_shift = |k: &Key| k.modifier() == Some(Modifier::Shift);
         let held: Vec<Key> = self.engine.held().filter(is_shift).collect();
         for key in held {
             self.engine.borrowed.lifted.push(key);
             self.emit(key, false);
         }
-        for &key in keys {
+        self.borrow_modifiers(&lent);
+        for &key in &own {
             self.press_anew(key);
         }
-        Did::Unshifted(keys.to_vec())
+        Did::Unshifted(own)
     }
 
     /// Ends [`Step::press_unshifted`]. Shift stays up while another key needs it so.
@@ -100,8 +110,12 @@ impl<O: Observer> Step<'_, O> {
             self.send(key, false);
         }
         let mut down = self.engine.keys.down.iter();
-        if !down.any(|d| matches!(d.did, Did::Unshifted(_))) {
-            self.put_shift_back();
+        if !self.engine.borrowed.lifted.is_empty()
+            && !down.any(|d| matches!(d.did, Did::Unshifted(_)))
+        {
+            // Restore a held Shift only after returning the keys lent to
+            // the unshifted combination. Ctrl+Shift can change layouts.
+            self.want_modifiers(&[]);
         }
     }
 

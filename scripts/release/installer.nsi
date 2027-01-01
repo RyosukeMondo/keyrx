@@ -19,6 +19,7 @@ Unicode true
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 !define APP "keyrx"
 !define SHORTCUT "$SMPROGRAMS\${APP}.lnk"
@@ -52,6 +53,8 @@ VIAddVersionKey "LegalCopyright" "keyrx contributors, AGPL-3.0-or-later"
 
 LangString STAYS ${LANG_ENGLISH} "The installed keyrx could not be removed. Close keyrx and try again."
 LangString STAYS ${LANG_JAPANESE} "前の keyrx を外せませんでした。keyrx を終了してから、もう一度実行してください。"
+LangString OPEN_MENU ${LANG_ENGLISH} "Close the keyrx menu, then choose Retry. If the menu stays open, choose Quit keyrx from it."
+LangString OPEN_MENU ${LANG_JAPANESE} "「K」のメニューを閉じてから「再試行」を選んでください。閉じないときは、メニューの「keyrx を終了」を選んでください。"
 LangString IN_USE ${LANG_ENGLISH} "Some files are in use. Close keyrx and uninstall again."
 LangString IN_USE ${LANG_JAPANESE} "使用中のファイルがあります。keyrx を終了してから、もう一度実行してください。"
 LangString RAISED ${LANG_ENGLISH} "The copy of keyrx in Program Files could not be removed, because Windows did not get your permission. Uninstall again and allow it."
@@ -66,11 +69,91 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+; An older uninstaller may delete files even if the tray failed to exit.
+; Ask Windows to dismiss its open menu first (WM_CANCELMODE), then check
+; the result of --quit before letting either uninstaller remove any files.
+!macro StopTray
+  IfFileExists "$INSTDIR\keyrx-tray.exe" 0 no_sign
+    check_menu:
+    FindWindow $0 "keyrx-tray"
+    StrCmp $0 0 closed_menu
+      SendMessage $0 0x001F 0 0 /TIMEOUT=1500
+      ; The older raised tray can receive --quit but not WM_CANCELMODE.
+      ; Its open menu can swallow the exit and leave just a dead icon.
+      ; Read its GUI thread flags before asking it to stop the service.
+      System::Call 'user32::GetWindowThreadProcessId(p r0, p 0) i.r1'
+      StrCmp $1 0 closed_menu
+      ; GUITHREADINFO is two DWORDs, six handles and a RECT.
+      IntOp $2 ${NSIS_PTR_SIZE} * 6
+      IntOp $2 $2 + 24
+      System::Alloc $2
+      Pop $3
+      StrCmp $3 0 still_running
+      System::Call '*$3(i r2)'
+      System::Call 'user32::GetGUIThreadInfo(i r1, p r3) i.r4'
+      System::Call '*$3(i, i .r5)'
+      System::Free $3
+      StrCmp $4 0 still_running
+      IntOp $5 $5 & 0x14 ; GUI_INMENUMODE or GUI_POPUPMENUMODE
+      StrCmp $5 0 closed_menu
+      MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(OPEN_MENU)" /SD IDCANCEL IDRETRY check_menu
+      SetErrorLevel 2
+      Abort
+    closed_menu:
+    ClearErrors
+    ExecWait '"$INSTDIR\keyrx-tray.exe" --quit' $0
+    IfErrors still_running
+    StrCmp $0 0 no_sign
+    still_running:
+      MessageBox MB_ICONSTOP "$(STAYS)" /SD IDOK
+      SetErrorLevel 2
+      Abort
+  no_sign:
+!macroend
+
+; Do not begin removal while one of the installed programs is still in
+; use. OPEN_EXISTING with write access and no sharing neither creates nor
+; truncates the file. The reader and the watchdog use the same programs.
+!macro CheckProgram name
+  ${If} ${FileExists} "$INSTDIR\${name}"
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${name}", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p.r1'
+    StrCmp $1 -1 waiting
+    System::Call 'kernel32::CloseHandle(p r1)'
+  ${EndIf}
+!macroend
+
+!macro WaitForPrograms
+  StrCpy $2 10
+  check_again:
+    !insertmacro CheckProgram "keyrx-tray.exe"
+    !insertmacro CheckProgram "keyrx-background.exe"
+    !insertmacro CheckProgram "keyrx.exe"
+    !insertmacro CheckProgram "keyrx-lab.exe"
+    Goto ready
+  waiting:
+    IntOp $2 $2 - 1
+    IntCmp $2 0 cannot_stop
+    ; During startup --quit can precede creation of the service's pipe.
+    Sleep 300
+    IfFileExists "$INSTDIR\keyrx.exe" 0 check_again
+    nsExec::Exec /TIMEOUT=1500 '"$INSTDIR\keyrx.exe" stop'
+    Pop $0
+    Goto check_again
+  cannot_stop:
+    MessageBox MB_ICONSTOP "$(STAYS)" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ready:
+    ClearErrors
+!macroend
+
 Section "keyrx"
   ; An older version removes itself first, so none of its files stay behind.
   StrCpy $Update ""
   IfFileExists "$INSTDIR\uninstall.exe" 0 fresh
     StrCpy $Update "yes"
+    !insertmacro StopTray
+    !insertmacro WaitForPrograms
     ExecWait '"$INSTDIR\uninstall.exe" /S /UPDATE _?=$INSTDIR' $0
     StrCmp $0 0 fresh
     MessageBox MB_ICONSTOP "$(STAYS)" /SD IDOK
@@ -114,9 +197,8 @@ Section "Uninstall"
   ; The service gives the plain keyboard back and ends. Neither the start at
   ; sign-in nor what the service remembers is a setting of the user: both go.
   ; An update keeps them.
-  IfFileExists "$INSTDIR\keyrx-tray.exe" 0 no_sign
-    ExecWait '"$INSTDIR\keyrx-tray.exe" --quit' $0
-  no_sign:
+  !insertmacro StopTray
+  !insertmacro WaitForPrograms
   IfFileExists "$INSTDIR\keyrx.exe" 0 stopped
     nsExec::Exec '"$INSTDIR\keyrx.exe" stop'
     Pop $0

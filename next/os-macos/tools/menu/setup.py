@@ -66,16 +66,46 @@ def show_menu(app):
     raise RuntimeError("Menu did not start")
 
 
-def build_menu(out):
+VIEWER = Path("Contents/Helpers/keyrx-view")
+BUILT = HERE.parents[2] / "app/view-server/target/release/keyrx-view"
+
+
+def viewer(menu):
+    # New builds contain the shared UI. A repeat install may also keep the
+    # helper in the existing verified menu, with no compiler or server running.
+    source = BUILT if BUILT.is_file() else menu / VIEWER
+    if not source.is_file() or (source == menu / VIEWER and not (menu / "Contents/Resources/editor.py").is_file()):
+        raise ValueError("Build keyrx-view first as described in README.ja.md")
+    checked("/usr/bin/codesign", "--verify", "--strict", source)
+    return source.read_bytes()
+
+
+RESOURCES = [HERE / "editor.py", HERE.parent / "desktop/bridge.py"]
+
+
+def build_menu(out, helper, *, isolated=False, driver=False):
+    if driver and not isolated:
+        raise ValueError("Browser driver is only for isolated fixtures")
+    if isolated and MENU_ID == "local.keyrx.jis.menu":
+        raise ValueError("Use a separate test bundle identifier")
     info = dict(CFBundleName="KeyRx Menu", CFBundleIdentifier=MENU_ID,
                 CFBundleExecutable="KeyRxMenu", CFBundlePackageType="APPL",
-                LSUIElement=True, CFBundleVersion="2", CFBundleShortVersionString="1.0",
+                LSUIElement=True, CFBundleVersion="3", CFBundleShortVersionString="1.0",
                 LSMinimumSystemVersion="13.0")
     binary = out / "Contents/MacOS/KeyRxMenu"
     binary.parent.mkdir(parents=True)
     (out / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+    (out / VIEWER).parent.mkdir()
+    (out / VIEWER).write_bytes(helper)
+    (out / VIEWER).chmod(0o700)
+    resources = out / "Contents/Resources"
+    resources.mkdir()
+    for file in RESOURCES:
+        shutil.copyfile(file, resources / file.name)
     arch = os.uname().machine
     checked("/usr/bin/swiftc", "-swift-version", "5", "-target", arch + "-apple-macos13.0",
+            *(["-D", "ISOLATED"] if isolated else []),
+            *(["-D", "EDITOR_TEST"] if driver else []),
             HERE / "Menu.swift", HERE / "main.swift", "-o", binary)
     checked("/usr/bin/codesign", "--force", "--sign", "-", "--identifier", MENU_ID, out)
     signature(out, MENU_ID)
@@ -110,6 +140,8 @@ def install(home, stage, device, source=None, replace=False):
     if agent.exists() and plistlib.loads(agent.read_bytes()).get("Label") != MENU_ID:
         raise ValueError("Unrelated LaunchAgent at " + str(agent))
 
+    current = signature(menu, MENU_ID) if menu.exists() else None
+    helper = viewer(menu)
     changes = {}
     old = signature(service, SERVICE_ID) if service.exists() else None
     if not old and not source:
@@ -129,13 +161,14 @@ def install(home, stage, device, source=None, replace=False):
     if not profile.exists():
         changes[profile] = (HERE.parents[3] / "examples" / PROFILE).read_bytes()
 
-    digest = hashlib.sha256()
+    digest = hashlib.sha256(helper)
     for file in ("Menu.swift", "main.swift", "setup.py"):
         digest.update((HERE / file).read_bytes())
+    for file in RESOURCES:
+        digest.update(file.read_bytes())
     receipt = tools / ".menu-build"
-    current = signature(menu, MENU_ID) if menu.exists() else None
     if not current or not receipt.exists() or receipt.read_text() != digest.hexdigest() + " " + current:
-        build_menu(stage / MENU)
+        build_menu(stage / MENU, helper)
         changes[menu] = stage / MENU
         changes[receipt] = (digest.hexdigest() + " " + signature(stage / MENU, MENU_ID)).encode()
     for action in ("Start", "Status", "Stop"):

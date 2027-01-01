@@ -1,6 +1,7 @@
 //! The shell and a real service on a pretend computer.
 
 use std::fs;
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -30,6 +31,7 @@ pub const RECORD: Ask = Ask::Record {
 
 pub struct Setting {
     pub folder: TempDir,
+    pub sockets: Vec<PathBuf>,
     pub computer: Computer,
     pub keyboard: KeyboardId,
     pub shell: Shell,
@@ -47,8 +49,19 @@ pub const NOT_ASKED: Reason = Reason::NotAskedYet;
 pub fn setting() -> Setting {
     let folder = TempDir::new().unwrap();
     let at = |name: &str| folder.path().join(name);
+    #[cfg(unix)]
+    let socket = at("socket");
+    #[cfg(windows)]
+    let socket = {
+        // Give each parallel test its own pipe, just as it has its own folder.
+        let name = folder.path().file_name().unwrap().to_string_lossy();
+        PathBuf::from(format!(
+            r"\\.\pipe\keyrx-test-{}-{name}",
+            std::process::id()
+        ))
+    };
     let folders = Folders {
-        sockets: vec![at("socket")],
+        sockets: vec![socket],
         profiles: at("p"),
         state: at("s"),
     };
@@ -72,7 +85,9 @@ pub fn setting() -> Setting {
     let mut service = Service::new(computer.clone(), Unwatched, orders, setup)
         .unwrap()
         .with_in_front(NOT_ASKED);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    let listener = keyrx_os_windows::windows::pipe::Door::open(&folders.sockets[0], false).unwrap();
+    #[cfg(all(unix, not(target_os = "macos")))]
     let listener = control::open(&folders.sockets[0]).unwrap();
     #[cfg(target_os = "macos")]
     let listener = {
@@ -96,6 +111,7 @@ pub fn setting() -> Setting {
     let shell = Shell::new(&folders, move |heard| drop(tell.send(heard)));
     Setting {
         folder,
+        sockets: folders.sockets,
         computer,
         keyboard,
         shell,

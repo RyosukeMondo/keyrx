@@ -1,6 +1,6 @@
 //! Why the engine did what it did.
 
-use crate::{DeviceId, Key, LayerId, Micros, RuleId};
+use crate::{DeviceId, Engine, Key, LayerId, Micros, RuleId};
 
 /// How a tap-hold key was decided.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -194,6 +194,12 @@ pub trait Observer {
     /// `false` lets the engine skip work that only serves the observer.
     const ON: bool;
     fn note(&mut self, at: Micros, device: DeviceId, decision: Decision);
+
+    /// Delivers the same decision with a read-only view of the engine.
+    /// At a match the action has not started yet.
+    fn note_with_state(&mut self, at: Micros, device: DeviceId, decision: Decision, _: &Engine) {
+        self.note(at, device, decision);
+    }
 }
 
 /// Observes nothing, at no cost.

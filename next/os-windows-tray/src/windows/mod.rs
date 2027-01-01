@@ -1,9 +1,12 @@
 //! The calls to Windows, and how the parts work together.
+pub(crate) mod keyboard;
 
 mod raised;
 mod service;
 mod sign;
 mod start;
+#[cfg(feature = "viewer")]
+mod viewer;
 mod yamy;
 
 use std::path::PathBuf;
@@ -219,6 +222,13 @@ impl App {
             Err(service::Wrong::None(folder)) => {
                 start::say(words, &format!("{}\n\n{folder}", words.no_settings()));
             }
+            Err(service::Wrong::Applied(why)) => {
+                let text = words.pick(
+                    "The new settings are active, but could not be saved for the next start.",
+                    "新しい設定で動いていますが、次の起動用の控えを保存できませんでした。",
+                );
+                start::say(words, &format!("{text}\n\n{why}"));
+            }
             Err(service::Wrong::Said(why)) => {
                 start::say(words, &format!("{}\n\n{why}", words.settings_are_wrong()));
             }
@@ -288,10 +298,16 @@ impl App {
                     sign::tell(self, words.settings_are_read());
                 }
             }
+            #[cfg(feature = "viewer")]
+            Entry::ViewSettings => viewer::open(words),
             Entry::OpenSettings => match service::settings_file() {
                 Ok(file) => start::edit(&file),
-                Err(folder) => {
-                    start::say(words, &format!("{}\n\n{folder}", words.no_settings()));
+                Err(reason) => {
+                    let text = words.pick(
+                        "Could not open the source file.",
+                        "元のファイルを開けませんでした。",
+                    );
+                    start::say(words, &format!("{text}\n\n{reason}"));
                 }
             },
             Entry::AtSignIn => {
