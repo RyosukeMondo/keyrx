@@ -368,7 +368,7 @@ mod tests {
     #[test]
     fn interrupted_backup_and_failed_main_replace_keep_all_five_choices() {
         let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("test.toml");
+        let path = folder.path().join("profile");
         for n in 1..=7 {
             fs::write(&path, n.to_string()).unwrap();
             preserve(&path, &n.to_string()).unwrap();
