@@ -30,10 +30,10 @@ jobs:
           profile: minimal
 
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev libgtk-3-dev libayatana-appindicator3-dev
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev libgtk-3-dev libayatana-appindicator3-dev libudev-dev
 
       - name: Cache Cargo
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
@@ -44,6 +44,19 @@ jobs:
             ${{ runner.os }}-cargo-e2e-auto-${{ hashFiles('**/Cargo.lock') }}-
             ${{ runner.os }}-cargo-e2e-auto-
             ${{ runner.os }}-cargo-
+
+      # The daemon embeds the frontend directory at compile time.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: keyrx_ui/package-lock.json
+
+      - name: Build the embedded web app
+        run: |
+          scripts/release/ci-setup.sh wasm wasm-pack
+          npm ci --prefix keyrx_ui
+          npm run build:production --prefix keyrx_ui
 
       - name: Build daemon (release)
         run: cargo build --release -p keyrx_daemon
@@ -77,12 +90,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '18'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: keyrx_ui/package-lock.json
 
       - name: Cache npm
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: keyrx_ui/node_modules
           key: ${{ runner.os }}-npm-${{ hashFiles('keyrx_ui/package-lock.json') }}
