@@ -19,6 +19,19 @@ struct MenuTests {
                                 other_remappers: nil, session: "present")
             return status.display
         }
+        var grant = GrantCheck()
+        let now = Date()
+        for state in [Display.active, .emergency, .fault, .loading, .stopped, .paused] {
+            precondition(!grant.due(state, at: now))
+        }
+        precondition(grant.due(.permission, at: now))
+        precondition(!grant.due(.permission, at: now.addingTimeInterval(14)))
+        precondition(grant.due(.permission, at: now.addingTimeInterval(15)))
+        grant.observe(.permission, restarted: true)
+        grant.observe(.stopped, restarted: false)
+        precondition(!grant.due(.permission, at: now.addingTimeInterval(60)))
+        grant.observe(.active, restarted: false)
+        precondition(grant.due(.permission, at: now.addingTimeInterval(60)))
         precondition(view().label == "K")
         precondition(view("remapping", "failed", held: 0, problem: "Accessibility").label == "K !")
         precondition(view("remapping", "failed", held: 0) == .fault)

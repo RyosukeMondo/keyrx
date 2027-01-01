@@ -1,5 +1,7 @@
 """On a Mac: /usr/bin/python3 -B -m unittest -v test_setup (no live service)."""
 import json
+import os
+import subprocess
 from pathlib import Path
 import plistlib
 import tempfile
@@ -31,6 +33,65 @@ class ControlTests(unittest.TestCase):
         mock = patch("control.time.sleep")
         mock.start()
         self.addCleanup(mock.stop)
+
+    def test_new_service_probe_does_not_need_a_service_or_a_keyboard(self):
+        cli = os.environ.get("KEYRX_TEST_CLI")
+        if not cli:
+            self.skipTest("set KEYRX_TEST_CLI to the build under test")
+        reply = subprocess.run([cli, "--accessibility-status"], capture_output=True,
+                               timeout=5, check=True)
+        self.assertIn(reply.stdout, (b"allowed\n", b"denied\n"))
+
+    def test_permission_observation_is_noninteractive_and_fails_closed(self):
+        def open_app(args, **kwargs):
+            self.assertEqual(args[:4], ["/usr/bin/open", "-n", "-g", "-W"])
+            self.assertEqual(args[-3:], [control.APP, "--args", "--accessibility-status"])
+            args[args.index("--stdout") + 1].write_bytes(response)
+            return subprocess.CompletedProcess(args, code)
+        with patch.object(control.subprocess, "run", open_app):
+            for response, code in [(b"", 0), (b"allowed\n", 1), (b"denied\n", 0),
+                                   (b"allowed\nextra", 0), (b"allowed\n", 0)]:
+                self.assertEqual(control.freshly_allowed(), response == b"allowed\n" and code == 0)
+
+    @patch("control.freshly_allowed")
+    def test_cached_denial_and_new_grant_restart_once(self, probe):
+        self.status.return_value = dict(waiting(), profile=control.PROFILE)
+        probe.return_value = False
+        control.control("after-grant", "Test")
+        self.cli.assert_not_called()
+        self.launch.assert_not_called()
+        self.processes.side_effect = [{1, 2}, {1, 2}, set()]
+        probe.return_value = True
+        with patch("builtins.print") as response:
+            control.control("after-grant", "Test")
+            response.assert_called_once_with("attempted", flush=True)
+        self.cli.assert_called_once_with("stop")
+        self.launch.assert_called_once_with("Test")
+
+    @patch("control.freshly_allowed", return_value=True)
+    def test_automatic_retry_never_replaces_another_session_or_a_stop(self, probe):
+        before = dict(waiting(), profile=control.PROFILE)
+        self.status.return_value = before
+        self.idle.return_value = False
+        control.retry("Test", automatic=True)
+        self.idle.return_value = True
+        self.processes.return_value = {1, 2, 3}
+        control.retry("Test", automatic=True)
+        probe.assert_not_called()
+        self.processes.return_value = {1, 2}
+        self.status.side_effect = [before, dict(before, profile="other")]
+        control.retry("Test", automatic=True)
+        for change in (dict(keyboards_held=1), dict(recording=True), dict(mode="emergency"),
+                       dict(session="away"), dict(mode="paused"), dict(stuck_keys=["held"])):
+            self.status.side_effect = [before, dict(before, **change)]
+            with self.assertRaises(RuntimeError):
+                control.retry("Test", automatic=True)
+        self.status.side_effect = None
+        self.cancellation.side_effect = [None, b"stop"]
+        with self.assertRaises(RuntimeError):
+            control.retry("Test", automatic=True)
+        self.cli.assert_not_called()
+        self.launch.assert_not_called()
 
     def test_retry_once_after_permission(self):
         self.processes.side_effect = [{1, 2}, {1, 2}, set()]
