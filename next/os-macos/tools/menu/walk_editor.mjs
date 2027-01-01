@@ -28,6 +28,7 @@ try {
       return route.fulfill({ json: { ok: true } });
     }
     calls.push(path);
+    if (path === '/current') return route.fulfill({ json: text.replace('"A"', '"O"') });
     if (path === '/state') return route.fulfill({ json: {
       file: 'test.toml', text, revision: 'test', restore: false, keys: ['A', 'O'], editable: { base: { W: before } },
     } });
@@ -49,15 +50,23 @@ try {
     await page.clock.fastForward(60_000);
     await expect.poll(() => pings).toBe(minute + 1);
     if (minute === 2) {
-      await click('差分を確認');
+      await click('差分を確認して保存へ');
       await expect(page.getByRole('dialog')).toBeVisible();
     }
   }
   await click('戻る');
+  await click('使用中の配列');
+  await expect(page.locator('#snapshot [data-key="W"] .legend')).toHaveText('O');
+  await expect(page.getByText('未保存の変更案 1 件')).toBeVisible();
+  await expect(page.getByRole('button', { name: '編集', exact: true })).toHaveCount(0);
+  await click('使用中の配列を更新');
+  await expect(page.locator('#snapshot [data-key="W"] .legend')).toHaveText('O');
+  await click('保存した配列');
+  await expect(page.locator('#snapshot [data-key="W"] .legend')).toHaveText('A');
   await click('すべて破棄');
   await page.clock.fastForward(120_000);
   expect(pings).toBe(5);
-  expect(calls).toEqual(['/state', '/draft']);
+  expect(calls).toEqual(['/state', '/draft', '/current', '/current']);
 } finally {
   await browser.close();
 }

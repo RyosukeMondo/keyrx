@@ -1,6 +1,30 @@
 //! Everything the sign says, in the language of Windows.
 
 use keyrx_host::protocol::Mode;
+use serde_json::Value;
+use std::sync::LazyLock;
+
+static MENU: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../settings/menu.json")).unwrap_or_default()
+});
+
+/// Both desktop menus use this order. Unavailable and system-only actions
+/// are filtered by their respective native adapters.
+#[must_use]
+pub fn primary(toggle: Option<Entry>) -> Vec<Entry> {
+    MENU.get("order")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|id| match id.as_str()? {
+            #[cfg(feature = "viewer")]
+            "layout" => Some(Entry::ViewSettings),
+            "pause" if toggle == Some(Entry::Pause) => toggle,
+            "resume" if toggle == Some(Entry::Resume) => toggle,
+            _ => None,
+        })
+        .collect()
+}
 
 /// English, or Japanese.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,16 +60,24 @@ impl Words {
     }
 
     #[must_use]
-    pub const fn entry(self, entry: Entry) -> &'static str {
+    pub fn shared(self, id: &str) -> &'static str {
+        MENU.get(id)
+            .and_then(|labels| labels.get(self.pick("en", "ja")))
+            .and_then(Value::as_str)
+            .unwrap_or("KeyRx")
+    }
+
+    #[must_use]
+    pub fn entry(self, entry: Entry) -> &'static str {
         match entry {
-            Entry::Pause => self.pick("Pause", "一時停止"),
-            Entry::Resume => self.pick("Go on", "再開"),
+            Entry::Pause => self.shared("pause"),
+            Entry::Resume => self.shared("resume"),
             Entry::Reload(Some(_)) => {
                 self.pick("Reload settings and resume", "設定を読み込み直して再開")
             }
             Entry::Reload(None) => self.pick("Read the settings again", "設定を読み込み直す"),
             #[cfg(feature = "viewer")]
-            Entry::ViewSettings => self.pick("View settings", "設定を画面で見る"),
+            Entry::ViewSettings => self.shared("layout"),
             Entry::OpenSettings => self.pick("Open the settings file", "設定ファイルを開く"),
             Entry::AtSignIn => self.pick("Start when I sign in", "サインイン時に始める"),
             Entry::Raised => self.pick(
@@ -174,5 +206,27 @@ impl Words {
             "keyrx が何度も終わったので、止めたままにします。普通のキーボードとして使えます。\
              「再開」でもう一度始めます。",
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shared_menu_keeps_its_actions_in_order_in_both_languages() {
+        for toggle in [Entry::Pause, Entry::Resume] {
+            let actions = primary(Some(toggle));
+            assert_eq!(actions.last(), Some(&toggle));
+            #[cfg(feature = "viewer")]
+            assert_eq!(actions.first(), Some(&Entry::ViewSettings));
+            for japanese in [false, true] {
+                let words = Words { japanese };
+                for entry in &actions {
+                    assert_ne!(words.entry(*entry), "KeyRx");
+                }
+            }
+        }
+        assert!(!primary(Some(Entry::EndYamy)).contains(&Entry::EndYamy));
     }
 }

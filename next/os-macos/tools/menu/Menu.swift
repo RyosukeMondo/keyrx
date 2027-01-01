@@ -65,8 +65,15 @@ struct Reply: Decodable { let ok: Status?; let error: Failure? }
 struct Rules: Decodable { let layers: [String]; let text: String }
 struct RulesReply: Decodable { let ok: Rules }
 
-let editAction = "保存配列をブラウザで編集…"
-let viewAction = "配列をブラウザで見る…"
+struct MenuLabels: Decodable {
+    struct Text: Decodable { let ja: String }
+    let order: [String]
+    let layout, pause, resume, active, paused, emergency: Text
+}
+// A signed resource also compiled into the Windows tray.
+let labels = try! JSONDecoder().decode(MenuLabels.self,
+    from: Data(contentsOf: Bundle.main.url(forResource: "menu", withExtension: "json")!))
+let editAction = labels.layout.ja
 
 // Accept only the private launch URL from the bundled helper. No user-supplied
 // host, path, query, or file is passed on to the default browser.
@@ -169,8 +176,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         // Optional first launch directly into the same menu action.
         if CommandLine.arguments.contains("--view-layout") {
-            let index = menu.indexOfItem(withTitle: viewAction)
-            if index >= 0 { menu.performActionForItem(at: index) }
+            // Keep the standalone read-only launcher for existing callers.
+            showPage()
         }
         #if ISOLATED
         if CommandLine.arguments.contains("--edit-layout") {
@@ -209,7 +216,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func reportVisibility() {
         guard let button = item.button, let window = button.window else { return }
         let visible = item.isVisible && window.isVisible && window.screen != nil && !button.isHidden
-        let viewer = menu.item(withTitle: viewAction)?.isEnabled == true
+        let viewer = menu.item(withTitle: editAction)?.isEnabled == true
         log.notice("KeyRx label=\(button.title, privacy: .public) visible=\(visible, privacy: .public) width=\(Int(window.frame.width), privacy: .public) viewer=\(viewer, privacy: .public)")
     }
 
@@ -222,58 +229,111 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func render() {
-        #if ISOLATED
         menu.removeAllItems()
-        add(viewAction, #selector(showPage))
+        #if ISOLATED
         add(editAction, #selector(editPage))
         add("試験版を終了", #selector(quit))
         #else
-        let display = snapshot.display
+        let display = snapshot.display, status = snapshot.status
+        let trial = status?.running?.on_trial == true
+        let title: String
+        switch display {
+        case .active: title = trial ? "配列を試用中" : labels.active.ja
+        case .paused: title = labels.paused.ja
+        case .emergency: title = labels.emergency.ja
+        default: title = display.rawValue
+        }
         item.button?.title = display.label
-        item.button?.toolTip = "KeyRx  ·  " + display.rawValue
-        item.button?.setAccessibilityValue(display.rawValue)
-        menu.removeAllItems()
-        add(display.rawValue)
-        if let s = snapshot.status {
-            add("KeyRx \(s.version)    取得 \(s.keyboards_held) 台")
-            for b in s.keyboards where b.state != "not_chosen" {
-                add("\(b.name)    \(b.state == "held" ? "使用中" : b.state)")
+        item.button?.toolTip = "KeyRx  ·  " + title
+        item.button?.setAccessibilityValue(title)
+        add(message.map { title + " · " + $0 } ?? title)
+        for role in labels.order {
+            switch role {
+            case "help":
+                switch display {
+                case .permission: add("変換の許可を設定…", #selector(guide))
+                case .fault, .conflict, .disconnected: add("問題を確認…", #selector(diagnose))
+                case .unconfigured: add("配列の設定フォルダを開く", #selector(folder))
+                default: break
+                }
+            case "layout":
+                add(editAction, #selector(editPage))
+                menu.items.last?.toolTip = "キーを編集し、差分を確認してから保存できます"
+            case "pause" where display == .active && !trial:
+                add(labels.pause.ja, #selector(control(_:)), command: "pause")
+                menu.items.last?.toolTip = "一時的に普通の入力に戻します。「変換を再開」で戻せます"
+            case "resume" where display == .paused && (status?.other_remappers ?? []).isEmpty:
+                add(labels.resume.ja, #selector(control(_:)), command: "resume")
+            case "start" where display == .stopped:
+                add("変換を開始", #selector(control(_:)), command: "start")
+            case "details":
+                let parent = NSMenuItem(title: "詳細", action: nil, keyEquivalent: "")
+                let details = NSMenu()
+                details.autoenablesItems = false
+                menu.addItem(parent)
+                menu.setSubmenu(details, for: parent)
+                func detail(_ text: String, _ action: Selector? = nil, command: String? = nil) {
+                    let row = details.addItem(withTitle: text, action: action, keyEquivalent: "")
+                    row.target = self
+                    row.representedObject = command
+                    row.isEnabled = action != nil && !(command != nil && actionPending)
+                }
+                if let s = status {
+                    detail("KeyRx \(s.version) · 取得 \(s.keyboards_held) 台")
+                    for board in s.keyboards where board.state != "not_chosen" {
+                        detail("\(board.name) · \(board.state == "held" ? "使用中" : "未取得")")
+                    }
+                    if let name = s.profile { detail(name) }
+                    if let r = s.running {
+                        detail("使用中の配列をテキストで表示…（\(r.rules) ルール）", #selector(showRules))
+                    }
+                    if trial && display == .active {
+                        detail(labels.pause.ja, #selector(control(_:)), command: "pause")
+                    }
+                    details.addItem(.separator())
+                }
+                detail("状態を更新", #selector(refresh))
+                detail("起動・停止のフォルダを開く", #selector(folder))
+                details.addItem(.separator())
+                detail("許可するアプリをFinderで表示", #selector(reveal))
+                detail("アクセシビリティ設定を開く…", #selector(permissions))
+                if display == .permission {
+                    detail("許可後に再取得…", #selector(control(_:)), command: "retry")
+                }
+            case "stop" where status != nil:
+                menu.addItem(.separator())
+                add("緊急停止（サービスを停止）", #selector(control(_:)), command: "stop")
+                menu.items.last?.toolTip = "変換がおかしいときにサービスを終了します。キーボードでの緊急停止は Esc を5秒長押し"
+            case "quit":
+                menu.addItem(.separator())
+                add("K の表示だけを終了", #selector(quit))
+            default: break
             }
-            if let profile = s.profile { add(profile) }
-            if let r = s.running {
-                let title = r.on_trial ? "試用中" : "実効配列"
-                add("\(title)を表示…（\(r.rules) ルール）", #selector(showRules))
-            }
         }
-        add(viewAction, #selector(showPage))
-        add(editAction, #selector(editPage))
-        if let text = message { add(text) }
-        menu.addItem(.separator())
-        if display == .permission {
-            add("1  許可するアプリをFinderで表示", #selector(reveal))
-            add("2  アクセシビリティ設定を開く…", #selector(permissions))
-            add("3  許可後に一度だけ再取得…", #selector(control(_:)), command: "retry")
-        } else {
-            add("許可対象のアプリをFinderで表示", #selector(reveal))
-            add("アクセシビリティ設定を開く…", #selector(permissions))
-        }
-        if snapshot.status?.mode == "remapping" {
-            add("変換を一時停止", #selector(control(_:)), command: "pause")
-        } else if display == .paused && (snapshot.status?.other_remappers ?? []).isEmpty {
-            add("変換を再開", #selector(control(_:)), command: "resume")
-        }
-        if display == .stopped {
-            add("サービスを起動", #selector(control(_:)), command: "start")
-        } else if snapshot.status != nil {
-            add("サービスを停止", #selector(control(_:)), command: "stop")
-        }
-        if display == .unconfigured { add("Start.command で配列を選択") }
-        add("状態を更新", #selector(refresh))
-        add("起動・停止のフォルダを開く", #selector(folder))
-        menu.addItem(.separator())
-        add("緊急停止は Esc を5秒長押し")
-        add("K の表示だけを終了", #selector(quit))
         #endif
+    }
+
+    @objc func guide() {
+        let alert = NSAlert()
+        alert.messageText = "変換の許可を設定"
+        alert.informativeText = "Finderで選択される keyrx service.app を「アクセシビリティ」に追加し、オンにします。K ! のままなら「詳細」→「許可後に再取得…」を選んでください。"
+        alert.addButton(withTitle: "Finderと設定を開く")
+        alert.addButton(withTitle: "閉じる")
+        if alert.runModal() == .alertFirstButtonReturn { reveal(); permissions() }
+    }
+
+    @objc func diagnose() {
+        let alert = NSAlert()
+        alert.messageText = snapshot.display.rawValue
+        let issues = snapshot.status?.keyboards.compactMap { $0.problem } ?? []
+        let others = snapshot.status?.other_remappers ?? []
+        let hint = snapshot.display == .disconnected ? "キーボードを接続し直してください。" :
+            (others.isEmpty ? "詳細のフォルダにある Status.command で状態を確認できます。" :
+             "ほかのキー変換を終了してください。\n" + others.joined(separator: "、"))
+        alert.informativeText = ([hint] + issues).joined(separator: "\n")
+        alert.addButton(withTitle: "状態を更新")
+        alert.addButton(withTitle: "閉じる")
+        if alert.runModal() == .alertFirstButtonReturn { refresh() }
     }
 
     @objc func control(_ sender: NSMenuItem) {
@@ -327,7 +387,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func launchPage(edit: Bool) {
         guard !openingPage else { return }
         if edit && !FileManager.default.isExecutableFile(atPath: "/opt/homebrew/opt/python@3.11/bin/python3.11") {
-            pageError("編集には Homebrew の Python 3.11 が必要です。閲覧はそのまま使えます。")
+            message = "閲覧のみ · 編集には Python 3.11 が必要です"
+            launchPage(edit: false)
             return
         }
         openingPage = true
@@ -335,13 +396,11 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/keyrx-view")
         server.arguments = [executable.path] + (edit ? ["--edit"] : [])
         var env = ProcessInfo.processInfo.environment
-        if edit {
-            for key in ["KEYRX_SOCKET", "KEYRX_STATE", "KEYRX_PROFILES"] { env.removeValue(forKey: key) }
-        } else {
-            env["KEYRX_SOCKET"] = state.appendingPathComponent("control.sock").path
-            env["KEYRX_STATE"] = state.path
-            env["KEYRX_PROFILES"] = home.appendingPathComponent(".config/keyrx-next/profiles").path
-        }
+        // The authenticated, read-only snapshot uses the same fixed service
+        // as the menu. Offline editing passes its own explicit paths and socket.
+        env["KEYRX_SOCKET"] = state.appendingPathComponent("control.sock").path
+        env["KEYRX_STATE"] = state.path
+        env["KEYRX_PROFILES"] = home.appendingPathComponent(".config/keyrx-next/profiles").path
         env["HOME"] = home.path
         #if ISOLATED
         let fixture = tools.appendingPathComponent("fixture")
@@ -398,7 +457,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     contentRect: NSRect(x: 0, y: 0, width: 720, height: 520),
                     styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
-                window.title = "KeyRx   •   取得時の実効配列（\(rules.layers.count) 層）"
+                window.title = "KeyRx   •   使用中の配列（\(rules.layers.count) 層）"
                 let scroll = NSTextView.scrollableTextView()
                 if let text = scroll.documentView as? NSTextView {
                     text.isEditable = false

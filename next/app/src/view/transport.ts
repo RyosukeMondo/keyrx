@@ -1,3 +1,4 @@
+import menu from '../../../settings/menu.json';
 import type { Fault } from './model.ts';
 
 // Capture the capability once. No query parameters, cookies or web storage.
@@ -25,7 +26,7 @@ export async function transfer<T>(path: string, data?: unknown, attempt?: number
     },
     signal: AbortSignal.timeout(path === '/renew' ? 850 : path === '/save' ? 40000 : path === '/state' ? 8000 : 30000),
   }).catch((error: unknown) => {
-    if (error instanceof TypeError) throw new Refused({ offline: true, message: '設定画面とトレイの接続が切れました。トレイの「K」から「設定を画面で見る」を開き直してください。' });
+    if (error instanceof TypeError) throw new Refused({ offline: true, message: '設定画面とトレイの接続が切れました。K から「' + menu.layout.ja + '」を開き直してください。' });
     throw error;
   });
   if (!response.ok) throw new Refused({ message: '設定画面の要求が拒否されました。トレイの「K」から開き直してください。' });

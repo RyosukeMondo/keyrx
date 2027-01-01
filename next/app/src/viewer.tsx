@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { loadEngine, readFile } from './backend/engine.ts';
 import type { Keymap } from './model/keymap.ts';
-import { onMac, type Layout } from './model/keys.ts';
-import { createWords, type Language } from './words/words.ts';
+import { useLayoutDisplay } from './LayoutDisplay.tsx';
 import './ui/base.css';
 import './ui/parts.css';
 import './ui/narrow.css';
@@ -26,11 +25,9 @@ async function current(): Promise<Snapshot | null> {
 }
 
 function Viewer({ initial }: { initial: Snapshot | null | undefined }) {
-  const [layout, setLayout] = useState<Layout>(onMac() ? 'mac' : 'jis');
-  const [language, setLanguage] = useState<Language>(navigator.language.startsWith('ja') ? 'ja' : 'en');
+  const { words, selectors, language } = useLayoutDisplay();
   const [snapshot, setSnapshot] = useState(initial);
   const [loading, setLoading] = useState(false);
-  const words = createWords(language, layout);
   const { t } = words;
   async function refresh(file?: File) {
     setLoading(true);
@@ -47,12 +44,7 @@ function Viewer({ initial }: { initial: Snapshot | null | undefined }) {
     <div lang={language}>
       <header>
         <h1>KeyRx · {t.inspect.snapshot}</h1>
-        <select aria-label={t.look.layout} value={layout} onChange={(e) => setLayout(e.target.value as Layout)}>
-          {(['jis', 'us', 'mac', 'macus'] as const).map((id) => <option key={id} value={id}>{t.look[id]}</option>)}
-        </select>
-        <select aria-label={t.look.language} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
-          <option value="ja">日本語</option><option value="en">English</option>
-        </select>
+        {selectors}
         {live ? <button type="button" disabled={loading} onClick={() => { void refresh(); }}>
           {t.inspect.refresh}
         </button> : <label>{t.inspect.file}

@@ -49,6 +49,25 @@ fn only_an_authenticated_file_editor_can_extend_a_draft_without_calling_the_adap
 }
 
 #[test]
+fn only_the_file_editor_can_request_a_second_read_only_snapshot() {
+    let mut v = viewer();
+    let request = post("/current");
+    for access in [Access::ReadOnly, Access::ServiceEditor] {
+        v.access = access;
+        assert!(v.answer(request.as_bytes()).is_err());
+    }
+    v.access = Access::FileEditor;
+    assert!(v.answer(request.as_bytes()).is_ok());
+    for bad in [
+        request.replace("test", "wrong"),
+        request.replace("X-Keyrx:", "X-Keyrx-Edit: custom\r\nX-Keyrx:"),
+        request.replace("same-origin", "cross-site"),
+    ] {
+        assert!(v.answer(bad.as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn service_operations_cannot_be_requested_from_other_launchers() {
     let mut v = viewer();
     for access in [Access::ReadOnly, Access::FileEditor] {

@@ -33,7 +33,7 @@ pub fn view(status: Option<&Status>, gave_up: bool, words: Words) -> View {
     let others = status.other_remappers.join(", ");
     let (look, text, first) = match status.mode {
         Mode::Remapping if status.stuck_keys.is_empty() => {
-            let text = words.pick("on", "動作中").to_owned();
+            let text = words.shared("active").to_owned();
             (Look::On, text, Some(Entry::Pause))
         }
         Mode::Remapping => {
@@ -42,11 +42,11 @@ pub fn view(status: Option<&Status>, gave_up: bool, words: Words) -> View {
             (Look::Trouble, format!("{help}{keys}"), Some(Entry::Pause))
         }
         Mode::Paused | Mode::PlainKeys => {
-            let text = words.pick("paused, plain keyboard", "一時停止中 (普通のキーボード)");
+            let text = words.shared("paused");
             (Look::Off, text.to_owned(), Some(Entry::Resume))
         }
         Mode::Emergency => {
-            let text = words.pick("off by the emergency keys", "緊急停止中 (普通のキーボード)");
+            let text = words.shared("emergency");
             (Look::Off, text.to_owned(), Some(Entry::Resume))
         }
         Mode::NoProfile => {

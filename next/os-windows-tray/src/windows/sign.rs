@@ -219,11 +219,17 @@ pub fn tell(app: &App, text: &str) {
 /// is a line between them.
 fn entries(app: &App) -> Vec<Option<(Entry, bool)>> {
     let plain = |entry| Some((entry, false));
-    let mut all: Vec<_> = app.view().first.map(plain).into_iter().collect();
+    let current = app.view();
+    let mut all = Vec::new();
+    let priority = matches!(current.first, Some(Entry::EndYamy))
+        || (current.look == crate::picture::Look::Trouble && current.first == Some(Entry::Resume));
+    if priority {
+        all.extend(current.first.map(plain));
+    }
+    let toggle = if priority { None } else { current.first };
+    all.extend(crate::words::primary(toggle).into_iter().map(plain));
     all.extend([
         None,
-        #[cfg(feature = "viewer")]
-        plain(Entry::ViewSettings),
         plain(Entry::Reload(
             super::lock(&app.status).as_ref().and_then(|s| s.recovery),
         )),

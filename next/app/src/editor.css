@@ -22,3 +22,8 @@
 #viewer [role=status] { color: var(--lamp); font-weight: 600; }
 #viewer dialog .line strong { color: var(--accent); }
 #viewer dialog del { color: var(--soft); }
+
+#viewer .sources { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-block: var(--s3); }
+#viewer .sources button[aria-pressed=true] { background: var(--accent); color: var(--on-accent); }
+#viewer .sources button[aria-pressed=false] { background: var(--sheet); }
+#viewer .sources span { color: var(--soft); }

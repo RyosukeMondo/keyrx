@@ -138,7 +138,8 @@ impl Viewer<'_> {
                 let edit = field(headers, "X-Keyrx-Edit")?;
                 if self.access != Access::ServiceEditor {
                     match (self.access, path, edit) {
-                        (_, "/state" | "/close", None) | (Access::FileEditor, "/ping", None) => (),
+                        (_, "/state" | "/close", None)
+                        | (Access::FileEditor, "/ping" | "/current", None) => (),
                         (Access::FileEditor, "/draft" | "/save", Some(d))
                             if (1..=4096).contains(&d.len()) && d.is_ascii() => {}
                         _ => return Err(MISSING),
@@ -189,8 +190,9 @@ impl Viewer<'_> {
                 self.until = Instant::now();
                 Cow::Borrowed(b"{\"ok\":true}".as_slice())
             }
-            "/state" | "/preview" | "/reload" | "/prepare" | "/try" | "/renew" | "/end"
-            | "/draft" | "/save" | "/layouts" | "/layout" | "/register" | "/row" => {
+            "/current" if self.access != Access::FileEditor => return Err(MISSING),
+            "/state" | "/current" | "/preview" | "/reload" | "/prepare" | "/try" | "/renew"
+            | "/end" | "/draft" | "/save" | "/layouts" | "/layout" | "/register" | "/row" => {
                 self.until = Instant::now() + IDLE;
                 let mut body = JsonBody(Vec::new());
                 serde_json::to_writer(&mut body, &(self.api)(path, attempt, revision, data))
