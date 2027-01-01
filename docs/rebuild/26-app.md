@@ -26,6 +26,31 @@ pnpm check                       # types, lint, unit tests
 pnpm walk                        # the walks below; needs port 8941
 ```
 
+### Read-only layout view
+
+During remapping, **View running rules** opens the service snapshot already in
+the window. A draft stays where it is. Reopen the view to see a more recent
+snapshot. The menu chooses a condition, and selecting a key compares its
+assignments across conditions, including chords. The table includes keys
+outside the drawing. These are the rules as written. Applying simultaneous
+conditions and timing remains the engine's job.
+
+The same React picture and comparison also work as one local HTML file.
+After installing the dependencies and building the WebAssembly engine above,
+choose one command in `next/app`:
+
+```sh
+pnpm build:viewer                                   # open a TOML file in the browser
+pnpm build:viewer ../../examples/dvorak_jis_layers.toml
+keyrx rules | pnpm build:viewer --stdin              # capture the running rules
+```
+
+Each command writes `dist-viewer/KeyRx.html`. Open it directly on Windows,
+macOS or Linux. It needs no server. A file or stdin argument embeds the
+entire input, including comments, so keep personal copies private. The file
+picker reads UTF-8 TOML locally. For a script profile use the expanded output
+of `keyrx rules`. Choosing a different file or keyboard only changes the view.
+
 The program, on a machine without WebKitGTK (from `next/app`):
 
 ```sh

@@ -2607,9 +2607,13 @@ dependencies = [
 name = "keyrx-os-windows-tray"
 version = "1.1.0"
 dependencies = [
+ "getrandom 0.2.17",
  "keyrx-host",
  "keyrx-os-windows",
+ "keyrx-settings",
+ "keyrx-web",
  "serde_json",
+ "tempfile",
  "windows-sys 0.59.0",
 ]
 
@@ -2631,6 +2635,15 @@ dependencies = [
  "keyrx-config",
  "keyrx-engine",
  "rhai",
+]
+
+[[package]]
+name = "keyrx-settings"
+version = "1.1.0"
+dependencies = [
+ "getrandom 0.2.17",
+ "httparse",
+ "serde_json",
 ]
 
 [[package]]

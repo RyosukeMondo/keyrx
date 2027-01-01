@@ -35,6 +35,7 @@ const MOMENTS: Record<string, (page: Page) => Promise<void>> = {
   'mistakes': async (page) => { await page.click('#profile'); await page.click('[data-profile="書きかけ"]'); },
   'profiles': async (page) => page.click('#profile'),
   'keyboards': async (page) => page.click('#keyboard'),
+  'running rules': async (page) => page.click('#inspect'),
   'display': async (page) => page.click('#look'),
   'record': async (page) => page.click('#record'),
   'hold two keys': async (page) => { await page.click('#record'); await page.click('#record-start'); await page.waitForSelector('#hold-keys'); },

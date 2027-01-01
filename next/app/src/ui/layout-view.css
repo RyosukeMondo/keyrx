@@ -1,0 +1,25 @@
+dialog:has(.layout-view) { width: min(1140px, calc(100vw - 32px)); }
+.layout-view { overflow-wrap: anywhere; }
+.layout-view > * + * { margin-top: var(--s3); }
+.layout-view .line, .layout-view label { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; min-width: 0; }
+.layout-view select { max-width: min(100%, 32em); }
+.layout-view table { border-collapse: collapse; width: 100%; text-align: left; }
+.layout-view caption { text-align: left; padding: 6px 0; font-weight: 700; }
+.layout-view th, .layout-view td { border-bottom: 1px solid var(--line); padding: 7px 10px; vertical-align: top; }
+.layout-view thead { background: var(--wash); }
+.layout-view tbody th { width: 18%; }
+.layout-view tbody td:last-child { font-weight: 600; }
+.layout-view tbody tr:hover { background: var(--desk); }
+.layout-view .plate { overflow-x: auto; container-type: inline-size; }
+.layout-view .keyboard-picture { --u: max(44px, calc(100cqw / 15)); width: calc(var(--u) * 15); }
+.layout-view .cap .was { display: block; }
+.layout-view .cap .was ~ .legend { margin-top: 9px; }
+.layout-view .row:first-child .cap { min-height: 42px; }
+.layout-view .row:not(:first-child) .cap { min-height: 52px; }
+#viewer { margin: 0 auto; padding: 16px; max-width: 1160px; }
+#viewer header { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+#viewer h1 { margin-right: auto; }
+#viewer header label, #viewer header input, #viewer header select { max-width: 100%; }
+#viewer input { display: block; font-size: 12px; }
+#viewer input::file-selector-button { font: inherit; background: var(--cap); color: var(--ink); border-radius: 5px; border: 1px solid var(--edge); padding: 4px 10px; cursor: pointer; }
+#viewer [role="alert"] { color: var(--accent); }

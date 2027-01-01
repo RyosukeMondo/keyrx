@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Checks finished programs of keyrx for Windows: which functions they can call.
-Fails on a function that is not in the list of the program, on a network library,
+Fails on a function that is not in the list of the program, on a network library outside the viewer,
 on the version for trials, on a missing manifest and on paths of the PC that built it.
 
     check_exe.py PROGRAM.exe... [--write]     --write makes the lists anew
 
 imports.txt is the list of the programs that see keys, imports-tray.txt that of
-the sign in the tray, which sees none.
+the sign in the tray, including foreground-only layout registration.
 """
 import sys
 from pathlib import Path
@@ -17,7 +17,7 @@ from check_exe import NETWORK, Exe  # noqa: E402
 
 # Would reach into other programs, install something or read what is typed in
 # another way than by the hook. Raw Input is allowed since 2026-12-27 by the owner
-# (docs/rebuild/17-decisions.md), only for src/windows/past.rs.
+# (docs/rebuild/17-decisions.md), for src/windows/past.rs. The tray has a separate foreground-only registration window.
 NEVER = ("WriteProcessMemory", "ReadProcessMemory", "CreateRemoteThread", "CreateService",
          "OpenSCManager", "ShellExecute", "WinExec", "OpenClipboard", "ToUnicode", "SetWindowsHookExA", "AttachThreadInput")
 # The sign starts itself with more rights (Windows asks the user) and opens the
@@ -42,6 +42,10 @@ def wrong_with(path):
             yield f"must never be used: {name}"
     libraries = {name.split()[0] for name in imports}
     for library in sorted(libraries):
+        # Only the tray may listen on loopback. The import list allows no
+        # address lookup or outgoing connect. The two key handlers have none.
+        if Path(path).name == TRAY and library == "ws2_32.dll":
+            continue
         if library.removesuffix(".dll") in NETWORK:
             yield f"a network library: {library}"
     if exe.mentions("KEYRX_FAULT"):

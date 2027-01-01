@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreateIconIndirect, CreatePopupMenu, CreateWindowExW,
-    DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, FindWindowW, GetMessageW,
+    DefWindowProcW, DestroyIcon, DestroyMenu, DispatchMessageW, EndMenu, FindWindowW, GetMessageW,
     GetSystemMetrics, GetWindowThreadProcessId, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, SetForegroundWindow, SetTimer, TrackPopupMenuEx, HICON, ICONINFO,
     MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, MSGFLT_ALLOW, SM_CXSMICON, TPM_NONOTIFY,
@@ -220,7 +220,16 @@ pub fn tell(app: &App, text: &str) {
 fn entries(app: &App) -> Vec<Option<(Entry, bool)>> {
     let plain = |entry| Some((entry, false));
     let mut all: Vec<_> = app.view().first.map(plain).into_iter().collect();
-    all.extend([None, plain(Entry::Reload), plain(Entry::OpenSettings), None]);
+    all.extend([
+        None,
+        #[cfg(feature = "viewer")]
+        plain(Entry::ViewSettings),
+        plain(Entry::Reload(
+            super::lock(&app.status).as_ref().and_then(|s| s.recovery),
+        )),
+        plain(Entry::OpenSettings),
+        None,
+    ]);
     all.push(Some((Entry::AtSignIn, is_at_sign_in())));
     all.push(Some((Entry::Raised, is_raised())));
     all.push(None);
@@ -363,6 +372,10 @@ unsafe extern "system" fn on_message(
         _ if is(&NEW_DESKTOP) => refresh(app, window),
         _ if is(&SHOW) => tell(app, app.words.runs()),
         _ if is(&QUIT) => {
+            // A normal installer cannot dismiss an administrator's menu.
+            // Leave its inner message loop before the service posts GO.
+            // SAFETY: ends only a menu of this thread, if one is open.
+            unsafe { EndMenu() };
             std::thread::spawn(|| app.choose(Entry::Quit));
         }
         // SAFETY: hands on exactly what was received.

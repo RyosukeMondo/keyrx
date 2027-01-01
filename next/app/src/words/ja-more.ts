@@ -216,6 +216,23 @@ export const jaMore = {
 
   demoEditor: (file: string) => `${file}（お試し版: ここでは見るだけ）`,
 
+  inspect: {
+    refresh: '実効配列を更新',
+    reopen: '配列を取得できません。サービスの状態を確認し、K から開き直してください。',
+    freshness: '表示日時は配列の取得時刻です。3分以上更新しなかった場合は K から開き直してください。',
+    open: '実効配列を見る',
+    unavailable: '実効配列を取得できません。',
+    count: (n: number) => `${n} ルール`,
+    help: '取得時点の割り当てです。図のキーを選ぶと条件ごとに比較できます。',
+    compare: (key: string) => `${key} の割り当てを比較`,
+    key: 'キー',
+    assignment: '割り当て',
+    all: '一覧に戻る',
+    file: '配列ファイルを開く',
+    invalid: 'このファイルを読めません。keyrx rules の出力か TOML を選んでください。',
+    choose: '「配列ファイルを開く」で TOML または keyrx rules の出力を選んでください。ファイルはこの画面内だけで読み込みます。',
+    snapshot: '配列の確認（閲覧専用）',
+  },
   look: { title: '表示', language: '言葉', theme: '明るさ', auto: 'パソコンに合わせる', light: '明るい', dark: '暗い', layout: 'キーボードの絵', jis: '日本語（JIS）', us: '英語（US）', mac: 'Mac の日本語（JIS）', macus: 'Mac の英語（US）' },
 
   foot: {

@@ -1,0 +1,26 @@
+version = 1
+
+[[keyboard]]
+match = "*"
+chord_within = 80
+
+[keyboard.keys]
+A = "B"
+CapsLock = "LCtrl"
+Space = { tap = "Space", hold = "LCtrl", after = 200 }
+"J+K" = "Escape"
+"J+K+L" = "Enter"
+"D+F" = "Tab"
+M = { tap = "Backspace", hold_layer = "nav", after = "never", typing = "at_once" }
+N = "LShift"
+F3 = "LCtrl"
+F4 = "LAlt"
+
+[[keyboard.when]]
+layer = "nav"
+[keyboard.when.keys]
+N = { tap = "LShift+Comma", hold = "LShift", after = "never", typing = "at_once" }
+F3 = { tap = "LeftBracket", hold = "LCtrl", after = "never", typing = "at_once" }
+F4 = { tap = "LeftBracket", hold = "LAlt", after = "never", typing = "at_once" }
+H = "Left"
+U = "Slash"

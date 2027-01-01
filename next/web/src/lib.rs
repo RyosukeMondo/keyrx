@@ -5,6 +5,7 @@
 
 mod edit;
 mod files;
+mod inspector;
 mod keeper;
 #[cfg(feature = "scripts")]
 pub mod script;
@@ -15,6 +16,7 @@ pub use files::{
     action_kinds, fits, key_names, keymap_of, notes, problems, readable_keys, text_of,
 };
 use files::{read, shaped};
+pub use inspector::Inspector;
 pub use keeper::Keeper;
 
 use std::sync::Arc;

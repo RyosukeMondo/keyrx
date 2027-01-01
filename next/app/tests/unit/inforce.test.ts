@@ -7,7 +7,7 @@ import { createHost } from '../../src/backend/host.ts';
 import { createLab } from '../../src/backend/lab.ts';
 import type { Backend } from '../../src/backend/types.ts';
 import { withRule, type Action, type Keymap, type KeyName } from '../../src/model/keymap.ts';
-import { runningAction, standing, tryingOf } from '../../src/store/inforce.ts';
+import { compareRunning, standing, tryingOf } from '../../src/store/inforce.ts';
 import { draftOf } from '../../src/store/state.ts';
 import { createStore, type Store } from '../../src/store/store.ts';
 import { engineFromDisk, runScript } from './engine.ts';
@@ -84,8 +84,9 @@ async function check({ backend, text }: Desk, store: Store) {
   expect(how.who).toEqual(calm ? users : users.filter((k) => !right.includes(k)));
   expect(calm).toBe(right.length === users.length);
   expect(how.is.startsWith('trial')).toBe(s.status.trialLeft !== null);
+  const compare = compareRunning(s);
   for (const key of KEYS) {
-    const runs = runningAction(s, key);
+    const runs = compare.action(key);
     if (calm) expect(runs).toBeNull();
     else if (runs) expect(tapOf(runs.action, key)).toBe(press(desk, how.who[0] ?? '', key, 20));
   }

@@ -46,7 +46,8 @@ impl<'e, O: Observer> Step<'e, O> {
 
     pub fn note(&mut self, decision: Decision) {
         if O::ON {
-            self.observer.note(self.now, self.id(), decision);
+            self.observer
+                .note_with_state(self.now, self.id(), decision, self.engine);
         }
     }
 
@@ -132,9 +133,10 @@ impl<'e, O: Observer> Step<'e, O> {
 
     fn find_rule<'k>(&mut self, keymap: &'k Keymap, key: Key) -> Option<(RuleId, &'k Action)> {
         let (now, id) = (self.now, self.id());
-        let device = self.engine.devices.get(self.device)?;
+        let engine = &*self.engine;
+        let device = engine.devices.get(self.device)?;
         let block = keymap.blocks.get(device.block?)?;
-        let state = self.engine.state();
+        let state = engine.state();
         let observer = &mut *self.observer;
         device.rule_for(block, key, state, |rule, term| {
             if O::ON {
@@ -144,7 +146,7 @@ impl<'e, O: Observer> Step<'e, O> {
                     term: u16::try_from(term).unwrap_or(u16::MAX),
                     unknown: when.is_some_and(|term| !state.computer.knows(term)),
                 };
-                observer.note(now, id, Decision::Skipped(skipped));
+                observer.note_with_state(now, id, Decision::Skipped(skipped), engine);
             }
         })
     }

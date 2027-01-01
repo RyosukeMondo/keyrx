@@ -13,6 +13,7 @@ import type { Language } from '../words/words.ts';
 import { RenewRecording } from './Renew.tsx';
 import { useApp, useStore, useWords } from './context.ts';
 import { Comments } from './Comments.tsx';
+import { LayoutView } from './LayoutView.tsx';
 import { Dialog } from './Dialog.tsx';
 import { Mistake } from './Mistake.tsx';
 import { CopyScript, StartRecording, SaveRecording } from './KeptDialogs.tsx';
@@ -201,8 +202,21 @@ function AboutDemo() {
   );
 }
 
+// Keep one snapshot even if the service changes profiles while it is open.
+function Inspect() {
+  const s = useApp();
+  const words = useWords();
+  const [running] = useState(s.status.running);
+  return (
+    <Dialog title={words.t.inspect.open}>
+      {running ? <LayoutView words={words} name={running.profile} keymap={running.keymap} initialMatch={s.match} /> : words.t.inspect.unavailable}
+    </Dialog>
+  );
+}
+
 export function Dialogs() {
   switch (useApp().dialog) {
+    case 'inspect': return <Inspect />;
     case 'profiles': return <Profiles />;
     case 'keyboards': return <Keyboards />;
     case 'look': return <Look />;

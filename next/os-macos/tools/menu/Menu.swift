@@ -65,6 +65,19 @@ struct Reply: Decodable { let ok: Status?; let error: Failure? }
 struct Rules: Decodable { let layers: [String]; let text: String }
 struct RulesReply: Decodable { let ok: Rules }
 
+let editAction = "保存配列をブラウザで編集…"
+let viewAction = "配列をブラウザで見る…"
+
+// Accept only the private launch URL from the bundled helper. No user-supplied
+// host, path, query, or file is passed on to the default browser.
+func viewURL(_ data: Data) -> URL? {
+    let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines)
+    guard let url = URL(string: text), let port = url.port, (1...65535).contains(port),
+          let key = url.fragment, key.count == 64, key.allSatisfy({ $0.isHexDigit }),
+          text == "http://127.0.0.1:\(port)/#\(key)" else { return nil }
+    return url
+}
+
 enum Display: String {
     case active = "変換中"
     case permission = "アクセシビリティの許可待ち"
@@ -138,6 +151,9 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var actionPending = false
     var message: String?
     var rulesWindow: NSWindow?
+    var openingPage = false
+    var viewer: Process?
+    var editor: Process?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         menu.delegate = self
@@ -146,11 +162,30 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.font = NSFont.boldSystemFont(ofSize: 16)
         item.button?.setAccessibilityLabel("KeyRx")
         render()
+        #if ISOLATED
+        item.button?.title = "K 試験"
+        #else
         refresh()
+        #endif
+        // Optional first launch directly into the same menu action.
+        if CommandLine.arguments.contains("--view-layout") {
+            let index = menu.indexOfItem(withTitle: viewAction)
+            if index >= 0 { menu.performActionForItem(at: index) }
+        }
+        #if ISOLATED
+        if CommandLine.arguments.contains("--edit-layout") {
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: editAction))
+        }
+        #else
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
+        #endif
     }
 
-    func menuWillOpen(_ menu: NSMenu) { refresh() }
+    func menuWillOpen(_ menu: NSMenu) {
+        #if !ISOLATED
+        refresh()
+        #endif
+    }
 
     @objc func refresh() {
         guard !polling && !actionPending else { return }
@@ -174,7 +209,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func reportVisibility() {
         guard let button = item.button, let window = button.window else { return }
         let visible = item.isVisible && window.isVisible && window.screen != nil && !button.isHidden
-        log.notice("KeyRx label=\(button.title, privacy: .public) visible=\(visible, privacy: .public) width=\(Int(window.frame.width), privacy: .public)")
+        let viewer = menu.item(withTitle: viewAction)?.isEnabled == true
+        log.notice("KeyRx label=\(button.title, privacy: .public) visible=\(visible, privacy: .public) width=\(Int(window.frame.width), privacy: .public) viewer=\(viewer, privacy: .public)")
     }
 
     func add(_ label: String, _ action: Selector? = nil, command: String? = nil) {
@@ -186,6 +222,12 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func render() {
+        #if ISOLATED
+        menu.removeAllItems()
+        add(viewAction, #selector(showPage))
+        add(editAction, #selector(editPage))
+        add("試験版を終了", #selector(quit))
+        #else
         let display = snapshot.display
         item.button?.title = display.label
         item.button?.toolTip = "KeyRx  ·  " + display.rawValue
@@ -203,6 +245,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 add("\(title)を表示…（\(r.rules) ルール）", #selector(showRules))
             }
         }
+        add(viewAction, #selector(showPage))
+        add(editAction, #selector(editPage))
         if let text = message { add(text) }
         menu.addItem(.separator())
         if display == .permission {
@@ -229,6 +273,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         add("緊急停止は Esc を5秒長押し")
         add("K の表示だけを終了", #selector(quit))
+        #endif
     }
 
     @objc func control(_ sender: NSMenuItem) {
@@ -255,10 +300,98 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    static func readRules() -> Rules? {
+        let result = run(executable, options + ["rules"])
+        guard result.ok, let data = result.data else { return nil }
+        return try? JSONDecoder().decode(RulesReply.self, from: data).ok
+    }
+
+    func pageError(_ reason: String) {
+        openingPage = false
+        refresh()
+        let alert = NSAlert()
+        alert.messageText = "配列をブラウザで開けませんでした"
+        alert.informativeText = reason + "\n開いているページは以前の控えです。K からもう一度選んでください。"
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        if let editor, editor.isRunning { editor.terminate() }
+        if let viewer, viewer.isRunning { viewer.terminate() }
+    }
+
+    @objc func showPage() { launchPage(edit: false) }
+    @objc func editPage() { launchPage(edit: true) }
+
+    func launchPage(edit: Bool) {
+        guard !openingPage else { return }
+        if edit && !FileManager.default.isExecutableFile(atPath: "/opt/homebrew/opt/python@3.11/bin/python3.11") {
+            pageError("編集には Homebrew の Python 3.11 が必要です。閲覧はそのまま使えます。")
+            return
+        }
+        openingPage = true
+        let server = Process(), output = Pipe()
+        server.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/keyrx-view")
+        server.arguments = [executable.path] + (edit ? ["--edit"] : [])
+        var env = ProcessInfo.processInfo.environment
+        if edit {
+            for key in ["KEYRX_SOCKET", "KEYRX_STATE", "KEYRX_PROFILES"] { env.removeValue(forKey: key) }
+        } else {
+            env["KEYRX_SOCKET"] = state.appendingPathComponent("control.sock").path
+            env["KEYRX_STATE"] = state.path
+            env["KEYRX_PROFILES"] = home.appendingPathComponent(".config/keyrx-next/profiles").path
+        }
+        env["HOME"] = home.path
+        #if ISOLATED
+        let fixture = tools.appendingPathComponent("fixture")
+        guard fixture.resolvingSymlinksInPath().path == fixture.path else {
+            pageError("試験用フォルダを確認してください。")
+            return
+        }
+        env["HOME"] = fixture.path
+        #endif
+        server.environment = env
+        server.standardInput = FileHandle.nullDevice
+        server.standardError = FileHandle.nullDevice
+        server.standardOutput = output
+        do { try server.run() } catch {
+            pageError("ブラウザ用のプログラムを起動できません。K のセットアップを確認してください。")
+            return
+        }
+        queue.async {
+            // The helper writes one short line after binding an ephemeral loopback port.
+            let url = viewURL(output.fileHandleForReading.availableData)
+            DispatchQueue.main.async {
+                guard let url, server.isRunning, self.openBrowser(url) else {
+                    if server.isRunning { server.terminate() }
+                    self.pageError("このMac上の画面を開けません。既定のブラウザを確認してください。")
+                    return
+                }
+                if let previous = edit ? self.editor : self.viewer, previous.isRunning { previous.terminate() }
+                if edit { self.editor = server } else { self.viewer = server }
+                self.openingPage = false
+                self.log.notice("KeyRx layout opened in browser")
+            }
+        }
+    }
+
+    func openBrowser(_ url: URL) -> Bool {
+        #if EDITOR_TEST
+        // Private pipe to the isolated Chrome driver. No existing browser tabs.
+        if isatty(STDOUT_FILENO) == 0 {
+            FileHandle.standardOutput.write(Data((url.absoluteString + "\n").utf8))
+            return true
+        }
+        return false
+        #else
+        return NSWorkspace.shared.open(url)
+        #endif
+    }
+
     @objc func showRules() {
         queue.async {
-            let result = run(executable, options + ["rules"])
-            let rules = result.data.flatMap { try? JSONDecoder().decode(RulesReply.self, from: $0).ok }
+            let rules = Menu.readRules()
             DispatchQueue.main.async {
                 guard let rules = rules else { self.refresh(); return }
                 let window = self.rulesWindow ?? NSWindow(

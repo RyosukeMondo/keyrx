@@ -35,6 +35,8 @@ fn answer(answer: &Answer) {
         Answer::Done => println!("Done"),
         Answer::Status(status) | Answer::News { status } => self::status(status),
         Answer::Rules { text, .. } => print!("{text}"),
+        Answer::Inspection { live: Some(view) } => print!("{}", view.text),
+        Answer::Inspection { live: None } => println!("No profile loaded"),
         Answer::ConfirmOnKeyboard { text, seconds, .. } => {
             println!("{text} You have {seconds:.0} seconds.");
         }

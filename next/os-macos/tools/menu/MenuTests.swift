@@ -3,6 +3,14 @@ import Foundation
 @main
 struct MenuTests {
     static func main() {
+        let key = String(repeating: "d", count: 64)
+        let link = "http://127.0.0.1:34567/#\(key)"
+        precondition(viewURL(Data((link + "\n").utf8))?.absoluteString == link)
+        for invalid in ["", "file:///tmp/test", "http://localhost:1234/#\(key)",
+                        "http://127.0.0.1:0/#\(key)", "http://127.0.0.1:123/#bad",
+                        "http://127.0.0.1:123/?a#\(key)", "http://x@127.0.0.1:123/#\(key)"] {
+            precondition(viewURL(Data(invalid.utf8)) == nil)
+        }
         func view(_ mode: String = "remapping", _ state: String = "held",
                   held: Int = 1, problem: String? = nil) -> Display {
             let status = Status(mode: mode, version: "1", profile: nil, keyboards_held: held,

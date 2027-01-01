@@ -1,10 +1,10 @@
 /* Low windows: the caps give way before the list of what was typed does. */
 @media (max-height: 920px) {
-  #board { --tall: .76; --tall-top: .56; }
+  .keyboard-picture { --tall: .76; --tall-top: .56; }
   .work { gap: 6px; padding-top: 8px; }
 }
 @media (max-height: 680px) {
-  #board { --tall: .84; --tall-top: .8; }
+  .keyboard-picture { --tall: .84; --tall-top: .8; }
   .plate { padding: 6px 8px; }
   .top, .foot { padding-block: 3px; }
   .field { min-height: 34px; padding-block: 1px; }
@@ -81,7 +81,7 @@
   .panel { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
   .views button { white-space: normal; text-align: left; }
   .plate { overflow-x: auto; container-type: normal; }
-  #board { --u: max(42px, calc((100vw - 48px) / 15)); width: calc(var(--u) * 15); }
+  .keyboard-picture { --u: max(42px, calc((100vw - 48px) / 15)); width: calc(var(--u) * 15); }
   .field { flex-wrap: wrap; gap: 2px var(--s2); }
   .field small { margin-left: 0; text-align: left; flex-basis: 100%; }
   .pad-line .link { align-self: flex-start; }

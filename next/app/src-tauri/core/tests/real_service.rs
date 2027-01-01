@@ -38,10 +38,9 @@ fn a_change_works_at_once_and_stays_when_it_is_kept() {
 #[test]
 fn a_window_too_many_is_told_so_and_gets_the_next_place() {
     let s = setting();
-    let socket = vec![s.folder.path().join("socket")];
     let mut others: Vec<Link> = Vec::new();
     for _ in 0..8 {
-        let link = Link::new(socket.clone(), Arc::new(|_, _| {}));
+        let link = Link::new(s.sockets.clone(), Arc::new(|_, _| {}));
         link.ask(&Ask::Status).unwrap();
         others.push(link);
     }
@@ -269,7 +268,11 @@ fn the_page_and_the_service_mean_the_same_messages() {
     let mut recording = s.news(|n| n["recording"] == true);
     // This test program, which has another place and number each time.
     let program = recording["recording_for"].take();
+    #[cfg(unix)]
     assert!(program.as_str().unwrap().contains("real_service"));
+    // A Windows pipe uses Stream's default peer label.
+    #[cfg(windows)]
+    assert_eq!(program, "(unknown)");
     recording["recording_for"] = "/usr/bin/keyrx-app (1)".into();
     keep("news_recording", recording);
     s.press("CapsLock");

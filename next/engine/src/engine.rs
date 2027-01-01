@@ -58,7 +58,18 @@ impl Engine {
     /// Adds a keyboard known by `names`. The first block that matches one of
     /// them applies; without one its keys pass through unchanged.
     pub fn attach(&mut self, names: Vec<String>) -> DeviceId {
-        self.devices.push(Device::new(&self.keymap, names));
+        self.add_device(Device::new(&self.keymap, names))
+    }
+
+    /// For a preview, choose the block independently of the names used by
+    /// conditions. With no block, keys pass through unchanged.
+    pub fn attach_to_block(&mut self, names: Vec<String>, block: Option<usize>) -> DeviceId {
+        let block = block.filter(|&i| i < self.keymap.blocks.len());
+        self.add_device(Device { names, block })
+    }
+
+    fn add_device(&mut self, device: Device) -> DeviceId {
+        self.devices.push(device);
         DeviceId(u16::try_from(self.devices.len() - 1).unwrap_or(u16::MAX))
     }
 
@@ -252,6 +263,34 @@ impl Engine {
     #[must_use]
     pub fn block_of(&self, device: DeviceId) -> Option<usize> {
         self.devices.get(usize::from(device.0))?.block
+    }
+
+    /// Single-key rules in lookup order, including those after the first
+    /// match. Each comes with the index of its first unmet condition, if any.
+    pub fn candidates(
+        &self,
+        device: DeviceId,
+        key: Key,
+    ) -> impl Iterator<Item = (RuleId, Option<usize>)> + '_ {
+        let index = usize::from(device.0);
+        let pair = self.devices.get(index).zip(self.block(index));
+        let now = self.state();
+        pair.into_iter().flat_map(move |(device, block)| {
+            block
+                .candidates(key)
+                .map(move |(id, rule)| (id, device.failing_term(&rule.when, now)))
+        })
+    }
+
+    /// Chord rules whose conditions hold now, in lookup order. The caller
+    /// still needs to distinguish chords by their complete set of keys.
+    pub fn active_chords(&self, device: DeviceId) -> impl Iterator<Item = RuleId> + '_ {
+        let index = usize::from(device.0);
+        self.block(index)
+            .into_iter()
+            .flat_map(Block::chords)
+            .filter(move |(_, rule)| self.holds(index, &rule.when))
+            .map(|(id, _)| id)
     }
 
     /// The rule `key` would use if it were pressed now, by itself.

@@ -13,6 +13,10 @@ path = "src/main.rs"
 
 [dependencies]
 keyrx-host = { path = "../host" }
+keyrx-web = { path = "../web" }
+getrandom = "0.2"
+keyrx-settings = { path = "../settings" }
+serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 keyrx-os-windows = { path = "../os-windows" }
@@ -21,19 +25,27 @@ windows-sys = { version = "0.59", features = [
     "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_Security",
+    "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
     "Win32_System_Threading",
-    "Win32_UI_HiDpi",
+    "Win32_UI_HiDpi", "Win32_UI_Input", "Win32_Devices_HumanInterfaceDevice",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
-serde_json = { workspace = true }
+tempfile = "3"
 
 [lints]
 workspace = true
+
+[features]
+viewer = []
+
+[[example]]
+name = "viewer"
+required-features = ["viewer"]

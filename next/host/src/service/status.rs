@@ -29,6 +29,7 @@ impl<O: Os, B: Beat> Service<O, B> {
         Status {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             mode: self.mode(),
+            recovery: self.recovery(),
             profile: self.profile.as_ref().map(|p| p.name.clone()),
             running: self.rules_of(Mode::Remapping),
             returns: self.rules_of(Mode::PlainKeys),

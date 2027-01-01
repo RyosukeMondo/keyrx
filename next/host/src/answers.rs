@@ -10,12 +10,14 @@ use keyrx_journal::{InputMethod, Language};
 use crate::confirm::{HOLD, KEYS, WAIT};
 use crate::control::Replies;
 use crate::explained::{save, why};
+use crate::load::Loaded;
 use crate::orders::{
     Asker, Desk, InFront, NoRecord, Order, Profile, RecordNews, Recorded, TrialNews,
 };
 use crate::profiles::{Kept, Profiles};
 use crate::protocol::{
-    Answer, Ask, Body, Fault, FaultKind, Profile as Listed, Reason, RunningBlock, RunningRule,
+    Answer, Ask, Body, Fault, FaultKind, Inspection, Profile as Listed, Reason, RunningBlock,
+    RunningRule,
 };
 
 /// The loop answers within microseconds, or something is wrong with it.
@@ -46,22 +48,21 @@ impl Answers {
             }
             Ask::Profiles => return self.list().map(Some),
             Ask::Check { profile } => return check(&self.profiles, &profile).map(Some),
-            Ask::Use { profile } => {
-                self.try_out(self.profiles.load(&profile)?, owner, replies)?;
-                return Ok(None);
-            }
+            Ask::Use { profile } => return self.try_out(&profile, owner, replies),
             Ask::Keep => return self.keep().map(Some),
             Ask::Back => return self.back().map(Some),
-            Ask::News => {
-                self.news(owner, replies)?;
-                return Ok(None);
-            }
-            Ask::Rules => {
-                let running = self.wait(Order::Running)?;
-                return self.rules(&running.ok_or(Reason::NoRules)?).map(Some);
-            }
+            Ask::News => return self.news(owner, replies),
+            Ask::Rules => return self.running_rules().map(Some),
+            Ask::Inspect => return self.inspection(self.wait(Order::Inspect)?).map(Some),
+            Ask::Preview { file } => return self.preview(&file).map(Some),
+            Ask::Reload {
+                recovery,
+                file,
+                expected,
+                loaded_ms,
+            } => return self.reload(&file, expected, loaded_ms, recovery).map(Some),
             Ask::RulesOf { fingerprint } => {
-                return self.rules(&self.with(&fingerprint, owner)?).map(Some)
+                return self.rules(self.with(&fingerprint, owner)?).map(Some)
             }
             Ask::SetApp {
                 names,
@@ -72,26 +73,14 @@ impl Answers {
                 let because = known.or(because.map(Reason::other));
                 return self.set_app(InFront { names, because }, owner, replies);
             }
-            Ask::Record { on: true, japanese } => {
-                let program = replies.program.to_string();
-                let asker = Asker {
-                    owner,
-                    program,
-                    japanese,
-                };
-                self.record(asker, replies)?;
-                return Ok(None);
-            }
+            Ask::Record { on: true, japanese } => return self.record(owner, japanese, replies),
             Ask::Record { on: false, .. } => Order::RecordOff,
             Ask::PlainKeys { on } => Order::PlainKeys(on, owner),
-            Ask::Why { all_keys, japanese } => {
-                let language = if japanese {
-                    Language::Japanese
-                } else {
-                    Language::English
-                };
-                return why(&self.recorded(owner)?, all_keys, language).map(Some);
-            }
+            Ask::TryKeys {
+                expected,
+                loaded_ms,
+            } => return self.try_keys(expected, loaded_ms, owner),
+            Ask::Why { all_keys, japanese } => return self.explain(owner, all_keys, japanese),
             Ask::Save {
                 all_keys,
                 confirmed,
@@ -102,6 +91,10 @@ impl Answers {
             Ask::Lock => Order::Locked,
             Ask::Stop => Order::Stop,
         };
+        self.done(order)
+    }
+
+    fn done(&self, order: Order) -> Answered {
         // An answer to another question means that this order was carried out.
         if !matches!(order, Order::Stop) {
             self.give(order)?;
@@ -137,7 +130,8 @@ impl Answers {
         Ok(Answer::Profiles { profiles })
     }
 
-    fn try_out(&self, profile: Profile, owner: u64, replies: &Replies) -> Result<(), Fault> {
+    fn try_out(&self, name: &str, owner: u64, replies: &Replies) -> Answered {
+        let profile = self.profiles.load(name)?;
         let (name, notes) = (profile.name.clone(), profile.loaded.notes.clone());
         let replies = replies.clone();
         let tell = Box::new(move |news| {
@@ -159,17 +153,76 @@ impl Answers {
             profile,
             owner,
             tell,
-        })
+        })?;
+        Ok(None)
+    }
+
+    fn lock_kept(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.kept
+            .lock()
+            .unwrap_or_else(|broken| broken.into_inner())
     }
 
     fn keep(&self) -> Result<Answer, Fault> {
-        let kept = self
-            .kept
-            .lock()
-            .unwrap_or_else(|broken| broken.into_inner());
+        let kept = self.lock_kept();
         let profile = self.wait(Order::Keep)?.ok_or(Reason::NoTrial)?;
         kept.write(&profile)?;
         Ok(Answer::Done)
+    }
+
+    fn reload(
+        &self,
+        file: &str,
+        expected: Option<String>,
+        loaded_ms: Option<u64>,
+        recovery: Option<u64>,
+    ) -> Result<Answer, Fault> {
+        let refused = || {
+            Fault::new(
+                FaultKind::Busy,
+                "設定または動作状態が変わったため読み込み直せません。状態を確認し、試用やキーの確認を終了してからやり直してください。",
+            )
+        };
+        let guard = self
+            .wait(|reply| Order::BeforeReload(recovery, reply))?
+            .ok_or_else(refused)?;
+        if guard.expected != expected || guard.loaded_ms != loaded_ms {
+            return Err(refused());
+        }
+        let found = self.profiles.exact(file)?;
+        if !guard.allows(&found.full_path()) {
+            return Err(refused());
+        }
+        let profile = self.profiles.read(found)?;
+
+        // A slow read must not hold up a client trying to keep a trial.
+        let kept = self.lock_kept();
+        let (reply, answer) = channel();
+        self.give(Order::Reload(guard, profile, reply))?;
+        // A timeout here could leave an applied change with nobody to save it.
+        let applied = answer.recv().map_err(|_| Reason::ServiceEnds)?;
+        let applied = applied.ok_or_else(refused)?;
+        kept.write(&applied).map_err(|mut fault| {
+            fault.message = format!("reload applied, but {}", fault.message);
+            fault
+        })?;
+        Ok(Answer::Done)
+    }
+
+    fn try_keys(&self, expected: String, loaded_ms: u64, owner: u64) -> Answered {
+        let granted = self.wait(|reply| Order::TryKeys {
+            expected,
+            loaded_ms,
+            owner,
+            reply,
+        })?;
+        if !granted {
+            return Err(Fault::new(
+                FaultKind::Busy,
+                "cannot try keys in the current state. Refresh and try again",
+            ));
+        }
+        Ok(Some(Answer::Done))
     }
 
     fn back(&self) -> Result<Answer, Fault> {
@@ -177,10 +230,11 @@ impl Answers {
         Ok(was.then_some(Answer::Done).ok_or(Reason::NoTrial)?)
     }
 
-    fn news(&self, owner: u64, replies: &Replies) -> Result<(), Fault> {
+    fn news(&self, owner: u64, replies: &Replies) -> Answered {
         let replies = replies.clone();
         let tell = Box::new(move |status| replies.from_loop(Body::Ok(Answer::News { status })));
-        self.give(Order::News { owner, tell })
+        self.give(Order::News { owner, tell })?;
+        Ok(None)
     }
 
     fn set_app(&self, now: InFront, owner: u64, replies: &Replies) -> Answered {
@@ -197,7 +251,12 @@ impl Answers {
 
     /// Any program of this user can ask, so somebody at the keyboard has to
     /// agree. The loop says how it went.
-    fn record(&self, asker: Asker, replies: &Replies) -> Result<(), Fault> {
+    fn record(&self, owner: u64, japanese: bool, replies: &Replies) -> Answered {
+        let asker = Asker {
+            owner,
+            program: replies.program.to_string(),
+            japanese,
+        };
         let replies = replies.clone();
         let tell = Box::new(move |news| {
             replies.from_loop(Body::Ok(match news {
@@ -222,7 +281,17 @@ impl Answers {
                 NoRecord::Away => Reason::SessionAway,
                 NoRecord::Unknown => Reason::SessionUnknown,
             })
-        })
+        })?;
+        Ok(None)
+    }
+
+    fn explain(&self, owner: u64, all_keys: bool, japanese: bool) -> Answered {
+        let language = if japanese {
+            Language::Japanese
+        } else {
+            Language::English
+        };
+        why(&self.recorded(owner)?, all_keys, language).map(Some)
     }
 
     /// The rules with this fingerprint: those that run, or in a recording of
@@ -237,7 +306,50 @@ impl Answers {
         Ok(fits.next().ok_or(Reason::RulesUnknown)?)
     }
 
-    fn rules(&self, Profile { loaded, .. }: &Profile) -> Result<Answer, Fault> {
+    fn running_rules(&self) -> Result<Answer, Fault> {
+        let running = self.wait(Order::Running)?;
+        self.rules(running.ok_or(Reason::NoRules)?)
+    }
+
+    fn rules(&self, Profile { loaded, .. }: Profile) -> Result<Answer, Fault> {
+        let (text, blocks) = self.text_and_blocks(&loaded)?;
+        Ok(Answer::Rules {
+            blocks,
+            fingerprint: loaded.fingerprint,
+            layers: loaded.keymap.layers.clone(),
+            text,
+        })
+    }
+
+    fn preview(&self, file: &str) -> Result<Answer, Fault> {
+        let found = self.profiles.exact(file)?;
+        self.inspection(Some(self.profiles.read(found)?))
+    }
+
+    fn inspection(&self, profile: Option<Profile>) -> Result<Answer, Fault> {
+        let Some(Profile { name, loaded }) = profile else {
+            return Ok(Answer::Inspection { live: None });
+        };
+        let (text, blocks) = self.text_and_blocks(&loaded)?;
+        let view = Inspection {
+            profile: name,
+            form: loaded.form,
+            path: loaded.path,
+            source_file: loaded.source_file,
+            loaded_ms: loaded.loaded_ms,
+            from_backup: loaded.from_backup,
+            notes: loaded.notes,
+            fingerprint: loaded.fingerprint,
+            text,
+            layers: loaded.keymap.layers.clone(),
+            blocks,
+        };
+        Ok(Answer::Inspection {
+            live: Some(Box::new(view)),
+        })
+    }
+
+    fn text_and_blocks(&self, loaded: &Loaded) -> Result<(String, Vec<RunningBlock>), Fault> {
         let text = self.profiles.plain(&loaded.keymap);
         let text = text.map_err(|e| Fault::new(FaultKind::Files, e.message))?;
         let mut places = loaded.numbered().1.into_iter();
@@ -252,12 +364,7 @@ impl Answers {
                 })
                 .collect(),
         });
-        Ok(Answer::Rules {
-            blocks: blocks.collect(),
-            fingerprint: loaded.fingerprint.clone(),
-            layers: loaded.keymap.layers.clone(),
-            text,
-        })
+        Ok((text, blocks.collect()))
     }
 
     /// The recording as it is in the loop. It leaves this process only through

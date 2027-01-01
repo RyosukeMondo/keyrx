@@ -3,6 +3,8 @@
 //! The loop only takes finished things and answers without waiting: files,
 //! sockets and scripts are the business of the thread that asks.
 
+use std::ffi::OsStr;
+use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender};
 
 use keyrx_engine::Micros;
@@ -19,6 +21,54 @@ use crate::session::Presence;
 pub struct Profile {
     pub name: String,
     pub loaded: Loaded,
+}
+
+/// What the loop saw before the file was read. The revision also catches
+/// changes that were undone while reading, like a trial that ended.
+#[derive(PartialEq, Eq)]
+pub struct ReloadGuard {
+    revision: u64,
+    pub(crate) recovery: Option<u64>,
+    pub(crate) expected: Option<String>,
+    pub(crate) loaded_ms: Option<u64>,
+    source: ReloadSource,
+}
+
+#[derive(PartialEq, Eq)]
+enum ReloadSource {
+    First,
+    Path(String),
+    Backup(String),
+}
+
+impl ReloadGuard {
+    pub(crate) fn new(
+        revision: u64,
+        recovery: Option<u64>,
+        live: Option<&Profile>,
+    ) -> Option<Self> {
+        let source = match live {
+            None => ReloadSource::First,
+            Some(p) if p.loaded.from_backup => ReloadSource::Backup(p.loaded.source_file.clone()?),
+            Some(p) => ReloadSource::Path(p.loaded.path.clone()),
+        };
+        Some(Self {
+            revision,
+            recovery,
+            expected: live.map(|p| p.name.clone()),
+            loaded_ms: live.map(|p| p.loaded.loaded_ms),
+            source,
+        })
+    }
+
+    // A second file with the same stem can change the displayed name.
+    pub(crate) fn allows(&self, path: &str) -> bool {
+        match &self.source {
+            ReloadSource::First => true,
+            ReloadSource::Path(live) => live == path,
+            ReloadSource::Backup(file) => Path::new(path).file_name() == Some(OsStr::new(file)),
+        }
+    }
 }
 
 /// What was typed under one set of rules.
@@ -122,6 +172,9 @@ pub enum Order {
     },
     /// Answers the profile that was on trial.
     Keep(Sender<Option<Profile>>),
+    BeforeReload(Option<u64>, Sender<Option<ReloadGuard>>),
+    /// Answers only with the profile installed by this order.
+    Reload(ReloadGuard, Profile, Sender<Option<Profile>>),
     /// Whether there was a trial.
     Back(Sender<bool>),
     /// The connection is closed.
@@ -139,6 +192,13 @@ pub enum Order {
     Noticed(u64, bool),
     /// Keys as they are printed, or not any more.
     PlainKeys(bool, Owner),
+    /// Ask for plain keys while the inspected profile is still running.
+    TryKeys {
+        expected: String,
+        loaded_ms: u64,
+        owner: Owner,
+        reply: Sender<bool>,
+    },
     /// The application in front. An error names the program that says it
     /// already.
     App {
@@ -155,6 +215,8 @@ pub enum Order {
     },
     /// The profile whose rules are running.
     Running(Sender<Option<Profile>>),
+    /// The loaded profile, even while the keyboards are left alone.
+    Inspect(Sender<Option<Profile>>),
     Session(Presence),
     /// The programs that change keys, too, and run now, by the names people know.
     OtherRemappers(Vec<String>),

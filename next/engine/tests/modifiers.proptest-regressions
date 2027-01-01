@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 81a2ee4a9a3b8dae5d1b1775a14ac81b399e9591bb4cea50f65483d8216dceb2 # shrinks to actions = [Keys([Key(560)]), Keys([Key(561)]), Keys([Key(562)]), Keys([Key(563)]), Keys([Key(564)]), Unshifted([Key(260), Key(565)])], typing = [Key(5), Key(0)]

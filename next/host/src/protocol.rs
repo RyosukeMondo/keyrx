@@ -72,6 +72,24 @@ pub enum Ask {
     News,
     /// The rules that are running. Answers [`Answer::Rules`].
     Rules,
+    /// The loaded profile, even while paused. Answers [`Answer::Inspection`].
+    Inspect,
+    /// Reads an exact file name, including its ending, without trying it.
+    /// Answers [`Answer::Inspection`].
+    Preview {
+        file: String,
+    },
+    /// Reloads and keeps an exact file name if the inspected profile still runs.
+    /// Use the profile name and load time from [`Ask::Inspect`], or neither
+    /// for the first install. Answers [`Answer::Done`]. A [`Reason::CannotKeep`]
+    /// fault means the change was applied but could not be saved.
+    Reload {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recovery: Option<u64>,
+        file: String,
+        expected: Option<String>,
+        loaded_ms: Option<u64>,
+    },
     /// The rules with this fingerprint, if they run or a recording of this
     /// connection has keys typed under them. Answers [`Answer::Rules`].
     RulesOf {
@@ -81,6 +99,14 @@ pub enum Ask {
     /// they are printed. Not the pause of the user.
     PlainKeys {
         on: bool,
+    },
+    /// Requests plain keys for the profile and load time from [`Ask::Inspect`].
+    /// The same owner may repeat this to check the session and generation.
+    /// Answers [`Answer::Done`]. Close the connection or turn off [`Ask::PlainKeys`]
+    /// on the same connection to return to remapping.
+    TryKeys {
+        expected: String,
+        loaded_ms: u64,
     },
     /// The names of the program in front, never a title; none if no window has
     /// the keyboard. Only one connection at a time can say it, and it counts
@@ -175,6 +201,10 @@ pub enum Answer {
         text: String,
         blocks: Vec<RunningBlock>,
     },
+    Inspection {
+        /// None when there is no loaded profile. A preview always has one.
+        live: Option<Box<Inspection>>,
+    },
     ConfirmOnKeyboard {
         keys: Vec<String>,
         hold_seconds: f64,
@@ -253,6 +283,29 @@ pub enum Answer {
 
 /// A rule of the profile that is running: only good for one fingerprint.
 pub use keyrx_journal::RuleRef;
+
+/// One reading of a profile, with the same rule ids as [`Answer::Rules`].
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Inspection {
+    pub profile: String,
+    pub form: String,
+    /// Full path of the file read, including when it was the kept copy.
+    pub path: String,
+    /// Original file name with its ending. Older backups may lack this name.
+    #[serde(default)]
+    pub source_file: Option<String>,
+    /// When the service read it, in milliseconds since the Unix epoch.
+    /// For live profiles the service advances ties to the next millisecond.
+    pub loaded_ms: u64,
+    /// The kept copy has no line numbers from the original profile.
+    pub from_backup: bool,
+    pub notes: Vec<Problem>,
+    pub fingerprint: String,
+    /// The rules as a settings file. Places refer to the source file.
+    pub text: String,
+    pub layers: Vec<String>,
+    pub blocks: Vec<RunningBlock>,
+}
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct RunningBlock {

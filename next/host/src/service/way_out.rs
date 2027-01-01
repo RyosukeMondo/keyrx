@@ -36,6 +36,7 @@ impl<O: Os, B: Beat> Service<O, B> {
     /// The user wants it so from now on, also after a trial that runs, and
     /// after a crash.
     pub(super) fn decided(&mut self, block: Option<Block>) {
+        self.rules_or_mode_changed();
         self.block = block;
         if let Some(trial) = &mut self.trial {
             trial.block_before = block;
@@ -50,7 +51,6 @@ impl<O: Os, B: Beat> Service<O, B> {
         self.beat.beat(now, self.sign());
         self.emergency = Emergency::default();
         self.why_blocked.clear();
-        self.look_again = true;
         self.stop_recording(Refused::Stopped)
     }
 }

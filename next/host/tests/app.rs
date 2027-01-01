@@ -114,6 +114,71 @@ fn plain_keys_are_not_the_pause_of_the_user() {
 }
 
 #[test]
+fn the_loop_checks_the_backup_source_again_after_reading() {
+    let mut kept = profile("daily", r#"A = "B""#);
+    kept.loaded.from_backup = true;
+    kept.loaded.source_file = Some("daily.toml".into());
+    let mut b = Bench::new(Some(kept));
+    let (reply, guard) = channel();
+    b.give(Order::BeforeReload(None, reply));
+    let guard = guard.recv_timeout(common::LIMIT).unwrap().unwrap();
+    let mut other = profile("daily", r#"A = "C""#);
+    other.loaded.path = "profiles/daily.rhai".into();
+    other.loaded.source_file = Some("daily.rhai".into());
+    let (reply, applied) = channel();
+    b.give(Order::Reload(guard, other, reply));
+    assert!(applied.recv_timeout(common::LIMIT).unwrap().is_none());
+}
+
+fn try_keys(b: &mut Bench, owner: u64) -> bool {
+    let (reply, live) = channel();
+    b.give(Order::Inspect(reply));
+    let profile = live.recv_timeout(common::LIMIT).unwrap().unwrap();
+    let (reply, result) = channel();
+    b.give(Order::TryKeys {
+        expected: profile.name,
+        loaded_ms: profile.loaded.loaded_ms,
+        owner,
+        reply,
+    });
+    result.recv_timeout(common::LIMIT).unwrap()
+}
+
+#[test]
+fn trying_keys_leaves_pending_and_active_recordings_alone() {
+    let mut b = ab();
+    let k = b.plug("kbd");
+    let _news = b.ask_to_record(1).unwrap();
+    assert!(!try_keys(&mut b, 2));
+    assert!(b.status().record_seconds_left.is_some());
+    b.confirm(k);
+    assert!(!try_keys(&mut b, 2));
+    assert!(b.status().recording);
+    assert!(b.computer.is_taken(k));
+    b.give(Order::RecordOff);
+    assert!(try_keys(&mut b, 2));
+    assert!(!b.computer.is_taken(k));
+    b.give(Order::Gone(2));
+    assert!(b.computer.is_taken(k));
+}
+
+#[test]
+fn trying_keys_cannot_interrupt_a_pause_or_a_profile_trial() {
+    let mut b = ab();
+    b.give(Order::Pause);
+    assert!(!try_keys(&mut b, 2));
+    b.give(Order::Resume);
+    let _news = b.try_out(profile("ac", r#"A = "C""#), 1);
+    assert!(!try_keys(&mut b, 2));
+    assert!(b.status().running.unwrap().on_trial);
+    b.give(Order::Gone(1));
+    assert!(try_keys(&mut b, 2));
+    assert!(!try_keys(&mut b, 3));
+    b.give(Order::Gone(2));
+    assert_eq!(b.status().mode, Mode::Remapping);
+}
+
+#[test]
 fn what_blocked_it_before_a_crash_blocks_it_again() {
     for (block, mode) in [
         (Block::Paused, Mode::Paused),

@@ -11,6 +11,7 @@ use serde_json::Value;
 /// a decision about the design, so it shows up in a review.
 const MAY_USE: &[(&str, &[&str])] = &[
     ("keyrx-engine", &[]),
+    ("keyrx-settings", &[]),
     ("keyrx-config", &["keyrx-engine"]),
     ("keyrx-script", &["keyrx-engine", "keyrx-config"]),
     (
@@ -79,8 +80,16 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-profile",
         ],
     ),
-    // It sees no key and is a client of the service like any other.
-    ("keyrx-os-windows-tray", &["keyrx-host", "keyrx-os-windows"]),
+    // The editor reuses the same checked, comment-preserving changes as the page.
+    (
+        "keyrx-os-windows-tray",
+        &[
+            "keyrx-settings",
+            "keyrx-host",
+            "keyrx-os-windows",
+            "keyrx-web",
+        ],
+    ),
     // A measuring tool; nothing of the product may grow in it.
     ("keyrx-os-windows-probe", &[]),
 ];

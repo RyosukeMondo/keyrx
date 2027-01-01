@@ -232,10 +232,12 @@ impl Judge<'_> {
                 let typed = self.world.presses.iter().zip(self.all).any(|(p, told)| {
                     let ago = me.down.checked_sub(p.down).map(shown);
                     // What rolling types is typed when the second key is pressed.
+                    // A second roll can replace the final explanation of
+                    // this hold. The step at the first roll still records it.
                     let rolled = told
-                        .because
-                        .first()
-                        .is_some_and(|b| b.name == "hold_rolled");
+                        .steps
+                        .iter()
+                        .any(|(_, step)| step.name == "hold_rolled");
                     ago.as_deref() == Some(said.get("ago"))
                         && (rolled || told.steps.iter().any(|(_, s)| types(s)))
                 });

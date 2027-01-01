@@ -17,13 +17,14 @@ use keyrx_host::orders::Desk;
 use keyrx_host::os::KeyboardId;
 use keyrx_host::others::Others;
 use keyrx_host::profiles::{Kept, Profiles};
-use keyrx_host::protocol::{Answer, Ask, Body, Fault, Status};
+use keyrx_host::protocol::{Answer, Ask, Body, Fault, Inspection, Status};
 use keyrx_host::{Os, Service, Setup};
 use tempfile::TempDir;
 
 pub struct Running {
     pub folder: TempDir,
     pub computer: Computer,
+    pub desk: Desk,
     pub keyboard: KeyboardId,
     pub client: Client,
     _limit: Limit,
@@ -33,12 +34,19 @@ pub fn rules(rules: &str) -> String {
     format!("version = 1\n[[keyboard]]\nmatch = \"*\"\n[keyboard.keys]\n{rules}\n")
 }
 
+pub fn view(r: &mut Running, ask: Ask) -> Inspection {
+    let Answer::Inspection { live: Some(view) } = r.ok(ask) else {
+        panic!("no profile");
+    };
+    *view
+}
+
 /// `ProfileFiles`, and a form that takes for ever.
 struct Slow;
 
 impl Loader for Slow {
     fn endings(&self) -> &[&str] {
-        &["toml", "slow"]
+        &["toml", "rhai", "slow"]
     }
     fn load(&self, file: &Path, limit: Duration) -> Result<Loaded, Vec<Problem>> {
         if file.extension().unwrap() == "slow" {
@@ -85,7 +93,7 @@ impl Running {
         let listener = control::open(&place.join("socket")).unwrap();
         let kept = Mutex::new(kept);
         let answers = Answers {
-            desk,
+            desk: desk.clone(),
             profiles,
             kept,
         };
@@ -95,6 +103,7 @@ impl Running {
         Self {
             folder,
             computer,
+            desk,
             keyboard,
             client,
             _limit: Limit::new(),

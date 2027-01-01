@@ -113,6 +113,13 @@ class InstallTests(unittest.TestCase):
             setup.checked("/usr/bin/codesign", "--force", "--sign", "-", "--identifier",
                           setup.SERVICE_ID, app)
             self.apps.append(app)
+        self.helper = self.home / "keyrx-view"
+        setup.checked("/usr/bin/clang", source, "-o", self.helper)
+        setup.checked("/usr/bin/codesign", "--force", "--sign", "-", "--identifier",
+                      "local.keyrx.fixture", self.helper)
+        source = patch.object(setup, "BUILT", self.helper)
+        source.start()
+        self.addCleanup(source.stop)
         self.tools = self.home / "Applications/KeyRx JIS"
         self.service = self.home / "Applications" / setup.SERVICE
         self.profile = self.home / ".config/keyrx-next/profiles" / setup.PROFILE
@@ -120,6 +127,23 @@ class InstallTests(unittest.TestCase):
     def install(self, source=None, replace=False):
         with tempfile.TemporaryDirectory(dir=self.home) as stage:
             return setup.install(self.home, Path(stage), "Test", source, replace)
+
+    def test_viewer_is_bundled_verified_updated_and_reusable(self):
+        self.install(self.apps[0])
+        bundled = self.tools / setup.MENU / setup.VIEWER
+        original = self.helper.read_bytes()
+        self.assertEqual(bundled.read_bytes(), original)
+        self.helper.write_bytes(b"bad build")
+        with self.assertRaises(setup.subprocess.CalledProcessError):
+            self.install()
+        self.assertEqual(bundled.read_bytes(), original)
+        self.helper.write_bytes(original)
+        setup.checked("/usr/bin/codesign", "--force", "--sign", "-", "--identifier",
+                      "local.keyrx.fixture.v2", self.helper)
+        self.install()
+        self.assertEqual(bundled.read_bytes(), self.helper.read_bytes())
+        self.helper.unlink()
+        self.assertIsNone(self.install())
 
     def test_setup_update_rerun_and_rollback(self):
         first, second = self.apps
