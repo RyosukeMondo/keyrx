@@ -68,6 +68,7 @@ struct Preview {
 /// supplies only a revision, never a path or a choice of service command.
 #[derive(PartialEq)]
 struct Target {
+    recovery: Option<u64>,
     file: Option<String>,
     expected: Option<String>,
     loaded_ms: Option<u64>,
@@ -100,6 +101,7 @@ impl Shown {
     fn request(&self, revision: u64) -> Result<Ask> {
         let target = self.at(revision)?;
         Ok(Ask::Reload {
+            recovery: target.recovery,
             file: target
                 .file
                 .clone()
@@ -198,7 +200,7 @@ impl Viewer {
             return Err(fault("設定の切り替え中です。"));
         }
         let mut state = json!({
-            "mode": now.mode, "version": now.version, "trial": now.trial_seconds_left.is_some(),
+            "recoverable": now.recovery.is_some(), "mode": now.mode, "version": now.version, "trial": now.trial_seconds_left.is_some(),
             "present": now.session == keyrx_host::protocol::Presence::Present,
             "recording": now.recording, "live": live,
             "folder": self.folder, "held": now.keyboards_held,
@@ -213,11 +215,16 @@ impl Viewer {
             .unwrap_or_else(|error| {
                 fields.insert("problem".into(), json!(error));
                 loaded.map(|p| Target {
+                    recovery: None,
                     file: None,
                     expected: Some(p.profile.clone()),
                     loaded_ms: Some(p.loaded_ms),
                 })
             });
+        let target = target.map(|target| Target {
+            recovery: now.recovery,
+            ..target
+        });
         let revision = lock(&self.shown).update(target);
         fields.insert("revision".into(), json!(revision));
         Ok(state)
@@ -259,6 +266,7 @@ impl Viewer {
             };
         }
         Ok(Some(Target {
+            recovery: None,
             file: Some(filename(&path)?),
             expected: loaded.map(|p| p.profile.clone()),
             loaded_ms: loaded.map(|p| p.loaded_ms),
@@ -320,12 +328,17 @@ impl Viewer {
 /// Resolve the native menu commands exactly like the page, also without the
 /// optional assets. No other profile is substituted for a missing source.
 #[cfg(windows)]
-pub(crate) fn menu_source(folder: &Path, client: &mut Client) -> Result<Option<(PathBuf, Ask)>> {
+pub(crate) fn menu_source(
+    folder: &Path,
+    client: &mut Client,
+    recovery: Option<u64>,
+) -> Result<Option<(PathBuf, Ask)>> {
     let loaded = inspect(client, Ask::Inspect)?;
     let Some(path) = Viewer::target(folder, client, loaded.as_deref())? else {
         return Ok(None);
     };
     let request = Ask::Reload {
+        recovery,
         file: filename(&path)?,
         expected: loaded.as_ref().map(|p| p.profile.clone()),
         loaded_ms: loaded.as_ref().map(|p| p.loaded_ms),

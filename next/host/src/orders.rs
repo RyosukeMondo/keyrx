@@ -28,6 +28,7 @@ pub struct Profile {
 #[derive(PartialEq, Eq)]
 pub struct ReloadGuard {
     revision: u64,
+    pub(crate) recovery: Option<u64>,
     pub(crate) expected: Option<String>,
     pub(crate) loaded_ms: Option<u64>,
     source: ReloadSource,
@@ -41,7 +42,11 @@ enum ReloadSource {
 }
 
 impl ReloadGuard {
-    pub(crate) fn new(revision: u64, live: Option<&Profile>) -> Option<Self> {
+    pub(crate) fn new(
+        revision: u64,
+        recovery: Option<u64>,
+        live: Option<&Profile>,
+    ) -> Option<Self> {
         let source = match live {
             None => ReloadSource::First,
             Some(p) if p.loaded.from_backup => ReloadSource::Backup(p.loaded.source_file.clone()?),
@@ -49,6 +54,7 @@ impl ReloadGuard {
         };
         Some(Self {
             revision,
+            recovery,
             expected: live.map(|p| p.name.clone()),
             loaded_ms: live.map(|p| p.loaded.loaded_ms),
             source,
@@ -166,7 +172,7 @@ pub enum Order {
     },
     /// Answers the profile that was on trial.
     Keep(Sender<Option<Profile>>),
-    BeforeReload(Sender<Option<ReloadGuard>>),
+    BeforeReload(Option<u64>, Sender<Option<ReloadGuard>>),
     /// Answers only with the profile installed by this order.
     Reload(ReloadGuard, Profile, Sender<Option<Profile>>),
     /// Whether there was a trial.

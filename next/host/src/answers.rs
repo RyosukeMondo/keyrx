@@ -56,10 +56,11 @@ impl Answers {
             Ask::Inspect => return self.inspection(self.wait(Order::Inspect)?).map(Some),
             Ask::Preview { file } => return self.preview(&file).map(Some),
             Ask::Reload {
+                recovery,
                 file,
                 expected,
                 loaded_ms,
-            } => return self.reload(&file, expected, loaded_ms).map(Some),
+            } => return self.reload(&file, expected, loaded_ms, recovery).map(Some),
             Ask::RulesOf { fingerprint } => {
                 return self.rules(self.with(&fingerprint, owner)?).map(Some)
             }
@@ -174,14 +175,17 @@ impl Answers {
         file: &str,
         expected: Option<String>,
         loaded_ms: Option<u64>,
+        recovery: Option<u64>,
     ) -> Result<Answer, Fault> {
         let refused = || {
             Fault::new(
                 FaultKind::Busy,
-                "cannot reload this file in the current state. Refresh and try again",
+                "設定または動作状態が変わったため読み込み直せません。状態を確認し、試用やキーの確認を終了してからやり直してください。",
             )
         };
-        let guard = self.wait(Order::BeforeReload)?.ok_or_else(refused)?;
+        let guard = self
+            .wait(|reply| Order::BeforeReload(recovery, reply))?
+            .ok_or_else(refused)?;
         if guard.expected != expected || guard.loaded_ms != loaded_ms {
             return Err(refused());
         }

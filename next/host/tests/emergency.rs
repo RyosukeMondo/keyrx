@@ -24,7 +24,7 @@ fn ab() -> Bench {
 
 fn before_read(b: &mut Bench) -> Option<ReloadGuard> {
     let (reply, answer) = channel();
-    b.give(Order::BeforeReload(reply));
+    b.give(Order::BeforeReload(None, reply));
     answer.recv_timeout(common::LIMIT).unwrap()
 }
 
@@ -323,4 +323,47 @@ fn keys_of_a_keyboard_that_is_gone_do_not_count() {
     b.turn();
     b.key(k, "Escape", true);
     assert_eq!(b.status().mode, Mode::Remapping);
+}
+
+fn recovery_read(b: &mut Bench, revision: u64) -> Option<ReloadGuard> {
+    let (reply, answer) = channel();
+    b.give(Order::BeforeReload(Some(revision), reply));
+    answer.recv_timeout(common::LIMIT).unwrap()
+}
+
+#[test]
+fn explicit_recovery_reloads_before_resuming_and_cannot_be_replayed() {
+    for block in [Block::Paused, Block::Emergency, Block::Crashes] {
+        let mut b = Bench::with(Some(profile("ab", r#"A = "B""#)), |s| s.block = Some(block));
+        let k = b.plug("kbd");
+        let stop = b.status().recovery.unwrap();
+        assert!(before_read(&mut b).is_none());
+        let guard = recovery_read(&mut b, stop).unwrap();
+        assert!(after_read(&mut b, guard).is_some());
+        assert_eq!(b.status().mode, Mode::Remapping);
+        assert!(b.computer.is_taken(k));
+        b.key(k, "A", true);
+        assert_eq!(b.typed(), "+C");
+        b.key(k, "A", false);
+        b.give(Order::Pause);
+        assert!(recovery_read(&mut b, stop).is_none());
+        assert_eq!(b.status().mode, Mode::Paused);
+    }
+}
+
+#[test]
+fn a_new_stop_or_another_remapper_wins_during_recovery() {
+    let mut b = ab();
+    b.give(Order::Pause);
+    let stop = b.status().recovery.unwrap();
+    let guard = recovery_read(&mut b, stop).unwrap();
+    b.give(Order::Pause);
+    assert!(after_read(&mut b, guard).is_none());
+    assert!(recovery_read(&mut b, stop).is_none());
+    let current = b.status().recovery.unwrap();
+    let guard = recovery_read(&mut b, current).unwrap();
+    b.give(Order::OtherRemappers(vec!["yamy".into()]));
+    assert!(b.status().recovery.is_none());
+    assert!(after_read(&mut b, guard).is_none());
+    assert_eq!(b.status().mode, Mode::Paused);
 }

@@ -102,7 +102,7 @@ function Page({ state, error, message, previous, busy, question }: View) {
         {state.trial && ' · 試用中'}{state.recording && ' · 別の画面が記録中'}</div>
       <span className="version">v{state.version}</span>
       <button onClick={() => { void refresh('/preview'); }} disabled={busy}>ファイルを確認</button>
-      <button className="main" onClick={() => { void refresh('/reload'); }} disabled={busy || !ready || !state.path}>読み込み直す</button>
+      <button className="main" onClick={() => { void refresh('/reload'); }} disabled={busy || (!ready && !state.recoverable) || !state.path}>{state.recoverable ? '読み込み直して再開' : '読み込み直す'}</button>
     </header>
     <div className="source">
       <span className="path">{file}</span>

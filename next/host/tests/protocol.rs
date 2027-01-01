@@ -22,6 +22,7 @@ fn inspection_uses_the_existing_socket_format() {
         file: "work.toml".into(),
     };
     let reload = Ask::Reload {
+        recovery: None,
         file: "work.toml".into(),
         expected: Some("work".into()),
         loaded_ms: Some(35),

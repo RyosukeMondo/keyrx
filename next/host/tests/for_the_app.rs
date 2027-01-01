@@ -32,6 +32,7 @@ fn only_identical_rules_can_supply_the_source_of_an_old_backup() {
     assert_eq!(copy.source_file, None);
     assert_eq!(copy.fingerprint, live.fingerprint);
     let reload = Ask::Reload {
+        recovery: None,
         file: "work.toml".into(),
         expected: Some(copy.profile),
         loaded_ms: Some(copy.loaded_ms),
@@ -299,4 +300,32 @@ fn a_key_whose_keyboard_is_pulled_out_does_not_wait_any_more() {
     std::thread::sleep(Duration::from_millis(50));
     let (undecided, unplugged) = ("undecided".into(), "unplugged".into());
     assert_eq!(last(&mut r), (undecided, unplugged));
+}
+
+#[test]
+fn only_a_reviewed_stop_can_resume_after_successful_validation() {
+    let mut r = Running::new();
+    r.desk.give(Order::Session(Presence::Present));
+    r.profile("work.toml", &rules(r#"A = "B""#));
+    r.keep("work");
+    let live = view(&mut r, Ask::Inspect);
+    let reload = |recovery| Ask::Reload {
+        recovery,
+        file: "work.toml".into(),
+        expected: Some(live.profile.clone()),
+        loaded_ms: Some(live.loaded_ms),
+    };
+    assert_eq!(r.ok(Ask::Pause), Answer::Done);
+    let stopped = r.status().recovery;
+    assert!(stopped.is_some());
+    assert_eq!(r.fault(reload(None)).kind, FaultKind::Busy);
+    r.profile("work.toml", "invalid");
+    r.fault(reload(stopped));
+    assert_eq!(r.status().mode, Mode::Paused);
+    assert_eq!(view(&mut r, Ask::Inspect), live);
+    r.profile("work.toml", &rules(r#"A = "C""#));
+    assert_eq!(r.ok(reload(stopped)), Answer::Done);
+    assert_eq!(r.status().mode, Mode::Remapping);
+    assert_ne!(view(&mut r, Ask::Inspect).fingerprint, live.fingerprint);
+    assert_eq!(r.fault(reload(stopped)).kind, FaultKind::Busy);
 }

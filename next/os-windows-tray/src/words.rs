@@ -13,7 +13,7 @@ pub struct Words {
 pub enum Entry {
     Pause,
     Resume,
-    Reload,
+    Reload(Option<u64>),
     #[cfg(feature = "viewer")]
     ViewSettings,
     OpenSettings,
@@ -40,7 +40,10 @@ impl Words {
         match entry {
             Entry::Pause => self.pick("Pause", "一時停止"),
             Entry::Resume => self.pick("Go on", "再開"),
-            Entry::Reload => self.pick("Read the settings again", "設定を読み込み直す"),
+            Entry::Reload(Some(_)) => {
+                self.pick("Reload settings and resume", "設定を読み込み直して再開")
+            }
+            Entry::Reload(None) => self.pick("Read the settings again", "設定を読み込み直す"),
             #[cfg(feature = "viewer")]
             Entry::ViewSettings => self.pick("View settings", "設定を画面で見る"),
             Entry::OpenSettings => self.pick("Open the settings file", "設定ファイルを開く"),

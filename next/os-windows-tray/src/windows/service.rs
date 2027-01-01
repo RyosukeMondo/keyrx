@@ -60,11 +60,11 @@ pub enum Wrong {
 /// # Errors
 ///
 /// The service explains the problem, including a failure to keep a change.
-pub fn use_settings() -> Result<(), Wrong> {
+pub fn use_settings(recovery: Option<u64>) -> Result<(), Wrong> {
     let folder = no_folders().profiles().map_err(Wrong::Said)?;
     let mut client = connect().map_err(|e| Wrong::Said(e.to_string()))?;
-    let source =
-        crate::viewer::menu_source(&folder, &mut client).map_err(|e| Wrong::Said(said(&e)))?;
+    let source = crate::viewer::menu_source(&folder, &mut client, recovery)
+        .map_err(|e| Wrong::Said(said(&e)))?;
     let Some((_, request)) = source else {
         let _ = std::fs::create_dir_all(&folder);
         return Err(Wrong::None(folder.display().to_string()));
@@ -89,7 +89,7 @@ pub fn use_settings() -> Result<(), Wrong> {
 pub fn settings_file() -> Result<PathBuf, String> {
     let folder = no_folders().profiles()?;
     let mut client = connect().map_err(|e| e.to_string())?;
-    let path = crate::viewer::menu_source(&folder, &mut client).map_err(|e| said(&e))?;
+    let path = crate::viewer::menu_source(&folder, &mut client, None).map_err(|e| said(&e))?;
     path.map(|(file, _)| file)
         .filter(|file| file.is_file())
         .ok_or_else(|| folder.display().to_string())

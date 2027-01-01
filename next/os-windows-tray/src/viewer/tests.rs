@@ -14,6 +14,7 @@ fn view(folder: &std::path::Path, consent: Option<fn(Consent, Cancellation) -> b
 fn only_the_displayed_source_and_generation_can_be_reloaded() {
     let target = |file: &str, loaded_ms| {
         Some(Target {
+            recovery: None,
             file: Some(file.into()),
             expected: Some("daily".into()),
             loaded_ms: Some(loaded_ms),
@@ -65,6 +66,7 @@ fn a_trial_prepared_for_an_old_generation_cannot_open_a_pipe() {
     let view = view(folder.path(), None);
     let target = |loaded_ms| {
         Some(Target {
+            recovery: None,
             file: None,
             expected: Some("settings".into()),
             loaded_ms: Some(loaded_ms),
@@ -84,6 +86,7 @@ fn raised(allow: bool) -> Viewer {
         Some(move |_: Consent, _: Cancellation| allow),
     );
     lock(&view.shown).update(Some(Target {
+        recovery: None,
         file: Some("sample".into()),
         expected: Some("daily".into()),
         loaded_ms: Some(123),
@@ -154,6 +157,7 @@ fn closing_a_view_cancels_an_unanswered_question_without_blocking() {
         }),
     );
     lock(&view.shown).update(Some(Target {
+        recovery: None,
         file: Some("sample".into()),
         expected: Some("daily".into()),
         loaded_ms: Some(123),

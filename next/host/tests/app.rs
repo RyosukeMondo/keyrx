@@ -120,7 +120,7 @@ fn the_loop_checks_the_backup_source_again_after_reading() {
     kept.loaded.source_file = Some("daily.toml".into());
     let mut b = Bench::new(Some(kept));
     let (reply, guard) = channel();
-    b.give(Order::BeforeReload(reply));
+    b.give(Order::BeforeReload(None, reply));
     let guard = guard.recv_timeout(common::LIMIT).unwrap().unwrap();
     let mut other = profile("daily", r#"A = "C""#);
     other.loaded.path = "profiles/daily.rhai".into();

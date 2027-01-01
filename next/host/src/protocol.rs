@@ -84,6 +84,8 @@ pub enum Ask {
     /// for the first install. Answers [`Answer::Done`]. A [`Reason::CannotKeep`]
     /// fault means the change was applied but could not be saved.
     Reload {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recovery: Option<u64>,
         file: String,
         expected: Option<String>,
         loaded_ms: Option<u64>,

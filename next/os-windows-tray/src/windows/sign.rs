@@ -224,7 +224,9 @@ fn entries(app: &App) -> Vec<Option<(Entry, bool)>> {
         None,
         #[cfg(feature = "viewer")]
         plain(Entry::ViewSettings),
-        plain(Entry::Reload),
+        plain(Entry::Reload(
+            super::lock(&app.status).as_ref().and_then(|s| s.recovery),
+        )),
         plain(Entry::OpenSettings),
         None,
     ]);

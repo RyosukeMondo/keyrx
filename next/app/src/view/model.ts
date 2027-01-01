@@ -25,6 +25,7 @@ export interface Fault { message: string; offline?: boolean; reason?: { kind: st
 export interface State {
   revision: number;
   mode: string;
+  recoverable: boolean;
   version: string;
   folder: string;
   held: number;

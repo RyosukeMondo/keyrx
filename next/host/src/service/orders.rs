@@ -23,7 +23,7 @@ impl<O: Os, B: Beat> Service<O, B> {
                 tell,
             } => self.try_out(profile, owner, tell)?,
             Order::Keep(reply) => answer(reply, self.keep()),
-            Order::BeforeReload(reply) => answer(reply, self.reload_guard()),
+            Order::BeforeReload(stop, reply) => answer(reply, self.reload_guard(stop)),
             Order::Reload(guard, profile, reply) => answer(reply, self.reload(&guard, profile)?),
             Order::Back(reply) => {
                 answer(reply, self.trial.is_some());
@@ -72,20 +72,39 @@ impl<O: Os, B: Beat> Service<O, B> {
         Ok(())
     }
 
-    fn reload_guard(&self) -> Option<ReloadGuard> {
-        if self.trial.is_some() || !matches!(self.mode(), Mode::Remapping | Mode::NoProfile) {
+    pub(super) fn recovery(&self) -> Option<u64> {
+        (self.block.is_some()
+            && self.trial.is_none()
+            && self.plain.is_empty()
+            && self.session == Presence::Present
+            && !self.others.stands_by())
+        .then_some(self.revision)
+    }
+
+    fn reload_guard(&self, recovery: Option<u64>) -> Option<ReloadGuard> {
+        let allowed = match recovery {
+            Some(_) => recovery == self.recovery(),
+            None => matches!(self.mode(), Mode::Remapping | Mode::NoProfile),
+        };
+        if !allowed || self.trial.is_some() {
             return None;
         }
-        ReloadGuard::new(self.revision, self.profile.as_ref())
+        ReloadGuard::new(self.revision, recovery, self.profile.as_ref())
     }
 
     fn reload(&mut self, guard: &ReloadGuard, new: Profile) -> Result<Option<Profile>, OsError> {
-        let unchanged = self.reload_guard().as_ref() == Some(guard);
+        let unchanged = self.reload_guard(guard.recovery).as_ref() == Some(guard);
         if !unchanged || !guard.allows(&new.loaded.path) {
             return Ok(None);
         }
         // Record the same rule change as a trial kept at once. No other
         // connection can replace, keep or cancel it.
+        if guard.recovery.is_some() {
+            // Do not override another remapper as an unconditional resume would.
+            self.decided(None);
+            self.why_blocked.clear();
+            self.remap.claim_again();
+        }
         self.install(new);
         self.use_rules(Changed::TrialBegan)?;
         self.notes.clear();

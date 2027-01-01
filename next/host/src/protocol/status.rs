@@ -8,6 +8,9 @@ use super::{AppRulesOff, Presence, Reason, RulesOff};
 pub struct Status {
     pub version: String,
     pub mode: Mode,
+    /// Only an explicit reload of this stop may restart remapping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<u64>,
     /// The profile in use, on trial or not. When the mode is not `remapping`
     /// it is what [`Ask::Resume`](super::Ask::Resume) would use.
     pub profile: Option<String>,

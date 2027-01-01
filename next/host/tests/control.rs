@@ -237,6 +237,7 @@ fn preview_reports_the_same_problems_as_check() {
 
 fn reload(file: &str, live: Option<&Inspection>) -> Ask {
     Ask::Reload {
+        recovery: None,
         file: file.into(),
         expected: live.map(|p| p.profile.clone()),
         loaded_ms: live.map(|p| p.loaded_ms),
