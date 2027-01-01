@@ -9,6 +9,8 @@ import { transfer } from './view/transport.ts';
 import { isModifier } from './model/keys.ts';
 import type { Keymap, Term } from './model/keymap.ts';
 import { createWords } from './words/words.ts';
+import menu from '../../settings/menu.json';
+import { CurrentLayout, useLayoutDisplay } from './LayoutDisplay.tsx';
 import { LayoutView } from './ui/LayoutView.tsx';
 import './ui/base.css';
 import './ui/parts.css';
@@ -87,6 +89,8 @@ function Assignment({ profile, start, stage, cancel }: {
 }
 
 function Editor({ initial }: { initial: Profile }) {
+  const [current, switchTo] = useState(false);
+  const { words: display, selectors } = useLayoutDisplay('mac');
   const [profile, show] = useState(initial);
   const [ops, queue] = useState<Change[]>([]);
   const [editing, edit] = useState<Change | null>(null);
@@ -147,7 +151,7 @@ function Editor({ initial }: { initial: Profile }) {
         show(parse(data));
         queue([]);
         edit(null);
-        say(action === 'reload' ? '読み直しました。' : ops.length ? '保存しました。実効配列は変わりません。' : '復元しました。実効配列は変わりません。');
+        say(action === 'reload' ? '読み直しました。' : ops.length ? '保存しました。使用中の配列は変わりません。' : '復元しました。使用中の配列は変わりません。');
       }
     } catch (e) {
       warn(problem(e));
@@ -159,20 +163,30 @@ function Editor({ initial }: { initial: Profile }) {
 
   return <>
     <header>
-      <h1>KeyRx · 保存配列の編集</h1>
-      <button disabled={busy || !!editing || !!ops.length} onClick={() => { void request('reload'); }}>ファイルを読み直す</button>
-      <button disabled={busy || !!editing || !!ops.length || !profile.restore} onClick={() => { void request('draft'); }}>↶ 復元</button>
+      <h1>KeyRx · {menu.layout.ja.replace(/…$/, '')}</h1>
+      {selectors}
     </header>
+    <nav className="sources" aria-label="表示する配列">
+      <button aria-pressed={!current} disabled={busy} onClick={() => switchTo(false)}>保存した配列</button>
+      <button aria-pressed={current} disabled={busy} onClick={() => switchTo(true)}>使用中の配列</button>
+      {current && !!ops.length && <span>未保存の変更案 {ops.length} 件</span>}
+    </nav>
+    {current && <CurrentLayout words={display} />}
+    <div hidden={current}>
+    <div className="sources">
+      <button disabled={busy || !!editing || !!ops.length} onClick={() => { void request('reload'); }}>ファイルを読み直す</button>
+      <button disabled={busy || !!editing || !!ops.length || !profile.restore} onClick={() => { void request('draft'); }}>↶ 直前の保存を元に戻す</button>
+    </div>
     <p className="path">{profile.file}</p>
     {profile.file.includes('/fixture/') && <p className="fixture">試験用の複製 · 現用ファイルには保存しません</p>}
-    <p>ファイルだけを変更します。変換中の配列は K の「配列をブラウザで見る…」で確認できます。</p>
+    <p>キーを選んで「編集」→「変更案に追加」→「差分を確認して保存へ」。「バックアップして保存」とMacの確認を終えるまでファイルは変わりません。保存しても使用中の配列は変わりません。</p>
     <section className="review">
       <div className="line">
         <strong>変更案 {ops.length} / 8</strong>
         <span>条件を選び、図のキーを押して編集します。入れ替えは両方のキーを追加してください。</span>
         {!!ops.length && <button disabled={busy} onClick={() => { queue([]); edit(null); warn(''); }}>すべて破棄</button>}
         <button className="main" disabled={busy || !ops.length || !!editing}
-          onClick={() => { void request('draft'); }}>差分を確認</button>
+          onClick={() => { void request('draft'); }}>差分を確認して保存へ</button>
       </div>
       {ops.map(o => <div key={place(o)} className="line"><kbd>{place(o)}</kbd>{describe(o)}
         <button className="link" disabled={busy || !!editing} onClick={() => queue(ops.filter(c => c !== o))}>外す</button></div>)}
@@ -180,7 +194,7 @@ function Editor({ initial }: { initial: Profile }) {
       {error && <p role="alert">{error}</p>}
       {!draft && <p role="status">{busy ? '確認中…' : message}</p>}
     </section>
-    <LayoutView name="保存済み" keymap={profile.map} words={words} controls={(key, when, rule) => {
+    {!current && <LayoutView name="保存した配列" keymap={profile.map} words={display} controls={(key, when, rule) => {
       const layer = layerOf(when);
       const value = rule && profile.editable[layer]?.[key];
       const staged = ops.find(c => c.layer === layer && c.key === key);
@@ -192,14 +206,15 @@ function Editor({ initial }: { initial: Profile }) {
             onClick={() => { edit(staged ?? { key, layer, ...value }); warn(''); say(''); }}>編集</button>
         </> : <span>保護キー、直接の割り当てなし、または対象外の条件です。</span>}
       </div>;
-    }} />
+    }} />}
+    </div>
     {draft && <dialog ref={dialog} aria-label="差分の確認" onCancel={e => { e.preventDefault(); if (!busy) review(null); }}>
       <h2>{ops.length ? '保存前の差分' : '復元前の差分'}</h2>
       <p>検証済み {draft.rules} ルール · {draft.layers} 層</p>
       {draft.diffs.map(d => <div className="line" key={place(d)}><kbd>{place(d)}</kbd>
         <del>{describe(d.before)}</del> → <strong>{describe(d.after)}</strong></div>)}
       <details><summary>ファイルの差分</summary><Difference before={draft.before} after={draft.after} /></details>
-      <p>実効配列は変わりません。Mac の確認画面で「保存」を選ぶと確定します。</p>
+      <p>使用中の配列は変わりません。Mac の確認画面で「保存」を選ぶと確定します。</p>
       <div className="line">
         <Commit busy={busy} restore={!ops.length} back={() => review(null)} save={() => { void request('save'); }} />
         {busy && <span role="status">Mac で確認中…</span>}
@@ -210,8 +225,18 @@ function Editor({ initial }: { initial: Profile }) {
 
 async function start() {
   await loadEngine();
-  const initial = parse(await post<FileData>('/state'));
   const root = document.getElementById('viewer');
-  if (root) createRoot(root).render(<Editor initial={initial} />);
+  if (!root) return;
+  const initial = await post<FileData>('/state').then(parse).catch(() => null);
+  createRoot(root).render(initial ? <Editor initial={initial} /> : <Unavailable />);
+}
+
+function Unavailable() {
+  const { words: display, selectors } = useLayoutDisplay('mac');
+  return <>
+    <header><h1>KeyRx · 使用中の配列</h1>{selectors}</header>
+    <p role="alert">保存した配列を開けません。ファイルを確認して K から開き直してください。</p>
+    <CurrentLayout words={display} />
+  </>;
 }
 void start().catch((e: unknown) => { document.body.textContent = problem(e); });

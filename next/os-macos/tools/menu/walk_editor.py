@@ -63,6 +63,13 @@ def walk(page, target, root, shots):
     expect(page.locator(".path")).to_have_text(str(target))
     original = FILE.read_bytes()
     assert target.read_bytes() == original
+    button(page, "使用中の配列").click()
+    mod10(page)
+    assert button(page, "編集").count() == 0
+    button(page, "使用中の配列を更新").click()
+    page.locator("#snapshot").wait_for()
+    mod10(page)
+    button(page, "保存した配列").click()
     page.locator('[data-key="LMeta"]').click()
     assert not button(page, "編集").count()
     mod10(page)
@@ -70,7 +77,7 @@ def walk(page, target, root, shots):
     button(page, "編集").click()
     page.get_by_role("combobox", name="単押し").select_option("Num0")
     button(page, "変更案に追加").click()
-    button(page, "差分を確認").click()
+    button(page, "差分を確認して保存へ").click()
     expect(page.get_by_role("alert")).to_contain_text("重複")
     assert target.read_bytes() == original
     button(page, "すべて破棄").click()
@@ -83,7 +90,7 @@ def walk(page, target, root, shots):
     button(page, "変更案に追加").click()
 
     def preview():
-        button(page, "差分を確認").click()
+        button(page, "差分を確認して保存へ").click()
         expect(page.locator("dialog")).to_contain_text("mod10・S")
         expect(page.locator("dialog")).to_contain_text("579")
         expect(page.locator("dialog")).to_contain_text("command")
@@ -123,13 +130,13 @@ def walk(page, target, root, shots):
 def restore(page, target):
     mod10(page)
     expect(page.locator('[data-key="S"] .legend')).to_contain_text("command")
-    button(page, "↶ 復元").click()
+    button(page, "↶ 直前の保存を元に戻す").click()
     expect(page.locator("dialog")).to_contain_text("復元前")
     button(page, "復元する").click()
     expect(page.get_by_role("status")).to_contain_text("復元しました")
     assert target.read_bytes() == FILE.read_bytes()
     expect(page.locator('[data-key="S"] .legend')).to_have_text("F10")
-    expect(button(page, "↶ 復元")).to_be_disabled()
+    expect(button(page, "↶ 直前の保存を元に戻す")).to_be_disabled()
     print("PASS independent K relaunch, restore, byte comparison")
 
 

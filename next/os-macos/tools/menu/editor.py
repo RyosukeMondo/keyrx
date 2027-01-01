@@ -131,7 +131,7 @@ class Editor(b.Layout):
         b.require(preview["plan"] == plan, STALE)
         action = "復元" if plan["backup"] else "保存"
         b.require(confirm(f"{self.file}\n{b.summary(preview['diffs'])}\n"
-                          f"ファイルだけを{action}します。実効配列は変わりません。", True),
+                          f"ファイルだけを{action}します。使用中の配列は変わりません。", True),
                   "確認が取り消されたか、時間切れです。保存していません。")
         lock = self.directory / "lock"
         if os.path.lexists(lock):

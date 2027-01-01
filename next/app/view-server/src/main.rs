@@ -85,7 +85,10 @@ fn main() -> io::Result<()> {
             http::Access::FileEditor,
             |url| writeln!(io::stdout().lock(), "{url}").is_ok(),
             EDIT,
-            |path, _, _, data| editor.call(path, data.as_bytes()),
+            |path, _, _, data| match path {
+                "/current" => rules(&cli).unwrap_or(Value::Null),
+                _ => editor.call(path, data.as_bytes()),
+            },
         );
     }
     http::serve_with(

@@ -80,7 +80,8 @@ def viewer(menu):
     return source.read_bytes()
 
 
-RESOURCES = [HERE / "editor.py", HERE.parent / "desktop/bridge.py"]
+RESOURCES = [HERE / "editor.py", HERE.parent / "desktop/bridge.py",
+             HERE.parents[2] / "settings/menu.json"]
 
 
 def build_menu(out, helper, *, isolated=False, driver=False):
