@@ -390,6 +390,29 @@ fn editing_requires_a_separate_launcher_and_the_same_origin_and_token() {
 }
 
 #[test]
+fn only_an_authenticated_file_editor_can_extend_a_draft_without_calling_the_adapter() {
+    let mut v = viewer();
+    let ping = post("/ping");
+    let before = v.until;
+    for access in [Access::ReadOnly, Access::ServiceEditor] {
+        v.access = access;
+        assert!(v.answer(ping.as_bytes()).is_err());
+    }
+    v.access = Access::FileEditor;
+    for bad in [
+        ping.replace("test", "wrong"),
+        ping.replace("X-Keyrx:", "X-Keyrx-Edit: restore\r\nX-Keyrx:"),
+        ping.replace("same-origin", "cross-site"),
+    ] {
+        assert!(v.answer(bad.as_bytes()).is_err());
+    }
+    assert_eq!(v.until, before);
+    let reply = v.answer(ping.as_bytes()).unwrap();
+    assert_eq!(reply.body.as_ref(), br#"{"ok":true}"#);
+    assert!(v.until > before);
+}
+
+#[test]
 fn service_operations_cannot_be_requested_from_other_launchers() {
     let mut v = viewer();
     for access in [Access::ReadOnly, Access::FileEditor] {

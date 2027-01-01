@@ -55,10 +55,14 @@ pub fn at(moment: Moment) {
 
 /// Whether the kernel threw something away since this was asked.
 static LOSS: AtomicBool = AtomicBool::new(false);
+// An overflow later in either queue does not imply the timestamp fallback.
+// Record the exact branch of missed_before_return, without logging keys.
+static BY_TIME: AtomicBool = AtomicBool::new(false);
 
 pub fn look_at(mine: &[InputEvent], theirs: &[InputEvent]) {
     let any = mine.iter().chain(theirs).any(is_loss);
     LOSS.fetch_or(any, Ordering::Relaxed);
+    BY_TIME.fetch_or(theirs.first().is_some_and(is_loss), Ordering::Relaxed);
 }
 
 type Said = (Micros, u16, i32);
@@ -274,6 +278,11 @@ struct Sum {
     overflows: u32,
     lost_in_overflows: usize,
     twice_in_overflows: usize,
+    timestamp_rounds: u32,
+    twice_by_time: usize,
+    twice_by_overlap: usize,
+    twice_already_read: usize,
+    worst_round: usize,
     /// The other program was too slow itself, so nothing can be said.
     not_known: u32,
 }
@@ -281,13 +290,27 @@ struct Sum {
 fn many(desk: &mut Desk, held_up: u64, rounds: u32) -> Sum {
     HELD_UP.store(held_up, Ordering::Relaxed);
     let mut sum = Sum::default();
+    LOSS.store(false, Ordering::Relaxed);
+    BY_TIME.store(false, Ordering::Relaxed);
     for round in 0..rounds {
         let r = desk.hand_over(Duration::from_micros(u64::from(300 + round % 7 * 50)));
         let overflow = LOSS.swap(false, Ordering::Relaxed);
         sum.left += u32::from(!r.last.is_empty());
         sum.overflows += u32::from(overflow);
-        let twice = |k: &&Said| r.theirs.contains(k) || r.read.contains(k);
-        let twice = r.last.iter().filter(twice).count();
+        let twice_seen = |k: &&Said| r.theirs.contains(k) || r.read.contains(k);
+        let twice = r.last.iter().filter(twice_seen).count();
+        let fallback = BY_TIME.swap(false, Ordering::Relaxed);
+        sum.timestamp_rounds += u32::from(fallback);
+        sum.worst_round = sum.worst_round.max(twice);
+        for key in r.last.iter().filter(twice_seen) {
+            if r.read.contains(key) {
+                sum.twice_already_read += 1;
+            } else if fallback {
+                sum.twice_by_time += 1;
+            } else {
+                sum.twice_by_overlap += 1;
+            }
+        }
         if overflow {
             sum.twice_in_overflows += twice;
         } else {

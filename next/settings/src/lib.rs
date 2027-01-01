@@ -138,7 +138,7 @@ impl Viewer<'_> {
                 let edit = field(headers, "X-Keyrx-Edit")?;
                 if self.access != Access::ServiceEditor {
                     match (self.access, path, edit) {
-                        (_, "/state" | "/close", None) => (),
+                        (_, "/state" | "/close", None) | (Access::FileEditor, "/ping", None) => (),
                         (Access::FileEditor, "/draft" | "/save", Some(d))
                             if (1..=4096).contains(&d.len()) && d.is_ascii() => {}
                         _ => return Err(MISSING),
@@ -180,6 +180,11 @@ impl Viewer<'_> {
         data: &str,
     ) -> Result<Response, &'static str> {
         let body = match path {
+            // Do not run the adapter: /state would discard an outstanding review.
+            "/ping" if self.access == Access::FileEditor => {
+                self.until = Instant::now() + IDLE;
+                Cow::Borrowed(b"{\"ok\":true}".as_slice())
+            }
             "/close" => {
                 self.until = Instant::now();
                 Cow::Borrowed(b"{\"ok\":true}".as_slice())

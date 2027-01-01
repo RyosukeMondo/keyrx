@@ -30,7 +30,7 @@ type Review = {
   diffs: (Position & { before: Mapping; after: Mapping })[];
 };
 
-async function post<T>(route: '/state' | '/draft' | '/save', data?: string): Promise<T> {
+async function post<T>(route: '/state' | '/ping' | '/draft' | '/save', data?: string): Promise<T> {
   const result = await transfer<T & { error?: string }>(route, data).catch(() => { throw Error(expired); });
   if (result.error) throw Error(result.error);
   return result;
@@ -96,6 +96,31 @@ function Editor({ initial }: { initial: Profile }) {
   const [error, warn] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { if (draft) dialog.current?.showModal(); }, [draft]);
+
+  // A background tab must not keep a local listener open indefinitely.
+  // No file contents, ticket or input data leave the page with this request.
+  const dirty = !!editing || !!ops.length || !!draft;
+  useEffect(() => {
+    if (!dirty) return;
+    let done = false;
+    let pending = false;
+    async function renew() {
+      if (done || pending || document.hidden) return;
+      pending = true;
+      try { await post('/ping'); }
+      catch { if (!done) warn(expired); }
+      finally { pending = false; }
+    }
+    const wake = () => { void renew(); };
+    wake();
+    const timer = window.setInterval(wake, 60_000);
+    document.addEventListener('visibilitychange', wake);
+    return () => {
+      done = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', wake);
+    };
+  }, [dirty]);
 
   function stage(op: Change) {
     const list = ops.filter(o => place(o) !== place(op));

@@ -274,25 +274,79 @@ class Layout:
             require(read(self.file) == raw and decode(read(self.pending)) == plan)
             require(self.active(raw) == plan["active"] and read(self.file) == raw)
             atomic(self.file, new)
-            kept = False
+            # No rollback based solely on the CLI exit code. The service may
+            # have accepted Keep before the reply or the trial process was lost.
+            requested = False
+            acknowledged = False
+
+            def keep():
+                nonlocal requested, acknowledged
+                requested = True
+                self.cli("profiles", "keep")
+                acknowledged = True
+
             try:
-                kept = self.trial(new, confirm)
-                if not kept:
+                try:
+                    self.trial(new, confirm, keep)
+                except Exception:
+                    if not requested:
+                        raise
+                if not requested:
                     return "保存せず元に戻しました"
-                self.active(new)
+                require(read(self.file) == new, "保存中に外部で変更されました。上書きしません")
+                outcome = self.settled(raw, new, plan["active"])
+                if outcome == "old" and not acknowledged:
+                    require(read(self.file) == new, "保存中に外部で変更されました")
+                    atomic(self.file, raw)
+                    return "保存されず、元の実効配列とファイルの一致を確認しました"
+                require(read(self.file) == new, "保存中に外部で変更されました")
                 if plan["spec"]["kind"] == "edit":
                     undo = dict(id=backup, before=digest(raw), after=digest(new),
                                 changes=plan["spec"]["changes"])
                     atomic(self.undo, json.dumps(undo).encode())
                 else:
                     self.undo.unlink()
+                require(outcome == "new",
+                        "保持結果が未確認です。新しいファイルと控えを残しました。実効配列を確認してください")
+                if not acknowledged:
+                    require(self.persisted(new),
+                            "実効配列は変更済みですが再起動後の保持は未確認です。控えを残しました")
                 return "保存済み・実効配列と一致しました"
             finally:
-                if not kept and read(self.file) == new:
+                if not requested and read(self.file) == new:
                     atomic(self.file, raw)
                 self.pending.unlink(missing_ok=True)
 
-    def trial(self, new, confirm):
+    def persisted(self, new):
+        try:
+            saved = decode(read(self.state / "kept.json"))
+            return (saved["profile"] == NAME and
+                    tomllib.loads(saved["plain"]) == tomllib.loads(new.decode()))
+        except (OSError, KeyError, TypeError, ValueError, Refused):
+            return False
+
+    def settled(self, raw, new, previous):
+        # The trial owner has exited. Require non-trial status and matching
+        # rules, not just the same profile name. Never send a second Keep.
+        for _ in range(3):
+            try:
+                self.active(new)
+                return "new"
+            except Refused:
+                pass
+            except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+                return "unknown"
+            try:
+                if self.active(raw) == previous:
+                    return "old"
+            except Refused:
+                pass
+            except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+                return "unknown"
+            time.sleep(0.1)
+        return "unknown"
+
+    def trial(self, new, confirm, keep):
         proc = subprocess.Popen(self.command("profiles", "use", NAME), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -307,7 +361,7 @@ class Layout:
                 return False
             self.active(new, trial=True)
             require(proc.poll() is None and read(self.file) == new)
-            self.cli("profiles", "keep")
+            keep()
             return True
         finally:
             # Dropping this client's connection rolls back its own trial only.

@@ -1,4 +1,4 @@
-"""On a Mac with Python 3.11. Only profiles check uses the installed CLI."""
+"""On a Mac with Python 3.11. Only profiles check uses the CLI, with a temporary folder and socket."""
 import os
 from pathlib import Path
 import sys
@@ -25,7 +25,8 @@ class FileTest(unittest.TestCase):
         self.raw = EXAMPLE.read_bytes()
         profile.write_bytes(self.raw)
         self.web = e.Editor(self.home)
-        self.web.exe = Path.home() / "Applications/keyrx service.app/Contents/MacOS/keyrx"
+        installed = Path.home() / "Applications/keyrx service.app/Contents/MacOS/keyrx"
+        self.web.exe = Path(os.environ.get("KEYRX_TEST_CLI", installed))
         self.file = self.web.file
         self.assertEqual(profile, self.file)
 

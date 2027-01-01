@@ -20,7 +20,7 @@ struct Draft {
     path: PathBuf,
     before: String,
     after: String,
-    restore: bool,
+    restore: Option<usize>,
 }
 
 fn regular(path: &Path) -> Result<()> {
@@ -39,14 +39,18 @@ fn regular(path: &Path) -> Result<()> {
 }
 
 pub(super) fn read(path: &Path) -> Result<String> {
+    read_limit(path, MAX)
+}
+
+fn read_limit(path: &Path, limit: u64) -> Result<String> {
     regular(path)?;
     let mut text = String::new();
     File::open(path)
         .map_err(fault)?
-        .take(MAX + 1)
+        .take(limit + 1)
         .read_to_string(&mut text)
         .map_err(fault)?;
-    if text.len() as u64 > MAX {
+    if text.len() as u64 > limit {
         return Err(fault("ファイルが大きすぎます。"));
     }
     Ok(text)
@@ -69,7 +73,11 @@ pub(super) fn guard(folder: &Path) -> Result<File> {
 }
 
 pub(super) fn put(path: &Path, text: &str, was: Option<&str>) -> Result<()> {
-    if text.len() as u64 > MAX {
+    put_limit(path, text, was, MAX)
+}
+
+fn put_limit(path: &Path, text: &str, was: Option<&str>, limit: u64) -> Result<()> {
+    if text.len() as u64 > limit {
         return Err(fault("ファイルが大きすぎます。"));
     }
     let mut random = [0; 8];
@@ -85,7 +93,7 @@ pub(super) fn put(path: &Path, text: &str, was: Option<&str>) -> Result<()> {
         file.sync_all().map_err(fault)?;
         drop(file);
         if let Some(was) = was {
-            if read(path)? != was {
+            if read_limit(path, limit)? != was {
                 return Err(fault(STALE));
             }
         } else if path.exists() {
@@ -100,6 +108,57 @@ pub(super) fn put(path: &Path, text: &str, was: Option<&str>) -> Result<()> {
 }
 fn backup(path: &Path) -> PathBuf {
     path.with_extension("keyrx-backup")
+}
+
+// Keep the existing plain-text backup for old installations. Publish a
+// complete archive of the previous five distinct states first. If either
+// later replacement fails, the old backup is still reachable. Never accept
+// a path from the page, including for an older generation.
+const GENERATIONS: usize = 5;
+const HISTORY_LIMIT: u64 = 6 * MAX * GENERATIONS as u64 + 64;
+
+fn history(path: &Path, current: &str) -> Result<Vec<String>> {
+    let latest = backup(path);
+    let archive = path.with_extension("keyrx-history");
+    let mut versions = Vec::new();
+    if latest.try_exists().map_err(fault)? {
+        versions.push(read(&latest)?);
+    }
+    if archive.try_exists().map_err(fault)? {
+        let data = read_limit(&archive, HISTORY_LIMIT)?;
+        let past: Vec<String> = serde_json::from_str(&data).map_err(fault)?;
+        if past.len() > GENERATIONS || past.iter().any(|s| s.len() as u64 > MAX) {
+            return Err(fault(STALE));
+        }
+        for value in past {
+            if !versions.contains(&value) {
+                versions.push(value);
+            }
+        }
+    }
+    versions.retain(|s| s != current);
+    versions.truncate(GENERATIONS);
+    Ok(versions)
+}
+
+fn generation(path: &Path, current: &str, n: usize) -> Result<String> {
+    history(path, current)?
+        .into_iter()
+        .nth(n)
+        .ok_or_else(|| fault("指定した世代のバックアップがありません。"))
+}
+
+fn preserve(path: &Path, current: &str) -> Result<()> {
+    let previous = history(path, current)?;
+    if !previous.is_empty() {
+        let archive = path.with_extension("keyrx-history");
+        let data = serde_json::to_string(&previous).map_err(fault)?;
+        put_limit(&archive, &data, None, HISTORY_LIMIT)?;
+    }
+    if read(path)? != current {
+        return Err(fault(STALE));
+    }
+    put(&backup(path), current, None)
 }
 
 fn plain(s: &str) -> &str {
@@ -135,14 +194,15 @@ impl Draft {
     fn commit(&self) -> Result<()> {
         let folder = self.path.parent().ok_or_else(|| fault(STALE))?;
         let _lock = guard(folder)?;
-        let copy = backup(&self.path);
-        if read(&self.path)? != self.before || self.restore && read(&copy)? != self.after {
+        if read(&self.path)? != self.before {
             return Err(fault(STALE));
         }
-        // Keep the old backup intact if the main replace fails during undo.
-        if !self.restore {
-            put(&copy, &self.before, None)?
+        if let Some(index) = self.restore {
+            if generation(&self.path, &self.before, index)? != self.after {
+                return Err(fault(STALE));
+            }
         }
+        preserve(&self.path, &self.before)?;
         put(&self.path, &self.after, Some(&self.before))
     }
 }
@@ -192,9 +252,16 @@ impl Viewer {
         drafts.current = None;
         let (path, live) = self.source(revision)?;
         let before = read(&path)?;
-        let restore = data == "restore";
-        let after = if restore {
-            read(&backup(&path)).map_err(|_| fault("復元できるバックアップがありません。"))?
+        let restore = match data {
+            "restore" => Some(0),
+            "restore:2" => Some(1),
+            "restore:3" => Some(2),
+            "restore:4" => Some(3),
+            "restore:5" => Some(4),
+            _ => None,
+        };
+        let after = if let Some(index) = restore {
+            generation(&path, &before, index)?
         } else {
             let old = keyrx_web::keymap_of(plain(&before)).map_err(fault)?;
             let active = keyrx_web::keymap_of(&live).map_err(fault)?;
@@ -279,7 +346,7 @@ mod tests {
             attempt: 1,
             before: SOURCE.to_owned(),
             after: SOURCE.replace("Enter", "Left"),
-            restore: false,
+            restore: None,
         };
         let busy = guard(folder.path()).unwrap();
         assert!(draft.commit().is_err());
@@ -291,13 +358,36 @@ mod tests {
         let undo = Draft {
             before: draft.after,
             after: draft.before,
-            restore: true,
+            restore: Some(0),
             ..draft
         };
         fs::write(backup(&path), "external").unwrap();
         assert!(undo.commit().is_err());
         assert_eq!(read(&path).unwrap(), undo.before);
     }
+    #[test]
+    fn interrupted_backup_and_failed_main_replace_keep_all_five_choices() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("test.toml");
+        for n in 1..=7 {
+            fs::write(&path, n.to_string()).unwrap();
+            preserve(&path, &n.to_string()).unwrap();
+        }
+        let previous = ["6", "5", "4", "3", "2"];
+        assert_eq!(history(&path, "7").unwrap(), previous);
+        // Repeating after an interruption must not push out any generation.
+        preserve(&path, "7").unwrap();
+        assert_eq!(history(&path, "7").unwrap(), previous);
+        fs::write(&path, "8").unwrap();
+        assert_eq!(generation(&path, "8", 4).unwrap(), "3");
+        let archive = path.with_extension("keyrx-history");
+        fs::rename(&archive, folder.path().join("saved")).unwrap();
+        fs::create_dir(&archive).unwrap();
+        assert!(preserve(&path, "8").is_err());
+        assert_eq!(read(&backup(&path)).unwrap(), "7");
+        assert_eq!(read(&path).unwrap(), "8");
+    }
+
     #[cfg(unix)]
     #[test]
     fn never_follow_link_for_either_file() {
