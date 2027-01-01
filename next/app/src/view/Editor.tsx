@@ -107,6 +107,7 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
   const swap = mode === 'swap';
   const [otherKey, partner] = useState(selected === 'A' ? 'B' : 'A');
   const restore = mode === 'restore';
+  const [generation, selectGeneration] = useState('restore');
   const at = { key, with: others, match: block.match, when };
   const partnerAt = { ...at, key: otherKey };
   const left = ruleAt(read.map, at)?.action;
@@ -129,7 +130,7 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
       // tap/hold, shortcuts and complete sequences together with their key.
       const next = swap ? withRule(withRule(read.map, at, right ?? usual(otherKey).keys), partnerAt, left ?? usual(key).keys) :
         withRule(read.map, before ? addressIn(block.match, before) : at, remove ? null : action);
-      const list: unknown = restore ? 'restore' : JSON.parse(changes(JSON.stringify(read.map), JSON.stringify(next)));
+      const list: unknown = restore ? generation : JSON.parse(changes(JSON.stringify(read.map), JSON.stringify(next)));
       const checked = await post('/draft', id, revision, list);
       if (active.current === id) show(checked);
     } catch (e) {
@@ -174,7 +175,12 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
       <Behavior a={action} change={change} />
       {conflict && <p className="issues">同じ条件に {output(conflict.action)} が割り当て済みです。別の条件を選ぶか、元の決まりを編集してください。</p>}
     </fieldset>}
-    {restore && !draft && <p>直前の保存前の内容と現在のファイルを比較します。</p>}
+    {restore && !draft && <label>現在のファイルと比較する控え
+      <select disabled={busy} value={generation} onChange={e => selectGeneration(e.target.value)}>
+        <option value="restore">直前の内容</option>
+        {[2, 3, 4, 5].map(n => <option key={n} value={'restore:' + n}>{n}世代前</option>)}
+      </select>
+    </label>}
     {draft && <Details draft={draft} />}
     {error && <p className="issues" role="alert">{error}</p>}
     {busy && <p role="status">{draft && raised ? '保存の確認待ち · タスクバーの K で許可または拒否してください。' : '確認中…'}</p>}

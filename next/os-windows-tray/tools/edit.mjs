@@ -50,8 +50,9 @@ async function save() {
   await click('読み込み直す');
   await expect(page.locator('.files')).toContainText('反映済み');
 }
-async function restore() {
+async function restore(older = false) {
   await click('↶ 復元');
+  if (older) await dialog.locator('select').selectOption('restore:2');
   await compare();
   await click('復元する');
   await expect(dialog).toHaveCount(0);
@@ -118,7 +119,14 @@ try {
   await open();
   await expect(page.locator('#board .cap')).toHaveCount(86);
   await expect(key('B').locator('.legend')).toHaveText('Tab');
-  await restore();
+  await key('B').click();
+  await click('✎ 編集');
+  await page.getByLabel('出力 1',{exact:true}).selectOption('Home');
+  await compare();
+  await save();
+  await close();
+  await open();
+  await restore(true);
   await key('Z').click();
   await click('＋ 新規');
   await click('① 次の一打');

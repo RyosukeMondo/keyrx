@@ -101,7 +101,52 @@ jobs:
           path: target/release-build/smoke/app.png
           retention-days: 14
 
+  # Build the two sets of browser assets once for native include_bytes! tests.
+  settings:
+    name: settings and viewer (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: "22"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: next-settings-${{ hashFiles('Cargo.lock', 'scripts/release/versions.env') }}
+      - run: scripts/release/ci-setup.sh wasm wasm-pack pnpm
+      - working-directory: next/app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          wasm-pack build --release --target web --out-dir ../app/src/engine ../web --locked
+          pnpm exec vite build --config view.config.ts
+          pnpm run build:viewer
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: settings-assets
+          path: |
+            next/app/dist-view/
+            next/app/dist-viewer/
+          if-no-files-found: error
+          retention-days: 1
+      - run: cargo test --locked --manifest-path next/app/view-server/Cargo.toml
+      - run: cargo test --locked -p keyrx-os-windows-tray --features viewer
+      - run: cargo build --locked -p keyrx-os-windows-tray --features viewer --example viewer
+      - run: node next/os-macos/tools/menu/walk_editor.mjs
+      - run: node next/os-windows-tray/tools/walk.mjs
+      - run: node next/os-windows-tray/tools/edit.mjs
+      - run: node next/os-windows-tray/tools/redisplay.mjs
+
   windows-tests:
+    needs: settings
     name: tests on Windows
     runs-on: windows-2025
     timeout-minutes: 30
@@ -122,6 +167,12 @@ jobs:
         shell: bash
       - run: scripts/release/verify.sh test windows
         shell: bash
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: settings-assets
+          path: next/app
+      - run: cargo test --locked -p keyrx-os-windows-tray --features viewer
+      - run: cargo test --locked --manifest-path next/app/view-server/Cargo.toml
 
   app:
     name: tests of the window
@@ -146,6 +197,7 @@ jobs:
       - run: scripts/release/app-tests.sh install
 
   macos-tests:
+    needs: settings
     name: tests on macOS
     runs-on: macos-15
     timeout-minutes: 30
@@ -163,6 +215,16 @@ jobs:
           key: next-macos-${{ hashFiles('Cargo.lock', 'scripts/release/versions.env') }}
       - run: scripts/release/ci-setup.sh
       - run: scripts/release/verify.sh test macos
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: settings-assets
+          path: next/app
+      - run: cargo test --locked --manifest-path next/app/view-server/Cargo.toml
+      - run: cargo build --locked -p keyrx-os-macos --bin keyrx-macos
+      - working-directory: next/os-macos/tools/menu
+        run: |
+          export KEYRX_TEST_CLI="$GITHUB_WORKSPACE/target/debug/keyrx-macos"
+          python3 -B -m unittest -v test_editor test_setup test_review
 
   # Allowed to fail: whether GitHub's runners have uinput is not verified.
   uinput:
