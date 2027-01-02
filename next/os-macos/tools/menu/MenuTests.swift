@@ -25,8 +25,8 @@ struct MenuTests {
             precondition(!grant.due(state, at: now))
         }
         precondition(grant.due(.permission, at: now))
-        precondition(!grant.due(.permission, at: now.addingTimeInterval(14)))
-        precondition(grant.due(.permission, at: now.addingTimeInterval(15)))
+        precondition(!grant.due(.permission, at: now.addingTimeInterval(1)))
+        precondition(grant.due(.permission, at: now.addingTimeInterval(2)))
         grant.observe(.permission, restarted: true)
         grant.observe(.stopped, restarted: false)
         precondition(!grant.due(.permission, at: now.addingTimeInterval(60)))

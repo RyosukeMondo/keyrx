@@ -23,6 +23,21 @@ pub fn is_allowed() -> bool {
     unsafe { ffi::AXIsProcessTrusted() != 0 }
 }
 
+/// Explicit setup action only. macOS owns the prompt and the decision.
+pub fn request_access() {
+    if !is_allowed() {
+        // SAFETY: ApplicationServices exports this constant for the lifetime of
+        // the process. The dictionary retains both CF objects during the call.
+        unsafe {
+            let options = CFDictionary::from_slices(
+                &[ffi::kAXTrustedCheckOptionPrompt],
+                &[CFBoolean::new(true)],
+            );
+            ffi::AXIsProcessTrustedWithOptions(&options);
+        }
+    }
+}
+
 struct Session(CFRetained<CFDictionary<CFString, CFType>>);
 
 impl Session {

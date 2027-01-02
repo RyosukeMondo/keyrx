@@ -155,7 +155,7 @@ struct GrantCheck {
 
     mutating func due(_ previous: Display, at now: Date = Date()) -> Bool {
         guard previous == .permission && !attempted && now >= next else { return false }
-        next = now.addingTimeInterval(15)
+        next = now.addingTimeInterval(2)
         return true
     }
 
@@ -174,6 +174,7 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var polling = false
     var actionPending = false
     var grantCheck = GrantCheck()
+    var requested = false
     var message: String?
     var rulesWindow: NSWindow?
     var openingPage = false
@@ -190,7 +191,15 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if ISOLATED
         item.button?.title = "K 試験"
         #else
-        refresh()
+        if CommandLine.arguments.contains("--login") {
+            let script = tools.appendingPathComponent("control.py")
+            queue.async {
+                _ = run(URL(fileURLWithPath: "/usr/bin/python3"), ["-I", script.path, "login"], timeout: 20)
+                DispatchQueue.main.async { self.refresh() }
+            }
+        } else {
+            refresh()
+        }
         #endif
         // Optional first launch directly into the same menu action.
         if CommandLine.arguments.contains("--view-layout") {
@@ -203,6 +212,9 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         #else
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            if self?.snapshot.display == .permission { self?.refresh() }
+        }
         #endif
     }
 
@@ -237,6 +249,17 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let changed = self.snapshot.display != result.display
                 self.snapshot = result
                 self.render()
+                if result.display == .permission && !self.requested &&
+                   result.status?.session == "present" {
+                    self.requested = true
+                    self.guide()
+                }
+                if changed && [.emergency, .paused, .active].contains(result.display) {
+                    let script = tools.appendingPathComponent("control.py")
+                    self.queue.async {
+                        _ = run(URL(fileURLWithPath: "/usr/bin/python3"), ["-I", script.path, "remember"])
+                    }
+                }
                 if changed {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.reportVisibility() }
                 }
@@ -328,11 +351,6 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 detail("状態を更新", #selector(refresh))
                 detail("起動・停止のフォルダを開く", #selector(folder))
                 details.addItem(.separator())
-                detail("許可するアプリをFinderで表示", #selector(reveal))
-                detail("アクセシビリティ設定を開く…", #selector(permissions))
-                if display == .permission {
-                    detail("許可後に再取得…", #selector(control(_:)), command: "retry")
-                }
             case "stop" where status != nil:
                 menu.addItem(.separator())
                 add("緊急停止（サービスを停止）", #selector(control(_:)), command: "stop")
@@ -347,12 +365,14 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func guide() {
-        let alert = NSAlert()
-        alert.messageText = "変換の許可を設定"
-        alert.informativeText = "Finderで選択される keyrx service.app を「アクセシビリティ」に追加し、オンにします。操作を止めて約20秒待ち、K ! のままなら「詳細」→「許可後に再取得…」を選んでください。"
-        alert.addButton(withTitle: "Finderと設定を開く")
-        alert.addButton(withTitle: "閉じる")
-        if alert.runModal() == .alertFirstButtonReturn { reveal(); permissions() }
+        let script = tools.appendingPathComponent("control.py")
+        queue.async {
+            let reply = run(URL(fileURLWithPath: "/usr/bin/python3"), ["-I", script.path, "request"], timeout: 12)
+            DispatchQueue.main.async {
+                if reply.ok && reply.data == Data("requested\n".utf8) { self.permissions() }
+                self.refresh()
+            }
+        }
     }
 
     @objc func diagnose() {
@@ -371,16 +391,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func control(_ sender: NSMenuItem) {
         guard let cmd = sender.representedObject as? String, !actionPending else { return }
-        if cmd == "retry" {
-            let alert = NSAlert()
-            alert.messageText = "keyrx service を許可しましたか？"
-            alert.informativeText = "このMacの keyrx service.app をオンにしてから実行してください。すべてのキーを離し、4秒間マウスやキーボードを使わずにお待ちください。未取得のサービスだけを一度再起動します。"
-            alert.addButton(withTitle: "許可済み・再取得")
-            alert.addButton(withTitle: "キャンセル")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
-        }
         actionPending = true
-        message = cmd == "retry" ? "操作を止めて4秒お待ちください" : "処理中…"
+        message = "処理中…"
         render()
         queue.async {
             let script = tools.appendingPathComponent("control.py")
@@ -419,18 +431,12 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func launchPage(edit: Bool) {
         guard !openingPage else { return }
-        if edit && !FileManager.default.isExecutableFile(atPath: "/opt/homebrew/opt/python@3.11/bin/python3.11") {
-            message = "閲覧のみ · 編集には Python 3.11 が必要です"
-            launchPage(edit: false)
-            return
-        }
         openingPage = true
         let server = Process(), output = Pipe()
         server.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/keyrx-view")
         server.arguments = [executable.path] + (edit ? ["--edit"] : [])
         var env = ProcessInfo.processInfo.environment
-        // The authenticated, read-only snapshot uses the same fixed service
-        // as the menu. Offline editing passes its own explicit paths and socket.
+        // The legacy read-only launcher uses the same service as the menu.
         env["KEYRX_SOCKET"] = state.appendingPathComponent("control.sock").path
         env["KEYRX_STATE"] = state.path
         env["KEYRX_PROFILES"] = home.appendingPathComponent(".config/keyrx-next/profiles").path
@@ -508,7 +514,6 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc func reveal() { NSWorkspace.shared.activateFileViewerSelecting([service]) }
     @objc func permissions() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)

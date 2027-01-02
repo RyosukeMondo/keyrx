@@ -13,6 +13,13 @@ fn main() -> std::process::ExitCode {
         println!("{}", if allowed { "allowed" } else { "denied" });
         return std::process::ExitCode::SUCCESS;
     }
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("--request-accessibility")])
+    {
+        keyrx_os_macos::macos::look::request_access();
+        return std::process::ExitCode::SUCCESS;
+    }
     keyrx_os_macos::macos::main()
 }
 

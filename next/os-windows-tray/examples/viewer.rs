@@ -21,7 +21,12 @@ fn main() {
     use std::time::Duration;
 
     let root = PathBuf::from(std::env::args_os().nth(1).expect("a temporary directory"));
-    let folder = root.join("profiles");
+    let parity = std::env::args().nth(2).as_deref() == Some("--parity");
+    let folder = if parity {
+        root.join(".config/keyrx-next/profiles")
+    } else {
+        root.join("profiles")
+    };
     #[cfg(windows)]
     let socket = {
         assert!(std::path::Path::new(r"C:\keyrx-test-vm").exists());
@@ -31,7 +36,11 @@ fn main() {
         ))
     };
     #[cfg(unix)]
-    let socket = root.join(format!("socket-{}", std::process::id()));
+    let socket = if parity {
+        root.join(".local/state/keyrx-next/control.sock")
+    } else {
+        root.join(format!("socket-{}", std::process::id()))
+    };
     let computer = Computer::live();
     computer.plug(&["JIS"]);
     let (desk, orders) = Desk::new(computer.waker());
@@ -39,10 +48,11 @@ fn main() {
     let profiles = Profiles::new(folder.clone(), loader.clone(), Duration::from_secs(2));
     let kept = Kept::new(&root, loader);
     // Like the real tray, use the first profile only on first launch.
-    let profile = kept
-        .read(&profiles)
-        .0
-        .or_else(|| profiles.load("daily").ok());
+    let profile = kept.read(&profiles).0.or_else(|| {
+        profiles
+            .load(if parity { "dvorak_jis_layers" } else { "daily" })
+            .ok()
+    });
     let setup = Setup {
         choice: Choice::Named(vec!["JIS".into()]),
         profile,

@@ -112,6 +112,17 @@ impl Shown {
     }
 }
 
+/// Platform safeguards around a reviewed edit, including undo. The page
+/// cannot choose or remove the policy. A returned lock spans the replacement.
+pub trait EditPolicy: Send + Sync {
+    /// # Errors
+    /// Refuse protected assignments or an unsafe destination.
+    fn review(&self, path: &Path, before: &str, after: &str) -> std::result::Result<(), String>;
+    /// # Errors
+    /// Refuse if a native editor owns the layout or review is still pending.
+    fn lock(&self, path: &Path) -> std::result::Result<std::fs::File, String>;
+}
+
 /// One instance per menu click, forgotten when the tab goes away.
 pub struct Viewer {
     folder: PathBuf,
@@ -123,6 +134,7 @@ pub struct Viewer {
     shown: Mutex<Shown>,
     editor: Mutex<editor::Drafts>,
     layouts: layouts::Layouts,
+    policy: Option<Box<dyn EditPolicy>>,
 }
 
 impl Viewer {
@@ -141,7 +153,14 @@ impl Viewer {
             shown: Mutex::default(),
             editor: Mutex::default(),
             layouts: layouts::Layouts::default(),
+            policy: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_policy(mut self, policy: impl EditPolicy + 'static) -> Self {
+        self.policy = Some(Box::new(policy));
+        self
     }
 
     // Only the native menu can grant a bounded editing window. A web

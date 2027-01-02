@@ -2,7 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_void};
 
-use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CFType};
+use objc2_core_foundation::{CFArray, CFBoolean, CFDictionary, CFNumber, CFString, CFType};
 
 /// `IOHIDEventSystemClientRef` and `IOHIDServiceClientRef` are objects of Core
 /// Foundation, so they are held as such.
@@ -64,6 +64,8 @@ unsafe extern "C" {
 unsafe extern "C" {
     /// Whether this program may change keys. It shows no window.
     pub fn AXIsProcessTrusted() -> u8;
+    pub static kAXTrustedCheckOptionPrompt: &'static CFString;
+    pub fn AXIsProcessTrustedWithOptions(options: &CFDictionary<CFString, CFBoolean>) -> u8;
     /// Old, but the only way that needs neither a permission nor the main
     /// thread. Compared with `NSWorkspace` and `lsappinfo` on macOS 26.
     pub fn GetFrontProcess(psn: *mut Psn) -> i16;
