@@ -225,6 +225,30 @@ jobs:
         run: |
           export KEYRX_TEST_CLI="$GITHUB_WORKSPACE/target/debug/keyrx-macos"
           python3 -B -m unittest -v test_editor test_setup test_review
+      # Test the actual pair that implements apply_edit. Keep the ad-hoc
+      # build briefly for isolated verification, never publish a release.
+      - name: Check the macOS service and editor bundles
+        if: github.event_name == 'pull_request'
+        run: |
+          sh next/os-macos/tools/bundle.sh target/mac-check
+          cargo build --locked --release --manifest-path next/app/view-server/Cargo.toml
+          python3 -IB - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "next/os-macos/tools/menu")
+          import setup
+          setup.build_menu(Path("target/mac-check") / setup.MENU, setup.BUILT.read_bytes())
+          PY
+          codesign --verify --deep --strict "target/mac-check/KeyRx Menu.app"
+          codesign --verify --deep --strict "target/mac-check/keyrx service.app"
+          tar -C target/mac-check -czf target/mac-check.tar.gz "KeyRx Menu.app" "keyrx service.app"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: github.event_name == 'pull_request'
+        with:
+          name: mac-settings-check
+          path: target/mac-check.tar.gz
+          if-no-files-found: error
+          retention-days: 1
 
   # Allowed to fail: whether GitHub's runners have uinput is not verified.
   uinput:

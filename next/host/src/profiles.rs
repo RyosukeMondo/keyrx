@@ -128,6 +128,40 @@ impl Profiles {
         })
     }
 
+    pub(crate) fn reviewed(&self, found: Found, digest: &str) -> Result<Profile, Fault> {
+        use crate::load::{editable, reviewed, reviewed_digest};
+        use std::io::Read;
+        let refused = || {
+            Fault::new(
+                FaultKind::Busy,
+                "確認後にファイルが変わりました。読み直してください。",
+            )
+        };
+        let path = &found.path;
+        if !editable(path) || !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            return Err(refused());
+        }
+        let mut text = String::new();
+        const LIMIT: u64 = 1024 * 1024;
+        std::fs::File::open(path)
+            .and_then(|f| f.take(LIMIT + 1).read_to_string(&mut text))
+            .map_err(|_| refused())?;
+        if text.len() as u64 > LIMIT || reviewed_digest(text.as_bytes()) != digest {
+            return Err(refused());
+        }
+        let loaded = reviewed(path, &text).map_err(|problems| Fault {
+            problems,
+            ..Reason::ProfileHasProblems {
+                profile: found.name.clone(),
+            }
+            .into()
+        })?;
+        Ok(Profile {
+            name: found.name,
+            loaded,
+        })
+    }
+
     pub(crate) fn read(&self, found: Found) -> Result<Profile, Fault> {
         let loaded = self.in_time(&found)?.map_err(|problems| Fault {
             problems,

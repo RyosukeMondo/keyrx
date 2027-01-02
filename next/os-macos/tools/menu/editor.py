@@ -1,4 +1,4 @@
-"""Offline editing for the Mac K menu. No service commands or live reload."""
+"""Reviewed edits from the local K menu, bound to the running JIS profile."""
 import json
 import os
 from pathlib import Path
@@ -6,7 +6,9 @@ import plistlib
 import pwd
 import re
 import secrets
+import socket
 import stat
+import tomllib
 import sys
 import tempfile
 
@@ -126,13 +128,52 @@ class Editor(b.Layout):
         finally:
             path.unlink(missing_ok=True)
 
-    def commit(self, plan, confirm):
+    def ask(self, action, **fields):
+        # Same private Unix socket and protocol as the bundled CLI. Neither
+        # the endpoint nor the operation comes from the web request.
+        path = self.state / "control.sock"
+        info = path.lstat()
+        b.require(stat.S_ISSOCK(info.st_mode) and info.st_uid == os.getuid()
+                  and not info.st_mode & 0o077 and path.resolve() == path, LINK)
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(3)
+            client.connect(str(path))
+            client.sendall(json.dumps(dict(v=1, id=1, ask=action, **fields)).encode() + b"\n")
+            with client.makefile("rb") as reader:
+                reply = b.decode(reader.readline(8 * 1024 * 1024))
+        b.require(reply["v"] == 1 and reply["id"] == 1)
+        if "error" in reply:
+            error = reply["error"]
+            if error.get("reason", {}).get("kind") == "cannot_keep":
+                raise b.Refused("反映済みですが、次回起動用の控えを保存できませんでした。")
+            raise b.Refused("反映できません。使用中の配列と変換状態を確認してください。")
+        return reply["ok"]
+
+    def running(self, raw, restoring=None):
+        status = self.ask("status")
+        live = self.ask("inspect")["live"]
+        # If a previous write completed but its apply failed, undo may
+        # restore exactly the rules that are still running.
+        allowed = [tomllib.loads(raw.decode())]
+        if restoring is not None:
+            allowed.append(tomllib.loads(restoring.decode()))
+        b.require(status["mode"] == "remapping" and not status["recording"]
+                  and status["session"] == "present" and status["trial_seconds_left"] is None
+                  and live and live["profile"] == b.NAME
+                  and status["running"]["fingerprint"] == live["fingerprint"]
+                  and (live["source_file"] == self.file.name if live["from_backup"]
+                       else live["path"] == str(self.file))
+                  and tomllib.loads(live["text"]) in allowed,
+                  "使用中の配列か変換状態が変わりました。保存せずに中止しました。")
+        return live["loaded_ms"]
+
+    def commit(self, plan, confirm=None, *, apply=True):
         preview, new = self.draft(plan["request"])
         b.require(preview["plan"] == plan, STALE)
-        action = "復元" if plan["backup"] else "保存"
-        b.require(confirm(f"{self.file}\n{b.summary(preview['diffs'])}\n"
-                          f"ファイルだけを{action}します。使用中の配列は変わりません。", True),
-                  "確認が取り消されたか、時間切れです。保存していません。")
+        # A disposable offline test bundle may supply a simulated prompt.
+        if confirm is not None:
+            b.require(confirm(f"{self.file}\n{b.summary(preview['diffs'])}", True),
+                      "確認が取り消されました。保存していません。")
         lock = self.directory / "lock"
         if os.path.lexists(lock):
             safe(lock)
@@ -142,6 +183,11 @@ class Editor(b.Layout):
             b.require(b.digest(raw) == plan["request"]["revision"], STALE)
             again, verified = self.draft(plan["request"])
             b.require(again["plan"] == plan and verified == new, STALE)
+            if apply:
+                try:
+                    loaded = self.running(raw, new if plan["backup"] else None)
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    raise b.Refused("変換サービスに接続できません。保存していません。") from exc
             record = None
             if not plan["backup"]:
                 meta = self.backup(new)
@@ -158,7 +204,18 @@ class Editor(b.Layout):
                 b.require(b.decode(checked(meta)) == record, STALE)
             self.replace(raw, new, plan, record)
             b.require(self.current() == new, "保存後に別の変更を検出しました。読み直してください。")
-            return self.state_of(new)
+            result = self.state_of(new)
+            if apply:
+                try:
+                    reply = self.ask("apply_edit", file=self.file.name, expected=b.NAME,
+                                     loaded_ms=loaded, sha256=b.digest(new))
+                    b.require(reply["is"] == "done", "反映結果を確認できません。")
+                    result["applied"] = True
+                except b.Refused as error:
+                    result["warning"] = str(error)
+                except (OSError, ValueError, KeyError, TypeError):
+                    result["warning"] = "反映結果が不明です。「使用中の配列」を確認してください。"
+            return result
 
 
 def main():
@@ -181,12 +238,16 @@ def main():
     if route == "/draft":
         return editor.draft(request)[0]
     b.require(route == "/save")
-    return editor.commit(request, b.dialog)
+    if ident != "local.keyrx.jis.menu":
+        return editor.commit(request, b.dialog, apply=False)
+    return editor.commit(request)
 
 
 if __name__ == "__main__":
     try:
         print(json.dumps(main()))
+    except tomllib.TOMLDecodeError as error:
+        print(json.dumps(dict(error=f"配列ファイルの書式を確認してください。{error}")))
     except b.Refused as error:
         print(json.dumps(dict(error=str(error))))
     except Exception:

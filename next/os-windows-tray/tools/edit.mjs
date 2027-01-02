@@ -46,17 +46,20 @@ async function compare() {
 async function save() {
   await click('バックアップして保存');
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('.files')).toContainText('未反映');
-  await click('読み込み直す');
+  await expect(page.locator('.source')).toContainText('保存して反映しました');
   await expect(page.locator('.files')).toContainText('反映済み');
 }
 async function restore(older = false) {
-  await click('↶ 復元');
-  if (older) await dialog.locator('select').selectOption('restore:2');
-  await compare();
-  await click('復元する');
-  await expect(dialog).toHaveCount(0);
-  await click('読み込み直す');
+  if (older) {
+    await click('↶ 復元');
+    await dialog.locator('select').selectOption('restore:2');
+    await compare();
+    await click('復元する');
+    await expect(dialog).toHaveCount(0);
+  } else {
+    await click('ひとつ前に戻す');
+  }
+  await expect(page.locator('.source')).toContainText('復元して反映しました');
   await expect(page.locator('.files')).toContainText('反映済み');
   assert.equal(await readFile(file,'utf8'),original);
 }

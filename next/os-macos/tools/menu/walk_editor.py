@@ -130,13 +130,13 @@ def walk(page, target, root, shots):
 def restore(page, target):
     mod10(page)
     expect(page.locator('[data-key="S"] .legend')).to_contain_text("command")
-    button(page, "↶ 直前の保存を元に戻す").click()
+    button(page, "復元前に差分を確認").click()
     expect(page.locator("dialog")).to_contain_text("復元前")
     button(page, "復元する").click()
     expect(page.get_by_role("status")).to_contain_text("復元しました")
     assert target.read_bytes() == FILE.read_bytes()
     expect(page.locator('[data-key="S"] .legend')).to_have_text("F10")
-    expect(button(page, "↶ 直前の保存を元に戻す")).to_be_disabled()
+    expect(button(page, "復元前に差分を確認")).to_be_disabled()
     print("PASS independent K relaunch, restore, byte comparison")
 
 

@@ -13,6 +13,7 @@ keyrx-profile = { path = "../profile" }
 keyrx-journal = { path = "../journal" }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2.workspace = true
 clap = { workspace = true, features = ["env"] }
 
 [target.'cfg(unix)'.dependencies]

@@ -191,9 +191,14 @@ fn change(before: &str, data: &str) -> Result<String> {
 }
 
 impl Draft {
+    #[cfg(test)]
     fn commit(&self) -> Result<()> {
         let folder = self.path.parent().ok_or_else(|| fault(STALE))?;
         let _lock = guard(folder)?;
+        self.write()
+    }
+
+    fn write(&self) -> Result<()> {
         if read(&self.path)? != self.before {
             return Err(fault(STALE));
         }
@@ -298,106 +303,53 @@ impl Viewer {
             .map(keyrx_settings::Review::plan)
             .filter(|d| d.attempt == id && d.revision == revision)
             .ok_or_else(|| fault(STALE))?;
-        if self.consent.request(Consent::Save, id, revision)?.is_none() {
+        let granted = self
+            .saves_until
+            .is_some_and(|until| std::time::Instant::now() < until);
+        if !granted && self.consent.request(Consent::Save, id, revision)?.is_none() {
             return Ok(json!({"waiting":true}));
         }
         if self.source(revision)?.0 != draft.path {
             return Err(fault(STALE));
         }
-        drafts
+        let mut client = (self.connect)().map_err(fault)?;
+        let now = super::status(&mut client)?;
+        if now.mode != keyrx_host::protocol::Mode::Remapping
+            || now.recording
+            || now.trial_seconds_left.is_some()
+            || now.session != keyrx_host::protocol::Presence::Present
+        {
+            return Err(fault(
+                "変換中に保存してください。試用や記録中は保存できません。",
+            ));
+        }
+        let request = {
+            let shown = lock(&self.shown);
+            let target = shown.at(revision)?;
+            Ask::ApplyEdit {
+                file: target.file.clone().ok_or_else(|| fault(STALE))?,
+                expected: target.expected.clone().ok_or_else(|| fault(STALE))?,
+                loaded_ms: target.loaded_ms.ok_or_else(|| fault(STALE))?,
+                sha256: keyrx_host::load::reviewed_digest(draft.after.as_bytes()),
+            }
+        };
+        let plan = drafts
             .current
             .take()
             .and_then(|r| r.consume(ticket.as_bytes()))
-            .ok_or_else(|| fault(STALE))?
-            .commit()?;
+            .ok_or_else(|| fault(STALE))?;
+        let _lock = guard(&self.folder)?;
+        plan.write()?;
         *lock(&self.preview) = None;
-        Ok(json!({"saved":true}))
+        // Never retry a write on a lost reply. Distinguish persistence and
+        // live application, including a failure to keep the next startup copy.
+        match super::ask(&mut client, request) {
+            Ok(super::Answer::Done) => Ok(json!({"saved":true, "applied":true})),
+            Err(error) => Ok(json!({"saved":true, "apply_error":error})),
+            _ => Ok(json!({"saved":true, "apply_error":fault("反映を確認できません。")})),
+        }
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    const SOURCE:&str="\u{feff}# notes\r\nversion = 1\r\n[[keyboard]]\r\nmatch = \"*\"\r\n[keyboard.keys]\r\nB = \"Enter\" # keep this\r\n";
-    fn request(now: Value) -> String {
-        json!([{"what":"rule","match":"*","key":"B","was":{"do":"keys","keys":["Enter"]},"now":now}]).to_string()
-    }
-    #[test]
-    fn no_rewrite_on_comment_loss_unknown_syntax_or_bad_key() {
-        let data = request(json!({"do":"keys","keys":["Right"]}));
-        assert_eq!(
-            change(SOURCE, &data).unwrap(),
-            SOURCE.replace("Enter", "Right")
-        );
-        assert!(change(SOURCE, &request(Value::Null)).is_err());
-        assert!(change(SOURCE, &request(json!({"do":"keys","keys":["Unknown"]}))).is_err());
-        assert!(change(&format!("{SOURCE}future = {{other = 1}}"), &data).is_err());
-    }
-    #[test]
-    fn same_folder_writers_serialize_and_external_changes_survive() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("daily");
-        fs::write(&path, SOURCE).unwrap();
-        let draft = Draft {
-            path: path.clone(),
-            revision: 1,
-            attempt: 1,
-            before: SOURCE.to_owned(),
-            after: SOURCE.replace("Enter", "Left"),
-            restore: None,
-        };
-        let busy = guard(folder.path()).unwrap();
-        assert!(draft.commit().is_err());
-        drop(busy);
-        draft.commit().unwrap();
-        assert_eq!(read(&backup(&path)).unwrap(), SOURCE);
-        assert!(draft.commit().is_err());
-        assert_eq!(read(&path).unwrap(), draft.after);
-        let undo = Draft {
-            before: draft.after,
-            after: draft.before,
-            restore: Some(0),
-            ..draft
-        };
-        fs::write(backup(&path), "external").unwrap();
-        assert!(undo.commit().is_err());
-        assert_eq!(read(&path).unwrap(), undo.before);
-    }
-    #[test]
-    fn interrupted_backup_and_failed_main_replace_keep_all_five_choices() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("profile");
-        for n in 1..=7 {
-            fs::write(&path, n.to_string()).unwrap();
-            preserve(&path, &n.to_string()).unwrap();
-        }
-        let previous = ["6", "5", "4", "3", "2"];
-        assert_eq!(history(&path, "7").unwrap(), previous);
-        // Repeating after an interruption must not push out any generation.
-        preserve(&path, "7").unwrap();
-        assert_eq!(history(&path, "7").unwrap(), previous);
-        fs::write(&path, "8").unwrap();
-        assert_eq!(generation(&path, "8", 4).unwrap(), "3");
-        let archive = path.with_extension("keyrx-history");
-        fs::rename(&archive, folder.path().join("saved")).unwrap();
-        fs::create_dir(&archive).unwrap();
-        assert!(preserve(&path, "8").is_err());
-        assert_eq!(read(&backup(&path)).unwrap(), "7");
-        assert_eq!(read(&path).unwrap(), "8");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn never_follow_link_for_either_file() {
-        let folder = tempfile::tempdir().unwrap();
-        let real = folder.path().join("real");
-        let link = folder.path().join("link");
-        fs::write(&real, SOURCE).unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert!(read(&link).is_err());
-        assert!(put(&link, "no", None).is_err());
-        assert_eq!(read(&real).unwrap(), SOURCE);
-    }
-}
+mod tests;

@@ -329,3 +329,39 @@ fn only_a_reviewed_stop_can_resume_after_successful_validation() {
     assert_ne!(view(&mut r, Ask::Inspect).fingerprint, live.fingerprint);
     assert_eq!(r.fault(reload(stopped)).kind, FaultKind::Busy);
 }
+
+#[test]
+fn reviewed_save_releases_held_keys_and_never_resumes_a_stop() {
+    let mut r = Running::new();
+    r.desk.give(Order::Session(Presence::Present));
+    r.profile("work.toml", &rules(r#"A = "B""#));
+    r.keep("work");
+    let old = view(&mut r, Ask::Inspect);
+    let edit = |source: &str, live: &Inspection| Ask::ApplyEdit {
+        file: "work.toml".into(),
+        expected: live.profile.clone(),
+        loaded_ms: live.loaded_ms,
+        sha256: keyrx_host::load::reviewed_digest(source.as_bytes()),
+    };
+    let new = rules(r#"A = "C""#);
+    r.profile("work.toml", "invalid");
+    assert_eq!(r.fault(edit(&new, &old)).kind, FaultKind::Busy);
+    assert!(!r.fault(edit("invalid", &old)).problems.is_empty());
+    assert_eq!(view(&mut r, Ask::Inspect), old);
+    r.profile("work.toml", &new);
+    r.press("A", true);
+    std::thread::sleep(Duration::from_millis(50));
+    let b = keys(&["B"])[0];
+    assert_eq!(r.computer.typed_keys(), vec![(b, true)]);
+    assert_eq!(r.ok(edit(&new, &old)), Answer::Done);
+    r.press("A", false);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(r.computer.typed_keys(), vec![(b, false)]);
+    assert!(r.status().stuck_keys.is_empty());
+    assert_eq!(r.tap("A"), keys(&["C"]));
+    let live = view(&mut r, Ask::Inspect);
+    assert_eq!(r.fault(edit(&new, &old)).kind, FaultKind::Busy);
+    r.ok(Ask::Pause);
+    assert_eq!(r.fault(edit(&new, &live)).kind, FaultKind::Busy);
+    assert_eq!(r.status().mode, Mode::Paused);
+}
