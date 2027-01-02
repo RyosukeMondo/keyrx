@@ -2,6 +2,8 @@
 //! A short-lived server for one settings window. Each connection carries one request.
 
 use std::borrow::Cow;
+#[cfg(target_os = "linux")]
+mod peer;
 mod review;
 use review::new_token;
 pub use review::Review;
@@ -271,6 +273,10 @@ fn accept(listener: &TcpListener, clients: &mut Vec<Client>) -> io::Result<()> {
     for _ in clients.len()..CLIENTS {
         match listener.accept() {
             Ok((stream, _)) => {
+                #[cfg(target_os = "linux")]
+                if !peer::is_me(&stream) {
+                    continue;
+                }
                 stream.set_nonblocking(true)?;
                 clients.push(Client {
                     stream,

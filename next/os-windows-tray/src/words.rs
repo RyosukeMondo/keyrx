@@ -8,15 +8,18 @@ static MENU: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../settings/menu.json")).unwrap_or_default()
 });
 
-/// Both desktop menus use this order. Unavailable and system-only actions
-/// are filtered by their respective native adapters.
+/// What the menus of all systems have, from the top. Each one leaves out what
+/// does not exist or makes no sense there now.
+pub fn order() -> impl Iterator<Item = &'static str> {
+    let all = MENU.get("order").and_then(Value::as_array);
+    all.into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// The shared entries that Windows has.
 #[must_use]
 pub fn primary(toggle: Option<Entry>) -> Vec<Entry> {
-    MENU.get("order")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|id| match id.as_str()? {
+    order()
+        .filter_map(|id| match id {
             #[cfg(feature = "viewer")]
             "layout" => Some(Entry::ViewSettings),
             "pause" if toggle == Some(Entry::Pause) => toggle,

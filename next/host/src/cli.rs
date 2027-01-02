@@ -338,20 +338,8 @@ impl<O> Asking<'_, O> {
     }
 
     fn connect(&self) -> Result<Client, Fault> {
-        let none = |message: String| Fault::new(FaultKind::NoService, message);
-        let platform = self.system.platform;
-        let places = self.folders.sockets(platform.installed_socket());
-        let mut tried = Vec::new();
-        for place in places.map_err(none)? {
-            match platform.connect(&place) {
-                Ok(stream) => return Ok(Client::over(stream)),
-                Err(e) => tried.push(format!("{}: {e}", place.display())),
-            }
-        }
-        Err(none(format!(
-            "no service answers; tried {}",
-            tried.join(", then ")
-        )))
+        let client = self.folders.connect(self.system.platform);
+        client.map_err(|message| Fault::new(FaultKind::NoService, message))
     }
 
     fn ask(&self, ask: Ask) -> Result<Answer, Fault> {

@@ -63,6 +63,10 @@ pub struct Found {
 }
 
 /// Every keyboard of the computer, but not the outputs of keyrx.
+///
+/// # Errors
+///
+/// When sysfs cannot be read.
 pub fn find() -> std::io::Result<Vec<Found>> {
     find_in(Path::new(SYSFS), Path::new(NODES))
 }

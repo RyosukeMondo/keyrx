@@ -1,5 +1,6 @@
 import { LAYOUTS } from '../model/keys.ts';
-import { mac, modifierLabel, windowsKey, words } from './model.ts';
+import { modifierLabel, windowsKey, words } from './model.ts';
+import { mac } from './system.ts';
 
 // Pitch includes the gutter. The stepped return extends into the next row.
 export type Position = [key: string, width: number, gap: number, stepped: boolean];

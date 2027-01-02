@@ -1,0 +1,34 @@
+[package]
+name = "keyrx-os-linux-tray"
+description = "The sign of keyrx among the small pictures of a Linux desktop, and its settings page"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "keyrx-tray"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+clap = { workspace = true }
+keyrx-host = { path = "../host" }
+keyrx-os-linux = { path = "../os-linux" }
+# The sign of Windows has the parts that all systems share: the page with its
+# answers, the words and the pictures.
+keyrx-os-windows-tray = { path = "../os-windows-tray" }
+keyrx-settings = { path = "../settings" }
+ksni = { version = "0.4", default-features = false, features = ["blocking", "tokio"] }
+nix = { version = "0.29", features = ["user"] }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
+
+[features]
+# The settings page. It needs next/app/dist-view, see scripts/release/inside.sh.
+viewer = ["keyrx-os-windows-tray/viewer"]

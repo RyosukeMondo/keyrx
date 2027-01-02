@@ -4,7 +4,8 @@ import { changes, key_names } from '../engine/keyrx_web.js';
 import { addressIn, pressed, ruleAt, withRule, type Action, type Block, type Rule, type Term, type Typing } from '../model/keymap.ts';
 import { MODIFIERS } from '../model/keys.ts';
 import { ask, nextAttempt, post, problem, type Draft } from './api.ts';
-import { mac, modifierLabel, output, words, type Context, type Loaded } from './model.ts';
+import { modifierLabel, output, words, type Context, type Loaded } from './model.ts';
+import { mac } from './system.ts';
 
 export interface Editing {
   revision: number;

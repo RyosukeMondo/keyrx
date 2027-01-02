@@ -10,6 +10,8 @@ use clap::Args;
 use serde::{Deserialize, Serialize};
 
 use crate::choice::Choice;
+use crate::client::Client;
+use crate::platform::Platform;
 
 const FOLDER: &str = "keyrx-next";
 
@@ -88,6 +90,25 @@ impl Folders {
             (Some(installed), by_hand) => Ok(std::iter::once(installed).chain(by_hand).collect()),
             (None, own) => own.map(|own| vec![own]),
         }
+    }
+
+    /// The first service that answers in one of these places.
+    ///
+    /// # Errors
+    ///
+    /// The places tried, when none answers.
+    pub fn connect(&self, platform: &dyn Platform) -> Result<Client, String> {
+        let mut tried = Vec::new();
+        for place in self.sockets(platform.installed_socket())? {
+            match platform.connect(&place) {
+                Ok(stream) => return Ok(Client::over(stream)),
+                Err(e) => tried.push(format!("{}: {e}", place.display())),
+            }
+        }
+        Err(format!(
+            "no service answers; tried {}",
+            tried.join(", then ")
+        ))
     }
 
     /// # Errors

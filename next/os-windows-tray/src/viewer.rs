@@ -7,6 +7,7 @@ mod layouts;
 mod lease;
 use approval::Approval;
 pub use approval::Cancellation;
+pub use layouts::{Boards, Collect};
 #[cfg(test)]
 mod tests;
 
@@ -134,6 +135,7 @@ pub struct Viewer {
     shown: Mutex<Shown>,
     editor: Mutex<editor::Drafts>,
     layouts: layouts::Layouts,
+    boards: Box<dyn Boards>,
     policy: Option<Box<dyn EditPolicy>>,
 }
 
@@ -153,6 +155,7 @@ impl Viewer {
             shown: Mutex::default(),
             editor: Mutex::default(),
             layouts: layouts::Layouts::default(),
+            boards: Box::new(layouts::Here),
             policy: None,
         }
     }
@@ -160,6 +163,12 @@ impl Viewer {
     #[must_use]
     pub fn with_policy(mut self, policy: impl EditPolicy + 'static) -> Self {
         self.policy = Some(Box::new(policy));
+        self
+    }
+
+    #[must_use]
+    pub fn with_boards(mut self, boards: impl Boards + 'static) -> Self {
+        self.boards = Box::new(boards);
         self
     }
 
@@ -312,7 +321,11 @@ impl Viewer {
                 return Ok(Some(PathBuf::from(&live.path)));
             }
             let Some(source) = live.source_file.as_deref() else {
-                return Err(fault("古い控えには元のファイル名がありません。通常は PowerShell で cd \"$env:LOCALAPPDATA\\Programs\\keyrx\"、管理者版では管理者の PowerShell で cd \"$env:ProgramFiles\\keyrx\" を実行します。 .\\keyrx.exe profiles list を実行し、.\\keyrx.exe profiles use 設定名 で試してください。正しい設定なら y を入力すると保存されます。"));
+                return Err(fault(if cfg!(target_os = "linux") {
+                    "古い控えには元のファイル名がありません。端末で keyrx profiles list を実行し、keyrx profiles use 設定名 で試してください。正しい設定なら y を入力すると保存されます。"
+                } else {
+                    "古い控えには元のファイル名がありません。通常は PowerShell で cd \"$env:LOCALAPPDATA\\Programs\\keyrx\"、管理者版では管理者の PowerShell で cd \"$env:ProgramFiles\\keyrx\" を実行します。 .\\keyrx.exe profiles list を実行し、.\\keyrx.exe profiles use 設定名 で試してください。正しい設定なら y を入力すると保存されます。"
+                }));
             };
             if filename(std::path::Path::new(source))? != source
                 || source.contains(['/', '\\', ':'])
@@ -355,8 +368,12 @@ impl Viewer {
 
 /// Resolve the native menu commands exactly like the page, also without the
 /// optional assets. No other profile is substituted for a missing source.
-#[cfg(windows)]
-pub(crate) fn menu_source(
+///
+/// # Errors
+///
+/// When the service does not say what it uses.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn menu_source(
     folder: &Path,
     client: &mut Client,
     recovery: Option<u64>,

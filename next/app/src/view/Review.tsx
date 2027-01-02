@@ -1,10 +1,9 @@
-import { mac } from './model.ts';
+import { system } from './system.ts';
 
 export function Modifiers({ keys, set }: { keys: string[]; set: (keys: string[]) => void }) {
-  const labels = mac ? ['⇧ Shift', '⌃ Control', '⌥ Option', '⌘ Command'] : ['⇧ Shift', '⌃ Ctrl', 'Alt', '⊞ Win'];
   return ['LShift', 'LCtrl', 'LAlt', 'LMeta'].map((key, i) =>
     <button type="button" key={key} aria-pressed={keys.includes(key)}
-      onClick={() => set(keys.includes(key) ? keys.filter(k => k !== key) : [key, ...keys])}>{labels[i]}</button>);
+      onClick={() => set(keys.includes(key) ? keys.filter(k => k !== key) : [key, ...keys])}>{system.modifiers[i]}</button>);
 }
 
 export function Commit({ restore, busy, back, save }: {

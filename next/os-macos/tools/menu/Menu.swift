@@ -69,8 +69,9 @@ struct MenuLabels: Decodable {
     struct Text: Decodable { let ja: String }
     let order: [String]
     let layout, pause, resume, active, paused, emergency: Text
+    let permission, problem, start, details, stop, quit: Text
 }
-// A signed resource also compiled into the Windows tray.
+// A signed resource also compiled into the Windows and Linux trays.
 let labels = try! JSONDecoder().decode(MenuLabels.self,
     from: Data(contentsOf: Bundle.main.url(forResource: "menu", withExtension: "json")!))
 let editAction = labels.layout.ja
@@ -307,8 +308,8 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch role {
             case "help":
                 switch display {
-                case .permission: add("変換の許可を設定…", #selector(guide))
-                case .fault, .conflict, .disconnected: add("問題を確認…", #selector(diagnose))
+                case .permission: add(labels.permission.ja, #selector(guide))
+                case .fault, .conflict, .disconnected: add(labels.problem.ja, #selector(diagnose))
                 case .unconfigured: add("配列の設定フォルダを開く", #selector(folder))
                 default: break
                 }
@@ -321,9 +322,9 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "resume" where display == .paused && (status?.other_remappers ?? []).isEmpty:
                 add(labels.resume.ja, #selector(control(_:)), command: "resume")
             case "start" where display == .stopped:
-                add("変換を開始", #selector(control(_:)), command: "start")
+                add(labels.start.ja, #selector(control(_:)), command: "start")
             case "details":
-                let parent = NSMenuItem(title: "詳細", action: nil, keyEquivalent: "")
+                let parent = NSMenuItem(title: labels.details.ja, action: nil, keyEquivalent: "")
                 let details = NSMenu()
                 details.autoenablesItems = false
                 menu.addItem(parent)
@@ -353,11 +354,11 @@ final class Menu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 details.addItem(.separator())
             case "stop" where status != nil:
                 menu.addItem(.separator())
-                add("緊急停止（サービスを停止）", #selector(control(_:)), command: "stop")
+                add(labels.stop.ja, #selector(control(_:)), command: "stop")
                 menu.items.last?.toolTip = "変換がおかしいときにサービスを終了します。キーボードでの緊急停止は Esc を5秒長押し"
             case "quit":
                 menu.addItem(.separator())
-                add("K の表示だけを終了", #selector(quit))
+                add(labels.quit.ja, #selector(quit))
             default: break
             }
         }

@@ -8,16 +8,39 @@ use std::sync::{
 };
 use std::time::Instant;
 
+/// Waits on a thread of its own until the keys of one row were pressed on the
+/// keyboard with this handle, for as long as the second argument says so.
+pub type Collect = fn(String, &dyn Fn() -> bool) -> Option<Vec<String>>;
+
+/// The keyboards of this computer. Each system has its own way to them.
+pub trait Boards: Send + Sync {
+    /// Objects with `id`, `label` and `handle`; see [`present`].
+    fn devices(&self) -> Value;
+    /// `None`: no way to hear the keys of one keyboard only.
+    fn collect(&self) -> Option<Collect>;
+}
+
+/// Those of Windows; on the other systems an example.
+pub(super) struct Here;
+
 #[cfg(windows)]
-use crate::windows::keyboard::{collect, devices};
+impl Boards for Here {
+    fn devices(&self) -> Value {
+        crate::windows::keyboard::devices()
+    }
+    fn collect(&self) -> Option<Collect> {
+        Some(|handle, live| crate::windows::keyboard::collect(handle, live))
+    }
+}
 
 #[cfg(not(windows))]
-fn devices() -> Value {
-    json!([{"id":"sample","label":"仮想 JIS","handle":"test"}])
-}
-#[cfg(not(windows))]
-fn collect(_: String, _: impl Fn() -> bool) -> Option<Vec<String>> {
-    None
+impl Boards for Here {
+    fn devices(&self) -> Value {
+        json!([{"id":"sample","label":"仮想 JIS","handle":"test"}])
+    }
+    fn collect(&self) -> Option<Collect> {
+        Some(|_, _| None)
+    }
 }
 
 struct Session {
@@ -131,7 +154,7 @@ impl Viewer {
                 if !corrupt {
                     *lock(&self.layouts.previous) = Some(text);
                 }
-                let list = devices();
+                let list = self.boards.devices();
                 let confirmed = self.layouts.confirmed(value.as_ref(), &list);
                 Ok(json!({"devices":list,"saved":value,"native":cfg!(windows),
                     "corrupt":corrupt,"confirmed":confirmed}))
@@ -148,7 +171,7 @@ impl Viewer {
                     Some(board) => {
                         binding != Some("")
                             && binding == board["id"].as_str()
-                            && present(&devices(), board)
+                            && present(&self.boards.devices(), board)
                     }
                 };
                 if !current {
@@ -172,7 +195,12 @@ impl Viewer {
             }
             "/register" => {
                 let board: Value = serde_json::from_str(data).map_err(fault)?;
-                let list = devices();
+                let Some(collect) = self.boards.collect() else {
+                    return Err(fault(
+                        "この OS では、順に押す登録は使えません。「＋ 手動追加」で追加してください。",
+                    ));
+                };
+                let list = self.boards.devices();
                 if !present(&list, &board) {
                     return Err(fault(
                         "機器の接続が変わりました。配列を開き直して対象を選んでください。",
@@ -190,7 +218,7 @@ impl Viewer {
                 let alive = self.lease.alive(id);
                 let start = Instant::now();
                 std::thread::spawn(move || {
-                    let row = collect(handle, || {
+                    let row = collect(handle, &|| {
                         !stop.load(Ordering::Acquire) && alive() && start.elapsed().as_secs() < 58
                     });
                     let _ = tx.send(row);

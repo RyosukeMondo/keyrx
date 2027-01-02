@@ -35,7 +35,11 @@ fn regular(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if meta.nlink() != 1 || meta.mode() & 0o022 != 0 {
+        // Most Linux systems give each user a group of their own, with the same
+        // number, and let it write into new files: still only this user.
+        let own_group = cfg!(target_os = "linux") && meta.gid() == meta.uid();
+        let others = if own_group { 0o002 } else { 0o022 };
+        if meta.nlink() != 1 || meta.mode() & others != 0 {
             return Err(fault(
                 "リンクや共有書き込み可能なファイルは編集できません。",
             ));

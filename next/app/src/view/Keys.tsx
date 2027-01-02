@@ -2,7 +2,8 @@ import { useState, type KeyboardEvent } from 'react';
 import { adjacent, kana, legend, secondary, shifted, units, type Physical } from './geometry.ts';
 import { Editor, type Editing } from './Editor.tsx';
 import { pressed, type Block, type Modifier, type Rule } from '../model/keymap.ts';
-import { mac, modifierLabel, front, initial, layerOf, output, placeText, switchKey, toggle, words, type Board, type Context, type Decision, type Loaded } from './model.ts';
+import { modifierLabel, front, initial, layerOf, output, placeText, switchKey, toggle, words, type Board, type Context, type Decision, type Loaded } from './model.ts';
+import { system } from './system.ts';
 
 
 const modifiers: Modifier[] = ['Shift', 'Ctrl', 'Alt', 'Meta'];
@@ -72,7 +73,7 @@ export function Keys({ read, block, board, selected, pick, physical, printed }: 
   const onBoard = new Set(layout.flat().map(c => c[0]));
   const [tab, setTab] = useState('Escape');
   const more = new Set(block.rules.flatMap(pressed).filter((k) => !onBoard.has(k)));
-  const unreachable = !mac && more.delete('Zenkaku');
+  const unreachable = system.zenkaku && more.delete('Zenkaku');
   function move(event: KeyboardEvent, key: string) {
     const direction = event.key.slice(5);
     if (!event.key.startsWith('Arrow') || !directions.has(direction)) return;
@@ -109,8 +110,8 @@ export function Keys({ read, block, board, selected, pick, physical, printed }: 
         })}
       </div>)}
     </div></div></div>
-    <div className="hint legend-note">{printed ? '刻印を表示中です。キーを選ぶと現在の割り当てを確認できます。' : '小さい字は刻印、大きい字は出力、下の帯は併用時などの働きです。' + (mac ? '⌃ は Control、⇧ は Shift、⌥ は Option、⌘ は Command を表します。' : '⌃ は Ctrl、⇧ は Shift、⊞ は Win を表します。')}</div>
-    {unreachable && <p className="issues">Windows の半角／全角は Grave として届きます。入力に Zenkaku を指定した行は使えません。入力側を Grave に変更してください。</p>}
+    <div className="hint legend-note">{printed ? '刻印を表示中です。キーを選ぶと現在の割り当てを確認できます。' : '小さい字は刻印、大きい字は出力、下の帯は併用時などの働きです。' + system.legend}</div>
+    {unreachable && <p className="issues">{system.zenkaku}</p>}
     {!!more.size && <div className="extra">図にないキー {[...more].map((k) => {
       const id = board.keys[k]?.rule;
       const rule = id == null ? undefined : block.rules[id];
