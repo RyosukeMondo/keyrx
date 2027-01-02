@@ -3,7 +3,7 @@
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use keyrx_os_windows_tray::viewer::{Cancellation, Consent, Viewer, ASSETS};
+use keyrx_os_windows_tray::viewer::{Boards, Cancellation, Consent, Viewer, ASSETS};
 
 use crate::boards::Mine;
 use crate::service;
@@ -36,12 +36,24 @@ fn browser(url: &str) -> bool {
 ///
 /// When there is no folder for the layouts or no browser.
 pub fn serve() -> Result<(), String> {
+    serve_to(browser, Mine)
+}
+
+/// The same for another browser and other keyboards.
+///
+/// # Errors
+///
+/// As [`serve`].
+pub fn serve_to(
+    open: impl FnOnce(&str) -> bool,
+    boards: impl Boards + 'static,
+) -> Result<(), String> {
     let folder = service::folders().profiles()?;
     // The service has no more rights than this user, so nothing has to be
     // allowed here.
     let nobody = None::<fn(Consent, Cancellation) -> bool>;
-    let page = Viewer::new(folder, service::connect, nobody).with_boards(Mine);
+    let page = Viewer::new(folder, service::connect, nobody).with_boards(boards);
     let answer =
         move |path: &str, attempt, revision, data: &str| page.handle(path, attempt, revision, data);
-    keyrx_settings::serve(browser, ASSETS, answer).map_err(|e| e.to_string())
+    keyrx_settings::serve(open, ASSETS, answer).map_err(|e| e.to_string())
 }
