@@ -32,7 +32,7 @@ On um690-01 every heavy step goes through `work/slow.sh`.
 
 | Package | Holds | Depends on |
 |---|---|---|
-| `keyrx-service` (.deb, .tar.gz) | `keyrx`, `keyrx-lab`, unit `keyrx@.service`, udev rule, sysusers file, `keyrx-apps.desktop` (autostart and applications), examples `01`–`08`, READMEs | libc6 ≥ 2.35, libgcc-s1 |
+| `keyrx-service` (.deb, .tar.gz) | `keyrx`, `keyrx-lab`, unit `keyrx@.service`, udev rule, sysusers file, `keyrx-apps.desktop` (autostart and applications), the sign "K" with the settings page (`keyrx-tray`, entry "KeyRx", autostart), `keyrx-setup` with its question and rule for polkit, examples `01`–`08`, READMEs | libc6 ≥ 2.35, libgcc-s1 |
 | `keyrx-app` (.deb, .tar.gz) | the window, desktop entry, icons, AppStream data, READMEs | `keyrx-service` of the same version, WebKitGTK 4.1, GTK 3, libsoup 3 |
 | Windows setup.exe and .zip | `keyrx-lab.exe` only, `next/os-windows` is in the tree now, its line in `products` is not switched on | nothing |
 
@@ -41,7 +41,7 @@ Every package also has `LICENSE`, `THIRD-PARTY-LICENSES`,
 commit, a CycloneDX SBOM per package and system, `SHA256SUMS`.
 
 **Two packages, recommended and built.** Somebody who only wants the service
-gets no WebKitGTK and no menu entry. The window is useless without the service,
+gets no WebKitGTK; the settings page opens in the browser that is there. The window is useless without the service,
 so it depends on it.
 
 **The names are `keyrx-service` and `keyrx-app`, not `keyrx`.** The old releases
@@ -65,7 +65,7 @@ is only safe after the old program is gone (stage 7), with `Replaces`.
 | user settings | `~/.config/keyrx` | `~/.config/keyrx-next` | none |
 | menu, icon | `keyrx.desktop`, `keyrx-tray.desktop`, icon `keyrx` | `org.keyrx.app.desktop`, icon `org.keyrx.app` | none; both show as "keyrx"/"KeyRx" |
 
-Not checked: the udev order on a real system. A rule that comes after ours and
+The udev rule on a real system: see "On two real desktops" in 21-linux-host.md. A rule that comes after ours and
 gives `/dev/uinput` to a third group stops the unit; its error names the group
 and the two lines to add (seen in `boot-smoke.sh`). An old daemon that takes all keyboards may also take the new
 service's keyboard: the README says not to run both.
@@ -91,7 +91,7 @@ The window needs no wrapper any more: it looks for the unit's socket itself.
   **It enables and starts nothing** (`check.sh` refuses a package whose scripts
   do, or that installs into `/etc/systemd`).
 - Upgrade: a running service goes on with the old program until restarted.
-- Remove: stops running instances. Profiles, the choice of keyboard, the kept
+- Remove: stops running instances, the signs "K" and `keyrx apps`, and gives `/dev/uinput` back to root. Profiles, the choice of keyboard, the kept
   profile and the user's enable stay.
 - Purge: removes the choice of keyboard, `/var/lib/keyrx-NAME`, enable links and
   the groups (see above). Profiles in home folders stay. If somebody had put a
@@ -263,7 +263,7 @@ not in the programs.
   test gives the nodes their groups itself), no logind, no desktop, no key is
   pressed, and Docker's seccomp and AppArmor are off; the container has
   `SYS_ADMIN` so that systemd can build the unit's sandbox.
-- udev rules taking effect; `apt` upgrade while the service runs.
+- `apt` upgrade while the service runs.
 - `boot-smoke.sh` is not in CI.
 - Another build machine for reproducibility; the Ubuntu and Debian packages in
   the images are not pinned.

@@ -197,6 +197,37 @@ fn a_one_shot_applies_to_two_keys_if_the_first_is_a_hold() {
     assert!(new.contains(&(LCtrl, true)), "{new:?}");
 }
 
+/// No hand does this, so the comparison does not either.
+#[test]
+fn more_keys_than_the_old_engine_remembers() {
+    use KeyCode::*;
+    // A is B, and X on layer 0 (Tab).
+    let config = config(vec![
+        KeyMapping::Base(Old::Simple { from: A, to: B }),
+        KeyMapping::Base(Old::Modifier {
+            from: Tab,
+            modifier_id: 0,
+        }),
+        on_layer(0, Old::Simple { from: A, to: X }),
+    ]);
+    let others = [
+        C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, Y, Z, F1, F2, F3, F4, F5,
+        F6, F7, F8, F9,
+    ];
+    let typed = |others: &[KeyCode]| {
+        let mut keys: Vec<_> = (0..)
+            .zip(others)
+            .map(|(at, &key)| (at, key, true))
+            .collect();
+        keys.extend([(100, A, true), (110, Tab, true), (120, A, false)]);
+        let (old, new, ..) = both(&config, &keys);
+        (old.last().copied(), new.last().copied())
+    };
+    let right = Some((B, false));
+    assert_eq!(typed(&others[..31]), (right, right));
+    assert_eq!(typed(&others), (Some((X, false)), right), "wrong: X is up");
+}
+
 #[test]
 fn a_language_no_system_reports_is_left_out() {
     let on = |condition| KeyMapping::Conditional {

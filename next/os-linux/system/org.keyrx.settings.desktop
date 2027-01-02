@@ -1,0 +1,36 @@
+# "KeyRx" in the list of programs: the same page as at the sign "K", and with the
+# other mouse button the same entries. GNOME has no place for signs by itself.
+[Desktop Entry]
+Type=Application
+Name=KeyRx
+GenericName=Keyboard layout
+GenericName[ja]=キーボードの割り当て
+Comment=View and edit what the keys do
+Comment[ja]=キーの割り当てを確認・編集します
+Exec=/usr/bin/keyrx-tray open
+Icon=org.keyrx.settings
+Terminal=false
+StartupNotify=false
+Categories=Settings;HardwareSettings;
+Keywords=keyboard;remap;layout;keys;キーボード;配列;
+Actions=pause;resume;start;stop;
+
+[Desktop Action pause]
+Name=Pause remapping
+Name[ja]=変換を一時停止
+Exec=/usr/bin/keyrx-tray pause
+
+[Desktop Action resume]
+Name=Resume remapping
+Name[ja]=変換を再開
+Exec=/usr/bin/keyrx-tray resume
+
+[Desktop Action start]
+Name=Start remapping
+Name[ja]=変換を開始
+Exec=/usr/bin/keyrx-tray start
+
+[Desktop Action stop]
+Name=Emergency stop (end the service)
+Name[ja]=緊急停止（サービスを停止）
+Exec=/usr/bin/keyrx-tray stop

@@ -4,7 +4,8 @@ The list comes from the real dependency tree (`cargo tree`, one target, normal
 dependencies, no proc-macros), the texts from the crates' own folders. A crate
 that ships no text gets the standard one from the Rust toolchain; if there is
 none either, this fails. The window also holds the engine as WebAssembly (the
-crate `--web`) and the npm packages that npm_list.py found in its pages.
+crate `--web`) and the npm packages that npm_list.py found in its pages. So does
+a product named `package:program:view`, with its own list (`--view-npm`).
 """
 import argparse
 import hashlib
@@ -62,6 +63,11 @@ def texts_of(meta, licenses_dir):
     return standard_texts(meta.get("license"), licenses_dir, crate)
 
 
+def npm_packages(npm):
+    """Those of all programs, each once."""
+    return list({(p["name"], p["version"]): p for packages in npm.values() for p in packages}.values())
+
+
 def document(per_program, crates, licenses_dir, target, npm):
     out = ["Third-party software in the keyrx programs of this package",
            f"Built for {target}.", ""]
@@ -84,7 +90,7 @@ def document(per_program, crates, licenses_dir, target, npm):
             entry = by_text.setdefault(text.strip(), [])
             authors = ", ".join(meta.get("authors") or [])
             entry.append(f"{key[0]} {key[1]} - {title}" + (f" - {authors}" if authors else ""))
-    for package in [p for packages in npm.values() for p in packages]:
+    for package in npm_packages(npm):
         for title, text in package["texts"]:
             users = by_text.setdefault(text.strip(), [])
             users.append(f"npm {package['name']} {package['version']} - {title}")
@@ -106,7 +112,7 @@ def sbom(per_program, crates, version, commit, target, npm):
             expression = meta["license"].replace("/", " OR ")
             component["licenses"] = [{"expression": expression}]
         components.append(component)
-    for package in [p for packages in npm.values() for p in packages]:
+    for package in npm_packages(npm):
         component = {"type": "library", "name": package["name"], "version": package["version"],
                      "purl": f"pkg:npm/{package['name'].replace('@', '%40')}@{package['version']}"}
         if package["license"]:
@@ -135,7 +141,8 @@ def arguments():
     args.add_argument("--manifest", help="of the workspace the products are in")
     args.add_argument("--web", help="a crate of the root workspace also built as WebAssembly")
     args.add_argument("--npm", help="npm.json of npm_list.py")
-    args.add_argument("product", nargs="+", help="package:program")
+    args.add_argument("--view-npm", help="the same of the settings page")
+    args.add_argument("product", nargs="+", help="package:program[:view]")
     return args.parse_args()
 
 
@@ -155,8 +162,12 @@ def main():
             web += linked(repo, a.web, "wasm32-unknown-unknown", *features)
     per_program, npm = {}, {}
     for product in a.product:
-        package, program = product.split(":")
-        names = set(linked(repo, package, a.target, *manifest)) | set(web)
+        package, program, *view = product.split(":")
+        features = ["--features", "viewer"] if view else []
+        names = set(linked(repo, package, a.target, *features, *manifest)) | set(web)
+        if view:
+            names |= set(linked(repo, "keyrx-web", "wasm32-unknown-unknown"))
+            npm[program] = json.loads(Path(a.view_npm).read_text())
         # Our own crates are covered by LICENSE.
         per_program[program] = sorted(k for k in names if crates[k]["source"] is not None)
         if a.npm:

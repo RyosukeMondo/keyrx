@@ -5,7 +5,8 @@ import { flushSync } from 'react-dom';
 import { Inspector } from '../engine/keyrx_web.js';
 import { keyFromCode } from '../model/keys.ts';
 import { ask, nextAttempt, post, problem } from './api.ts';
-import { mac, windowsKey, type Board, type Context, type Decision, type Sample } from './model.ts';
+import { windowsKey, type Board, type Context, type Decision, type Sample } from './model.ts';
+import { mac, system } from './system.ts';
 
 interface Props {
   text: string;
@@ -145,7 +146,7 @@ export function Try({ text, revision, context, raised, disabled, show }: Props) 
       setMode('on');
     } catch (error) {
       const issue = problem(error);
-      if (current()) stop(issue.offline ? 'トレイから応答がありません。' : issue.message);
+      if (current()) stop(issue.offline ? system.silent : issue.message);
     }
   }
 

@@ -19,7 +19,7 @@ need() { command -v "$1" >/dev/null 2>&1 || die "'$1' is not installed ($2)"; }
 
 APP_DIR=next/app
 
-# product_lines [SYSTEM] [BUNDLE]: lines of "package program systems bundle".
+# product_lines [SYSTEM] [BUNDLE]: lines of "package program systems bundle [view]".
 product_lines() {
     awk -v os="${1:-}" -v bundle="${2:-}" '
         /^[[:space:]]*(#|$)/ { next }

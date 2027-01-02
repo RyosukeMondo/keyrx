@@ -82,3 +82,35 @@ fn never_follow_link_for_either_file() {
     assert!(put(&link, "no", None).is_err());
     assert_eq!(read(&real).unwrap(), SOURCE);
 }
+
+/// What `keyrx-setup` of Linux gives a new user has to take the first key.
+#[test]
+fn the_first_layout_of_linux_can_be_edited_and_keeps_its_words() {
+    let first = include_str!("../../../../os-linux/system/first-layout");
+    let data = json!([{"what":"rule","match":"*","key":"CapsLock","was":null,
+        "now":{"do":"keys","keys":["Escape"]}}]);
+    let after = change(first, &data.to_string()).unwrap();
+    assert!(after.starts_with(first.trim_end()), "{after}");
+    assert!(after.contains("CapsLock = \"Escape\""), "{after}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_is_only_read_when_nobody_else_can_write_it() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("daily");
+    fs::write(&path, SOURCE).unwrap();
+    let own_group = fs::metadata(&path).map(|m| m.gid() == m.uid()).unwrap();
+    for (mode, fine) in [
+        (0o600, true),
+        (0o644, true),
+        // The group is this user alone, as `useradd` of most systems makes it.
+        (0o664, own_group),
+        (0o646, false),
+        (0o666, false),
+    ] {
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        assert_eq!(regular(&path).is_ok(), fine, "{mode:o}");
+    }
+}

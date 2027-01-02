@@ -23,6 +23,8 @@ for group in $missing; do
 done
 if [ -d /run/udev ] && command -v udevadm >/dev/null; then
     udevadm control --reload || true
+    # The rule works on a module that is loaded; usually none is before keyrx.
+    modprobe -q uinput 2>/dev/null || true
     udevadm trigger --name-match=uinput || true
 fi
 if [ -d /run/systemd/system ]; then
@@ -31,7 +33,8 @@ fi
 
 if [ -z "$2" ]; then
     echo "keyrx is installed and changes no key yet."
-    echo "To set it up: /usr/share/doc/keyrx-service/README.md"
+    echo "To set it up: open KeyRx in the list of programs, or run: sudo keyrx-setup"
+    echo "More: /usr/share/doc/keyrx-service/README.md"
 fi
 # The old daemon's rule comes after ours and gives /dev/uinput to `uinput`.
 if [ -e /etc/udev/rules.d/99-keyrx.rules ]; then

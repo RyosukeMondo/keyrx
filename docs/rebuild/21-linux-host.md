@@ -2,8 +2,9 @@
 
 Crates `next/host` (all that is not about one operating system) and
 `next/os-linux` (evdev, uinput, the program `keyrx`). Files for systemd and
-udev: `next/os-linux/system/`. Nothing is installed and no real keyboard was ever
-used: all tests make pretend keyboards.
+udev: `next/os-linux/system/`. No real keyboard of a person was ever
+used: the tests make pretend keyboards, and the package was tried on two desktops in a
+virtual machine ("On two real desktops").
 
 ## How it is built
 
@@ -909,10 +910,74 @@ win but take the device from the old daemon, so the unit is in both groups, and
 `keyrx.sysusers` makes both. `udevadm test` with both files, in a container without
 the device: ours sets `keyrx`, then the old one `uinput`. If another rule wins, the
 start error names its file and the lines to add (`next/os-linux/src/rights.rs`).
-**The unit has never run**: that needs root on a
-real system. The watchdogs are a chain: key loop, then the watchdog of keyrx
+The unit runs on a
+real system: "On two real desktops". The watchdogs are a chain: key loop, then the watchdog of keyrx
 (2 s), then systemd (30 s, longer than the slowest start), which only matters if
 the watchdog of keyrx freezes.
+
+## The sign "K" and the settings page (2027-01-02)
+
+Crate `next/os-linux-tray`, program `keyrx-tray`, in the package `keyrx-service`.
+Windows, macOS and Linux show one page and one menu.
+
+| | One for all three | Of Linux alone |
+|---|---|---|
+| page | `next/app/src/view`, its server `next/settings`, what it asks: `viewer` in `next/os-windows-tray` | `src/view/system.ts`: the folder, the names of four keys, the words for the permission |
+| menu | `next/settings/menu.json`, the picture of the K | the entries for the permission and for a service that is stopped |
+| sign | | StatusNotifierItem over D-Bus (`ksni`), no GTK |
+
+- **A desktop without a place for signs** (GNOME as it comes) has "KeyRx" in the list
+  of programs. It opens the page; a right click has pause, resume, start and stop.
+- **The page is a process of its own**, so it stays when the K is hidden. It listens
+  on 127.0.0.1 with a token in the part of the address that a browser keeps, and
+  closes a connection of another user of the computer (`next/settings/src/peer.rs`).
+- **The permission is one step**: `keyrx-setup`, by `sudo` or by the question of the
+  desktop (`pkexec`). It writes the keyboard to `/etc/keyrx/USER.conf`, loads
+  `uinput` and enables `keyrx@USER`. The user joins **no group**: only the
+  service may read keyboards. Afterwards a rule for polkit lets this user start the
+  own unit while sitting at the computer. `keyrx-setup --off` takes it back.
+- **Differences are found by a test**: `next/os-macos/tools/menu/parity.mjs` opens the
+  three pages on the same pretend service and compares words and pictures, and
+  saves and undoes a change in each. Chromium draws up to 8 pixels differently on a
+  busy computer, also between Windows and macOS; one changed letter is about 120.
+
+### On two real desktops
+
+Debian 13 in a virtual machine (QEMU), with the .deb and the keyboard of the
+machine. A user with `sudo`, in no other group.
+
+| | GNOME 48, Wayland | Xfce 4.20, X11 |
+|---|---|---|
+| ready after the install | "KeyRx", one password, page is open | (same user, already ready) |
+| K | no place for it, entry in the list of programs | by itself after the sign-in |
+| a key changed with the mouse in the page | Q typed Z in the text editor | the same after the restart of the computer |
+| pause, resume, stop, start | right click on the entry, no password | menu of the K, no password |
+| Ctrl+Ctrl+Esc | | K, menu and notice say so |
+| restart of the computer | unit active by itself, `NRestarts=0` | the same |
+| two keyboards | a list to choose from; only the chosen one is taken | |
+
+A layout of the old daemon with 288 rules, converted by `next/migrate`, typed what it
+should (11 keys by hand; by `keyrx-migrate` 3.9 million events without a difference).
+After `apt purge` the files, groups and units are those from before the install, but
+for the layouts of the user and what the desktop itself wrote.
+
+Found there and put right: `/dev/uinput` stayed with root until something loaded
+the module; after a purge it belonged to the number of a deleted group; `keyrx apps`
+went on after the removal; the notice stayed on Xfce.
+
+### Found by the outside review (2027-01-02)
+
+A keyboard may have any name, and a name with a line break wrote a second setting,
+`LD_PRELOAD` for one, for the service that may read every keyboard:
+`keyrx-setup` refuses it (`scripts/release/boot/inside.sh` tries it). Smaller: the
+page ended with the K; a browser that failed after a second told nobody; a file
+without a keyboard counted as the permission; a failed `keyrx-setup` did not start
+a service again that had run without being enabled.
+
+**Not checked**: a keyboard made of plastic, KDE, GNOME of Ubuntu with its
+extension for signs, polkit of Ubuntu 22.04 (0.105, it reads no rules in
+JavaScript, so starting the service probably asks for the password there), pressing a
+key to say which keyboard it is (the page of Linux has no button for it).
 
 ## Not done, and known limits
 
@@ -923,12 +988,13 @@ the watchdog of keyrx freezes.
 - **Screen lockers that tell nobody** (i3lock, swaylock by themselves) are not
   noticed; `loginctl lock-session` or `keyrx lock` is. Tried with a pretend
   logind, and read once from the real one of um690-01, which has only remote
-  sessions. **Not checked** with a real desktop.
+  sessions. **Not checked** with the locker of a real desktop.
 - **What the notice cannot do.** It names the program by its file: a script is
   only seen as its interpreter, and a program can start a harmless one that keeps
   the connection. Another program of the user can take the notice away or cover
   it, as with every notice of the desktop. Without a notification service there is
-  none. **Not checked** with a real desktop, only with a pretend one.
+  none. Seen on Xfce, which leaves it until it is taken away: the sign "K" does
+  that when the rules come back.
 - A program with the right to make devices (`/dev/uinput`) could press the two keys
   itself if every keyboard is chosen or it uses the same name.
 - **A key in the moment of taking**: if the process is stopped by a busy computer

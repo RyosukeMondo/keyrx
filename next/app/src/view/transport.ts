@@ -1,4 +1,4 @@
-import menu from '../../../settings/menu.json';
+import { system } from './system.ts';
 import type { Fault } from './model.ts';
 
 // Capture the capability once. No query parameters, cookies or web storage.
@@ -14,7 +14,7 @@ export class Refused extends Error {
 }
 
 export async function transfer<T>(path: string, data?: unknown, attempt?: number, revision?: number): Promise<T> {
-  if (!/^[a-f0-9]{64}$/.test(token)) throw new Refused({ offline: true, message: 'このページの有効期限が切れました。トレイの「K」から開き直してください。' });
+  if (!/^[a-f0-9]{64}$/.test(token)) throw new Refused({ offline: true, message: 'このページの有効期限が切れました。' + system.expired });
   const response = await fetch(path, {
     method: 'POST', mode: 'same-origin', redirect: 'error', credentials: 'omit',
     cache: 'no-store', keepalive: path === '/end' || path === '/close',
@@ -26,9 +26,9 @@ export async function transfer<T>(path: string, data?: unknown, attempt?: number
     },
     signal: AbortSignal.timeout(path === '/renew' ? 850 : path === '/save' ? 40000 : path === '/state' ? 8000 : 30000),
   }).catch((error: unknown) => {
-    if (error instanceof TypeError) throw new Refused({ offline: true, message: '設定画面とトレイの接続が切れました。K から「' + menu.layout.ja + '」を開き直してください。' });
+    if (error instanceof TypeError) throw new Refused({ offline: true, message: system.lost });
     throw error;
   });
-  if (!response.ok) throw new Refused({ message: '設定画面の要求が拒否されました。トレイの「K」から開き直してください。' });
+  if (!response.ok) throw new Refused({ message: '設定画面の要求が拒否されました。' + system.refused });
   return await response.json() as T;
 }

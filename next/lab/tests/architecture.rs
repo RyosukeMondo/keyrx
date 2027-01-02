@@ -90,6 +90,16 @@ const MAY_USE: &[(&str, &[&str])] = &[
             "keyrx-web",
         ],
     ),
+    // The sign of Windows has the page, the words and the pictures of all systems.
+    (
+        "keyrx-os-linux-tray",
+        &[
+            "keyrx-settings",
+            "keyrx-host",
+            "keyrx-os-linux",
+            "keyrx-os-windows-tray",
+        ],
+    ),
     // A measuring tool; nothing of the product may grow in it.
     ("keyrx-os-windows-probe", &[]),
 ];

@@ -9,6 +9,9 @@ export const isApple = (layout: Layout): boolean => layout === 'mac' || layout =
 /** The page runs on a Mac, whatever keyboard is on it. */
 export const onMac = (): boolean => navigator.userAgent.includes('Macintosh');
 
+/** Android says Linux, too. */
+export const onLinux = (): boolean => /Linux(?!; Android)/.test(navigator.userAgent);
+
 /** A drawn key: its name, what is printed on it, its width in letter keys. */
 export interface Cap {
   key: KeyName | null;

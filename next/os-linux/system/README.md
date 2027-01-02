@@ -1,6 +1,7 @@
 # keyrx as a service on Linux
 
-These files are not installed by anything. As the administrator, for the user
+The package `keyrx-service` installs these files and `keyrx-setup` does the rest in one
+step. Without the package, as the administrator, for the user
 NAME (a build is `cargo build --release -p keyrx-os-linux`):
 
     install -m 755 target/release/keyrx /usr/local/bin/keyrx
@@ -65,6 +66,9 @@ NAME (a build is `cargo build --release -p keyrx-os-linux`):
   `keyrx status` names the program that tells it to the service.
   GNOME on Wayland tells it to nobody; there these rules are off, those with
   `app = "!firefox"`, too, and `keyrx status` says so.
+- **The sign "K" and the settings page** (`keyrx-tray`, built with the page inside by
+  `scripts/release/build.sh`) and `keyrx-setup` expect the places of the package,
+  `/usr/bin` and `/usr/share`.
 - To run it by hand without the unit the same two rights are needed.
 
 ## Away with it again

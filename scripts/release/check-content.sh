@@ -108,12 +108,26 @@ check_service_files() { # name folder
         fail "$name: the udev rule is missing or another"
     cmp -s "$system/keyrx.sysusers" "$root/usr/lib/sysusers.d/keyrx.conf" ||
         fail "$name: the sysusers file is missing or another"
+    for f in keyrx-setup:bin/keyrx-setup first-layout:share/keyrx/first-layout \
+        org.keyrx.setup.policy:share/polkit-1/actions/org.keyrx.setup.policy \
+        keyrx-polkit.rules:share/polkit-1/rules.d/60-keyrx.rules \
+        org.keyrx.settings.desktop:share/applications/org.keyrx.settings.desktop; do
+        cmp -s "$system/${f%%:*}" "$root/usr/${f#*:}" || fail "$name: usr/${f#*:} is missing or another"
+    done
+    cmp -s "$system/keyrx-tray.desktop" "$root/etc/xdg/autostart/keyrx-tray.desktop" ||
+        fail "$name: the sign does not start with the desktop"
+    [ -x "$root/usr/bin/keyrx-setup" ] || fail "$name: keyrx-setup is not a program"
+    [ -s "$root/usr/share/icons/hicolor/scalable/apps/org.keyrx.settings.svg" ] || fail "$name: no icon"
+    grep -q '^  npm react ' "$folder/THIRD-PARTY-LICENSES" 2>/dev/null ||
+        fail "$name: the licence list does not name the npm packages"
     for f in etc/xdg/autostart usr/share/applications; do
         cmp -s "$system/keyrx-apps.desktop" <(grep -v '^TryExec=' "$root/$f/keyrx-apps.desktop" 2>/dev/null) ||
             fail "$name: $f/keyrx-apps.desktop is missing or another"
     done
-    grep -qx /etc/xdg/autostart/keyrx-apps.desktop "$tmp/$name/control/conffiles" 2>/dev/null ||
-        fail "$name: the autostart file is not a conffile"
+    for f in keyrx-apps keyrx-tray; do
+        grep -qx "/etc/xdg/autostart/$f.desktop" "$tmp/$name/control/conffiles" 2>/dev/null ||
+            fail "$name: the autostart file $f.desktop is not a conffile"
+    done
 }
 
 check_app_files() { # name folder

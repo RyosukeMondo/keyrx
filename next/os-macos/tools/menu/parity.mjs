@@ -1,4 +1,4 @@
-// Two native adapters, one service and one example. No desktop session,
+// Three native adapters, one service and one example. No desktop session,
 // installed keyboard, private launch address or personal profile in the shots.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -40,11 +40,16 @@ try {
   await copyFile('next/app/view-server/target/debug/keyrx-view', helper);
   const windows = await open(resolve('target/debug/examples/viewer'), [home, '--parity'], process.env);
   const mac = await open(helper, [helper, '--edit'], { ...process.env, HOME: home });
-  // Use the same font, platform labels and input on each side. Both pages
+  const linux = await open(resolve('target/debug/examples/page'), [], {
+    ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, '.config'),
+    KEYRX_SOCKET: join(home, '.local/state/keyrx-next/control.sock'),
+  });
+  const pages = [['windows', windows], ['mac', mac], ['linux', linux]];
+  // Use the same font, platform labels and input on each side. All pages
   // use the actual platform entry point, including their bundled WASM.
   for (const screen of ['keyboard', 'assignment', 'review']) {
     const shots = [];
-    for (const [name, page] of [['windows', windows], ['mac', mac]]) {
+    for (const [name, page] of pages) {
       if (screen === 'assignment') {
         await page.locator('#key-D').click();
         await click(page, '⇄ 交換');
@@ -56,36 +61,58 @@ try {
       await page.mouse.move(0, 0);
       shots.push(await page.screenshot({ path: join(out, screen + '-' + name + '.png'), animations: 'disabled', mask: [page.locator('.path')] }));
     }
-    const pair = await browser.newPage({ viewport: { width: 2880, height: 1024 } });
-    await pair.setContent('<style>body{display:flex;margin:0}</style>' + shots.map(s => '<img src="data:image/png;base64,' + s.toString('base64') + '">').join(''));
-    await pair.screenshot({ path: join(out, screen + '.png') });
-    // Chromium may round antialiasing at a curved edge by one level.
+    const row = await browser.newPage({ viewport: { width: 1440 * pages.length, height: 1024 } });
+    await row.setContent('<style>body{display:flex;margin:0}</style>' + shots.map(s => '<img src="data:image/png;base64,' + s.toString('base64') + '">').join(''));
+    await row.screenshot({ path: join(out, screen + '.png') });
+    // Chromium may round antialiasing at a curved edge by one level, and under
+    // load draws the joint of two painted tiles (a few pixels) another way from
+    // one shot to the next. One other letter is more than 20 pixels.
     // Compare the decoded channels, never PNG metadata or compression.
-    const difference = await pair.evaluate(() => {
+    const differences = await row.evaluate(() => {
       const canvas = document.createElement('canvas');
       canvas.width = 1440;
       canvas.height = 1024;
       const context = canvas.getContext('2d');
-      const [a, b] = [...document.images].map(image => {
+      const [first, ...others] = [...document.images].map(image => {
         context.drawImage(image, 0, 0);
         return context.getImageData(0, 0, canvas.width, canvas.height).data;
       });
-      let max = 0;
-      for (let i = 0; i < a.length; i++) max = Math.max(max, Math.abs(a[i] - b[i]));
-      return max;
+      return others.map(other => {
+        let pixels = 0;
+        for (let i = 0; i < first.length; i += 4) {
+          if ([0, 1, 2].some(c => Math.abs(first[i + c] - other[i + c]) > 2)) pixels++;
+        }
+        return pixels;
+      });
     });
-    await pair.close();
-    assert(difference <= 2, screen + ' channel difference ' + difference);
+    await row.close();
+    differences.forEach((difference, i) => {
+      assert(difference <= 8, `${screen}: ${pages[i + 1][0]} differs from windows in ${difference} pixels`);
+    });
   }
   assert.equal(await readFile(file, 'utf8'), original);
   await click(windows, '閉じる');
+  await click(linux, '閉じる');
   await click(mac, 'バックアップして保存');
   await expect(mac.locator('.source')).toContainText('保存して反映しました');
   await expect(mac.locator('#key-D .legend')).toHaveText('K');
-  await expect(windows.locator('#key-D .legend')).toHaveText('K');
+  for (const page of [windows, linux]) await expect(page.locator('#key-D .legend')).toHaveText('K');
   await click(mac, 'ひとつ前に戻す');
   await expect(mac.locator('.source')).toContainText('復元して反映しました');
-  await expect(windows.locator('#key-D .legend')).toHaveText('Q');
+  for (const page of [windows, linux]) await expect(page.locator('#key-D .legend')).toHaveText('Q');
+  assert.equal(await readFile(file, 'utf8'), original);
+  // The page of Linux saves and takes back by itself, too.
+  await linux.locator('#key-D').click();
+  await click(linux, '⇄ 交換');
+  await linux.getByLabel('入れ替えるキー').selectOption('G');
+  await click(linux, '差分を確認');
+  await expect(linux.locator('dialog pre')).toBeVisible();
+  await click(linux, 'バックアップして保存');
+  await expect(linux.locator('.source')).toContainText('保存して反映しました');
+  await expect(mac.locator('#key-D .legend')).toHaveText('K');
+  await click(linux, 'ひとつ前に戻す');
+  await expect(linux.locator('.source')).toContainText('復元して反映しました');
+  await expect(mac.locator('#key-D .legend')).toHaveText('Q');
   assert.equal(await readFile(file, 'utf8'), original);
   await mac.locator('#key-B').click();
   await click(mac, '✎ 編集');

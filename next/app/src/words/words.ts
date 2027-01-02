@@ -43,8 +43,9 @@ export interface Words {
   mistake: (message: string, reason?: Reason | null) => string | null;
 }
 
-export function createWords(language: Language, layout: Layout, labels: Record<string, string> = {}): Words {
-  const t = isApple(layout) ? onApple(TEXTS[language], language) : TEXTS[language];
+export function createWords(language: Language, layout: Layout, labels: Record<string, string> = {}, short?: Record<string, string>): Words {
+  const usual = isApple(layout) ? onApple(TEXTS[language], language) : TEXTS[language];
+  const t = short ? { ...usual, shortModifier: { ...usual.shortModifier, ...short } } : usual;
   const printed = new Map(LAYOUTS[layout].flat().map((c) => [c.key, c.print]));
 
   const key = (name: KeyName) => labels[name] ?? ARROWS[name] ?? t.key[name] ?? printed.get(name) ?? name.replace(/^Num(?=\d$)/, '');

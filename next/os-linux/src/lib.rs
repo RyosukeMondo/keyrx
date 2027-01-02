@@ -26,7 +26,7 @@ mod stuck;
 mod sync;
 
 pub use eye::open as open_eye;
-pub use find::keyboards;
+pub use find::{find, keyboards, Found};
 pub use keys::{code_of, key_of};
 pub use linux::Linux;
 pub use notice::{show as show_notices, show_at as show_notices_at};

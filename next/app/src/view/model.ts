@@ -1,16 +1,15 @@
 // The only source for the picture is a snapshot from the running service.
 // 'disk' is allowed into the comparison and diagnostics, never the picture.
-import { onMac } from '../model/keys.ts';
+import { mac, system } from './system.ts';
 import { Inspector, keymap_of } from '../engine/keyrx_web.js';
 import { pressed, type Keymap, type Rule, type Action, type Modifier } from '../model/keymap.ts';
 import { createWords } from '../words/words.ts';
 import type { HostProblem } from '../backend/wire.ts';
 import type { Place } from '../backend/types.ts';
 
-export const mac = typeof navigator !== 'undefined' && onMac();
-export const words = createWords('ja', mac ? 'mac' : 'jis', { Grave: '半角/全角' });
-export const modifierLabel = (key: string) => (mac ? ({ Meta: '⌘', Alt: '⌥', Ctrl: '⌃' } as Record<string, string>)[key] : key === 'Meta' ? 'Win' : undefined) ?? key;
-// The Windows hook names scan code 0x29 Grave on both JIS and US.
+export const words = createWords('ja', mac ? 'mac' : 'jis', { Grave: '半角/全角', ...system.keys }, system.short);
+export const modifierLabel = (key: string) => system.label[key] ?? key;
+// Windows and Linux name the key at scan code 0x29 Grave on both JIS and US.
 export const windowsKey = (key: string | null) => key === 'Zenkaku' ? 'Grave' : key;
 export interface Reading {
   profile: string;
@@ -91,10 +90,10 @@ export function output(a: Action, compact = false): string {
     if (!compact) return words.chord(names);
     const short: Record<string, string> = {
       LCtrl: 'Ctrl', RCtrl: 'Ctrl', LAlt: 'Alt', RAlt: 'Alt', LShift: 'Shift', RShift: 'Shift',
-      LMeta: 'Win', RMeta: 'Win', Backspace: '⌫', Delete: 'Del', Escape: 'Esc', Enter: '↵',
+      LMeta: modifierLabel('Meta'), RMeta: modifierLabel('Meta'), Backspace: '⌫', Delete: 'Del', Escape: 'Esc', Enter: '↵',
       Left: '←', Right: '→', Up: '↑', Down: '↓', PageUp: 'PgUp', PageDown: 'PgDn',
     };
-    const mods: Record<string, string> = { Ctrl: '⌃', Shift: '⇧', Alt: 'Alt', Win: '⊞' };
+    const mods: Record<string, string> = { Ctrl: '⌃', Shift: '⇧', Alt: 'Alt', Win: '⊞', Super: '⊞' };
     return names.map((name) => {
       if (mac && /^(L|R)(Meta|Alt|Ctrl)$/.test(name)) return modifierLabel(name.slice(1));
       const cap = short[name] ?? words.key(name);

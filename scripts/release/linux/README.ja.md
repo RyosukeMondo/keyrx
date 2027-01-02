@@ -25,20 +25,29 @@ tar の場合は、service の書庫にある system/README.md を見てくだ�
 
 ## 準備（キーボードを使うユーザーで行う）
 
-1. キーボードの正確な名前を調べます。
+アプリの一覧から **KeyRx** を開き、管理者のパスワードを1回入力します。これだけで
+サービスが動き始め、次の起動からも自動で始まり、ブラウザに設定画面が開きます。
 
-       keyrx devices
+端末で行う場合も1回です（キーボードが複数ある時は、どれを使うか尋ねます）。
 
-2. どのキーボードを使うかを書き、サービスを起動します（起動時の自動実行はまだ設定しません）。
+    sudo keyrx-setup
+    sudo keyrx-setup --off     # 取り消す。配列のファイルは残ります
 
-       sudo mkdir -p /etc/keyrx
-       echo 'KEYRX_KEYBOARD="正確な名前"' | sudo tee /etc/keyrx/$USER.conf
-       sudo systemctl start keyrx@$USER
+グループへの追加や udev の設定は要りません。
+
+## 「K」のメニューと設定画面
+
+Windows、macOS と同じ設定画面とメニューです。
+
+- トレイのあるデスクトップ（KDE、Xfce、Cinnamon、Ubuntu の GNOME など）では「K」が出ます。
+  次のサインインからも自動で出ます。
+- トレイの無いデスクトップ（標準の GNOME など）では、アプリの一覧の **KeyRx** を開くと
+  設定画面が出ます。右クリックで、一時停止、再開、開始、停止を選べます。
 
 `keyrx` コマンドも画面も、サービスを自動で見つけます。`keyrx status` で状態を確認
 できます。
 
-## 最初の設定ファイル
+## 設定ファイルを自分で書く場合
 
 `~/.config/keyrx-next/profiles/first.toml` を作ります。
 
@@ -59,8 +68,6 @@ tar の場合は、service の書庫にある system/README.md を見てくだ�
 
 設定の例は、このファイルと同じ場所の `examples/` にあります（.deb の場合は
 /usr/share/doc/keyrx-service/examples）。
-
-しばらく問題なく使えたら `sudo systemctl enable keyrx@$USER` で自動起動にします。
 
 ## プログラムごとのルール
 

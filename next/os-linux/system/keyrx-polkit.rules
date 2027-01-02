@@ -1,0 +1,12 @@
+// The user who sits at the computer may start and stop their own keyrx, without a
+// password. It uses no keyboard that an administrator did not allow before
+// (keyrx-setup): without the name in /etc/keyrx/USER.conf the unit does not start.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        subject.active && subject.local &&
+        action.lookup("unit") == "keyrx@" + subject.user + ".service" &&
+        ["start", "stop", "restart"].indexOf(action.lookup("verb")) >= 0) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

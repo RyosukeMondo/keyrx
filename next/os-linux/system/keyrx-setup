@@ -1,0 +1,165 @@
+#!/bin/sh
+# keyrx-setup [NAME]        lets keyrx change the keyboard NAME for you, now and
+#                           at every boot. Without NAME: the only keyboard, or it asks.
+# keyrx-setup --off         takes that back. Your layouts stay.
+# --user USER               for another user; only for root without sudo or pkexec.
+#
+# The one step that needs an administrator: `sudo keyrx-setup`, or "KeyRx" in the
+# list of programs, which starts it by pkexec. No group and no rule of udev has
+# to be changed: the service alone may read keyboards (README.md).
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 022
+
+keyrx=$(dirname "$0")/keyrx
+start_layout=/usr/share/keyrx/first-layout
+# `echo` of dash would change a backslash in a name.
+fail() {
+    printf '%s\n' "keyrx-setup: $*" >&2
+    exit 1
+}
+
+off='' user='' keyboard=''
+while [ $# -gt 0 ]; do
+    case $1 in
+        --off) off=1 ;;
+        --user)
+            [ $# -ge 2 ] || fail "--user needs a name"
+            user=$2
+            shift
+            ;;
+        -h | --help)
+            sed -n '2,/^set /s/^# \{0,1\}//p' "$0"
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*) fail "unknown option $1 (see --help)" ;;
+        *) break ;;
+    esac
+    shift
+done
+[ $# -le 1 ] || fail "one keyboard only, with its name in quotes"
+[ $# -eq 0 ] || keyboard=$1
+# A second line would be a setting of its own in the file of the service, which
+# may read every keyboard: LD_PRELOAD, for one.
+case $keyboard in *[[:cntrl:]]*) fail "a keyboard has a name of one line" ;; esac
+
+[ "$(id -u)" = 0 ] || fail "needs an administrator: sudo keyrx-setup"
+
+# Whoever asked, as sudo and pkexec know it. They cannot name somebody else.
+asked=${PKEXEC_UID:-${SUDO_UID:-}}
+if [ -n "$asked" ] && [ "$asked" != 0 ]; then
+    [ -z "$user" ] || fail "--user is only for root itself"
+    user=$(id -nu -- "$asked") || fail "no user has the number $asked"
+fi
+[ -n "$user" ] || fail "for whom? keyrx-setup --user USER"
+case $user in
+    *[!A-Za-z0-9_.@-]* | -* | .*) fail "cannot make a unit for the user name '$user'" ;;
+esac
+entry=$(getent passwd "$user") || fail "there is no user '$user'"
+home=$(printf '%s\n' "$entry" | cut -d: -f6)
+uid=$(printf '%s\n' "$entry" | cut -d: -f3)
+[ "$uid" != 0 ] || fail "not for root: say it as the user who types"
+
+unit=keyrx@$user.service
+conf=/etc/keyrx/$user.conf
+[ -d /run/systemd/system ] || fail "this system does not run systemd"
+
+# Every line but ours, for a file that somebody added to.
+others() { [ ! -f "$conf" ] || grep -v '^[[:space:]]*KEYRX_KEYBOARD=' "$conf" || true; }
+
+if [ -n "$off" ]; then
+    systemctl disable --now "$unit" 2>/dev/null || systemctl stop "$unit" || true
+    if others | grep -qvE '^[[:space:]]*(#|$)'; then
+        kept=$(others)
+        printf '%s\n' "$kept" >"$conf"
+    else
+        rm -f "$conf"
+    fi
+    rmdir /etc/keyrx 2>/dev/null || true
+    echo "keyrx no longer changes a keyboard of $user."
+    exit 0
+fi
+
+# Two programs cannot hold one keyboard.
+if pgrep -x keyrx_daemon >/dev/null 2>&1; then
+    fail "the older keyrx_daemon is running and holds the keyboard. End it first," \
+        "also for the next boot (see 'The old keyrx_daemon' in README.md)"
+fi
+
+names=$("$keyrx" devices --names | awk '!seen[$0]++') || fail "cannot list the keyboards"
+[ -n "$names" ] || fail "no keyboard was found"
+if [ -z "$keyboard" ]; then
+    if [ "$(printf '%s\n' "$names" | wc -l)" = 1 ]; then
+        keyboard=$names
+    elif [ -t 0 ]; then
+        echo "Which keyboard?"
+        printf '%s\n' "$names" | cat -n
+        printf 'Number: '
+        read -r number
+        case $number in '' | *[!0-9]*) fail "nothing was changed" ;; esac
+        keyboard=$(printf '%s\n' "$names" | sed -n "${number}p")
+        [ -n "$keyboard" ] || fail "there is no number $number; nothing was changed"
+    else
+        fail "there are several keyboards, name one of them:
+$names"
+    fi
+fi
+printf '%s\n' "$names" | grep -qxF -- "$keyboard" || fail "no keyboard is called '$keyboard'. There are:
+$names"
+
+as_user() { runuser -u "$user" -- env -i HOME="$home" PATH="$PATH" LANG=C.UTF-8 "$@"; }
+
+# A first layout that changes no key, to begin with in the settings page. The
+# user makes it: nothing in the home folder is touched as root.
+# shellcheck disable=SC2016  # the inner shell has its own arguments
+as_user sh -c '
+    umask 077
+    layouts=$HOME/.config/keyrx-next/profiles
+    mkdir -p "$layouts" || exit 1
+    for f in "$layouts"/*.toml "$layouts"/*.rhai; do [ ! -e "$f" ] || exit 0; done
+    cat >"$layouts/my-keys.toml"
+' <"$start_layout" || fail "cannot make the folder of the layouts for $user"
+
+# Inside the quotes of systemd these four need a backslash.
+quoted=$(printf '%s' "$keyboard" | sed 's/[\\"$`]/\\&/g')
+before=$(mktemp)
+trap 'rm -f "$before" "$conf.new"' EXIT
+was_there='' was_enabled='' was_active=''
+[ ! -f "$conf" ] || { was_there=1 && cp "$conf" "$before"; }
+! systemctl is-enabled --quiet "$unit" 2>/dev/null || was_enabled=1
+! systemctl is-active --quiet "$unit" 2>/dev/null || was_active=1
+
+mkdir -p /etc/keyrx
+{
+    others
+    printf 'KEYRX_KEYBOARD="%s"\n' "$quoted"
+} >"$conf.new"
+chmod 644 "$conf.new"
+mv "$conf.new" "$conf"
+
+# The rule for /dev/uinput (70-keyrx.rules) works on a module that is loaded. Until
+# something uses it, only its name is there, and belongs to root.
+modprobe -q uinput 2>/dev/null || true
+if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+    udevadm trigger --name-match=uinput 2>/dev/null || true
+    udevadm settle --timeout=5 2>/dev/null || true
+fi
+
+systemctl daemon-reload
+systemctl reset-failed "$unit" 2>/dev/null || true
+if ! systemctl enable "$unit" 2>/dev/null || ! systemctl restart "$unit"; then
+    why=$(journalctl -u "$unit" -n 8 --no-pager -o cat 2>/dev/null || true)
+    # As it was before.
+    [ -n "$was_enabled" ] || systemctl disable --now "$unit" 2>/dev/null || true
+    if [ -n "$was_there" ]; then cat "$before" >"$conf"; else rm -f "$conf"; fi
+    [ -z "$was_active" ] || systemctl restart "$unit" || true
+    fail "the service did not start, nothing was changed.
+$why"
+fi
+printf '%s\n' "keyrx now works for $user on '$keyboard', also after the next start of this computer."
+echo "Open KeyRx in the list of programs to say what the keys do. Back: sudo keyrx-setup --off"

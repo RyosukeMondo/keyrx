@@ -2,14 +2,18 @@
 //! A short-lived server for one settings window. Each connection carries one request.
 
 use std::borrow::Cow;
+mod headers;
+mod peer;
 mod review;
+use headers::{check_framing, check_get, field};
+use peer::same_user;
 use review::new_token;
 pub use review::Review;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
-use httparse::{Header, Request, Status};
+use httparse::{Request, Status};
 use serde_json::Value;
 
 #[cfg(test)]
@@ -74,6 +78,7 @@ pub fn serve_with(
         assets,
         api: &api,
         access,
+        trusts: same_user,
         until: Instant::now() + FIRST,
     };
     viewer.run(listener)
@@ -86,6 +91,8 @@ struct Viewer<'a> {
     assets: Assets,
     api: &'a dyn Fn(&str, u64, u64, &str) -> Value,
     access: Access,
+    /// Whether a connection is from the same user.
+    trusts: fn(&TcpStream) -> bool,
     until: Instant,
 }
 
@@ -99,7 +106,7 @@ impl Viewer<'_> {
                 listening = None;
             }
             if let Some(socket) = &listening {
-                accept(socket, &mut clients)?;
+                accept(socket, &mut clients, self.trusts)?;
             } else if clients.is_empty() {
                 return Ok(());
             }
@@ -222,55 +229,17 @@ impl Write for JsonBody {
     }
 }
 
-// Reject repeated fields even if their names differ only in case.
-fn field<'a>(headers: &[Header<'a>], name: &str) -> Result<Option<&'a [u8]>, &'static str> {
-    let mut found = headers.iter().filter(|h| h.name.eq_ignore_ascii_case(name));
-    let value = found.next().map(|h| h.value);
-    if found.next().is_some() {
-        return Err(BAD);
-    }
-    Ok(value)
-}
-
-fn check_framing(headers: &[Header<'_>]) -> Result<(), &'static str> {
-    for name in ["Transfer-Encoding", "Trailer", "Expect", "Upgrade"] {
-        if field(headers, name)?.is_some() {
-            return Err(BAD);
-        }
-    }
-    if !matches!(field(headers, "Content-Length")?, None | Some(b"0")) {
-        return Err(BAD);
-    }
-    Ok(())
-}
-
-fn check_get(
-    headers: &[Header<'_>],
-    site: Option<&[u8]>,
-    origin: bool,
-) -> Result<(), &'static str> {
-    let mode = field(headers, "Sec-Fetch-Mode")?;
-    let dest = field(headers, "Sec-Fetch-Dest")?;
-    match site {
-        Some(b"same-origin") => Ok(()),
-        None if origin => Ok(()),
-        // Opening the URL from the desktop has no referring site. Older
-        // browsers may omit all three fetch metadata fields.
-        None | Some(b"none")
-            if !origin
-                && matches!(mode, None | Some(b"navigate"))
-                && matches!(dest, None | Some(b"document")) =>
-        {
-            Ok(())
-        }
-        _ => Err(DENIED),
-    }
-}
-
-fn accept(listener: &TcpListener, clients: &mut Vec<Client>) -> io::Result<()> {
+fn accept(
+    listener: &TcpListener,
+    clients: &mut Vec<Client>,
+    trusts: fn(&TcpStream) -> bool,
+) -> io::Result<()> {
     for _ in clients.len()..CLIENTS {
         match listener.accept() {
             Ok((stream, _)) => {
+                if !trusts(&stream) {
+                    continue;
+                }
                 stream.set_nonblocking(true)?;
                 clients.push(Client {
                     stream,

@@ -10,6 +10,12 @@ reload() {
         udevadm control --reload || true
         udevadm trigger --name-match=uinput || true
     fi
+    # Without a rule udev leaves the device as it is until the next start: with
+    # the number of a group that may soon be another one's.
+    if [ "$(stat -c %G /dev/uinput 2>/dev/null)" = keyrx ] &&
+        ! grep -qsE 'GROUP[:+]?="keyrx"' /etc/udev/rules.d/*.rules /usr/lib/udev/rules.d/*.rules; then
+        chown root:root /dev/uinput && chmod 600 /dev/uinput || true
+    fi
 }
 
 # remove_group GROUP FLAG...: only if one of the flags says keyrx made it.

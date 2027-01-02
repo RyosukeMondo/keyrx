@@ -33,6 +33,7 @@ deb_service() { # payload root
     cp "$payload/system/70-keyrx.rules" "$root/usr/lib/udev/rules.d/"
     cp "$payload/system/keyrx.sysusers" "$root/usr/lib/sysusers.d/keyrx.conf"
     autostart "$payload/system/keyrx-apps.desktop" "$root"
+    sign "$payload/system" "$root"
     cp -r "$payload/examples" "$doc/"
     cp "$payload/system/README.md" "$doc/README.by-hand.md"
     cp "$RELEASE_DIR"/linux/{postinst,prerm,postrm} "$root/DEBIAN/"
@@ -50,6 +51,21 @@ autostart() { # file root
     echo /etc/xdg/autostart/keyrx-apps.desktop >"$2/DEBIAN/conffiles"
 }
 
+# The sign "K", "KeyRx" in the list of programs, and the one permission.
+sign() { # system root
+    local share=$2/usr/share
+    mkdir -p "$share/polkit-1/actions" "$share/polkit-1/rules.d" "$share/keyrx" \
+        "$share/icons/hicolor/scalable/apps"
+    cp "$1/keyrx-setup" "$2/usr/bin/"
+    cp "$1/org.keyrx.setup.policy" "$share/polkit-1/actions/"
+    cp "$1/keyrx-polkit.rules" "$share/polkit-1/rules.d/60-keyrx.rules"
+    cp "$1/first-layout" "$share/keyrx/"
+    cp "$1/org.keyrx.settings.desktop" "$share/applications/"
+    cp "$1/org.keyrx.settings.svg" "$share/icons/hicolor/scalable/apps/"
+    cp "$1/keyrx-tray.desktop" "$2/etc/xdg/autostart/"
+    echo /etc/xdg/autostart/keyrx-tray.desktop >>"$2/DEBIAN/conffiles"
+}
+
 deb_app() { # payload root
     local payload=$1 root=$2 share=$2/usr/share
     mkdir -p "$root/usr/bin" "$share/applications" "$share/metainfo" \
@@ -65,15 +81,16 @@ deb_app() { # payload root
 deb_fields() { # bundle root
     local glibc
     if [ "$1" = service ]; then
-        glibc=$(glibc_of "$2"/usr/bin/*)
+        glibc=$(glibc_of "$2"/usr/bin/{keyrx,keyrx-tray,keyrx-lab})
         within_glibc "$glibc"
         depends="libc6 (>= $glibc), libgcc-s1"
-        extra="Recommends: systemd, udev
-Suggests: keyrx-app"
+        extra="Recommends: systemd, udev, pkexec | policykit-1, xdg-utils
+Suggests: keyrx-app, zenity | kdialog"
         description="Description: keyboard remapper with layers and tap-hold (service)
  keyrx changes what keys do: layers, tap or hold, rules per keyboard. This is
- the service and its command line. Installing it changes no key: you choose
- the keyboard and start the unit keyrx@NAME yourself."
+ the service, its command line, the sign \"K\" among the small pictures of the
+ desktop and the settings page. Installing it changes no key: you choose the
+ keyboard once, with \"KeyRx\" in the list of programs or with keyrx-setup."
     else
         within_glibc "$(glibc_of "$2"/usr/bin/keyrx-app)"
         [ -s "$STAGE_DIR/linux/app.depends" ] || die "no dependencies of the app; build again"

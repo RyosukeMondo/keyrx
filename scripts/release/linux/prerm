@@ -4,6 +4,12 @@
 set -e
 
 [ "$1" = remove ] || exit 0
+# The signs "K" on the desktops: without the service they have nothing to show.
+# And what tells the service which program is in front.
+if command -v pkill >/dev/null; then
+    pkill -x keyrx-tray || true
+    pkill -f '^/usr/bin/keyrx apps$' || true
+fi
 # A unit of the same name in /etc was put there by hand and is not ours to stop.
 if [ -d /run/systemd/system ] && [ ! -e /etc/systemd/system/keyrx@.service ]; then
     systemctl stop 'keyrx@*.service' || true

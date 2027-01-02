@@ -23,9 +23,14 @@ autostart_is_there() {
     for f in "$autostart" /usr/share/applications/keyrx-apps.desktop; do
         [ -f "$f" ] || fail "$1: no $f"
     done
-    dpkg-query -W -f '${Conffiles}\n' keyrx-service | grep -q " $autostart " ||
-        fail "$1: $autostart is not a conffile"
+    for f in "$autostart" /etc/xdg/autostart/keyrx-tray.desktop; do
+        dpkg-query -W -f '${Conffiles}\n' keyrx-service | grep -q " $f " || fail "$1: $f is not a conffile"
+    done
     quiet keyrx apps --help
+    quiet keyrx-tray --help
+    quiet keyrx-setup --help
+    # For a user who has allowed nothing, the sign ends at once.
+    quiet su alice -c 'timeout 5 keyrx-tray --at-sign-in'
 }
 
 # Everything the packages need is there before the first look, so that only
@@ -151,7 +156,7 @@ install_and_check
 user_sets_up
 upgrade
 quiet apt-get remove -y keyrx-app keyrx-service
-[ ! -e /usr/bin/keyrx ] && [ ! -e /usr/bin/keyrx-app ] || fail "remove left programs"
+[ ! -e /usr/bin/keyrx ] && [ ! -e /usr/bin/keyrx-tray ] && [ ! -e /usr/bin/keyrx-app ] || fail "remove left programs"
 user_data_is_there "remove"
 grep -qx TryExec=/usr/bin/keyrx "$autostart" ||
     fail "remove: the conffile is gone, or would start what is not there"

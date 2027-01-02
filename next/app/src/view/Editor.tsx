@@ -4,7 +4,8 @@ import { changes, key_names } from '../engine/keyrx_web.js';
 import { addressIn, pressed, ruleAt, withRule, type Action, type Block, type Rule, type Term, type Typing } from '../model/keymap.ts';
 import { MODIFIERS } from '../model/keys.ts';
 import { ask, nextAttempt, post, problem, type Draft } from './api.ts';
-import { mac, modifierLabel, output, words, type Context, type Loaded } from './model.ts';
+import { modifierLabel, output, words, type Context, type Loaded } from './model.ts';
+import { system, windows } from './system.ts';
 
 export interface Editing {
   revision: number;
@@ -172,7 +173,7 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
           <div className="line"><strong>条件</strong><button aria-pressed={!when.length} onClick={() => set([])}>基本</button>
             {read.layers.map(layer => condition({ is: 'layer', layer, on: true }, layer))}
             {condition({ is: 'ime', on: true }, 'IME オン')}
-            {(['Shift', 'Ctrl', 'Alt', 'Meta'] as const).map(modifier => condition({ is: 'held', modifier, on: true }, mac ? modifierLabel(modifier) : modifier))}
+            {(['Shift', 'Ctrl', 'Alt', 'Meta'] as const).map(modifier => condition({ is: 'held', modifier, on: true }, system === windows ? modifier : modifierLabel(modifier)))}
           </div>
           <div className="line"><button onClick={() => chord(others.length ? [] : [key === 'J' ? 'K' : 'J'])} aria-pressed={!!others.length}>＋ 同時押し</button>
             {others[0] && <KeySelect name="同時に押すキー" value={others[0]} set={v => chord([v])} />}</div>

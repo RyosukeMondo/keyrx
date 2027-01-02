@@ -32,5 +32,29 @@
   "emergency": {
     "ja": "緊急停止中",
     "en": "off by the emergency keys"
+  },
+  "permission": {
+    "ja": "変換の許可を設定…",
+    "en": "Allow remapping…"
+  },
+  "problem": {
+    "ja": "問題を確認…",
+    "en": "See what is wrong…"
+  },
+  "start": {
+    "ja": "変換を開始",
+    "en": "Start remapping"
+  },
+  "details": {
+    "ja": "詳細",
+    "en": "Details"
+  },
+  "stop": {
+    "ja": "緊急停止（サービスを停止）",
+    "en": "Emergency stop (end the service)"
+  },
+  "quit": {
+    "ja": "K の表示だけを終了",
+    "en": "Hide only this K"
   }
 }
