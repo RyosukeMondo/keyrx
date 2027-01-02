@@ -91,7 +91,11 @@ enum Command {
     /// Print the rules that are running as a settings file.
     Rules,
     /// List the keyboards.
-    Devices,
+    Devices {
+        /// Only their names, one a line, without asking the service.
+        #[arg(long)]
+        names: bool,
+    },
     /// List, try and keep profiles.
     #[command(subcommand)]
     Profiles(ProfileCommand),
@@ -270,7 +274,8 @@ impl<O> Asking<'_, O> {
             Command::Status { follow: true } => return self.follow(),
             Command::Status { follow: false } => Ask::Status,
             Command::Rules => Ask::Rules,
-            Command::Devices => match self.ask(Ask::Devices) {
+            Command::Devices { names: true } => return self.names(),
+            Command::Devices { names: false } => match self.ask(Ask::Devices) {
                 Err(f) if f.kind == FaultKind::NoService => return self.devices_without_service(),
                 answer => return answer.map(|a| self.show(a)),
             },
@@ -351,6 +356,15 @@ impl<O> Asking<'_, O> {
         let folder = folder.map_err(|e| Fault::new(FaultKind::Files, e))?;
         let loader = loader().map_err(|e| Fault::new(FaultKind::Files, e))?;
         Ok(Profiles::new(folder, loader, Duration::from_secs(5)))
+    }
+
+    /// For a script. A name that is not one line is none to choose.
+    fn names(&self) -> Result<ExitCode, Fault> {
+        let found = (self.system.list)().map_err(|e| Fault::new(FaultKind::Files, e.0))?;
+        let names = found.iter().map(|k| k.name.as_str());
+        let one_line = |name: &&str| !name.contains(char::is_control);
+        names.filter(one_line).for_each(|name| println!("{name}"));
+        Ok(ExitCode::SUCCESS)
     }
 
     /// To find out what to say to `keyrx run --device`.

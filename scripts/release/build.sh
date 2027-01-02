@@ -58,8 +58,8 @@ if [ "$os" = windows ]; then
 else
     sync_source
     selection=()
-    while read -r package program _; do
-        selection+=("$package:$program")
+    while read -r package program _ _ pages; do
+        selection+=("$package:$program${pages:+:$pages}")
     done < <(product_lines linux service)
     [ ${#selection[@]} -gt 0 ] || die "no product for Linux"
     in_build bash /build/src/scripts/release/inside.sh service "${selection[@]}"

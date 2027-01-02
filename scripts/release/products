@@ -1,12 +1,14 @@
 # What a release contains. The only list: build, packages, licence list, SBOM and
 # checks all read it.
 #
-# Columns: cargo-package  program  systems  bundle
+# Columns: cargo-package  program  systems  bundle  [view]
 #   systems  linux, windows or linux,windows
 #   bundle   service: a crate of the root workspace
 #            app:     the window in next/app (a workspace of its own)
+#   view     the settings page is inside (next/app/dist-view, feature `viewer`)
 # A bundle becomes the Debian package and the tar archive keyrx-BUNDLE.
 keyrx-os-linux  keyrx      linux          service
+keyrx-os-linux-tray  keyrx-tray  linux  service  view
 keyrx-lab       keyrx-lab  linux,windows  service
 keyrx-app       keyrx-app  linux          app
 # When next/os-windows is there, add its line here and nothing else in the

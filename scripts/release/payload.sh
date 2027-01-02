@@ -51,8 +51,8 @@ copy_examples() {
 }
 
 notices() { # bundle out
-    local bundle=$1 out=$2 extra=() args=() package program sbom
-    while read -r package program _; do args+=("$package:$program"); done \
+    local bundle=$1 out=$2 extra=() args=() package program pages sbom
+    while read -r package program _ _ pages; do args+=("$package:$program${pages:+:$pages}"); done \
         < <(product_lines "$os" "$bundle")
     sbom=keyrx-$bundle-$ver-$os-x86_64.cdx.json
     # Windows has one bundle today, and its files carry no bundle name.
@@ -61,6 +61,7 @@ notices() { # bundle out
         extra=(--manifest "$REPO/$APP_DIR/src-tauri/Cargo.toml" --web keyrx-web
             --npm "$STAGE_DIR/$os/app-npm.json")
     fi
+    [[ "${args[*]} " != *:view\ * ]] || extra+=(--view-npm "$STAGE_DIR/$os/view-npm.json")
     python3 -I "$RELEASE_DIR/notices.py" --repo "$REPO" --target "$triple" \
         --version "$ver" --commit "$sha" --notices "$out/THIRD-PARTY-LICENSES" \
         --sbom "$DIST_DIR/$sbom" "${extra[@]}" "${args[@]}"
@@ -86,6 +87,7 @@ payload() { # bundle
         cp "$RELEASE_DIR"/linux/README.md "$RELEASE_DIR"/linux/README.ja.md "$out/"
         if [ "$bundle" = service ]; then
             cp -r "$REPO/next/os-linux/system" "$out/system"
+            cp "$REPO/$APP_DIR/src-tauri/icons/icon.svg" "$out/system/org.keyrx.settings.svg"
         else
             cp "$RELEASE_DIR/linux/org.keyrx.app.desktop" "$out/"
             cp "$REPO/$APP_DIR/src-tauri/icons/icon.svg" "$out/org.keyrx.app.svg"

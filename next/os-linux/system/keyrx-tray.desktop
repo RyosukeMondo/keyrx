@@ -1,0 +1,12 @@
+# The sign "K", with the desktop session. For a user who has not allowed keyrx to
+# use a keyboard (keyrx-setup) it does nothing.
+[Desktop Entry]
+Type=Application
+Name=KeyRx: K
+Comment=Shows whether keyrx changes keys
+Comment[ja]=キーの変換の状態を表示します
+TryExec=/usr/bin/keyrx-tray
+Exec=/usr/bin/keyrx-tray --at-sign-in
+Icon=org.keyrx.settings
+NoDisplay=true
+Terminal=false

@@ -1,4 +1,4 @@
-"""npm_list.py APP OUT.json: the npm packages whose code is in APP/dist.
+"""npm_list.py PAGES OUT.json: the npm packages whose code is in the built pages.
 
 Read from the source maps of the build, so it is what was bundled and not what
 package.json names. Every package needs a licence text; without one this fails.
@@ -31,8 +31,8 @@ def describe(folder):
 
 
 def main():
-    app, out = Path(sys.argv[1]), Path(sys.argv[2])
-    maps = sorted((app / "dist").rglob("*.map"))
+    pages, out = Path(sys.argv[1]), Path(sys.argv[2])
+    maps = sorted(pages.rglob("*.map"))
     if not maps:
         sys.exit("error: the build wrote no source maps")
     folders = set()

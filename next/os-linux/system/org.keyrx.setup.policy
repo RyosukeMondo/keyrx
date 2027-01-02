@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- The one question of keyrx: may it use this keyboard for this user? -->
+<policyconfig>
+  <vendor>keyrx</vendor>
+  <action id="org.keyrx.setup">
+    <description>Let keyrx change the keys of a keyboard</description>
+    <description xml:lang="ja">KeyRx にキーボードの入力の変換を許可する</description>
+    <message>KeyRx wants to read one keyboard and change what its keys do, now and after every start of this computer</message>
+    <message xml:lang="ja">KeyRx が、選んだキーボードの入力を読み取って変換します。次の起動からも自動で始まります</message>
+    <icon_name>org.keyrx.settings</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/keyrx-setup</annotate>
+  </action>
+</policyconfig>

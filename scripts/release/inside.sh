@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the build image (container.sh), from the copy of the repository.
-#   inside.sh service PACKAGE:PROGRAM...     the Linux programs
-#   inside.sh app TARGET OUT                 the window
+#   inside.sh service PACKAGE:PROGRAM[:view]...   the Linux programs
+#   inside.sh app TARGET OUT                      the window
 set -euo pipefail
 
 sysroot=$(rustc --print sysroot)
@@ -19,35 +19,56 @@ rust_flags() {
 }
 
 build_service() {
-    local selection=() product
-    for product in "$@"; do selection+=(-p "${product%:*}" --bin "${product#*:}"); done
+    local selection=() product package program pages
+    for product in "$@"; do
+        IFS=: read -r package program pages <<<"$product"
+        selection+=(-p "$package" --bin "$program")
+        [ "$pages" != view ] || selection+=(--features "$package/viewer")
+    done
+    [[ " $* " != *:view\ * ]] || (build_view "$BUILD/stage/linux")
     CARGO_ENCODED_RUSTFLAGS=$(rust_flags) CARGO_TARGET_DIR=$BUILD/target-linux \
         nice -n 10 cargo build -j "$JOBS" --release --locked \
         --target x86_64-unknown-linux-gnu "${selection[@]}"
     for product in "$@"; do
-        cp "$BUILD/target-linux/x86_64-unknown-linux-gnu/release/${product#*:}" \
-            "$BUILD/stage/linux/"
+        IFS=: read -r _ program _ <<<"$product"
+        cp "$BUILD/target-linux/x86_64-unknown-linux-gnu/release/$program" "$BUILD/stage/linux/"
     done
 }
 
-# The pages the window shows. Also writes npm.json: the npm packages in them.
-build_pages() {
-    local out=$1
+# to_pages COMMAND...: with what pages are built of, in their folder.
+to_pages() {
     cd "$SRC/next/app"
     pnpm config set store-dir "$CACHE/pnpm-store"
     pnpm install --frozen-lockfile --reporter=append-only
     CARGO_ENCODED_RUSTFLAGS=$(rust_flags --cfg 'getrandom_backend="wasm_js"') \
-        CARGO_TARGET_DIR=$BUILD/target-wasm pnpm run wasm
-    pnpm exec tsc --noEmit
-    pnpm exec vite build --sourcemap hidden
-    python3 -I "$SRC/scripts/release/npm_list.py" "$PWD" "$out/app-npm.json"
-    find dist -name '*.map' -delete
+        CARGO_TARGET_DIR=$BUILD/target-wasm "$@"
+}
+
+# finish_pages FOLDER LIST: writes LIST, the npm packages in the built pages.
+finish_pages() {
+    python3 -I "$SRC/scripts/release/npm_list.py" "$PWD/$1" "$2"
+    find "$1" -name '*.map' -delete
     # The program packs the pages compressed, where no later check can look.
-    if grep -rqaE '/home/|/Users/|/keyrx-rebuild' dist; then
-        grep -rlaE '/home/|/Users/|/keyrx-rebuild' dist >&2
+    if grep -rqaE '/home/|/Users/|/keyrx-rebuild' "$1"; then
+        grep -rlaE '/home/|/Users/|/keyrx-rebuild' "$1" >&2
         echo "error: a private path is in the pages" >&2
         exit 1
     fi
+}
+
+# The pages the window shows.
+build_pages() {
+    to_pages pnpm run wasm
+    pnpm exec tsc --noEmit
+    pnpm exec vite build --sourcemap hidden
+    finish_pages dist "$1/app-npm.json"
+}
+
+# The settings page of the sign "K".
+build_view() {
+    to_pages wasm-pack build --release --target web --out-dir ../app/src/engine ../web --locked
+    pnpm exec vite build --config view.config.ts --sourcemap hidden
+    finish_pages dist-view "$1/view-npm.json"
 }
 
 build_app() {
