@@ -137,6 +137,14 @@ mkdir -p /etc/keyrx
 chmod 644 "$conf.new"
 mv "$conf.new" "$conf"
 
+# The rule for /dev/uinput (70-keyrx.rules) works on a module that is loaded. Until
+# something uses it, only its name is there, and belongs to root.
+modprobe -q uinput 2>/dev/null || true
+if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+    udevadm trigger --name-match=uinput 2>/dev/null || true
+    udevadm settle --timeout=5 2>/dev/null || true
+fi
+
 systemctl daemon-reload
 systemctl reset-failed "$unit" 2>/dev/null || true
 if ! systemctl enable "$unit" 2>/dev/null || ! systemctl restart "$unit"; then

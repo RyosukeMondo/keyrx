@@ -9,6 +9,7 @@ use keyrx_host::options::Folders;
 use keyrx_host::protocol::{Answer, Ask, Body, Fault, Mode, Status};
 use keyrx_host::unix::Unix;
 use keyrx_os_windows_tray::viewer::menu_source;
+use keyrx_os_windows_tray::words::Words;
 
 const TRY_AGAIN: Duration = Duration::from_secs(2);
 /// Until a service that was started answers.
@@ -32,6 +33,17 @@ pub fn connect() -> std::io::Result<Client> {
     folders().connect(&Unix).map_err(std::io::Error::other)
 }
 
+/// Why nothing can be asked, and what helps.
+#[must_use]
+pub fn no_answer(words: Words) -> String {
+    let start = words.shared("start");
+    if words.japanese {
+        format!("変換のサービスが止まっています。K のメニュー、またはアプリの一覧の「KeyRx」を右クリックして「{start}」を選んでください。")
+    } else {
+        format!("The service is stopped. Choose \"{start}\" in the menu of the K, or with a right click on KeyRx in the list of programs.")
+    }
+}
+
 fn said(fault: &Fault) -> String {
     let problems = fault.problems.iter().map(ToString::to_string);
     let lines = std::iter::once(fault.message.clone()).chain(problems);
@@ -48,9 +60,9 @@ fn answer(client: &mut Client, ask: Ask) -> Result<Answer, String> {
 /// # Errors
 ///
 /// What the service says, or that there is none.
-pub fn ask(ask: Ask) -> Result<Answer, String> {
+pub fn ask(ask: Ask, words: Words) -> Result<Answer, String> {
     let stops = ask == Ask::Stop;
-    let mut client = connect().map_err(|e| e.to_string())?;
+    let mut client = connect().map_err(|_| no_answer(words))?;
     match answer(&mut client, ask) {
         // It may be gone before its answer is out.
         Err(_) if stops && connect().is_err() => Ok(Answer::Done),

@@ -11,7 +11,7 @@ Exec=/usr/bin/keyrx-tray open
 Icon=org.keyrx.settings
 Terminal=false
 StartupNotify=false
-Categories=Settings;HardwareSettings;Utility;
+Categories=Settings;HardwareSettings;
 Keywords=keyboard;remap;layout;keys;キーボード;配列;
 Actions=pause;resume;start;stop;
 

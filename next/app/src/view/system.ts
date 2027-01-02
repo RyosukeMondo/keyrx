@@ -31,7 +31,7 @@ const tray = {
   silent: 'トレイから応答がありません。',
 };
 
-const windows: System = {
+export const windows: System = {
   ...tray,
   label: { Meta: 'Win' },
   modifiers: ['⇧ Shift', '⌃ Ctrl', 'Alt', '⊞ Win'],

@@ -23,6 +23,8 @@ for group in $missing; do
 done
 if [ -d /run/udev ] && command -v udevadm >/dev/null; then
     udevadm control --reload || true
+    # The rule works on a module that is loaded; usually none is before keyrx.
+    modprobe -q uinput 2>/dev/null || true
     udevadm trigger --name-match=uinput || true
 fi
 if [ -d /run/systemd/system ]; then

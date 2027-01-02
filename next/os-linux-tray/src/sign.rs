@@ -208,10 +208,10 @@ fn follow(sign: &Handle<Sign>, notices: &Notices, words: Words) {
 /// started this program.
 fn act(action: &Action, notices: &Notices, words: Words) -> bool {
     let done = match action {
-        Action::Pause => service::ask(Ask::Pause).map(|_| ()),
-        Action::Resume => service::ask(Ask::Resume).map(|_| ()),
+        Action::Pause => service::ask(Ask::Pause, words).map(|_| ()),
+        Action::Resume => service::ask(Ask::Resume, words).map(|_| ()),
         Action::Start => service::start(),
-        Action::Stop => service::ask(Ask::Stop).map(|_| ()),
+        Action::Stop => service::ask(Ask::Stop, words).map(|_| ()),
         Action::Allow(keyboard) => permission::ask_for(keyboard, words).map(|_| ()),
         Action::Folder => service::folders().profiles().and_then(|folder| {
             let _ = std::fs::create_dir_all(&folder);
@@ -219,7 +219,7 @@ fn act(action: &Action, notices: &Notices, words: Words) -> bool {
             open.map(|_| ()).map_err(|e| format!("xdg-open: {e}"))
         }),
         Action::Problem => {
-            let status = service::ask(Ask::Status);
+            let status = service::ask(Ask::Status, words);
             return status.is_ok_and(|answer| match answer {
                 keyrx_host::protocol::Answer::Status(status) => {
                     tell(notices, words.shared("problem"), &problems(&status))
