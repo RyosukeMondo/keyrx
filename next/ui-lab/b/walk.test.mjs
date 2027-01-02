@@ -9,15 +9,18 @@ const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true });
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function walk(width, height, scheme) {
   const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
+  // The engine samples performance.now() in the page. A Node sleep also
+  // includes transport and rendering time, enough to cross a tap/hold boundary.
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(10_000);
+  const advance = (ms) => page.clock.runFor(ms);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   let actions = 0;
-  const press = async (key, hold = 30) => { actions++; await page.keyboard.down(key); await sleep(hold); await page.keyboard.up(key); };
+  const press = async (key, hold = 30) => { actions++; await page.keyboard.down(key); await advance(hold); await page.keyboard.up(key); };
   const click = async (selector) => { actions++; await page.click(selector); };
   const armed = () => page.evaluate(() => document.activeElement?.dataset.armed === 'true' && document.activeElement.id);
   const sent = () => page.getAttribute('#got', 'data-sent');
@@ -70,9 +73,9 @@ async function walk(width, height, scheme) {
   // The latest try only: nothing old stays beside a press that sends nothing.
   await press('KeyA');
   await page.keyboard.down('Space');
-  await sleep(50);
+  await advance(50);
   assert.equal(await text('#got'), 'まだ待っています');
-  await sleep(300);
+  await advance(300);
   assert.equal(await text('#got'), '空白 は押している間の切り替えだけで、文字は出ません');
   await page.keyboard.up('Space');
   assert.equal(await sent(), '');
@@ -87,10 +90,10 @@ async function walk(width, height, scheme) {
 
   await fresh();
   await page.keyboard.down('Space');
-  await sleep(80);
+  await advance(80);
   assert.equal(await page.isVisible('#pending'), true, 'pending bar');
   await shot('03-pending');
-  await sleep(220);
+  await advance(220);
   await press('KeyH');
   await page.keyboard.up('Space');
   assert.equal(await sent(), 'Left', 'Space + H is Left');
@@ -137,17 +140,21 @@ async function walk(width, height, scheme) {
   // Space+H before the misfire: only the tap-hold presses are counted.
   const chord = async (hAt, spaceUp, hUp) => {
     await page.keyboard.down('Space');
-    await sleep(hAt);
+    await advance(hAt);
     await page.keyboard.down('KeyH');
-    await sleep(spaceUp - hAt);
+    await advance(spaceUp - hAt);
     await page.keyboard.up('Space');
-    await sleep(hUp - spaceUp);
+    await advance(hUp - spaceUp);
     await page.keyboard.up('KeyH');
   };
   const clearOfBar = () => page.evaluate(() => document.querySelector('#offer > *').getBoundingClientRect().bottom <= document.getElementById('changes').getBoundingClientRect().top);
-  await page.fill('#after', '200');
-  await page.press('#after', 'Tab');
-  await page.waitForSelector('.all >> text=200ミリ秒');
+  const setLimit = async (ms) => {
+    await page.fill('#after', String(ms));
+    await page.press('#after', 'Tab');
+    await advance(1); // limit() defers rendering until focus has moved.
+    await page.waitForSelector('.all li[data-rule="base:Space"] >> text=' + ms + 'ミリ秒');
+  };
+  await setLimit(200);
   await fresh();
   await chord(215, 225, 240);
   await press('Space', 230);
@@ -156,12 +163,19 @@ async function walk(width, height, scheme) {
   assert.doesNotMatch(counted, /undefined|打った H/);
   assert.equal(await clearOfBar(), true, 'advice is above the bottom bar');
 
+  // A tap earns advice only within 40 ms of the 200 ms limit.
+  await fresh();
+  await chord(90, 159, 200);
+  assert.match(await text('#reason'), /159 ミリ秒で離しました/);
+  assert.equal(await text('#offer'), '');
+
   // A quick Space+H, then a long Space: the two wishes conflict, and it says so.
   await fresh();
   await chord(90, 160, 200);
+  assert.match(await text('#reason'), /160 ミリ秒で離しました/);
   assert.match(await text('#reason'), /押した時に 空白 も押されていましたが/);
-  assert.match(await text('#offer'), /200 → 1[345]0 ミリ秒/);
-  assert.match(await text('#offer'), /空白 を1[345]0ミリ秒より長く押すと、空白は出なくなります/);
+  assert.match(await text('#offer'), /200 → 140 ミリ秒/);
+  assert.match(await text('#offer'), /空白 を140ミリ秒より長く押すと、空白は出なくなります/);
   await click('#accept-offer');
   await press('Space', 230);
   assert.match(await text('#offer'), /前に直した 空白（1\d\dミリ秒）がまた「軽く押した」.*両立できない/);
@@ -172,7 +186,7 @@ async function walk(width, height, scheme) {
   // 3. Why
   await fresh();
   await page.keyboard.down('Space');
-  await sleep(330);
+  await advance(330);
   await press('KeyH');
   await page.keyboard.up('Space');
   await click('#log .row >> nth=0');
@@ -225,9 +239,7 @@ async function walk(width, height, scheme) {
   assert.equal(await count(), before - 1);
   // Editing the limit and tabbing on must not break the page.
   await page.click('.all li[data-rule="base:Space"] .line');
-  await page.fill('#after', '300');
-  await page.press('#after', 'Tab');
-  await page.waitForSelector('.all li[data-rule="base:Space"] >> text=300ミリ秒');
+  await setLimit(300);
   // Back to the beginning; the tried keys stay, marked as old results.
   const rows = () => page.locator('#log .row').count();
   const tried = await rows();
