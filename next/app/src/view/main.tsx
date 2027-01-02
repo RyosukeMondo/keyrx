@@ -60,7 +60,7 @@ function MapView({ read, revision, disabled, raised, off, picked, pick }: MapPro
       {off.some((w) => w.match === block.match) && <p className="issues">このキーボードの決まりは無効です。図には設定上の割り当てを表示しています。</p>}
       <Keys physical={physical} printed={printed} read={read} board={board} block={block} selected={selection} pick={pick} />
     </div>
-    <Reason {...{ context, revision, raised, disabled }} reload={() => { void refresh('/preview'); }} read={read} block={block} index={context.block} board={board} selected={selection} decision={decision} />
+    <Reason {...{ context, revision, raised, disabled }} reload={message => { void refresh('/preview', message); }} read={read} block={block} index={context.block} board={board} selected={selection} decision={decision} />
   </main>;
 }
 
@@ -144,7 +144,7 @@ function cancelReload(attempt: number) {
   render();
 }
 
-async function refresh(path: '/state' | '/reload' | '/preview') {
+async function refresh(path: '/state' | '/reload' | '/preview', receipt?: string) {
   const generation = ++pending;
   const attempt = nextAttempt();
   if (path === '/reload' && view.state?.raised) {
@@ -175,7 +175,7 @@ async function refresh(path: '/state' | '/reload' | '/preview') {
     }
     view.state = state;
     view.error = state.reload_error;
-    if (path === '/preview') view.message = state.reload_error?.reason?.kind === 'cannot_keep' ? '反映済み · 控えを保存できませんでした' : '確認しました';
+    if (path === '/preview') view.message = receipt ?? (state.reload_error?.reason?.kind === 'cannot_keep' ? '反映済み · 控えを保存できませんでした' : '確認しました');
     if (path === '/reload') {
       const applied = state.reload_error?.reason?.kind === 'cannot_keep';
       view.message = applied ? '反映済み · 控えを保存できませんでした' :

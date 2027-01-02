@@ -90,6 +90,14 @@ pub enum Ask {
         expected: Option<String>,
         loaded_ms: Option<u64>,
     },
+    /// Only a reviewed, self-contained settings file. A separate request
+    /// makes older services refuse instead of silently ignoring the digest.
+    ApplyEdit {
+        file: String,
+        expected: String,
+        loaded_ms: u64,
+        sha256: String,
+    },
     /// The rules with this fingerprint, if they run or a recording of this
     /// connection has keys typed under them. Answers [`Answer::Rules`].
     RulesOf {

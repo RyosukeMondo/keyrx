@@ -60,7 +60,21 @@ impl Answers {
                 file,
                 expected,
                 loaded_ms,
-            } => return self.reload(&file, expected, loaded_ms, recovery).map(Some),
+            } => {
+                return self
+                    .reload(&file, expected, loaded_ms, recovery, None)
+                    .map(Some)
+            }
+            Ask::ApplyEdit {
+                file,
+                expected,
+                loaded_ms,
+                sha256,
+            } => {
+                return self
+                    .reload(&file, Some(expected), Some(loaded_ms), None, Some(&sha256))
+                    .map(Some)
+            }
             Ask::RulesOf { fingerprint } => {
                 return self.rules(self.with(&fingerprint, owner)?).map(Some)
             }
@@ -176,6 +190,7 @@ impl Answers {
         expected: Option<String>,
         loaded_ms: Option<u64>,
         recovery: Option<u64>,
+        reviewed: Option<&str>,
     ) -> Result<Answer, Fault> {
         let refused = || {
             Fault::new(
@@ -193,7 +208,11 @@ impl Answers {
         if !guard.allows(&found.full_path()) {
             return Err(refused());
         }
-        let profile = self.profiles.read(found)?;
+        let profile = if let Some(digest) = reviewed {
+            self.profiles.reviewed(found, digest)?
+        } else {
+            self.profiles.read(found)?
+        };
 
         // A slow read must not hold up a client trying to keep a trial.
         let kept = self.lock_kept();

@@ -23,6 +23,7 @@ type Mapping = { tap: string; hold: string };
 type Position = { layer: string; key: string };
 type Change = Position & Mapping;
 type FileData = {
+  applied?: boolean; warning?: string;
   text: string; file: string; revision: string; restore: boolean;
   editable: Record<string, Record<string, Mapping>>; keys: string[];
 };
@@ -40,7 +41,7 @@ async function post<T>(route: '/state' | '/ping' | '/draft' | '/save', data?: st
 
 function parse(data: FileData): Profile {
   const result = readFile(data.text);
-  if (!result.good) throw Error('保存ファイルを解析できません。');
+  if (!result.good) throw Error(result.problems.map(p => p.line + ' 行目 ' + (words.mistake(p.message) ?? p.message)).join(' / '));
   return { ...data, map: result.keymap };
 }
 
@@ -136,7 +137,7 @@ function Editor({ initial }: { initial: Profile }) {
     say('');
   }
 
-  async function request(action: 'reload' | 'draft' | 'save') {
+  async function request(action: 'reload' | 'draft' | 'save' | 'undo') {
     if (busy) return;
     wait(true);
     warn('');
@@ -147,11 +148,17 @@ function Editor({ initial }: { initial: Profile }) {
         review(await post<Review>('/draft', data));
       } else {
         if (action === 'save' && !draft) return;
-        const data = action === 'save' ? await post<FileData>('/save', draft?.ticket) : await post<FileData>('/state');
+        const ticket = action === 'undo'
+          ? (await post<Review>('/draft', JSON.stringify({ revision: profile.revision, changes: 'restore' }))).ticket
+          : draft?.ticket;
+        const data = action === 'reload' ? await post<FileData>('/state') : await post<FileData>('/save', ticket);
         show(parse(data));
         queue([]);
         edit(null);
-        say(action === 'reload' ? '読み直しました。' : ops.length ? '保存しました。使用中の配列は変わりません。' : '復元しました。使用中の配列は変わりません。');
+        const verb = ops.length ? '保存' : '復元';
+        if (action === 'reload') say('読み直しました。');
+        else if (data.warning) warn(verb + 'しました。' + data.warning);
+        else say(verb + (data.applied ? 'して反映しました。' : 'しました。ファイルのみ更新しました。'));
       }
     } catch (e) {
       warn(problem(e));
@@ -175,11 +182,12 @@ function Editor({ initial }: { initial: Profile }) {
     <div hidden={current}>
     <div className="sources">
       <button disabled={busy || !!editing || !!ops.length} onClick={() => { void request('reload'); }}>ファイルを読み直す</button>
-      <button disabled={busy || !!editing || !!ops.length || !profile.restore} onClick={() => { void request('draft'); }}>↶ 直前の保存を元に戻す</button>
+      <button disabled={busy || !!editing || !!ops.length || !profile.restore} onClick={event => { if (event.isTrusted) void request('undo'); }}>ひとつ前に戻す</button>
+      <button disabled={busy || !!editing || !!ops.length || !profile.restore} onClick={() => { void request('draft'); }}>復元前に差分を確認</button>
     </div>
     <p className="path">{profile.file}</p>
     {profile.file.includes('/fixture/') && <p className="fixture">試験用の複製 · 現用ファイルには保存しません</p>}
-    <p>キーを選んで「編集」→「変更案に追加」→「差分を確認して保存へ」。「バックアップして保存」とMacの確認を終えるまでファイルは変わりません。保存しても使用中の配列は変わりません。</p>
+    <p>キーを選んで「編集」→「変更案に追加」→「差分を確認して保存へ」。「バックアップして保存」で使用中の配列にすぐ反映します。</p>
     <section className="review">
       <div className="line">
         <strong>変更案 {ops.length} / 8</strong>
@@ -214,10 +222,10 @@ function Editor({ initial }: { initial: Profile }) {
       {draft.diffs.map(d => <div className="line" key={place(d)}><kbd>{place(d)}</kbd>
         <del>{describe(d.before)}</del> → <strong>{describe(d.after)}</strong></div>)}
       <details><summary>ファイルの差分</summary><Difference before={draft.before} after={draft.after} /></details>
-      <p>使用中の配列は変わりません。Mac の確認画面で「保存」を選ぶと確定します。</p>
+      <p>確定すると、すぐに使用中の配列に反映します。</p>
       <div className="line">
         <Commit busy={busy} restore={!ops.length} back={() => review(null)} save={() => { void request('save'); }} />
-        {busy && <span role="status">Mac で確認中…</span>}
+        {busy && <span role="status">反映中…</span>}
       </div>
     </dialog>}
   </>;
@@ -227,15 +235,18 @@ async function start() {
   await loadEngine();
   const root = document.getElementById('viewer');
   if (!root) return;
-  const initial = await post<FileData>('/state').then(parse).catch(() => null);
-  createRoot(root).render(initial ? <Editor initial={initial} /> : <Unavailable />);
+  const ui = createRoot(root);
+  try {
+    const initial = parse(await post<FileData>('/state'));
+    ui.render(<Editor initial={initial} />);
+  } catch (e) { ui.render(<Unavailable error={problem(e)} />); }
 }
 
-function Unavailable() {
+function Unavailable({ error }: { error: string }) {
   const { words: display, selectors } = useLayoutDisplay('mac');
   return <>
     <header><h1>KeyRx · 使用中の配列</h1>{selectors}</header>
-    <p role="alert">保存した配列を開けません。ファイルを確認して K から開き直してください。</p>
+    <p role="alert">保存した配列を開けません。{error} ファイルを確認して K から開き直してください。</p>
     <CurrentLayout words={display} />
   </>;
 }

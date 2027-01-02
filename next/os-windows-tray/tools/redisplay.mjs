@@ -74,12 +74,11 @@ try {
   await expect(page.locator('dialog pre')).toContainText('LShift+Tab');
   assert.equal(await readFile(file,'utf8'),original);
   await click('バックアップして保存');
-  await expect(page.locator('.files')).toContainText('未反映');
+  await expect(page.locator('.files')).toContainText('反映済み');
   const changed = original.split('\n');
   changed[501] = changed[501].replace('LShift+Equal','LShift+Tab');
   assert.equal(await readFile(file,'utf8'),changed.join('\n'));
   assert.equal(await readFile(join(folder,'daily.keyrx-backup'),'utf8'),original);
-  await reload();
   await expect(page.locator('.chosen h2')).toContainText('Enter');
   await page.locator('[data-layer="mod2"]').click();
   await expect(page.locator('.chosen h2')).toContainText('Shift + Tab');
@@ -87,8 +86,8 @@ try {
   await click('↶ 復元');
   await click('差分を確認');
   await click('復元する');
-  await expect(page.locator('.files')).toContainText('未反映');
-  await reload();
+  await expect(page.locator('.files')).toContainText('反映済み');
+  await expect(page.locator('.source')).toContainText('復元して反映しました');
   await page.locator('[data-layer="mod2"]').click();
   await expect(page.locator('.chosen h2')).toContainText('Shift + ^');
   assert.equal(await readFile(file,'utf8'),original);

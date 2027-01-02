@@ -10,7 +10,7 @@ interface Pending { waiting: true }
 export interface Draft { ticket: string; before: string; after: string; backup: string; notes: { line: number; message: string }[] }
 interface Responses {
   '/draft': Draft;
-  '/save': { saved: true } | Pending;
+  '/save': { saved: true; applied?: boolean; apply_error?: Fault } | Pending;
   '/layouts': Inventory;
   '/layout': unknown;
   '/register': unknown;

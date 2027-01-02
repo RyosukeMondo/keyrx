@@ -44,8 +44,8 @@ unsafe extern "system" fn tick(_: HWND, _: u32, _: usize, _: u32) {
 fn allow(words: Words, consent: Consent, stop: Cancellation) -> bool {
     let message = match consent {
         Consent::Save => words.pick(
-            "Save the reviewed change to the current settings file with a backup?",
-            "差分を確認した設定を、バックアップを作って現在のファイルに保存しますか？",
+            "Back up, save and apply the reviewed changes now?",
+            "確認した配列をバックアップして保存し、すぐに反映しますか？",
         ),
         Consent::Reload => words.pick(
             "Read the current settings again and use them with administrator rights?",
@@ -78,7 +78,17 @@ pub(super) fn open(words: Words) {
         return start::say(words, words.failed());
     };
     let consent = is_raised().then_some(move |what, stop| allow(words, what, stop));
-    let page = Viewer::new(folder, service::connect, consent);
+    let mut page = Viewer::new(folder, service::connect, consent);
+    if is_raised() && start::message(
+        words,
+        words.pick(
+            "For 10 minutes, allow this settings window to save and apply edits to the active layout with administrator rights? Choose No to confirm each save.",
+            "この設定画面で10分間、使用中の配列の保存と反映を管理者権限で許可しますか？「いいえ」なら保存のたびに確認します。",
+        ),
+        MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2,
+    ) == IDYES {
+        page.allow_edits();
+    }
     if http::serve(
         start::browser,
         crate::viewer::ASSETS,

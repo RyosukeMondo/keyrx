@@ -11,7 +11,7 @@ export interface Editing {
   raised: boolean;
   disabled: boolean;
   context: Context;
-  reload: () => void;
+  reload: (message: string) => void;
 }
 interface Props extends Editing {
   read: Loaded;
@@ -93,7 +93,14 @@ function Details({ draft }: { draft: Draft }) {
   </>;
 }
 
-function EditDialog({ read, block, selected, rule, context, revision, raised, close, mode }: Props & { mode: Edit; close: (done: boolean) => void }) {
+function receipt(saved: { applied?: boolean; apply_error?: { message: string; reason?: { kind: string } } }, restore: boolean) {
+  const action = restore ? '復元' : '保存';
+  if (saved.applied) return action + 'して反映しました。';
+  if (saved.apply_error?.reason?.kind === 'cannot_keep') return '反映済み · 次回起動用の控えを保存できませんでした。';
+  return action + 'しました。反映を確認できません。' + (saved.apply_error?.message ?? '');
+}
+
+function EditDialog({ read, block, selected, rule, context, revision, raised, close, mode }: Props & { mode: Edit; close: (message?: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const active = useRef(0);
   const [draft, show] = useState<Draft | null>(null);
@@ -142,7 +149,7 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
     const id = active.current;
     try {
       const saved = await ask('/save', id, revision, () => active.current === id, draft?.ticket);
-      if (saved && active.current === id) close(true);
+      if (saved && active.current === id) close(receipt(saved, restore));
     } catch (e) { say(problem(e).message); show(null); }
     finally { wait(false); }
   }
@@ -151,7 +158,7 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
     const on = when.some(same);
     return <button key={label} aria-pressed={on} onClick={() => set(on ? when.filter(v => !same(v)) : [...when, t])}>{label}</button>;
   }
-  return <dialog className="studio" ref={dialog} aria-label="割り当ての編集" onCancel={() => close(false)}>
+  return <dialog className="studio" ref={dialog} aria-label="割り当ての編集" onCancel={() => close()}>
     <h2>{restore ? '↶ バックアップから復元' : swap ? <><kbd>{words.key(key)}</kbd> ⇄ <kbd>{words.key(otherKey)}</kbd> 配列を入れ替え</> : <><kbd>{words.chord(before ? pressed(before) : [key, ...others])}</kbd> → {output(action)} <small>{before ? '編集' : '新規割り当て'}</small></>}</h2>
     {swap && !draft && <fieldset disabled={busy}>
       <div className="line"><strong>相手のキー</strong><KeySelect name="入れ替えるキー" value={otherKey} set={partner} /></div>
@@ -181,12 +188,12 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
         {[2, 3, 4, 5].map(n => <option key={n} value={'restore:' + n}>{n}世代前</option>)}
       </select>
     </label>}
-    {draft && <Details draft={draft} />}
+    {draft && <><Details draft={draft} /><p>確定すると、すぐに使用中の配列に反映します。</p></>}
     {error && <p className="issues" role="alert">{error}</p>}
     {busy && <p role="status">{draft && raised ? '保存の確認待ち · タスクバーの K で許可または拒否してください。' : '確認中…'}</p>}
     <footer>
       {before && !draft && <button disabled={busy} onClick={() => { void preview(true); }}>割り当てを外す</button>}
-      <button onClick={() => close(false)}>{busy ? '確認を取り消す' : '閉じる'}</button>
+      <button onClick={() => close()}>{busy ? '確認を取り消す' : '閉じる'}</button>
       {draft ? <Commit restore={restore} busy={busy} back={() => { clear(); show(null); }} save={() => { void save(); }} />
         : <button className="main" disabled={busy || !!conflict && !restore || swap && otherKey === selected} onClick={() => { void preview(); }}>差分を確認</button>}
     </footer>
@@ -194,16 +201,41 @@ function EditDialog({ read, block, selected, rule, context, revision, raised, cl
 }
 export function Editor(props: Props) {
   const [mode, edit] = useState<Edit | null>(null);
-  const [done, mark] = useState(false);
-  const start = (m: Edit) => { mark(false); edit(m); };
+  const [undo, setUndo] = useState('');
+  const [pending, wait] = useState(false);
+  const active = useRef(0);
+  useEffect(() => () => {
+    if (active.current) void post('/end', active.current).catch(() => {});
+    active.current = 0;
+  }, []);
+  const start = (m: Edit) => { setUndo(''); edit(m); };
+  async function previous() {
+    if (active.current) return;
+    const id = nextAttempt();
+    active.current = id;
+    wait(true);
+    setUndo('');
+    try {
+      const checked = await post('/draft', id, props.revision, 'restore');
+      const saved = await ask('/save', id, props.revision, () => active.current === id, checked.ticket);
+      if (saved && active.current === id) props.reload(receipt(saved, true));
+    } catch (e) { setUndo(problem(e).message); }
+    finally {
+      active.current = 0;
+      wait(false);
+      void post('/end', id).catch(() => {});
+    }
+  }
   return <>
     <div className="line tools">
-      {props.rule && <button className="main" disabled={props.disabled} onClick={() => start('change')}>✎ 編集</button>}
-      <button disabled={props.disabled} onClick={() => start('new')}>＋ 新規</button>
-      <button disabled={props.disabled} onClick={() => start('swap')} title="基本の割り当てを交換">⇄ 交換</button>
-      <button disabled={props.disabled} onClick={() => start('restore')}>↶ 復元</button>
+      {props.rule && <button className="main" disabled={props.disabled || pending} onClick={() => start('change')}>✎ 編集</button>}
+      <button disabled={props.disabled || pending} onClick={() => start('new')}>＋ 新規</button>
+      <button disabled={props.disabled || pending} onClick={() => start('swap')} title="基本の割り当てを交換">⇄ 交換</button>
+      <button disabled={props.disabled || pending} onClick={() => start('restore')}>↶ 復元</button>
+      <button disabled={props.disabled || pending} onClick={event => { if (event.isTrusted) void previous(); }}>ひとつ前に戻す</button>
     </div>
-    {mode && <EditDialog {...props} context={mode === 'swap' ? { ...props.context, layers: [] } : props.context} mode={mode} close={saved => { edit(null); mark(saved); if (saved) props.reload(); }} />}
-    {done && <p role="status">保存しました。「読み込み直す」で反映します。</p>}
+    {pending && <p role="status">復元中…{props.raised && ' 確認が出た場合は K で回答してください。'}</p>}
+    {undo && <p role="alert">{undo}</p>}
+    {mode && <EditDialog {...props} context={mode === 'swap' ? { ...props.context, layers: [] } : props.context} mode={mode} close={saved => { edit(null); if (saved) props.reload(saved); }} />}
   </>;
 }

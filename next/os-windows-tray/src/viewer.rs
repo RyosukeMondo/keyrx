@@ -117,6 +117,7 @@ pub struct Viewer {
     folder: PathBuf,
     connect: Box<dyn Fn() -> std::io::Result<Client> + Send + Sync>,
     consent: Approval,
+    saves_until: Option<Instant>,
     preview: Mutex<Option<Preview>>,
     lease: Lease,
     shown: Mutex<Shown>,
@@ -133,6 +134,7 @@ impl Viewer {
         Self {
             folder,
             connect: Box::new(connect),
+            saves_until: None,
             consent: Approval::new(consent.map(|f| std::sync::Arc::new(f) as _)),
             preview: Mutex::default(),
             lease: Lease::default(),
@@ -140,6 +142,13 @@ impl Viewer {
             editor: Mutex::default(),
             layouts: layouts::Layouts::default(),
         }
+    }
+
+    // Only the native menu can grant a bounded editing window. A web
+    // request cannot create or extend it, or use it for a general reload.
+    #[cfg(all(windows, feature = "viewer"))]
+    pub(crate) fn allow_edits(&mut self) {
+        self.saves_until = Some(Instant::now() + Duration::from_secs(600));
     }
 
     /// Authenticated POSTs only. No generic IPC bridge.

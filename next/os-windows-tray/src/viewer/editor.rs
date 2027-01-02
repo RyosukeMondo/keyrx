@@ -191,9 +191,14 @@ fn change(before: &str, data: &str) -> Result<String> {
 }
 
 impl Draft {
+    #[cfg(test)]
     fn commit(&self) -> Result<()> {
         let folder = self.path.parent().ok_or_else(|| fault(STALE))?;
         let _lock = guard(folder)?;
+        self.write()
+    }
+
+    fn write(&self) -> Result<()> {
         if read(&self.path)? != self.before {
             return Err(fault(STALE));
         }
@@ -298,20 +303,51 @@ impl Viewer {
             .map(keyrx_settings::Review::plan)
             .filter(|d| d.attempt == id && d.revision == revision)
             .ok_or_else(|| fault(STALE))?;
-        if self.consent.request(Consent::Save, id, revision)?.is_none() {
+        let granted = self
+            .saves_until
+            .is_some_and(|until| std::time::Instant::now() < until);
+        if !granted && self.consent.request(Consent::Save, id, revision)?.is_none() {
             return Ok(json!({"waiting":true}));
         }
         if self.source(revision)?.0 != draft.path {
             return Err(fault(STALE));
         }
-        drafts
+        let mut client = (self.connect)().map_err(fault)?;
+        let now = super::status(&mut client)?;
+        if now.mode != keyrx_host::protocol::Mode::Remapping
+            || now.recording
+            || now.trial_seconds_left.is_some()
+            || now.session != keyrx_host::protocol::Presence::Present
+        {
+            return Err(fault(
+                "変換中に保存してください。試用や記録中は保存できません。",
+            ));
+        }
+        let request = {
+            let shown = lock(&self.shown);
+            let target = shown.at(revision)?;
+            Ask::ApplyEdit {
+                file: target.file.clone().ok_or_else(|| fault(STALE))?,
+                expected: target.expected.clone().ok_or_else(|| fault(STALE))?,
+                loaded_ms: target.loaded_ms.ok_or_else(|| fault(STALE))?,
+                sha256: keyrx_host::load::reviewed_digest(draft.after.as_bytes()),
+            }
+        };
+        let plan = drafts
             .current
             .take()
             .and_then(|r| r.consume(ticket.as_bytes()))
-            .ok_or_else(|| fault(STALE))?
-            .commit()?;
+            .ok_or_else(|| fault(STALE))?;
+        let _lock = guard(&self.folder)?;
+        plan.write()?;
         *lock(&self.preview) = None;
-        Ok(json!({"saved":true}))
+        // Never retry a write on a lost reply. Distinguish persistence and
+        // live application, including a failure to keep the next startup copy.
+        match super::ask(&mut client, request) {
+            Ok(super::Answer::Done) => Ok(json!({"saved":true, "applied":true})),
+            Err(error) => Ok(json!({"saved":true, "apply_error":error})),
+            _ => Ok(json!({"saved":true, "apply_error":fault("反映を確認できません。")})),
+        }
     }
 }
 

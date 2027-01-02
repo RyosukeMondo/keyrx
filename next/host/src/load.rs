@@ -207,6 +207,23 @@ fn loaded(theirs: keyrx_profile::Loaded, file: Option<&Path>) -> Loaded {
     }
 }
 
+/// Bind an editor request to the exact UTF-8 file, including comments and BOM.
+#[must_use]
+pub fn reviewed_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+// Parse only the checked bytes. Never follow imports, evaluate a script,
+// or reopen the path after comparing the receipt.
+pub(crate) fn reviewed(file: &Path, text: &str) -> Result<Loaded, Vec<Problem>> {
+    let host = keyrx_profile::here(Arc::new(keyrx_profile::NoFiles));
+    let source = text.strip_prefix('\u{feff}').unwrap_or(text);
+    keyrx_profile::load_text(&full_path(file), source, Form::Settings, &host)
+        .map(|theirs| loaded(theirs, Some(file)))
+        .map_err(|errors| ours(errors, file.parent().unwrap_or(Path::new(""))))
+}
+
 /// Windows would open a console window for it.
 fn without_a_window(command: &mut Command) {
     #[cfg(windows)]

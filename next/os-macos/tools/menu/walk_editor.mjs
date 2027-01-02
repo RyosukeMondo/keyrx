@@ -32,6 +32,14 @@ try {
     if (path === '/state') return route.fulfill({ json: {
       file: 'test.toml', text, revision: 'test', restore: false, keys: ['A', 'O'], editable: { base: { W: before } },
     } });
+    if (path === '/save') {
+      expect(request.headers()['x-keyrx-edit']).toBe('test');
+      const undo = calls.filter(call => call === '/save').length === 2;
+      return route.fulfill({ json: {
+        file: 'test.toml', text: undo ? text : text.replace('"A"', '"O"'), revision: 'saved', applied: true,
+        restore: !undo, keys: ['A', 'O'], editable: { base: { W: undo ? before : after } },
+      } });
+    }
     if (path === '/draft') return route.fulfill({ json: {
       ticket: 'test', before: text, after: text.replace('"A"', '"O"'), rules: 1, layers: 1,
       diffs: [{ layer: 'base', key: 'W', before, after }],
@@ -63,10 +71,16 @@ try {
   await expect(page.locator('#snapshot [data-key="W"] .legend')).toHaveText('O');
   await click('保存した配列');
   await expect(page.locator('#snapshot [data-key="W"] .legend')).toHaveText('A');
-  await click('すべて破棄');
+  await click('差分を確認して保存へ');
+  await click('バックアップして保存');
+  await expect(page.getByRole('status')).toContainText('保存して反映しました');
+  await expect(page.locator('#snapshot [data-key="W"] .legend')).toHaveText('O');
+  await click('ひとつ前に戻す');
+  await expect(page.getByRole('status')).toContainText('復元して反映しました');
+  await expect(page.locator('#snapshot [data-key="W"] .legend')).toHaveText('A');
   await page.clock.fastForward(120_000);
   expect(pings).toBe(5);
-  expect(calls).toEqual(['/state', '/draft', '/current', '/current']);
+  expect(calls).toEqual(['/state', '/draft', '/current', '/current', '/draft', '/save', '/draft', '/save']);
 } finally {
   await browser.close();
 }
