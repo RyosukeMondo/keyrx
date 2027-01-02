@@ -68,6 +68,16 @@ class FileTest(unittest.TestCase):
             self.assertNotIn("applied", result)
             self.assertEqual(sent.call_count, 1)
 
+    def test_undo_accepts_the_exact_still_running_rules_after_a_failed_apply(self):
+        self.web.commit(self.plan(), YES, apply=False)
+        running = dict(mode="remapping", recording=False, session="present",
+                       trial_seconds_left=None, running=dict(fingerprint="test"))
+        initial = dict(live=dict(profile=e.b.NAME, loaded_ms=11, fingerprint="test",
+                                 text=self.raw.decode(), path=str(self.file), from_backup=False))
+        with patch.object(self.web, "ask", side_effect=[running, initial, {"is": "done"}]):
+            self.assertTrue(self.web.commit(self.plan("restore"))["applied"])
+        self.assertEqual(self.file.read_bytes(), self.raw)
+
     def test_invalid_changes_do_not_write(self):
         for change in [
             dict(layer="base", key="LMeta", tap="Home"),

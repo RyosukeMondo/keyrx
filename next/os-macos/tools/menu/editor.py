@@ -149,16 +149,21 @@ class Editor(b.Layout):
             raise b.Refused("反映できません。使用中の配列と変換状態を確認してください。")
         return reply["ok"]
 
-    def running(self, raw):
+    def running(self, raw, restoring=None):
         status = self.ask("status")
         live = self.ask("inspect")["live"]
+        # If a previous write completed but its apply failed, undo may
+        # restore exactly the rules that are still running.
+        allowed = [tomllib.loads(raw.decode())]
+        if restoring is not None:
+            allowed.append(tomllib.loads(restoring.decode()))
         b.require(status["mode"] == "remapping" and not status["recording"]
                   and status["session"] == "present" and status["trial_seconds_left"] is None
                   and live and live["profile"] == b.NAME
                   and status["running"]["fingerprint"] == live["fingerprint"]
                   and (live["source_file"] == self.file.name if live["from_backup"]
                        else live["path"] == str(self.file))
-                  and tomllib.loads(live["text"]) == tomllib.loads(raw.decode()),
+                  and tomllib.loads(live["text"]) in allowed,
                   "使用中の配列か変換状態が変わりました。保存せずに中止しました。")
         return live["loaded_ms"]
 
@@ -180,7 +185,7 @@ class Editor(b.Layout):
             b.require(again["plan"] == plan and verified == new, STALE)
             if apply:
                 try:
-                    loaded = self.running(raw)
+                    loaded = self.running(raw, new if plan["backup"] else None)
                 except (OSError, ValueError, KeyError, TypeError) as exc:
                     raise b.Refused("変換サービスに接続できません。保存していません。") from exc
             record = None
