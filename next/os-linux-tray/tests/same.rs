@@ -1,6 +1,7 @@
 //! The menus of the three systems and the list of programs of Linux say the
 //! same words in the same order. All of them are in `next/settings/menu.json`.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+#![cfg(target_os = "linux")]
 
 use serde_json::Value;
 

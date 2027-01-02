@@ -12,6 +12,7 @@
 #![cfg(target_os = "linux")]
 
 pub mod boards;
+pub mod desktop;
 pub mod menu;
 #[cfg(feature = "viewer")]
 pub mod page;

@@ -14,8 +14,9 @@ umask 022
 
 keyrx=$(dirname "$0")/keyrx
 start_layout=/usr/share/keyrx/first-layout
+# `echo` of dash would change a backslash in a name.
 fail() {
-    echo "keyrx-setup: $*" >&2
+    printf '%s\n' "keyrx-setup: $*" >&2
     exit 1
 }
 
@@ -43,6 +44,9 @@ while [ $# -gt 0 ]; do
 done
 [ $# -le 1 ] || fail "one keyboard only, with its name in quotes"
 [ $# -eq 0 ] || keyboard=$1
+# A second line would be a setting of its own in the file of the service, which
+# may read every keyboard: LD_PRELOAD, for one.
+case $keyboard in *[[:cntrl:]]*) fail "a keyboard has a name of one line" ;; esac
 
 [ "$(id -u)" = 0 ] || fail "needs an administrator: sudo keyrx-setup"
 
@@ -57,8 +61,8 @@ case $user in
     *[!A-Za-z0-9_.@-]* | -* | .*) fail "cannot make a unit for the user name '$user'" ;;
 esac
 entry=$(getent passwd "$user") || fail "there is no user '$user'"
-home=$(echo "$entry" | cut -d: -f6)
-uid=$(echo "$entry" | cut -d: -f3)
+home=$(printf '%s\n' "$entry" | cut -d: -f6)
+uid=$(printf '%s\n' "$entry" | cut -d: -f3)
 [ "$uid" != 0 ] || fail "not for root: say it as the user who types"
 
 unit=keyrx@$user.service
@@ -72,7 +76,7 @@ if [ -n "$off" ]; then
     systemctl disable --now "$unit" 2>/dev/null || systemctl stop "$unit" || true
     if others | grep -qvE '^[[:space:]]*(#|$)'; then
         kept=$(others)
-        echo "$kept" >"$conf"
+        printf '%s\n' "$kept" >"$conf"
     else
         rm -f "$conf"
     fi
@@ -90,22 +94,22 @@ fi
 names=$("$keyrx" devices --names | awk '!seen[$0]++') || fail "cannot list the keyboards"
 [ -n "$names" ] || fail "no keyboard was found"
 if [ -z "$keyboard" ]; then
-    if [ "$(echo "$names" | wc -l)" = 1 ]; then
+    if [ "$(printf '%s\n' "$names" | wc -l)" = 1 ]; then
         keyboard=$names
     elif [ -t 0 ]; then
         echo "Which keyboard?"
-        echo "$names" | cat -n
+        printf '%s\n' "$names" | cat -n
         printf 'Number: '
         read -r number
         case $number in '' | *[!0-9]*) fail "nothing was changed" ;; esac
-        keyboard=$(echo "$names" | sed -n "${number}p")
+        keyboard=$(printf '%s\n' "$names" | sed -n "${number}p")
         [ -n "$keyboard" ] || fail "there is no number $number; nothing was changed"
     else
         fail "there are several keyboards, name one of them:
 $names"
     fi
 fi
-echo "$names" | grep -qxF -- "$keyboard" || fail "no keyboard is called '$keyboard'. There are:
+printf '%s\n' "$names" | grep -qxF -- "$keyboard" || fail "no keyboard is called '$keyboard'. There are:
 $names"
 
 as_user() { runuser -u "$user" -- env -i HOME="$home" PATH="$PATH" LANG=C.UTF-8 "$@"; }
@@ -125,9 +129,10 @@ as_user sh -c '
 quoted=$(printf '%s' "$keyboard" | sed 's/[\\"$`]/\\&/g')
 before=$(mktemp)
 trap 'rm -f "$before" "$conf.new"' EXIT
-was_there='' was_enabled=''
+was_there='' was_enabled='' was_active=''
 [ ! -f "$conf" ] || { was_there=1 && cp "$conf" "$before"; }
 ! systemctl is-enabled --quiet "$unit" 2>/dev/null || was_enabled=1
+! systemctl is-active --quiet "$unit" 2>/dev/null || was_active=1
 
 mkdir -p /etc/keyrx
 {
@@ -152,9 +157,9 @@ if ! systemctl enable "$unit" 2>/dev/null || ! systemctl restart "$unit"; then
     # As it was before.
     [ -n "$was_enabled" ] || systemctl disable --now "$unit" 2>/dev/null || true
     if [ -n "$was_there" ]; then cat "$before" >"$conf"; else rm -f "$conf"; fi
-    [ -z "$was_enabled" ] || systemctl restart "$unit" || true
+    [ -z "$was_active" ] || systemctl restart "$unit" || true
     fail "the service did not start, nothing was changed.
 $why"
 fi
-echo "keyrx now works for $user on '$keyboard', also after the next start of this computer."
+printf '%s\n' "keyrx now works for $user on '$keyboard', also after the next start of this computer."
 echo "Open KeyRx in the list of programs to say what the keys do. Back: sudo keyrx-setup --off"

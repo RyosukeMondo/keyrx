@@ -23,6 +23,7 @@ fn viewer() -> Viewer<'static> {
         assets: FILES,
         api: &echo,
         access: Access::ServiceEditor,
+        trusts: same_user,
         until: Instant::now() + FIRST,
     }
 }
@@ -365,3 +366,29 @@ fn a_spare_browser_connection_does_not_delay_requests_or_shutdown() {
 }
 
 mod access;
+
+#[test]
+fn a_connection_that_is_not_from_this_user_is_closed_without_a_word() {
+    for (trusts, answered) in [
+        (same_user as fn(&TcpStream) -> bool, true),
+        (|_: &TcpStream| false, false),
+    ] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let host = listener.local_addr().unwrap().to_string();
+        let mut client = TcpStream::connect(&host).unwrap();
+        client
+            .write_all(format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes())
+            .unwrap();
+        let mut v = Viewer {
+            host,
+            trusts,
+            until: Instant::now() + Duration::from_millis(300),
+            ..viewer()
+        };
+        v.run(listener).unwrap();
+        let mut said = Vec::new();
+        let _ = client.read_to_end(&mut said);
+        assert_eq!(!said.is_empty(), answered);
+    }
+}

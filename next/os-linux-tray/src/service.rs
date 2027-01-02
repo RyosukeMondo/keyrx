@@ -75,10 +75,23 @@ fn user() -> Option<String> {
     Some(me.name)
 }
 
+/// The file may also be there for other settings alone.
+fn names_a_keyboard(settings: &str) -> bool {
+    let mut values = settings
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("KEYRX_KEYBOARD="));
+    values
+        .next_back()
+        .is_some_and(|name| !name.trim().trim_matches('"').is_empty())
+}
+
 /// Whether the one permission was given: see `keyrx-setup`.
 #[must_use]
 pub fn is_allowed() -> bool {
-    user().is_some_and(|name| PathBuf::from(format!("/etc/keyrx/{name}.conf")).exists())
+    let settings = |name| std::fs::read_to_string(format!("/etc/keyrx/{name}.conf")).ok();
+    user()
+        .and_then(settings)
+        .is_some_and(|text| names_a_keyboard(&text))
 }
 
 /// Starts the unit of this user. The rule in `keyrx-polkit.rules` lets a user
@@ -145,5 +158,25 @@ pub fn follow(mut tell: impl FnMut(Option<Status>) -> bool) {
             return;
         }
         std::thread::sleep(TRY_AGAIN);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_a_keyboard;
+
+    #[test]
+    fn only_a_keyboard_is_the_permission() {
+        assert!(names_a_keyboard(
+            "RUST_LOG=debug\nKEYRX_KEYBOARD=\"A \\\"B\\\"\"\n"
+        ));
+        for none in [
+            "",
+            "RUST_LOG=debug",
+            "#KEYRX_KEYBOARD=A",
+            "KEYRX_KEYBOARD=\"\"",
+        ] {
+            assert!(!names_a_keyboard(none), "{none}");
+        }
     }
 }

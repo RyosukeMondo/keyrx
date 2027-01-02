@@ -2,7 +2,7 @@
 
 use std::fs::{File, TryLockError};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -15,7 +15,7 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{MenuItem, StandardItem, Submenu};
 
 use crate::menu::{face, lines, problems, Action, Line, State};
-use crate::{permission, service};
+use crate::{desktop, permission, service};
 
 /// Desktops take the size that fits.
 const SIZES: [u16; 5] = [16, 22, 24, 32, 48];
@@ -176,8 +176,12 @@ pub fn stay(at_sign_in: bool) -> ExitCode {
             return ExitCode::SUCCESS;
         }
         let (sign, notices) = (sign.clone(), Arc::clone(&notices));
-        // The page is answered by its thread for as long as it is open.
         std::thread::spawn(move || {
+            if action == Action::Layout {
+                // In a process of its own, which stays when the sign is hidden.
+                say(desktop::myself(&["open"]), &notices, words);
+                return;
+            }
             act(&action, &notices, words);
             if matches!(action, Action::Allow(_)) {
                 sign.update(|s| s.state = look(s.state.status.take()));
@@ -206,8 +210,7 @@ fn follow(sign: &Handle<Sign>, notices: &Notices, words: Words) {
     });
 }
 
-/// Does one entry. What fails is said on the screen, or else to whoever
-/// started this program.
+/// Does one entry.
 fn act(action: &Action, notices: &Notices, words: Words) -> bool {
     let done = match action {
         Action::Pause => service::ask(Ask::Pause, words).map(|_| ()),
@@ -217,8 +220,9 @@ fn act(action: &Action, notices: &Notices, words: Words) -> bool {
         Action::Allow(keyboard) => permission::ask_for(keyboard, words).map(|_| ()),
         Action::Folder => service::folders().profiles().and_then(|folder| {
             let _ = std::fs::create_dir_all(&folder);
-            let open = Command::new("xdg-open").arg(folder).spawn();
-            open.map(|_| ()).map_err(|e| format!("xdg-open: {e}"))
+            let shown = desktop::show(&folder);
+            let why = || format!("xdg-open: {}", folder.display());
+            shown.then_some(()).ok_or_else(why)
         }),
         Action::Problem => {
             let status = service::ask(Ask::Status, words);
@@ -235,6 +239,11 @@ fn act(action: &Action, notices: &Notices, words: Words) -> bool {
         Action::Layout => Err("this keyrx-tray was built without the settings page".into()),
         Action::Quit => Ok(()),
     };
+    say(done, notices, words)
+}
+
+/// What failed is said on the screen, or else to whoever started this program.
+fn say(done: Result<(), String>, notices: &Notices, words: Words) -> bool {
     let Err(why) = done else { return true };
     if !tell(notices, words.failed(), &why) {
         eprintln!("keyrx-tray: {why}");
@@ -266,12 +275,7 @@ pub fn open() -> ExitCode {
         match permission::ask(&keyboards(), words) {
             Ok(true) => {}
             Ok(false) => return ExitCode::SUCCESS,
-            Err(why) => {
-                if !tell(&notices, words.failed(), &why) {
-                    eprintln!("keyrx-tray: {why}");
-                }
-                return ExitCode::FAILURE;
-            }
+            Err(why) => return code(say(Err(why), &notices, words)),
         }
     }
     show_sign();
@@ -280,13 +284,7 @@ pub fn open() -> ExitCode {
 
 /// From now on and not only from the next sign-in. One that is there stays.
 fn show_sign() {
-    let Ok(program) = std::env::current_exe() else {
-        return;
-    };
-    let mut sign = Command::new(program);
-    sign.stdin(Stdio::null()).stdout(Stdio::null());
-    if let Ok(mut child) = sign.stderr(Stdio::null()).spawn() {
-        std::thread::spawn(move || child.wait());
+    if desktop::myself(&[]).is_ok() {
         // It takes the lock, or sees that it is taken, before the page opens.
         std::thread::sleep(Duration::from_millis(50));
     }

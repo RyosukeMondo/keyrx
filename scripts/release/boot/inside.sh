@@ -38,6 +38,11 @@ echo "setup: a start that fails leaves everything as it was"
 uinput_of keyrx
 if keyrx-setup --user alice 'no such' >/tmp/setup 2>&1; then fail "setup: a keyboard that is not there"; fi
 grep -qF "$NAME" /tmp/setup || fail "setup: it does not name the keyboards"
+# A name of several lines would put its own settings into the environment of the
+# service, which may read keyboards.
+if keyrx-setup --user alice "$NAME
+LD_PRELOAD=/home/alice/evil.so" >/tmp/setup 2>&1; then fail "setup: a name of two lines"; fi
+[ ! -e "$conf" ] || fail "setup: wrote a name of two lines"
 if su alice -c keyrx-setup >/tmp/setup 2>&1; then fail "setup: works without an administrator"; fi
 # As from sudo: only for the user who asks. One keyboard: it has no question.
 if SUDO_UID=$(id -u alice) keyrx-setup --user root >/tmp/setup 2>&1; then fail "setup: for another user"; fi
@@ -47,6 +52,12 @@ systemctl is-active -q "$unit" && systemctl is-enabled -q "$unit" || fail "setup
 first=/home/alice/.config/keyrx-next/profiles/my-keys.toml
 [ "$(stat -c %U:%a "$first")" = alice:600 ] || fail "setup: the first layout"
 su alice -c 'keyrx profiles check my-keys' || fail "setup: the first layout is wrong"
+# It was started by hand, without `enable`: a setup that fails leaves it running.
+systemctl disable -q "$unit"
+chown root:root /dev/uinput
+if keyrx-setup --user alice "$NAME" >/tmp/setup 2>&1; then fail "setup: cannot start"; fi
+uinput_of keyrx
+systemctl restart "$unit" || fail "setup: after a failure the old settings do not start"
 keyrx-setup --user alice --off
 [ ! -e /etc/keyrx ] && ! systemctl is-enabled -q "$unit" && ! systemctl is-active -q "$unit" ||
     fail "setup --off: something stayed"

@@ -1,36 +1,17 @@
 //! The settings page, the same as on Windows and macOS, in the browser.
 
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use keyrx_os_windows_tray::viewer::{Boards, Cancellation, Consent, Viewer, ASSETS};
 
 use keyrx_os_windows_tray::words::Words;
 
 use crate::boards::Mine;
-use crate::service;
+use crate::{desktop, service};
 
-/// A desktop without a program of its own for this runs the browser inside
-/// `xdg-open`, which then stays. What has not failed until then works.
-const PATIENCE: Duration = Duration::from_secs(1);
-
-fn browser(url: &str) -> bool {
-    let mut open = Command::new("xdg-open");
-    open.arg(url).stdin(Stdio::null()).stdout(Stdio::null());
-    let Ok(mut open) = open.stderr(Stdio::null()).spawn() else {
-        return false;
-    };
-    let until = Instant::now() + PATIENCE;
-    while Instant::now() < until {
-        match open.try_wait() {
-            Ok(Some(code)) => return code.success(),
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(_) => return false,
-        }
-    }
-    std::thread::spawn(move || open.wait());
-    true
-}
+/// In both languages: it is also for a desktop that could not show the page.
+const NO_PAGE: &str =
+    "ブラウザで設定画面を開けませんでした。\nThe browser did not open the settings page.";
 
 /// Opens the page and answers it until it is closed.
 ///
@@ -38,7 +19,7 @@ fn browser(url: &str) -> bool {
 ///
 /// When there is no folder for the layouts or no browser.
 pub fn serve() -> Result<(), String> {
-    serve_to(browser, Mine)
+    serve_to(|url: &str| desktop::show(url), Mine)
 }
 
 /// The same for another browser and other keyboards.
@@ -59,7 +40,16 @@ pub fn serve_to(
     let connect =
         move || service::connect().map_err(|_| std::io::Error::other(service::no_answer(words)));
     let page = Viewer::new(folder, connect, nobody).with_boards(boards);
-    let answer =
-        move |path: &str, attempt, revision, data: &str| page.handle(path, attempt, revision, data);
-    keyrx_settings::serve(open, ASSETS, answer).map_err(|e| e.to_string())
+    // A browser may fail after it was started, and nobody would say so.
+    let came = AtomicBool::new(false);
+    let answer = |path: &str, attempt, revision, data: &str| {
+        came.store(true, Ordering::Relaxed);
+        page.handle(path, attempt, revision, data)
+    };
+    keyrx_settings::serve(open, ASSETS, answer).map_err(|e| e.to_string())?;
+    if came.load(Ordering::Relaxed) {
+        Ok(())
+    } else {
+        Err(NO_PAGE.into())
+    }
 }
