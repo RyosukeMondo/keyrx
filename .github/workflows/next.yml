@@ -139,7 +139,9 @@ jobs:
           retention-days: 1
       - run: cargo test --locked --manifest-path next/app/view-server/Cargo.toml
       - run: cargo test --locked -p keyrx-os-windows-tray --features viewer
+      - run: cargo test --locked -p keyrx-os-linux-tray --features viewer
       - run: cargo build --locked -p keyrx-os-windows-tray --features viewer --example viewer
+      - run: cargo build --locked -p keyrx-os-linux-tray --features viewer --example page
       - run: cargo build --locked --manifest-path next/app/view-server/Cargo.toml --features fixture
       - run: node next/os-macos/tools/menu/parity.mjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
