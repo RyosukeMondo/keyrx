@@ -27,6 +27,11 @@ use crate::report::{Difference, Report};
 /// Events in one stream; every stream starts with fresh engines.
 const STREAM_EVENTS: u64 = 400;
 
+/// The old engine remembers what this many keys were pressed as. One more is
+/// released as what it means then, which may never have been pressed: see
+/// `more_keys_than_the_old_engine_remembers` in `tests/known_defects.rs`.
+const OLD_REMEMBERS: usize = 32;
+
 /// Tries to type something after which the engines still agree.
 const TRIES: usize = 12;
 
@@ -89,7 +94,7 @@ impl Stream {
         }
         keys.retain(|&k| old_key(k).is_some());
         let speed = random.pick(&[1, 1, 1, 20]).unwrap_or(1);
-        let most_down = random.pick(&[2, 3, 4, 4, 6, 40]).unwrap_or(4);
+        let most_down = random.pick(&[2, 3, 4, 4, 6, OLD_REMEMBERS]).unwrap_or(4);
         Self {
             seed,
             random,
