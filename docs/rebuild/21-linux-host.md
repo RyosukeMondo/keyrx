@@ -2,8 +2,9 @@
 
 Crates `next/host` (all that is not about one operating system) and
 `next/os-linux` (evdev, uinput, the program `keyrx`). Files for systemd and
-udev: `next/os-linux/system/`. Nothing is installed and no real keyboard was ever
-used: all tests make pretend keyboards.
+udev: `next/os-linux/system/`. No real keyboard of a person was ever
+used: the tests make pretend keyboards, and the package was tried on two desktops in a
+virtual machine ("On two real desktops").
 
 ## How it is built
 

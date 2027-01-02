@@ -25,20 +25,30 @@ From the tar archives, see system/README.md in the service archive.
 
 ## Set up, for the user who is typing
 
-1. Find the exact name of your keyboard:
+Open **KeyRx** in the list of programs and give the password of an administrator
+once. The service starts, now and at every boot, and the settings page opens in
+the browser.
 
-       keyrx devices
+In a terminal it is one step, too (with several keyboards it asks which one):
 
-2. Tell the service which one, then start it (not yet at every boot):
+    sudo keyrx-setup
+    sudo keyrx-setup --off     # takes it back; your layouts stay
 
-       sudo mkdir -p /etc/keyrx
-       echo 'KEYRX_KEYBOARD="the exact name"' | sudo tee /etc/keyrx/$USER.conf
-       sudo systemctl start keyrx@$USER
+No group and no udev rule has to be changed.
+
+## The "K" and the settings page
+
+The page and the menu are those of Windows and macOS.
+
+- A desktop with a tray (KDE, Xfce, Cinnamon, GNOME of Ubuntu, ...) shows the "K",
+  also after the next sign-in.
+- A desktop without one (GNOME as it comes): **KeyRx** in the list of programs opens
+  the page; a right click on it has pause, resume, start and stop.
 
 The `keyrx` command and the window find the service by themselves. `keyrx
 status` says what it does.
 
-## First profile
+## Writing a profile yourself
 
 Make `~/.config/keyrx-next/profiles/first.toml`:
 
@@ -59,8 +69,6 @@ Then:
 
 Examples are in `examples/` beside this file (in the .deb:
 /usr/share/doc/keyrx-service/examples).
-
-When it has worked for a while: `sudo systemctl enable keyrx@$USER`.
 
 ## Rules for one program
 
