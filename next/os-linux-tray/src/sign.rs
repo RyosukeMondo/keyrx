@@ -195,9 +195,11 @@ fn follow(sign: &Handle<Sign>, notices: &Notices, words: Words) {
         // `None`: the sign is gone, and with it this thread.
         let shown = sign.update(|s| s.state = state);
         if mode != before {
-            if let Some(text) = mode.and_then(|mode| words.turned_off(mode)) {
-                tell(notices, "KeyRx", &text);
-            }
+            match mode.and_then(|mode| words.turned_off(mode)) {
+                Some(text) => tell(notices, "KeyRx", &text),
+                // Some desktops leave it until somebody takes it away.
+                None => notices.lock().unwrap_or_else(PoisonError::into_inner)(None),
+            };
             before = mode;
         }
         shown.is_some()
