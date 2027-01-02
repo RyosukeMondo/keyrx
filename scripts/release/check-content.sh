@@ -108,7 +108,7 @@ check_service_files() { # name folder
         fail "$name: the udev rule is missing or another"
     cmp -s "$system/keyrx.sysusers" "$root/usr/lib/sysusers.d/keyrx.conf" ||
         fail "$name: the sysusers file is missing or another"
-    for f in keyrx-setup:bin/keyrx-setup start.toml:share/keyrx/start.toml \
+    for f in keyrx-setup:bin/keyrx-setup first-layout:share/keyrx/first-layout \
         org.keyrx.setup.policy:share/polkit-1/actions/org.keyrx.setup.policy \
         keyrx-polkit.rules:share/polkit-1/rules.d/60-keyrx.rules \
         org.keyrx.settings.desktop:share/applications/org.keyrx.settings.desktop; do

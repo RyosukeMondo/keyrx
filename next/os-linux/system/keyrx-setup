@@ -13,7 +13,7 @@ export PATH
 umask 022
 
 keyrx=$(dirname "$0")/keyrx
-start_layout=/usr/share/keyrx/start.toml
+start_layout=/usr/share/keyrx/first-layout
 fail() {
     echo "keyrx-setup: $*" >&2
     exit 1

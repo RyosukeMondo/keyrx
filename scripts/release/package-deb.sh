@@ -59,7 +59,7 @@ sign() { # system root
     cp "$1/keyrx-setup" "$2/usr/bin/"
     cp "$1/org.keyrx.setup.policy" "$share/polkit-1/actions/"
     cp "$1/keyrx-polkit.rules" "$share/polkit-1/rules.d/60-keyrx.rules"
-    cp "$1/start.toml" "$share/keyrx/"
+    cp "$1/first-layout" "$share/keyrx/"
     cp "$1/org.keyrx.settings.desktop" "$share/applications/"
     cp "$1/org.keyrx.settings.svg" "$share/icons/hicolor/scalable/apps/"
     cp "$1/keyrx-tray.desktop" "$2/etc/xdg/autostart/"

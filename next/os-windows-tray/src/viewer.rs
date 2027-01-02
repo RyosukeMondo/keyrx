@@ -2,11 +2,15 @@
 //! service command ever comes from the browser. Read the service and the
 //! current file separately so failed changes cannot pose as loaded rules.
 mod approval;
+#[cfg(feature = "viewer")]
+mod assets;
 mod editor;
 mod layouts;
 mod lease;
 use approval::Approval;
 pub use approval::Cancellation;
+#[cfg(feature = "viewer")]
+pub use assets::ASSETS;
 pub use layouts::{Boards, Collect};
 #[cfg(test)]
 mod tests;
@@ -397,28 +401,3 @@ fn filename(path: &Path) -> Result<String> {
         .map(str::to_owned)
         .ok_or_else(|| fault("ファイル名を確認できません。"))
 }
-
-// Produced together by next/os-windows-tray/tools/daily.sh.
-#[cfg(feature = "viewer")]
-pub static ASSETS: &[(&str, &str, &[u8])] = &[
-    (
-        "/",
-        "text/html; charset=utf-8",
-        include_bytes!("../../app/dist-view/view.html"),
-    ),
-    (
-        "/view.js",
-        "text/javascript; charset=utf-8",
-        include_bytes!("../../app/dist-view/view.js"),
-    ),
-    (
-        "/view.css",
-        "text/css; charset=utf-8",
-        include_bytes!("../../app/dist-view/view.css"),
-    ),
-    (
-        "/keyrx_web_bg.wasm",
-        "application/wasm",
-        include_bytes!("../../app/dist-view/keyrx_web_bg.wasm"),
-    ),
-];
