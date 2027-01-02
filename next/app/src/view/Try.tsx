@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { Inspector } from '../engine/keyrx_web.js';
 import { keyFromCode } from '../model/keys.ts';
 import { ask, nextAttempt, post, problem } from './api.ts';
-import { windowsKey, type Board, type Context, type Decision, type Sample } from './model.ts';
+import { mac, windowsKey, type Board, type Context, type Decision, type Sample } from './model.ts';
 
 interface Props {
   text: string;
@@ -159,7 +159,7 @@ export function Try({ text, revision, context, raised, disabled, show }: Props) 
     if (!active.current) return;
     event.preventDefault();
     if (event.repeat || event.nativeEvent.isComposing) return;
-    const key = windowsKey(keyFromCode(event.code, 'jis'));
+    const key = windowsKey(keyFromCode(event.code, mac ? 'mac' : 'jis'));
     if (key) {
       try { active.current.key(key, event.type === 'keydown'); }
       catch { stop('このキーは画面から選んでください。'); }

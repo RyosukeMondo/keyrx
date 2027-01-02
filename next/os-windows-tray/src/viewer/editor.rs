@@ -32,6 +32,15 @@ fn regular(path: &Path) -> Result<()> {
             return Err(fault("リンクは編集できません。"));
         }
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() != 1 || meta.mode() & 0o022 != 0 {
+            return Err(fault(
+                "リンクや共有書き込み可能なファイルは編集できません。",
+            ));
+        }
+    }
     if !meta.is_file() {
         return Err(fault("通常のファイルだけ編集できます。"));
     }
@@ -278,6 +287,9 @@ impl Viewer {
         if before == after {
             return Err(fault("変更がありません。"));
         }
+        if let Some(policy) = &self.policy {
+            policy.review(&path, &before, &after).map_err(fault)?;
+        }
         let notes = keyrx_web::notes(plain(&after)).map_err(fault)?;
         let (ticket, review) = keyrx_settings::Review::issue(Draft {
             attempt: id,
@@ -339,6 +351,12 @@ impl Viewer {
             .and_then(|r| r.consume(ticket.as_bytes()))
             .ok_or_else(|| fault(STALE))?;
         let _lock = guard(&self.folder)?;
+        let _native_lock = self
+            .policy
+            .as_ref()
+            .map(|p| p.lock(&plan.path))
+            .transpose()
+            .map_err(fault)?;
         plan.write()?;
         *lock(&self.preview) = None;
         // Never retry a write on a lost reply. Distinguish persistence and

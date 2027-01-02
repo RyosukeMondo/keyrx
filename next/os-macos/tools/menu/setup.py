@@ -8,6 +8,7 @@ from pathlib import Path
 import plistlib
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import time
@@ -33,6 +34,19 @@ def signature(app, identifier):
     result = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", app],
                             text=True, stderr=subprocess.PIPE, check=True)
     return next(s.split("=", 1)[1] for s in result.stderr.splitlines() if s.startswith("CDHash="))
+
+
+def require_same_signer(installed, candidate):
+    # Never silently downgrade a developer signature (including to ad hoc).
+    # Check the existing designated requirement, not its per-build CDHash.
+    info = subprocess.run(["/usr/bin/codesign", "-d", "-r-", installed],
+                          capture_output=True, text=True, check=True)
+    requirement = next((line.split(" => ", 1)[1] for line in (info.stdout + info.stderr).splitlines()
+                        if line.lstrip("# ").startswith("designated => ")), None)
+    if not requirement:
+        raise ValueError("Could not determine the installed service identity")
+    if not requirement.startswith("cdhash "):
+        checked("/usr/bin/codesign", "--verify", "--strict", "-R=" + requirement, candidate)
 
 
 def pids(app, name):
@@ -74,14 +88,13 @@ def viewer(menu):
     # New builds contain the shared UI. A repeat install may also keep the
     # helper in the existing verified menu, with no compiler or server running.
     source = BUILT if BUILT.is_file() else menu / VIEWER
-    if not source.is_file() or (source == menu / VIEWER and not (menu / "Contents/Resources/editor.py").is_file()):
+    if not source.is_file() or (source == menu / VIEWER and (menu / "Contents/Resources/editor.py").exists()):
         raise ValueError("Build keyrx-view first as described in README.ja.md")
     checked("/usr/bin/codesign", "--verify", "--strict", source)
     return source.read_bytes()
 
 
-RESOURCES = [HERE / "editor.py", HERE.parent / "desktop/bridge.py",
-             HERE.parents[2] / "settings/menu.json"]
+RESOURCES = [HERE.parents[2] / "settings/menu.json"]
 
 
 def build_menu(out, helper, *, isolated=False, driver=False):
@@ -91,7 +104,7 @@ def build_menu(out, helper, *, isolated=False, driver=False):
         raise ValueError("Use a separate test bundle identifier")
     info = dict(CFBundleName="KeyRx Menu", CFBundleIdentifier=MENU_ID,
                 CFBundleExecutable="KeyRxMenu", CFBundlePackageType="APPL",
-                LSUIElement=True, CFBundleVersion="3", CFBundleShortVersionString="1.0",
+                LSUIElement=True, CFBundleVersion="4", CFBundleShortVersionString="1.0",
                 LSMinimumSystemVersion="13.0")
     binary = out / "Contents/MacOS/KeyRxMenu"
     binary.parent.mkdir(parents=True)
@@ -113,15 +126,37 @@ def build_menu(out, helper, *, isolated=False, driver=False):
 
 
 def login_plist(app):
-    # Login only shows the menu. No --all-keyboards, service start, or KeepAlive.
+    # Only a login should auto-start a previously enabled device. No KeepAlive.
     return plistlib.dumps(dict(Label=MENU_ID, LimitLoadToSessionType="Aqua", RunAtLoad=True,
-                                ProgramArguments=["/usr/bin/open", "-g", str(app)]))
+                                ProgramArguments=["/usr/bin/open", "-g", str(app), "--args", "--login"]))
 
 
 def wrapper(action):
     launch = '/usr/bin/open -g "$here/KeyRx Menu.app"\n' if action == "start" else ""
     return ('#!/bin/sh\nset -eu\nhere=$(cd "$(dirname "$0")" && pwd)\n' + launch +
             'exec /usr/bin/python3 -I "$here/control.py" ' + action + '\n').encode()
+
+
+def first_profile(home, expected):
+    """Select only the example this setup just installed, never an existing profile."""
+    state = home / ".local/state/keyrx-next"
+    path = home / ".config/keyrx-next/profiles" / PROFILE
+    if path.is_symlink() or path.read_bytes() != expected or (state / "kept.json").exists():
+        raise RuntimeError("Settings changed; use the K menu to review them.")
+    endpoint = state / "control.sock"
+    info = endpoint.lstat()
+    if endpoint.resolve() != endpoint or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise RuntimeError("Unexpected service endpoint")
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(6)
+        client.connect(str(endpoint))
+        # A null generation is refused once a profile is already running.
+        request = dict(v=1, id=1, ask="reload", file=PROFILE, expected=None, loaded_ms=None)
+        client.sendall(json.dumps(request).encode() + b"\n")
+        with client.makefile("rb") as reader:
+            reply = json.loads(reader.readline(8192))
+        if reply.get("id") != 1 or reply.get("ok", {}).get("is") != "done":
+            raise RuntimeError("Could not select the example. Check K before proceeding.")
 
 
 def install(home, stage, device, source=None, replace=False):
@@ -152,8 +187,8 @@ def install(home, stage, device, source=None, replace=False):
         new = signature(source, SERVICE_ID)
         if old != new:
             if old:
-                print("Accessibility identity changes:", old, "->", new, flush=True)
-                print("After replacement, use Finder to register ONLY", service, flush=True)
+                require_same_signer(service, source)
+                print("Accessibility may ask you to enable keyrx service.", flush=True)
                 if not replace or pids(service, "keyrx"):
                     raise ValueError("Keep the installed service or stop it first and use --replace-service")
             changes[service] = source
@@ -253,8 +288,14 @@ if __name__ == "__main__":
         parser.error("Run as the signed-in Mac user, without sudo")
     folder = home / "Applications/KeyRx JIS"
     folder.mkdir(parents=True, exist_ok=True)
+    first = (not (home / "Applications" / SERVICE).exists()
+             and not (home / ".config/keyrx-next/profiles" / PROFILE).exists()
+             and not (home / ".local/state/keyrx-next/kept.json").exists())
     with (folder / ".control.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with tempfile.TemporaryDirectory(dir=folder) as temp:
             install(home, Path(temp), args.device, args.service, args.replace_service)
-    print("Menu ready. Use Start.command for first-time profile selection:", folder)
+    if first and not os.path.lexists(folder / ".manual-stop"):
+        checked("/usr/bin/python3", "-I", folder / "control.py", "login")
+        first_profile(home, (HERE.parents[3] / "examples" / PROFILE).read_bytes())
+    print("Menu ready:", folder)

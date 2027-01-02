@@ -1,10 +1,9 @@
-import { isModifier } from '../model/keys.ts';
+import { mac } from './model.ts';
 
-export function Modifiers({ keys, set, mac = false }: { keys: string[]; set: (keys: string[]) => void; mac?: boolean }) {
+export function Modifiers({ keys, set }: { keys: string[]; set: (keys: string[]) => void }) {
   const labels = mac ? ['⇧ Shift', '⌃ Control', '⌥ Option', '⌘ Command'] : ['⇧ Shift', '⌃ Ctrl', 'Alt', '⊞ Win'];
   return ['LShift', 'LCtrl', 'LAlt', 'LMeta'].map((key, i) =>
     <button type="button" key={key} aria-pressed={keys.includes(key)}
-      disabled={mac && (isModifier(keys.at(-1) ?? '') || (!keys.includes(key) && keys.length >= 4))}
       onClick={() => set(keys.includes(key) ? keys.filter(k => k !== key) : [key, ...keys])}>{labels[i]}</button>);
 }
 

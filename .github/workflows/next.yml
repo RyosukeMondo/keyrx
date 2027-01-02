@@ -140,7 +140,14 @@ jobs:
       - run: cargo test --locked --manifest-path next/app/view-server/Cargo.toml
       - run: cargo test --locked -p keyrx-os-windows-tray --features viewer
       - run: cargo build --locked -p keyrx-os-windows-tray --features viewer --example viewer
-      - run: node next/os-macos/tools/menu/walk_editor.mjs
+      - run: cargo build --locked --manifest-path next/app/view-server/Cargo.toml --features fixture
+      - run: node next/os-macos/tools/menu/parity.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: settings-comparison
+          path: target/parity/*.png
+          retention-days: 7
       - run: node next/os-windows-tray/tools/walk.mjs
       - run: node next/os-windows-tray/tools/edit.mjs
       - run: node next/os-windows-tray/tools/redisplay.mjs
@@ -224,7 +231,9 @@ jobs:
       - working-directory: next/os-macos/tools/menu
         run: |
           export KEYRX_TEST_CLI="$GITHUB_WORKSPACE/target/debug/keyrx-macos"
-          python3 -B -m unittest -v test_editor test_setup test_review
+          python3 -B -m unittest -v test_setup test_review
+          swiftc -swift-version 5 Menu.swift MenuTests.swift -o "$RUNNER_TEMP/test-menu"
+          "$RUNNER_TEMP/test-menu"
       # Test the actual pair that implements apply_edit. Keep the ad-hoc
       # build briefly for isolated verification, never publish a release.
       - name: Check the macOS service and editor bundles

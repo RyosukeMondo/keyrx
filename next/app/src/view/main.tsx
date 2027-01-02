@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import init from '../engine/keyrx_web.js';
 import { ask, nextAttempt, post, problem, readState } from './api.ts';
-import { decode, initial, picture, placeText, type Fault, type Loaded, type Reading, type Sample, type State } from './model.ts';
+import { mac, decode, initial, picture, placeText, type Fault, type Loaded, type Reading, type Sample, type State } from './model.ts';
 import { ErrorNote, File } from './File.tsx';
 import { Keys, Layers, Reason } from './Keys.tsx';
 import { Try } from './Try.tsx';
@@ -90,7 +90,7 @@ function Page({ state, error, message, previous, busy, question }: View) {
       <div className="status"><i className="lamp" />未接続</div>
     </header>
     <ErrorNote fault={error} />
-    <p>「K」が見当たらない場合は、スタートメニューから keyrx を起動してください。</p>
+    <p>{mac ? 'メニューバーの K で「変換を開始」を選んでください。' : '「K」が見当たらない場合は、スタートメニューから keyrx を起動してください。'}</p>
   </>;
   if (!state) return error ? <ErrorNote fault={error}/> : <p>設定を確認しています…</p>;
   const file = state.path ?? live?.path ?? state.folder;

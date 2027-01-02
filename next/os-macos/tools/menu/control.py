@@ -1,4 +1,4 @@
-"""KeyRx Menu controls. Never start a stopped service automatically."""
+"""KeyRx Menu controls. A login may start the configured device unless the owner stopped it."""
 import fcntl
 import json
 import os
@@ -95,7 +95,7 @@ def freshly_allowed():
         return result.returncode == 0 and reply.read_bytes() == b"allowed\n"
 
 
-def retry(device, automatic=False):
+def retry(device):
     # A second snapshot prevents a stale decision from resuming a stopped
     # or changed service. Never issue a retry against a working keyboard.
     token = cancellation()
@@ -103,21 +103,17 @@ def retry(device, automatic=False):
     pids = processes()
     if not pids or not can_retry(before, device):
         raise RuntimeError("Not waiting for permission")
-    if automatic:
-        if (len(pids) != 2 or before.get("profile") != PROFILE or not idle()
-                or not freshly_allowed()):
-            return
-    else:
-        time.sleep(4)
+    if (len(pids) != 2 or before.get("profile") != PROFILE or not idle()
+            or not freshly_allowed()):
+        return
     now = status()
     if (not can_retry(now, device) or before["running"] != now["running"]
             or processes() != pids or not idle() or cancellation() != token):
         raise RuntimeError("Busy or state changed. No restart")
-    if automatic:
-        if now.get("profile") != PROFILE or before["keyboards"] != now["keyboards"]:
-            return
-        # Latch even a failed stop/start; later polls must not cause a loop.
-        print("attempted", flush=True)
+    if now.get("profile") != PROFILE or before["keyboards"] != now["keyboards"]:
+        return
+    # Latch even a failed stop/start; later polls must not cause a loop.
+    print("attempted", flush=True)
     cli("stop")
     for _ in range(30):
         if not processes():
@@ -129,12 +125,42 @@ def retry(device, automatic=False):
     raise RuntimeError("Could not stop cleanly. No second start")
 
 
+def request_access(device):
+    # Launch Services, not a child of Terminal or K, must own the request.
+    # No keyboard capture, session change or TCC interaction from this script.
+    if not can_retry(status(), device) or freshly_allowed():
+        return
+    subprocess.run(["/usr/bin/open", "-n", "-g", "-W", APP, "--args",
+                    "--request-accessibility"], check=True, timeout=8)
+    print("requested", flush=True)
+
+
+def remember(enabled):
+    marker = TOOLS / ".manual-stop"
+    if enabled:
+        marker.unlink(missing_ok=True)
+    else:
+        if not os.path.lexists(marker):
+            marker.touch(mode=0o600, exist_ok=False)
+
+
 def control(action, device):
-    if action == "stop":
+    if action == "login":
+        if not os.path.lexists(TOOLS / ".manual-stop") and not processes() and status() is None:
+            launch(device)
+    elif action == "remember":
+        current = status()
+        if current and current["mode"] in ("paused", "emergency"):
+            remember(False)
+        elif current and current["mode"] == "remapping" and current["keyboards_held"]:
+            remember(True)
+    elif action == "request":
+        request_access(device)
+    elif action == "stop":
         if status() is not None:
             cli("stop")
-    elif action in ("retry", "after-grant"):
-        retry(device, automatic=action == "after-grant")
+    elif action == "after-grant":
+        retry(device)
     elif action in ("pause", "resume"):
         s = status()
         if not s or (action == "pause" and s["mode"] != "remapping"):
@@ -161,7 +187,11 @@ def main(action):
     with (TOOLS / ".control.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX if action == "stop" else fcntl.LOCK_EX | fcntl.LOCK_NB)
         device = json.loads((TOOLS / "device.json").read_text())["device"]
+        if action in ("pause", "stop"):
+            remember(False)
         needs_profile = control(action, device)
+        if action in ("start", "resume"):
+            remember(True)
     # Stop must remain available while the interactive trial is pending.
     if needs_profile and sys.stdin.isatty():
         cli("profiles", "check", PROFILE)

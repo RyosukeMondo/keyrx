@@ -1,12 +1,15 @@
 // The only source for the picture is a snapshot from the running service.
 // 'disk' is allowed into the comparison and diagnostics, never the picture.
+import { onMac } from '../model/keys.ts';
 import { Inspector, keymap_of } from '../engine/keyrx_web.js';
 import { pressed, type Keymap, type Rule, type Action, type Modifier } from '../model/keymap.ts';
 import { createWords } from '../words/words.ts';
 import type { HostProblem } from '../backend/wire.ts';
 import type { Place } from '../backend/types.ts';
 
-export const words = createWords('ja', 'jis', { Grave: '半角/全角' });
+export const mac = typeof navigator !== 'undefined' && onMac();
+export const words = createWords('ja', mac ? 'mac' : 'jis', { Grave: '半角/全角' });
+export const modifierLabel = (key: string) => (mac ? ({ Meta: '⌘', Alt: '⌥', Ctrl: '⌃' } as Record<string, string>)[key] : key === 'Meta' ? 'Win' : undefined) ?? key;
 // The Windows hook names scan code 0x29 Grave on both JIS and US.
 export const windowsKey = (key: string | null) => key === 'Zenkaku' ? 'Grave' : key;
 export interface Reading {
@@ -93,6 +96,7 @@ export function output(a: Action, compact = false): string {
     };
     const mods: Record<string, string> = { Ctrl: '⌃', Shift: '⇧', Alt: 'Alt', Win: '⊞' };
     return names.map((name) => {
+      if (mac && /^(L|R)(Meta|Alt|Ctrl)$/.test(name)) return modifierLabel(name.slice(1));
       const cap = short[name] ?? words.key(name);
       return names.length > 1 ? mods[cap] ?? cap : cap;
     }).join(names.length > 2 ? '' : '+');

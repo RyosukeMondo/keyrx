@@ -1,5 +1,5 @@
 import { LAYOUTS } from '../model/keys.ts';
-import { windowsKey, words } from './model.ts';
+import { mac, modifierLabel, windowsKey, words } from './model.ts';
 
 // Pitch includes the gutter. The stepped return extends into the next row.
 export type Position = [key: string, width: number, gap: number, stepped: boolean];
@@ -55,6 +55,7 @@ export function layoutStatus({ devices, saved, confirmed, corrupt }: Inventory) 
 const jis = Object.fromEntries(LAYOUTS.jis.flat().map(c => [windowsKey(c.key) ?? "", c.print] as const));
 const us = Object.fromEntries(LAYOUTS.us.flat().map(c => [c.key ?? "", c.print] as const));
 export const legend = (key: string, kind: string): string =>
+  mac && /^(L|R)(Meta|Alt|Ctrl)$/.test(key) ? modifierLabel(key.slice(1)) :
   (kind === 'us' ? us : jis)[key] ?? ({ gap: '·', Fn: 'Fn', Menu: '☰', NumLock: 'NumLk', PrintScreen: 'PrtSc', RAlt: 'Alt', Delete: 'Del' } as Record<string, string>)[key] ?? words.key(key);
 export const secondary: Record<string, string> = { Up: 'PgUp', Left: 'Home', Down: 'PgDn', Right: 'End', Delete: 'Ins', PrintScreen: 'SysRq', NumLock: 'ScrLk', Pause: 'Break',
   Num7: '7', Num8: '8', Num9: '9', Num0: '*', U: '4', I: '5', O: '6', P: '−', J: '1', K: '2', L: '3', Semicolon: '+', M: '0', Period: '.', Slash: '/' };

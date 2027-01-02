@@ -1,5 +1,5 @@
 //! The launcher reads the private launch URL from a pipe, never from a log.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(all(unix, any(target_os = "macos", test, feature = "fixture")))]
 mod editor;
 use keyrx_settings as http;
 
@@ -61,35 +61,9 @@ fn main() -> io::Result<()> {
     if io::stdout().is_terminal() {
         return Err(io::Error::other("Use the menu or the browser launcher"));
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(all(unix, any(target_os = "macos", feature = "fixture")))]
     if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--edit")) {
-        const EDIT: &[(&str, &str, &[u8])] = &[
-            (
-                "/",
-                "text/html; charset=utf-8",
-                include_bytes!("../../dist-viewer/index.html"),
-            ),
-            (
-                "/view.js",
-                "text/javascript",
-                include_bytes!("../../dist-viewer/edit.js"),
-            ),
-            (
-                "/view.css",
-                "text/css",
-                include_bytes!("../../dist-viewer/edit.css"),
-            ),
-        ];
-        let editor = editor::Editor::default();
-        return http::serve_with(
-            http::Access::FileEditor,
-            |url| writeln!(io::stdout().lock(), "{url}").is_ok(),
-            EDIT,
-            |path, _, _, data| match path {
-                "/current" => rules(&cli).unwrap_or(Value::Null),
-                _ => editor.call(path, data.as_bytes()),
-            },
-        );
+        return editor::serve();
     }
     http::serve_with(
         http::Access::ReadOnly,

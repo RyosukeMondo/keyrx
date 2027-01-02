@@ -54,7 +54,4 @@ if (!input) {
 <body><div id="viewer" data-live></div><script type="module" src="/view.js"></script></body></html>`);
   await writeFile('dist-viewer/view.js', js);
   await writeFile('dist-viewer/view.css', css);
-  const edit = await bundle('src/editor.tsx');
-  await writeFile('dist-viewer/edit.js', edit.find(e => e.type === 'chunk').code);
-  await writeFile('dist-viewer/edit.css', edit.find(e => e.fileName.endsWith('.css')).source);
 }

@@ -14,7 +14,7 @@ import setup
 
 
 def waiting():
-    return dict(mode="remapping", session="present", keyboards_held=0,
+    return dict(profile=control.PROFILE, mode="remapping", session="present", keyboards_held=0,
                 keyboards=[dict(name="Test", state="failed", problem="Accessibility")],
                 running=dict(on_trial=False, fingerprint="a"), recording=False, crashes_in_a_row=0)
 
@@ -33,6 +33,33 @@ class ControlTests(unittest.TestCase):
         mock = patch("control.time.sleep")
         mock.start()
         self.addCleanup(mock.stop)
+
+    def test_login_respects_stop_pause_and_existing_service(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(control, "TOOLS", Path(tmp)):
+            control.control("login", "Test")
+            self.launch.assert_not_called()
+            for mode in ("paused", "emergency"):
+                self.status.return_value = dict(waiting(), mode=mode)
+                control.control("remember", "Test")
+                self.processes.return_value = set()
+                self.status.return_value = None
+                control.control("login", "Test")
+                self.launch.assert_not_called()
+                control.remember(True)
+            control.control("login", "Test")
+            self.launch.assert_called_once_with("Test")
+
+    @patch("control.freshly_allowed")
+    @patch("control.subprocess.run")
+    def test_request_only_from_service_and_only_while_denied(self, run, allowed):
+        allowed.return_value = True
+        control.control("request", "Test")
+        allowed.return_value = False
+        control.control("request", "Other")
+        run.assert_not_called()
+        control.control("request", "Test")
+        self.assertEqual(run.call_args.args[0][-3:], [control.APP, "--args", "--request-accessibility"])
+        self.cli.assert_not_called()
 
     def test_new_service_probe_does_not_need_a_service_or_a_keyboard(self):
         cli = os.environ.get("KEYRX_TEST_CLI")
@@ -73,33 +100,28 @@ class ControlTests(unittest.TestCase):
         before = dict(waiting(), profile=control.PROFILE)
         self.status.return_value = before
         self.idle.return_value = False
-        control.retry("Test", automatic=True)
+        control.retry("Test")
         self.idle.return_value = True
         self.processes.return_value = {1, 2, 3}
-        control.retry("Test", automatic=True)
+        control.retry("Test")
         probe.assert_not_called()
         self.processes.return_value = {1, 2}
         self.status.side_effect = [before, dict(before, profile="other")]
-        control.retry("Test", automatic=True)
+        control.retry("Test")
         for change in (dict(keyboards_held=1), dict(recording=True), dict(mode="emergency"),
                        dict(session="away"), dict(mode="paused"), dict(stuck_keys=["held"])):
             self.status.side_effect = [before, dict(before, **change)]
             with self.assertRaises(RuntimeError):
-                control.retry("Test", automatic=True)
+                control.retry("Test")
         self.status.side_effect = None
         self.cancellation.side_effect = [None, b"stop"]
         with self.assertRaises(RuntimeError):
-            control.retry("Test", automatic=True)
+            control.retry("Test")
         self.cli.assert_not_called()
         self.launch.assert_not_called()
 
-    def test_retry_once_after_permission(self):
-        self.processes.side_effect = [{1, 2}, {1, 2}, set()]
-        control.control("retry", "Test")
-        self.cli.assert_called_once_with("stop")
-        self.launch.assert_called_once_with("Test")
-
-    def test_no_restart_for_active_busy_changed_or_stopped(self):
+    @patch("control.freshly_allowed", return_value=True)
+    def test_no_restart_for_active_busy_changed_or_stopped(self, probe):
         for delta in (dict(keyboards_held=1), dict(mode="paused"), dict(mode="emergency"),
                       dict(mode="plain_keys"), dict(session="away"), dict(recording=True),
                       dict(other_remappers=["other"]), dict(stuck_keys=["example"]),
@@ -114,8 +136,7 @@ class ControlTests(unittest.TestCase):
             control.retry("Test")
         self.status.side_effect = None
         self.idle.return_value = False
-        with self.assertRaises(RuntimeError):
-            control.retry("Test")
+        control.retry("Test")
         self.idle.return_value = True
         self.cancellation.side_effect = [None, b"cancel"]
         with self.assertRaises(RuntimeError):
@@ -123,10 +144,11 @@ class ControlTests(unittest.TestCase):
         self.cli.assert_not_called()
         self.launch.assert_not_called()
 
-    def test_failed_stop_never_duplicates_and_stop_during_restart_wins(self):
+    @patch("control.freshly_allowed", return_value=True)
+    def test_failed_stop_never_duplicates_and_stop_during_restart_wins(self, probe):
         with self.assertRaises(RuntimeError):
             control.retry("Test")
-        self.processes.side_effect = [{1}, {1}, set()]
+        self.processes.side_effect = [{1, 2}, {1, 2}, set()]
         self.cancellation.side_effect = [None, None, b"stop"]
         control.retry("Test")
         self.launch.assert_not_called()
@@ -206,6 +228,17 @@ class InstallTests(unittest.TestCase):
         self.helper.unlink()
         self.assertIsNone(self.install())
 
+    def test_first_install_never_selects_a_changed_or_kept_profile(self):
+        self.profile.parent.mkdir(parents=True)
+        self.profile.write_bytes(b"changed")
+        with self.assertRaises(RuntimeError):
+            setup.first_profile(self.home, b"example")
+        state = self.home / ".local/state/keyrx-next"
+        state.mkdir(parents=True)
+        (state / "kept.json").write_bytes(b"saved")
+        with self.assertRaises(RuntimeError):
+            setup.first_profile(self.home, b"changed")
+
     def test_setup_update_rerun_and_rollback(self):
         first, second = self.apps
         self.install(first)
@@ -215,7 +248,7 @@ class InstallTests(unittest.TestCase):
         self.profile.write_text("existing settings")
         login = self.home / "Library/LaunchAgents" / (setup.MENU_ID + ".plist")
         plist = plistlib.loads(login.read_bytes())
-        self.assertEqual(plist["ProgramArguments"], ["/usr/bin/open", "-g", str(self.tools / setup.MENU)])
+        self.assertEqual(plist["ProgramArguments"], ["/usr/bin/open", "-g", str(self.tools / setup.MENU), "--args", "--login"])
         self.assertTrue(plist["RunAtLoad"])
         self.assertNotIn("KeepAlive", plist)
         with patch.object(setup, "build_menu", side_effect=AssertionError("rebuilt")):
